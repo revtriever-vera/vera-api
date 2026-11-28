@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { OnboardingStatesRepository } from '../repositories/onboarding-states.repository';
-import { ScriptState } from './script/script.types';
+import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
+import { storedScriptStateSchema } from '../validation/onboarding-conversation.schemas';
+import { PendingItem, ScriptState } from './script/script.types';
 import { OnboardingAlreadyClosedError, UnknownOnboardingStepError } from './onboarding.errors';
 import {
     completionPatchFor,
@@ -8,6 +10,7 @@ import {
     isClosed,
     isOnboardingStep,
     OnboardingCloseOutcome,
+    OnboardingResolveOutcome,
     OnboardingState,
     OnboardingStateUpdate,
     OnboardingStep,
@@ -72,6 +75,18 @@ export class OnboardingStateDomain {
             return this.states.stamp(state.id, { ...patch, completedAt: new Date() });
         }
         return this.states.stamp(state.id, patch);
+    }
+
+    @UsingTransaction()
+    public async resolvePending(key: string): Promise<OnboardingResolveOutcome> {
+        const state: OnboardingState = await this.states.lockCurrent();
+        const script: ScriptState | null = state.script === null ? null : storedScriptStateSchema.parse(state.script);
+        if (!script?.pending.some((item: PendingItem): boolean => item.key === key)) {
+            return { state, removed: false };
+        }
+        const pending: PendingItem[] = script.pending.filter((item: PendingItem): boolean => item.key !== key);
+        const saved: OnboardingState = await this.states.stamp(state.id, { script: JSON.stringify({ ...script, pending }) });
+        return { state: saved, removed: true };
     }
 
     public async markSampleLoaded(): Promise<OnboardingState> {

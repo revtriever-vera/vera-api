@@ -65,7 +65,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
             status: 'done',
             step: 'done',
             remainingSteps: 0,
-            pending: [{ key: 'setup.sources', label: 'Configuração: Investimentos' }]
+            pending: [{ key: 'setup.sources', label: 'Investimentos: trazer os investimentos' }]
         });
     });
 
@@ -77,7 +77,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
             'vera: Fechado. Investimentos fica desligado por enquanto; dá para ligar em Configurações › Módulos, ou é só me pedir aqui.'
         ]);
         expect(state.modules).toEqual({ portfolio: false, spending: true });
-        expect(state.pending).toEqual([{ key: 'setup.spendPath', label: 'Configuração: Gastos' }]);
+        expect(state.pending).toEqual([{ key: 'setup.spendPath', label: 'Gastos: trazer as transações' }]);
     });
 
     it('os dois: uma pendência por módulo, investimentos primeiro', () => {
@@ -85,8 +85,8 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
 
         expect(texts(log).slice(1, 3)).toEqual(['person: Os dois', 'vera: Fechado, os dois ligados. Começo pelos investimentos.']);
         expect(state.pending.map((item: { label: string }): string => item.label)).toEqual([
-            'Configuração: Investimentos',
-            'Configuração: Gastos'
+            'Investimentos: trazer os investimentos',
+            'Gastos: trazer as transações'
         ]);
         expect(state.status).toBe('done');
     });
@@ -268,7 +268,7 @@ describe('OnboardingScript com uma etapa registrada (como farão o #396 e o #397
         ]);
 
         expect(state.status).toBe('done');
-        expect(state.pending).toEqual([{ key: 'setup.spendPath', label: 'Configuração: Gastos' }]);
+        expect(state.pending).toEqual([{ key: 'setup.spendPath', label: 'Gastos: trazer as transações' }]);
     });
 
     it('pausa no meio da etapa, retoma nela e conclui com uma pendência por etapa que faltou', () => {
@@ -286,8 +286,8 @@ describe('OnboardingScript com uma etapa registrada (como farão o #396 e o #397
 
         const finished: ScriptTurn = script.reduce(resumed.state, { type: 'FINISH_NOW' });
         expect(finished.state.pending).toEqual([
-            { key: 'setup.sources', label: 'Configuração: Onde estão os investimentos' },
-            { key: 'setup.spendPath', label: 'Configuração: Gastos' }
+            { key: 'setup.sources', label: 'Investimentos: trazer os investimentos' },
+            { key: 'setup.spendPath', label: 'Gastos: trazer as transações' }
         ]);
         expect(finished.messages[1]?.text).toBe(CLOSED_WITH_PENDING);
     });

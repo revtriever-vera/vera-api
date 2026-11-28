@@ -1,3 +1,4 @@
+import { PositionsAssetsFact } from '../services/positions-assets.fact';
 import { Module } from '@nestjs/common';
 import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
@@ -31,6 +32,7 @@ import { PositionApplication } from './position.application';
         ContextModule
     ],
     providers: [
+        PositionsAssetsFact,
         PositionApplication,
         PositionsLogService,
         PositionsMetricsService,

@@ -1,3 +1,4 @@
+import { TransactionsBroughtFact, UncategorizedTransactionsFact } from '../services/transactions-pending.facts';
 import { Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { ContextModule } from '../../../core/context/context.module';
@@ -41,6 +42,8 @@ import { TransactionRecategorizeApplication } from './transaction-recategorize.a
         DiscoveryModule
     ],
     providers: [
+        TransactionsBroughtFact,
+        UncategorizedTransactionsFact,
         TransactionListApplication,
         TransactionRecategorizeApplication,
         TransactionRecategorizeService,

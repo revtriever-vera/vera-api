@@ -2,6 +2,7 @@ import { OnboardingActionOutOfStepError } from '../onboarding.errors';
 import { DASHBOARD_CHIP, moduleChips } from './script-chips';
 import { INITIAL_PORTFOLIO_STATE } from './portfolio/portfolio.types';
 import { INITIAL_SPENDING_STATE } from './spending/spending.types';
+import { setupPendingKeyOf, stepPendingLabelOf } from './script-pending';
 import { textIntentsOf } from './script-text';
 import { addPending, emit, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
 import {
@@ -39,7 +40,10 @@ const FIXED_LABELS: Readonly<Record<string, string>> = {
     [DONE_STEP]: 'Pronto'
 };
 
-const CHOOSE_PENDING: PendingItem = { key: 'setup.modules', label: 'Configuração: escolher o que acompanhar' };
+const CHOOSE_PENDING: PendingItem = {
+    key: setupPendingKeyOf(WELCOME_STEPS.modules),
+    label: stepPendingLabelOf(WELCOME_STEPS.modules) ?? WELCOME_STEPS.modules
+};
 
 const ACCEPTS: Readonly<Record<SkeletonActionType, (state: ScriptState) => boolean>> = {
     CHOOSE_MODULES: (state: ScriptState): boolean => !state.chosen && state.status !== SCRIPT_STATUSES.done,
@@ -176,7 +180,7 @@ export class OnboardingScript implements ScriptFlow {
     }
 
     public pendingOf(step: string): PendingItem {
-        return { key: `setup.${step}`, label: `Configuração: ${this.labelOf(step)}` };
+        return { key: setupPendingKeyOf(step), label: stepPendingLabelOf(step) ?? `Configuração: ${this.labelOf(step)}` };
     }
 
     public labelOf(step: string): string {

@@ -26,6 +26,11 @@ export type OnboardingCloseOutcome = 'finished' | 'dismissed';
 
 export type OnboardingStepOutcome = 'done' | 'skipped';
 
+export interface OnboardingResolveOutcome {
+    readonly state: OnboardingState;
+    readonly removed: boolean;
+}
+
 type StepColumn = 'assetsDoneAt' | 'assetsSkippedAt' | 'banksDoneAt' | 'banksSkippedAt';
 
 const DONE_COLUMNS: Readonly<Record<OnboardingStep, StepColumn>> = {

@@ -61,6 +61,10 @@ export class AssetClassDomain {
         return merged;
     }
 
+    public async countEdited(): Promise<number> {
+        return this.classes.countEdited();
+    }
+
     public async applyTargets(updates: readonly ClassTargetUpdate[]): Promise<void> {
         await this.classes.setTargets(updates);
     }
