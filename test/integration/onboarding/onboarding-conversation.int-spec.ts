@@ -190,10 +190,8 @@ describe('conversa de roteiro do onboarding', () => {
         const chosen: Conversation = await act(owner, { type: 'TEXT', text: 'os dois' });
         expect(chosen.messages.find((message: Message) => message.role === 'person' && message.text === 'os dois')).toBeDefined();
         expect(chosen.modules).toEqual({ portfolio: true, spending: true });
-        expect(chosen.pending.map((item: { label: string }) => item.label)).toEqual([
-            'Configuração: Investimentos',
-            'Configuração: Gastos'
-        ]);
+        expect(chosen).toMatchObject({ status: 'active', step: 'sources', pending: [] });
+        expect(chosen.messages.at(-1)?.payload?.card).toMatchObject({ type: 'sources' });
     });
 
     it('ação fora de hora responde 409 onboarding.action_out_of_step e não escreve nada', async () => {
