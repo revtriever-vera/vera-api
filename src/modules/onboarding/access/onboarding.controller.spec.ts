@@ -10,7 +10,8 @@ const VIEW: OnboardingStateView = {
     steps: { assets: { doneAt: null, skippedAt: null }, banks: { doneAt: null, skippedAt: null } },
     completedAt: null,
     dismissedAt: null,
-    sample: { active: false, available: false }
+    sample: { active: false, available: false },
+    script: null
 };
 
 describe('OnboardingController', () => {

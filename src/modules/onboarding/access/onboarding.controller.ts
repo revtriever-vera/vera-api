@@ -24,7 +24,9 @@ export class OnboardingController {
     @Get()
     @ApiOperation({
         summary: 'Current onboarding state',
-        description: 'Creates the company onboarding row on the first call. `status` tells the front which screen to resume.'
+        description:
+            'Creates the company onboarding row on the first call. `status` tells the front which screen to resume. `script` tells ' +
+            'where the onboarding conversation stands (status, steps ahead and pending items) without opening the conversation.'
     })
     @ApiZodResponse({ status: 200, description: 'Onboarding state', schema: onboardingStateSchema })
     @ApiProblemResponse({

@@ -30,6 +30,16 @@ interface Conversation {
     readonly messages: Message[];
 }
 
+interface GateBody {
+    readonly status: string;
+    readonly script: {
+        readonly status: string;
+        readonly step: string;
+        readonly remainingSteps: number;
+        readonly pending: { readonly key: string; readonly label: string }[];
+    } | null;
+}
+
 interface ProblemBody {
     readonly type: string;
     readonly meta?: Record<string, unknown>;
@@ -177,6 +187,44 @@ describe('conversa de roteiro do onboarding', () => {
         });
         const gate = await harness.call<{ status: string }>(owner.token, 'GET', '/onboarding');
         expect(gate.body.status).toBe('closed');
+    });
+
+    it('GET /onboarding expõe o estado do roteiro sem criar a conversa', async () => {
+        const owner: Account = await harness.signUp('conv_gate_state');
+        async function gate(): Promise<GateBody> {
+            const response = await harness.call<GateBody>(owner.token, 'GET', '/onboarding');
+            expect(response.status).toBe(200);
+            return response.body;
+        }
+        async function stored(): Promise<{ conversations: number | null; messages: number | null }> {
+            const conversations = await harness.pg.query('SELECT 1 FROM "AssistantConversations" WHERE "companyId" = $1', [
+                owner.company.id
+            ]);
+            const messages = await harness.pg.query('SELECT 1 FROM "AssistantMessages" WHERE "companyId" = $1', [owner.company.id]);
+            return { conversations: conversations.rowCount, messages: messages.rowCount };
+        }
+
+        expect(await gate()).toMatchObject({ script: null });
+        expect(await stored()).toEqual({ conversations: 0, messages: 0 });
+
+        await open(owner);
+        await act(owner, { type: 'SKIP' });
+        const before: { conversations: number | null; messages: number | null } = await stored();
+        expect(await gate()).toMatchObject({ script: { status: 'paused', step: 'modules', remainingSteps: 1, pending: [] } });
+        expect(await stored()).toEqual(before);
+
+        await act(owner, { type: 'FINISH_NOW' });
+        const afterFinish: { conversations: number | null; messages: number | null } = await stored();
+        expect(await gate()).toMatchObject({
+            status: 'closed',
+            script: {
+                status: 'done',
+                step: 'done',
+                pending: [{ key: 'setup.modules', label: 'Configuração: escolher o que acompanhar' }]
+            }
+        });
+        expect(await stored()).toEqual(afterFinish);
+        expect(afterFinish.conversations).toBe(1);
     });
 
     it('TEXT com "?" recebe a resposta do roteiro; com palavras de módulo, escolhe o módulo', async () => {
