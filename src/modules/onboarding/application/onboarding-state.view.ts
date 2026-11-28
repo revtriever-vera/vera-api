@@ -7,10 +7,20 @@ import {
     onboardingStatusOf,
     skippedAtOf
 } from '../domain/onboarding.types';
+import { ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
+import { PendingItem, ScriptState, ScriptStatus, ScriptView } from '../domain/script/script.types';
+import { storedScriptStateSchema } from '../validation/onboarding-conversation.schemas';
 
 export interface OnboardingStepView {
     readonly doneAt: string | null;
     readonly skippedAt: string | null;
+}
+
+export interface OnboardingScriptView {
+    readonly status: ScriptStatus;
+    readonly step: string;
+    readonly remainingSteps: number;
+    readonly pending: readonly PendingItem[];
 }
 
 export interface OnboardingStateView {
@@ -26,10 +36,32 @@ export interface OnboardingStateView {
         readonly active: boolean;
         readonly available: boolean;
     };
+    readonly script: OnboardingScriptView | null;
 }
 
 function isoOf(value: Date | null): string | null {
     return value ? value.toISOString() : null;
+}
+
+export function storedScriptOf(state: OnboardingState): ScriptState | null {
+    if (state.script === null) {
+        return null;
+    }
+    return storedScriptStateSchema.parse(state.script);
+}
+
+function scriptViewOf(state: OnboardingState): OnboardingScriptView | null {
+    const stored: ScriptState | null = storedScriptOf(state);
+    if (stored === null) {
+        return null;
+    }
+    const view: ScriptView = ONBOARDING_SCRIPT.view(stored);
+    return {
+        status: view.status,
+        step: view.step,
+        remainingSteps: view.remainingSteps,
+        pending: view.pending.map((item: PendingItem): PendingItem => ({ key: item.key, label: item.label }))
+    };
 }
 
 function stepViewOf(state: OnboardingState, step: OnboardingStep): OnboardingStepView {
@@ -46,6 +78,7 @@ export function viewOf(state: OnboardingState, available: boolean): OnboardingSt
         },
         completedAt: isoOf(state.completedAt),
         dismissedAt: isoOf(state.dismissedAt),
-        sample: { active: state.sampleLoadedAt !== null, available }
+        sample: { active: state.sampleLoadedAt !== null, available },
+        script: scriptViewOf(state)
     };
 }

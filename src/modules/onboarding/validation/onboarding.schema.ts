@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SCRIPT_STATUSES } from '../domain/script/script.types';
 
 const ONBOARDING_STATUS_VALUES = ['welcome', 'assets', 'banks', 'summary', 'closed'] as const;
 
@@ -6,6 +7,28 @@ export const onboardingStepStampsSchema = z.object({
     doneAt: z.string().datetime().nullable().describe('When the step was completed, or null'),
     skippedAt: z.string().datetime().nullable().describe('When the step was skipped, or null')
 });
+
+export const onboardingScriptStateSchema = z
+    .object({
+        status: z
+            .nativeEnum(SCRIPT_STATUSES)
+            .describe('`active` while the script runs, `paused` after "Continuar depois", `done` once concluded'),
+        step: z.string().describe('Current step of the script, such as `modules`, `explain` or `done`'),
+        remainingSteps: z.number().int().describe('Steps still ahead, for the "Continuar configuração" card'),
+        pending: z
+            .array(
+                z.object({
+                    key: z.string().describe('Stable id of the pending item, such as `setup.sources`'),
+                    label: z.string().describe('Name of the pending item, as shown on the dashboard card')
+                })
+            )
+            .describe('What was left for later, one item per step that was not done')
+    })
+    .nullable()
+    .describe(
+        'Where the onboarding conversation stands, read without opening it. Null while the conversation was never opened, ' +
+            'such as an account that finished the onboarding with the old screens'
+    );
 
 export const onboardingStateSchema = z.object({
     status: z
@@ -21,7 +44,8 @@ export const onboardingStateSchema = z.object({
     sample: z.object({
         active: z.boolean().describe('True while sample data is loaded'),
         available: z.boolean().describe('True when a sample data provider is registered')
-    })
+    }),
+    script: onboardingScriptStateSchema
 });
 
 export type OnboardingStateResponse = z.infer<typeof onboardingStateSchema>;

@@ -21,8 +21,9 @@ import {
     ScriptTurn
 } from '../domain/script/script.types';
 import { OnboardingLogService } from '../services/onboarding-log.service';
-import { OnboardingConversationView, storedScriptStateSchema } from '../validation/onboarding-conversation.schemas';
+import { OnboardingConversationView } from '../validation/onboarding-conversation.schemas';
 import { conversationViewOf } from './onboarding-conversation.view';
+import { storedScriptOf } from './onboarding-state.view';
 
 interface ScriptSession {
     readonly record: OnboardingState;
@@ -37,13 +38,6 @@ function inputOf(message: ScriptMessage): ScriptedMessageInput {
 function firstNameOf(name: string): string | null {
     const first: string | undefined = name.trim().split(/\s+/)[0];
     return first === undefined || first === '' ? null : first;
-}
-
-function storedScriptOf(record: OnboardingState): ScriptState | null {
-    if (record.script === null) {
-        return null;
-    }
-    return storedScriptStateSchema.parse(record.script);
 }
 
 @Injectable()
