@@ -30,7 +30,7 @@ const RESPONSE: ConcentrationResponse = {
 
 describe('contexto de concentração', () => {
     it('manda emissor, setor, valor e percentual, sem ativo e sem id de grupo', () => {
-        const built = buildConcentrationContext(RESPONSE, 'pt-BR');
+        const built = buildConcentrationContext(RESPONSE, null, 'pt-BR');
 
         const text: string = JSON.stringify(built.payload);
         [POISON_ASSET, POISON_ID, 'PETR4', 'BTC', 'assets'].forEach((value: string): void => {
@@ -42,10 +42,18 @@ describe('contexto de concentração', () => {
         expect(built.payload.por_setor).toEqual([{ setor: 'financial', valor: 'R$ 30.000', pct: '60%' }]);
         expect(built.payload.outros_emissores).toEqual({ pct: '5%', grupos: 14 });
         expect(built.numbers).toEqual(expect.arrayContaining([5, 14, 40, 60, 80000, 200000]));
+        expect(built.payload).not.toHaveProperty('sem_valor');
+    });
+
+    it('diz quantos ativos ficaram fora do total e por quê, em vez de contá-los como zero', () => {
+        const built = buildConcentrationContext(RESPONSE, { holdings: 2, reasons: ['missing_quote', 'missing_rate'] }, 'pt-BR');
+
+        expect(built.payload.sem_valor).toEqual({ ativos: 2, motivos: ['sem_cotacao', 'sem_cambio'] });
+        expect(concentrationContextSchema.safeParse(built.payload).success).toBe(true);
     });
 
     it('sem emissores além dos maiores não traz outros_emissores e localiza o balde em inglês', () => {
-        const built = buildConcentrationContext({ ...RESPONSE, byIssuerOthers: null }, 'en');
+        const built = buildConcentrationContext({ ...RESPONSE, byIssuerOthers: null }, null, 'en');
 
         expect(built.payload).not.toHaveProperty('outros_emissores');
         expect(built.payload.por_emissor.map((entry) => entry.emissor)).toContain('Issuer not informed');
