@@ -7,6 +7,7 @@ import { monthlyReviewContextSchema } from '../../src/modules/ai-assistant/valid
 import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
 import { PortfolioMonthlyReviewApplication } from '../../src/modules/portfolio-watch/application/portfolio-monthly-review.application';
+import { MonthlyReviewService } from '../../src/modules/portfolio-watch/services/monthly-review.service';
 import { MonthlyReview, MonthlyReviewList } from '../../src/modules/portfolio-watch/validation/monthly-review.schemas';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { Account, AllocationHarness } from './support/allocation-harness';
@@ -224,6 +225,28 @@ describe('revisão mensal da carteira', () => {
         ]);
         expect(Number(rows.rows[0]?.total)).toBe(1);
         expect((await fetched(account)).byClass[0]?.endMinor).toBe(330_000);
+    });
+
+    it('foto do fim do mês com uma linha missing, ou que não é ao vivo, conta como sem foto: o Raio-X não sai', async () => {
+        const missing: Account = await withPhotos('rev-missing', itub(MONTH, '100', '30', 300_000), itub(NEXT, '100', '33', 330_000));
+        await harness.pg.query(
+            `INSERT INTO "PortfolioMonthlySnapshots" ("id","companyId","month","assetId","holdingKind","classId","valueMinor","currency","priceQuality") VALUES ($1,$2,$3,$4,'position',$5,0,'BRL','missing')`,
+            [crypto.randomUUID(), missing.company.id, NEXT, assetIds['BTC'], EQUITY]
+        );
+        const rebuilt: Account = await withPhotos('rev-rebuilt', itub(MONTH, '100', '30', 300_000), itub(NEXT, '100', '33', 330_000));
+        await harness.pg.query(`UPDATE "PortfolioMonthlySnapshots" SET "source" = 'rebuilt' WHERE "companyId" = $1 AND "month" = $2`, [
+            rebuilt.company.id,
+            NEXT
+        ]);
+        const service: MonthlyReviewService = harness.app.get(MonthlyReviewService, { strict: false });
+
+        const built: (MonthlyReview | null)[] = [
+            await harness.inCompany(missing.company.id, async () => service.build(missing.company.id, MONTH)),
+            await harness.inCompany(rebuilt.company.id, async () => service.build(rebuilt.company.id, MONTH))
+        ];
+
+        expect(built).toEqual([null, null]);
+        expect([await review(missing), await review(rebuilt)]).toEqual([false, false]);
     });
 
     it('cada conta vê só a sua revisão; mês sem revisão dá 404 e mês inválido dá 400', async () => {

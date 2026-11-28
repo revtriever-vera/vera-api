@@ -10,6 +10,12 @@ export const PRUNE_BATCH: number = 500;
 export const SNAPSHOT_MONTH_LIMIT: number = 5000;
 export const LEDGER_MONTH_LIMIT: number = 5000;
 
+export const SNAPSHOT_SOURCES = { live: 'live', rebuilt: 'rebuilt', report: 'report' } as const;
+export type SnapshotSource = (typeof SNAPSHOT_SOURCES)[keyof typeof SNAPSHOT_SOURCES];
+
+export const PRICE_QUALITIES = { exact: 'exact', estimated: 'estimated', missing: 'missing' } as const;
+export type PriceQuality = (typeof PRICE_QUALITIES)[keyof typeof PRICE_QUALITIES];
+
 export interface MonthlySnapshotEntry {
     readonly assetId: string;
     readonly holdingKind: string;
@@ -19,6 +25,9 @@ export interface MonthlySnapshotEntry {
     readonly priceDate: string | null;
     readonly valueMinor: number;
     readonly currency: string;
+    readonly source: SnapshotSource;
+    readonly priceQuality: PriceQuality;
+    readonly notClosing: boolean;
 }
 
 export interface IncomeLedgerEntry {

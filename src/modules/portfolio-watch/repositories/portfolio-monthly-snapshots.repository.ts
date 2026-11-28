@@ -3,7 +3,13 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { MonthlySnapshotEntry, MonthlySnapshotRow, PRUNE_BATCH, SNAPSHOT_MONTH_LIMIT } from '../domain/portfolio-watch.types';
+import {
+    MonthlySnapshotEntry,
+    MonthlySnapshotRow,
+    PRUNE_BATCH,
+    SNAPSHOT_MONTH_LIMIT,
+    SNAPSHOT_SOURCES
+} from '../domain/portfolio-watch.types';
 
 @Injectable()
 export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'PortfolioMonthlySnapshots'> {
@@ -19,8 +25,8 @@ export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'Portf
         );
     }
 
-    public async pruneBefore(month: string): Promise<number> {
-        return this.hardDeleteWhere({ month: { '<': month } }, PRUNE_BATCH);
+    public async pruneLiveBefore(month: string): Promise<number> {
+        return this.hardDeleteWhere({ month: { '<': month }, source: SNAPSHOT_SOURCES.live }, PRUNE_BATCH);
     }
 
     public async eraseAll(): Promise<number> {

@@ -40,7 +40,7 @@ export class MonthlyReviewService {
 
     @AsCompany()
     public async build(_companyId: string, month: string, now: Date = new Date()): Promise<MonthlyReview | null> {
-        const end: MonthlySnapshotEntry[] = await this.snapshots.entriesOf(monthAfter(month));
+        const end: MonthlySnapshotEntry[] = await this.snapshots.completeLiveEntriesOf(monthAfter(month));
         if (end.length === 0) {
             this.logs.reviewSkippedNoSnapshot(month);
             return null;
@@ -56,7 +56,7 @@ export class MonthlyReviewService {
     }
 
     private async calculate(month: string, end: readonly MonthlySnapshotEntry[]): Promise<Calculation> {
-        const start: MonthlySnapshotEntry[] = await this.snapshots.entriesOf(month);
+        const start: MonthlySnapshotEntry[] = await this.snapshots.completeLiveEntriesOf(month);
         const operations: OperationRecord[] = await this.operations.tradedBetween(firstDayOf(month), lastDayOf(month));
         const ledger: ReviewLedgerEntry[] = await this.ledger.paidBetween(firstDayOf(month), lastDayOf(month));
         const baseCurrency: string = (end[0] as MonthlySnapshotEntry).currency;

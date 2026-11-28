@@ -918,9 +918,12 @@ export interface PortfolioMonthlySnapshots {
     holdingKind: string;
     id: string;
     month: string;
+    notClosing: Generated<boolean>;
     price: Numeric | null;
     priceDate: Timestamp | null;
+    priceQuality: Generated<string>;
     quantity: Numeric | null;
+    source: Generated<string>;
     updatedAt: Generated<Timestamp>;
     valueMinor: Int8;
 }

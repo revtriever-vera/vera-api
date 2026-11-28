@@ -17,6 +17,9 @@ export interface MonthlySnapshotExport {
     readonly priceDate: string | null;
     readonly valueMinor: number;
     readonly currency: string;
+    readonly source: string;
+    readonly priceQuality: string;
+    readonly notClosing: boolean;
 }
 
 export interface IncomeLedgerExport {
@@ -77,7 +80,10 @@ export class PortfolioWatchAccountExporter extends AccountDataExporterPort {
             price: row.price,
             priceDate: dateOf(row.priceDate),
             valueMinor: Number(row.valueMinor),
-            currency: row.currency
+            currency: row.currency,
+            source: row.source,
+            priceQuality: row.priceQuality,
+            notClosing: row.notClosing
         };
     }
 

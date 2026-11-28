@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { PortfolioMonthlySnapshotsRepository } from '../repositories/portfolio-monthly-snapshots.repository';
-import { monthsBefore } from './monthly-snapshot-entries';
+import { isCompleteLiveMonth, monthsBefore, priceQualityOf, snapshotSourceOf } from './monthly-snapshot-entries';
 import { MonthlySnapshotEntry, MonthlySnapshotRow, SNAPSHOT_RETENTION_MONTHS } from './portfolio-watch.types';
 
 @Injectable()
@@ -12,7 +12,7 @@ export class PortfolioMonthlySnapshotDomain {
     @UsingTransaction()
     public async saveMonth(month: string, entries: readonly MonthlySnapshotEntry[]): Promise<void> {
         await this.snapshots.replaceMonth(month, entries);
-        await this.snapshots.pruneBefore(monthsBefore(month, SNAPSHOT_RETENTION_MONTHS));
+        await this.snapshots.pruneLiveBefore(monthsBefore(month, SNAPSHOT_RETENTION_MONTHS));
     }
 
     public async entriesOf(month: string): Promise<MonthlySnapshotEntry[]> {
@@ -25,8 +25,16 @@ export class PortfolioMonthlySnapshotDomain {
             price: row.price,
             priceDate: row.priceDate === null ? null : DateUtil.onlyLocalDateString(new Date(row.priceDate)),
             valueMinor: Number(row.valueMinor),
-            currency: row.currency
+            currency: row.currency,
+            source: snapshotSourceOf(row.source),
+            priceQuality: priceQualityOf(row.priceQuality),
+            notClosing: row.notClosing
         }));
+    }
+
+    public async completeLiveEntriesOf(month: string): Promise<MonthlySnapshotEntry[]> {
+        const entries: MonthlySnapshotEntry[] = await this.entriesOf(month);
+        return isCompleteLiveMonth(entries) ? entries : [];
     }
 
     public async listPage(offset: number, limit: number): Promise<MonthlySnapshotRow[]> {
