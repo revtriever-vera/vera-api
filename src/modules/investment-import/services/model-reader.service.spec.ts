@@ -227,7 +227,7 @@ describe('ModelReaderService', () => {
     });
 
     it('cota de IA estourada chega como usage.cap_reached, sem virar model.unreadable, e o limite por hora continua', async () => {
-        kit.generate.mockRejectedValue(new CapReachedError('ai', '2026-12-01T00:00:00.000Z'));
+        kit.generate.mockRejectedValue(new CapReachedError('ai', '2026-12-01T00:00:00.000Z', 'premium'));
 
         await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({ code: 'usage.cap_reached', status: 429 });
         expect(kit.assertAllowed).toHaveBeenCalledWith('investment-import-model:company-1', 30, 3600);
