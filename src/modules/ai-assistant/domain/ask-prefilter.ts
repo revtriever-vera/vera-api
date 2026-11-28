@@ -10,6 +10,8 @@ const REMINDER_ASK: RegExp = /(?<![\p{L}\p{N}_])me\s+(?:lembr|avis)(?:a|e|ar)(?!
 const REMINDER_WORD: RegExp = /(?<![\p{L}\p{N}_])(?:lembra[- ]me|lembrete|remind(?:er)?)(?![\p{L}\p{N}_])/iu;
 const GREETING: RegExp =
     /^(?:oi+|ol[aá]|oie|e a[ií]|bom dia|boa tarde|boa noite|hi|hello|hey|good (?:morning|afternoon|evening))[\s!.,?]*$/iu;
+const INVESTMENTS_PAYING: RegExp =
+    /(?<![\p{L}\p{N}_])(?:investimentos?|dividendos?|proventos?|carteira|investments?|dividends?|portfolio)(?![\p{L}\p{N}_])/iu;
 const SPENDING_QUESTION: RegExp = /(?<![\p{L}\p{N}_])(?:quanto|quantos|qual|quais|how much|how many|what)(?![\p{L}\p{N}_])/iu;
 
 function asksAboutSpending(text: string): boolean {
@@ -21,8 +23,13 @@ export function isReminderRequest(text: string): boolean {
     return REMINDER_ASK.test(text) || REMINDER_WORD.test(text);
 }
 
+/** "Quando meus investimentos vão pagar meus gastos?" pergunta do sustento: não pede pagamento nenhum. */
+function asksIfInvestmentsPay(text: string): boolean {
+    return INVESTMENTS_PAYING.test(text) && asksAboutSpending(text);
+}
+
 function isPaymentRequest(text: string): boolean {
-    if (isReminderRequest(text)) {
+    if (isReminderRequest(text) || asksIfInvestmentsPay(text)) {
         return false;
     }
     if (PAY_COMMAND.test(text) || PIX_COMMAND.test(text) || PIX_WITH_AMOUNT.test(text)) {

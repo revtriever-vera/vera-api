@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
@@ -11,11 +12,14 @@ import { TransactionsApplicationModule } from '../../transactions/application/tr
 import { SustainLogService } from '../services/sustain-log.service';
 import { SustainProjectionService } from '../services/sustain-projection.service';
 import { SustainReaderService } from '../services/sustain-reader.service';
+import { SustainTextService } from '../services/sustain-text.service';
+import { SelfSustainTool } from '../services/self-sustain.tool';
 import { SustainSettingsApplication } from './sustain-settings.application';
 import { SustainApplication } from './sustain.application';
 
 @Module({
     imports: [
+        ContextModule,
         ObservabilityModule,
         IdentityApplicationModule,
         AllocationApplicationModule,
@@ -26,7 +30,15 @@ import { SustainApplication } from './sustain.application';
         SpendingSummaryApplicationModule,
         TransactionsApplicationModule
     ],
-    providers: [SustainApplication, SustainSettingsApplication, SustainReaderService, SustainProjectionService, SustainLogService],
-    exports: [SustainApplication, SustainSettingsApplication, SustainReaderService, SustainProjectionService]
+    providers: [
+        SustainApplication,
+        SustainSettingsApplication,
+        SustainReaderService,
+        SustainProjectionService,
+        SustainLogService,
+        SustainTextService,
+        SelfSustainTool
+    ],
+    exports: [SustainApplication, SustainSettingsApplication, SustainReaderService, SustainProjectionService, SustainTextService]
 })
 export class SelfSustainApplicationModule {}

@@ -43,6 +43,10 @@ import type { BenchmarkWindows } from '../../src/modules/market-benchmarks/servi
 import type { FixedIncomeComparison } from '../../src/modules/market-benchmarks/services/fixed-income-benchmark.service';
 import type { FundPerformance } from '../../src/modules/market-benchmarks/services/fund-performance.service';
 import type { MaturityItem } from '../../src/modules/fixed-income-schedule/services/maturities-reader.service';
+import { SelfSustainTool } from '../../src/modules/self-sustain/services/self-sustain.tool';
+import { sustainAnswerText, sustainSentencesOf } from '../../src/modules/self-sustain/domain/sustain-text';
+import type { Sustain } from '../../src/modules/self-sustain/domain/sustain.types';
+import type { SustainProjection } from '../../src/modules/self-sustain/domain/sustain-projection.types';
 import { AskCase, SummaryCase } from './case.schemas';
 import { casesOf, keysOf, numbersOf } from './cases';
 
@@ -431,6 +435,63 @@ function researchToolsOf(locale: AppLocale): readonly AskVeraTool[] {
     ];
 }
 
+const SUSTAIN_FIXTURE: Sustain = {
+    state: 'ready',
+    rateBps: 400,
+    currency: 'BRL',
+    portfolio: { totalMinor: 37_200_000, asOf: '2026-03-20', missingQuotes: 0, hasSample: false },
+    sustainable: { monthlyMinor: 124_000 },
+    spending: {
+        averageMinor: 690_000,
+        fixedAverageMinor: 400_000,
+        months: ['2025-12', '2026-01', '2026-02'],
+        hasSample: false,
+        availableOn: null
+    },
+    coverage: { totalBps: 1797, fixedBps: 3100 },
+    target: { totalMinor: 207_000_000, remainingMinor: 169_800_000 },
+    income: {
+        state: 'ready',
+        months: 12,
+        fromMonth: '2025-03',
+        toMonth: '2026-02',
+        totalMinor: 528_000,
+        monthlyAverageMinor: 44_000,
+        fixedCoverageBps: 1100,
+        groceriesAverageMinor: 132_000,
+        groceriesMonths: 4,
+        excludedCount: 0,
+        sources: { operations: 12, ledger: 0 }
+    }
+};
+
+const SUSTAIN_PROJECTION_FIXTURE: SustainProjection = {
+    state: 'ready',
+    months: 341,
+    year: 2055,
+    annualRateBps: 400,
+    horizonYears: 50,
+    startMonth: '2026-03',
+    contribution: { monthlyMinor: 150_000, source: 'operations', months: 12 },
+    detected: { monthlyMinor: 150_000, source: 'operations', months: 12, excludedCount: 0 },
+    informedMonthlyMinor: null
+};
+
+/** Mesmo texto que a ferramenta self_sustain do produto monta, sobre um sustento inventado. */
+export function selfSustainFixtureOf(locale: AppLocale): AskVeraTool {
+    return {
+        name: 'self_sustain',
+        kind: 'direct',
+        inputSchema: noInputSchema,
+        description: (): string => SelfSustainTool.prototype.description(locale),
+        run: (): Promise<AskVeraToolOutput> =>
+            Promise.resolve({
+                payload: {},
+                text: sustainAnswerText(sustainSentencesOf(SUSTAIN_FIXTURE, SUSTAIN_PROJECTION_FIXTURE, locale))
+            })
+    };
+}
+
 export function appFixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
     const concentration: ReturnType<typeof buildConcentrationContext> = buildConcentrationContext(CONCENTRATION_FIXTURE, null, locale);
     const maturities: ReturnType<typeof buildMaturitiesContext> = buildMaturitiesContext(MATURITIES_FIXTURE, '2027-03', locale);
@@ -442,7 +503,8 @@ export function appFixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
         ...researchToolsOf(locale),
         toolOf('portfolio_news', portfolioNewsInputSchema, locale, (input: unknown): AskVeraToolOutput =>
             portfolioNewsOutput(input, locale)
-        )
+        ),
+        selfSustainFixtureOf(locale)
     ];
 }
 
