@@ -68,6 +68,19 @@ export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'Portf
         return this.hardDeleteWhere({}, PRUNE_BATCH);
     }
 
+    public async listHistory(): Promise<MonthlySnapshotRow[]> {
+        return this.findMany(
+            {},
+            {
+                limit: SNAPSHOT_HISTORY_LIMIT,
+                orderBy: [
+                    { property: 'month', direction: 'asc' },
+                    { property: 'assetId', direction: 'asc' }
+                ]
+            }
+        );
+    }
+
     public async listByMonth(month: string): Promise<MonthlySnapshotRow[]> {
         return this.findMany({ month }, { limit: SNAPSHOT_MONTH_LIMIT, orderBy: [{ property: 'assetId', direction: 'asc' }] });
     }

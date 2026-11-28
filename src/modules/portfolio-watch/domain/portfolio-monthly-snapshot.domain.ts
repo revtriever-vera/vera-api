@@ -6,6 +6,22 @@ import { isCompleteLiveMonth, monthsBefore, priceQualityOf, snapshotSourceOf } f
 import { DatedPrice } from './history-rebuild.types';
 import { MonthlySnapshotEntry, MonthlySnapshotRow, SNAPSHOT_RETENTION_MONTHS, SNAPSHOT_SOURCES } from './portfolio-watch.types';
 
+function entryOf(row: MonthlySnapshotRow): MonthlySnapshotEntry {
+    return {
+        assetId: row.assetId,
+        holdingKind: row.holdingKind,
+        classId: row.classId,
+        quantity: row.quantity,
+        price: row.price,
+        priceDate: row.priceDate === null ? null : DateUtil.onlyLocalDateString(new Date(row.priceDate)),
+        valueMinor: Number(row.valueMinor),
+        currency: row.currency,
+        source: snapshotSourceOf(row.source),
+        priceQuality: priceQualityOf(row.priceQuality),
+        notClosing: row.notClosing
+    };
+}
+
 @Injectable()
 export class PortfolioMonthlySnapshotDomain {
     public constructor(private readonly snapshots: PortfolioMonthlySnapshotsRepository) {}
@@ -41,21 +57,20 @@ export class PortfolioMonthlySnapshotDomain {
         return byMonth;
     }
 
+    public async history(): Promise<Map<string, MonthlySnapshotEntry[]>> {
+        const rows: MonthlySnapshotRow[] = await this.snapshots.listHistory();
+        const byMonth: Map<string, MonthlySnapshotEntry[]> = new Map<string, MonthlySnapshotEntry[]>();
+        for (const row of rows) {
+            const entries: MonthlySnapshotEntry[] = byMonth.get(row.month) ?? [];
+            entries.push(entryOf(row));
+            byMonth.set(row.month, entries);
+        }
+        return byMonth;
+    }
+
     public async entriesOf(month: string): Promise<MonthlySnapshotEntry[]> {
         const rows: MonthlySnapshotRow[] = await this.snapshots.listByMonth(month);
-        return rows.map((row: MonthlySnapshotRow): MonthlySnapshotEntry => ({
-            assetId: row.assetId,
-            holdingKind: row.holdingKind,
-            classId: row.classId,
-            quantity: row.quantity,
-            price: row.price,
-            priceDate: row.priceDate === null ? null : DateUtil.onlyLocalDateString(new Date(row.priceDate)),
-            valueMinor: Number(row.valueMinor),
-            currency: row.currency,
-            source: snapshotSourceOf(row.source),
-            priceQuality: priceQualityOf(row.priceQuality),
-            notClosing: row.notClosing
-        }));
+        return rows.map(entryOf);
     }
 
     public async completeLiveEntriesOf(month: string): Promise<MonthlySnapshotEntry[]> {

@@ -45,10 +45,12 @@ export class FixedIncomeValuationService {
         return this.valueMany(titles, asOf);
     }
 
+    public async realTitles(): Promise<FixedIncomeTitle[]> {
+        return (await this.titles.listByHolder(ANY_HOLDER)).filter((title: FixedIncomeTitle): boolean => !title.isSample);
+    }
+
     public async monthEndHistory(lastDate: string): Promise<TitleHistory[]> {
-        const titles: FixedIncomeTitle[] = (await this.titles.listByHolder(ANY_HOLDER)).filter(
-            (title: FixedIncomeTitle): boolean => !title.isSample
-        );
+        const titles: FixedIncomeTitle[] = await this.realTitles();
         if (titles.length === 0) {
             return [];
         }

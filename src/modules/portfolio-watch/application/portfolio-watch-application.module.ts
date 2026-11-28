@@ -43,6 +43,9 @@ import { PortfolioHistoryStatusService } from '../services/portfolio-history-sta
 import { PortfolioWatchMetricsService } from '../services/portfolio-watch-metrics.service';
 import { ModulesHistorySourceDriver } from '../drivers/modules-history-source.driver';
 import { HistorySourcePort } from '../ports/history-source.port';
+import { ModulesEvolutionSourceDriver } from '../drivers/modules-evolution-source.driver';
+import { EvolutionSourcePort } from '../ports/evolution-source.port';
+import { PortfolioEvolutionApplication } from './portfolio-evolution.application';
 import { PortfolioHistoryRebuildApplication } from './portfolio-history-rebuild.application';
 import { PortfolioMonthlyReviewApplication } from './portfolio-monthly-review.application';
 import { PortfolioAgendaApplication } from './portfolio-agenda.application';
@@ -101,7 +104,9 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioWatchMetricsService,
         PortfolioHistoryRebuildApplication,
         PortfolioHistoryStatusService,
-        { provide: HistorySourcePort, useClass: ModulesHistorySourceDriver }
+        { provide: HistorySourcePort, useClass: ModulesHistorySourceDriver },
+        PortfolioEvolutionApplication,
+        { provide: EvolutionSourcePort, useClass: ModulesEvolutionSourceDriver }
     ],
     exports: [
         PortfolioWatchSnapshotApplication,
@@ -112,7 +117,8 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioChangesReaderService,
         PortfolioIncomeLedgerService,
         PortfolioHistoryRebuildApplication,
-        PortfolioHistoryStatusService
+        PortfolioHistoryStatusService,
+        PortfolioEvolutionApplication
     ]
 })
 export class PortfolioWatchApplicationModule {}

@@ -17,7 +17,7 @@ const POSITION_SUBJECT: string = 'position';
 const FIXED_INCOME_SUBJECT: string = 'fixed_income';
 const VALUATION_OK: string = 'ok';
 
-function positionRowOf(position: Position): HistoryPositionRow {
+export function positionRowOf(position: Position): HistoryPositionRow {
     return {
         id: position.id,
         assetId: position.assetId,
