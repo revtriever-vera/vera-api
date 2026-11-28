@@ -13,12 +13,14 @@ import { MarketDocumentsSweepApplication } from '../../src/modules/market-docume
 import { MarketDocumentDomain } from '../../src/modules/market-documents/domain/market-document.domain';
 import { blankPdf, pdfOfText } from '../../src/modules/market-documents/drivers/fixtures/document-pdf';
 import { AssetIssuerLinkDomain } from '../../src/modules/portfolio-events/domain/asset-issuer-link.domain';
+import { DateUtil } from '../../src/shared/utils/date.util';
 import { createIsolatedDatabase, IsolatedDatabase } from './support/isolated-database';
 import { CapturingPublisher, isolateRedisForWorker } from './support/queue';
 
 const CNPJ: string = '60872504000123';
 const FUND_CNPJ: string = '11728688000147';
 const RAD: string = 'https://www.rad.cvm.gov.br/ENET/frmDownloadDocumento.aspx?numSequencia=';
+const TODAY: string = DateUtil.todayInBrazil();
 
 function ipe(sequence: number, overrides: Partial<IpeDocument> = {}): IpeDocument {
     return {
@@ -27,8 +29,8 @@ function ipe(sequence: number, overrides: Partial<IpeDocument> = {}): IpeDocumen
         type: '',
         species: '',
         subject: 'Fato relevante',
-        referenceDate: '2026-11-20',
-        deliveryDate: '2026-11-20',
+        referenceDate: TODAY,
+        deliveryDate: TODAY,
         version: 1,
         sequence,
         url: `${RAD}${String(sequence)}`,
