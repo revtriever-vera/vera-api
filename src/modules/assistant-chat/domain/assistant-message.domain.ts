@@ -67,6 +67,10 @@ export class AssistantMessageDomain {
         return this.messages.historyOf(conversationId);
     }
 
+    public async eraseUnscriptedOf(conversationId: string): Promise<number> {
+        return this.messages.eraseUnscriptedOf(conversationId);
+    }
+
     public async purgeBefore(cutoff: Date): Promise<number> {
         return this.messages.purgeBefore(cutoff);
     }

@@ -46,3 +46,16 @@ export function sentOf(message: Pick<AssistantMessage, 'sent'>): AskVeraSent[] {
 export function accessOf(message: Pick<AssistantMessage, 'toolsUsed'>, lock: AccessState): AccessState {
     return toolsOf(message).includes(DATA_LOCKED_TOOL) ? lock : ACCESS_STATES.ok;
 }
+
+export function payloadOf(message: Pick<AssistantMessage, 'payload'>, last: boolean): Record<string, unknown> | null {
+    const value: unknown = message.payload;
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    const stored: Record<string, unknown> = { ...value };
+    return { ...stored, open: last && (stored.chips !== undefined || stored.card !== undefined) };
+}
+
+export function lastScriptedIdOf(messages: readonly Pick<AssistantMessage, 'id' | 'payload'>[]): string | null {
+    return messages.findLast((message: Pick<AssistantMessage, 'payload'>): boolean => message.payload !== null)?.id ?? null;
+}

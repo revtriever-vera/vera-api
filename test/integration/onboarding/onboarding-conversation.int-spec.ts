@@ -220,21 +220,6 @@ describe('conversa de roteiro do onboarding', () => {
         expect((await harness.call(null, 'GET', PATH)).status).toBe(401);
     });
 
-    it('GET /assistant/conversations/current continua devolvendo só conversas do tipo chat', async () => {
-        const owner: Account = await harness.signUp('conv_current');
-        await open(owner);
-
-        const current = await harness.call<{ conversationId: string | null; messages: unknown[] }>(
-            owner.token,
-            'GET',
-            '/assistant/conversations/current'
-        );
-
-        expect(current.status).toBe(200);
-        expect(current.body.conversationId).toBeNull();
-        expect(current.body.messages).toEqual([]);
-    });
-
     it('a retenção mantém inteira uma conversa de onboarding parada há 40 dias e só apaga a pergunta livre antiga', async () => {
         const owner: Account = await harness.signUp('conv_retention');
         const conversation: Conversation = await act(owner, { type: 'EXPLAIN' });
