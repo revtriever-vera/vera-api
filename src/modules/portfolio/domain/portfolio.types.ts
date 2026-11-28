@@ -15,7 +15,8 @@ export const VALUE_SOURCES = {
     cvm: 'cvm',
     curveCdi: 'curve_cdi',
     curvePre: 'curve_pre',
-    curveIpca: 'curve_ipca'
+    curveIpca: 'curve_ipca',
+    manual: 'manual'
 } as const;
 
 export type ValueSource = (typeof VALUE_SOURCES)[keyof typeof VALUE_SOURCES];
@@ -86,6 +87,14 @@ export interface SourceQuote {
     readonly stale: boolean;
 }
 
+export interface SourceManualPrice {
+    readonly assetId: string;
+    readonly price: string;
+    readonly currency: string;
+    readonly priceDate: string;
+    readonly stale: boolean;
+}
+
 export interface SourceTitle {
     readonly id: string;
     readonly name: string;
@@ -133,6 +142,7 @@ export interface PortfolioSourceData {
     readonly positions: readonly SourcePosition[];
     readonly assets: readonly SourceAsset[];
     readonly quotes: readonly SourceQuote[];
+    readonly manualPrices: readonly SourceManualPrice[];
     readonly titles: readonly SourceTitle[];
     readonly classes: readonly SourceClass[];
     readonly assignments: readonly SourceAssignment[];
@@ -210,6 +220,8 @@ export interface PortfolioQuality {
     readonly estimatedFixedIncome: number;
     readonly indexDataMissing: number;
     readonly missingRates: number;
+    readonly manualPrices: number;
+    readonly manualValueMinor: number;
 }
 
 export interface PortfolioRate {

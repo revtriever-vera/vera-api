@@ -3,6 +3,8 @@ import { ObservabilityModule } from '../../../core/observability/observability.m
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { CatalogApplicationModule } from '../../catalog/application/catalog-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
+import { MarketDataApplicationModule } from '../../market-data/application/market-data-application.module';
+import { ContextModule } from '../../../core/context/context.module';
 import { PositionsDomainModule } from '../domain/positions-domain.module';
 import { PositionsHolderDepartureHandler } from '../services/holder-departure.handler';
 import { HeldAssetsService } from '../services/held-assets.service';
@@ -15,10 +17,22 @@ import { PositionsAccountExporter } from '../services/positions-account.exporter
 import { PositionsSampleDataService } from '../services/positions-sample-data.service';
 import { PositionsLogService } from '../services/positions-log.service';
 import { PositionsMetricsService } from '../services/positions-metrics.service';
+import { ManualPriceReaderService } from '../services/manual-price-reader.service';
+import { ManualPricesAccountExporter } from '../services/manual-prices-account.exporter';
+import { ManualPricesLogService } from '../services/manual-prices-log.service';
+import { ManualPriceApplication } from './manual-price.application';
 import { PositionApplication } from './position.application';
 
 @Module({
-    imports: [PositionsDomainModule, CatalogApplicationModule, AllocationApplicationModule, IdentityApplicationModule, ObservabilityModule],
+    imports: [
+        PositionsDomainModule,
+        CatalogApplicationModule,
+        AllocationApplicationModule,
+        IdentityApplicationModule,
+        MarketDataApplicationModule,
+        ContextModule,
+        ObservabilityModule
+    ],
     providers: [
         PositionApplication,
         PositionsLogService,
@@ -31,7 +45,11 @@ import { PositionApplication } from './position.application';
         PositionOperationsService,
         InvestmentImportReaderService,
         PositionsSampleDataService,
-        PositionsHolderDepartureHandler
+        PositionsHolderDepartureHandler,
+        ManualPriceApplication,
+        ManualPriceReaderService,
+        ManualPricesAccountExporter,
+        ManualPricesLogService
     ],
     exports: [
         PositionApplication,
@@ -39,7 +57,9 @@ import { PositionApplication } from './position.application';
         HeldAssetsService,
         PositionOperationsService,
         InvestmentImportReaderService,
-        InvestmentOperationsReaderService
+        InvestmentOperationsReaderService,
+        ManualPriceApplication,
+        ManualPriceReaderService
     ]
 })
 export class PositionsApplicationModule {}

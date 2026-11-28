@@ -5,6 +5,7 @@ import { AssetCatalogService } from '../../catalog/services/asset-catalog.servic
 import { FixedIncomeValuationService } from '../../fixed-income/services/fixed-income-valuation.service';
 import { ExchangeRateReaderService } from '../../market-data/services/exchange-rate-reader.service';
 import { QuoteReaderService } from '../../market-data/services/quote-reader.service';
+import { ManualPriceReaderService } from '../../positions/services/manual-price-reader.service';
 import { PositionReaderService } from '../../positions/services/position-reader.service';
 import { PortfolioClassInputsService } from '../services/portfolio-class-inputs.service';
 import { ModulesPortfolioSourceDriver } from './modules-portfolio-source.driver';
@@ -38,7 +39,11 @@ function driverWith(
     valueAll: ReturnType<typeof vi.fn>;
     catalog: { findManyByIds: ReturnType<typeof vi.fn> };
     quotes: { getLatest: ReturnType<typeof vi.fn> };
+    manual: { pricesFor: ReturnType<typeof vi.fn> };
 } {
+    const manual = {
+        pricesFor: vi.fn().mockResolvedValue([{ assetId: 'a1', price: '40', currency: 'BRL', priceDate: '2026-10-10', stale: false }])
+    };
     const catalog = {
         findManyByIds: vi.fn().mockResolvedValue([{ ...ASSET, externalId: 'ITUB4' }]),
         profileOf: vi.fn().mockReturnValue(PROFILE)
@@ -63,14 +68,15 @@ function driverWith(
         { load: vi.fn().mockResolvedValue(CLASS_INPUTS) } as unknown as PortfolioClassInputsService,
         {
             resolve: vi.fn((id: string) => (id === 'banco-pan' ? { id: 'btg-pactual', groupId: 'btg-pactual' } : null))
-        } as unknown as IssuerDirectoryService
+        } as unknown as IssuerDirectoryService,
+        manual as unknown as ManualPriceReaderService
     );
-    return { driver, catalog, quotes, listForCompany, valueAll };
+    return { driver, catalog, quotes, manual, listForCompany, valueAll };
 }
 
 describe('ModulesPortfolioSourceDriver', () => {
     it('gathers positions, assets, quotes, titles, classes and the PTAX in one load', async () => {
-        const { driver, catalog, quotes } = driverWith(
+        const { driver, catalog, quotes, manual } = driverWith(
             [{ id: 'p1', assetId: 'a1', quantity: '2000.0000000000' }],
             [
                 {
@@ -120,17 +126,21 @@ describe('ModulesPortfolioSourceDriver', () => {
         expect(data.assignments).toEqual(CLASS_INPUTS.assignments);
         expect(catalog.findManyByIds).toHaveBeenCalledExactlyOnceWith(['a1']);
         expect(quotes.getLatest).toHaveBeenCalledExactlyOnceWith(['a1']);
+        expect(data.manualPrices).toEqual([{ assetId: 'a1', price: '40', currency: 'BRL', priceDate: '2026-10-10', stale: false }]);
+        expect(manual.pricesFor).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: 'a1', market: 'B3' })], expect.any(String));
     });
 
-    it('does not touch the catalog or the quotes when there are no positions', async () => {
-        const { driver, catalog, quotes } = driverWith([]);
+    it('does not touch the catalog, the quotes or the entered prices when there are no positions', async () => {
+        const { driver, catalog, quotes, manual } = driverWith([]);
 
         const data = await driver.load(ANY_HOLDER);
 
         expect(data.assets).toEqual([]);
         expect(data.quotes).toEqual([]);
+        expect(data.manualPrices).toEqual([]);
         expect(catalog.findManyByIds).not.toHaveBeenCalled();
         expect(quotes.getLatest).not.toHaveBeenCalled();
+        expect(manual.pricesFor).not.toHaveBeenCalled();
     });
 
     it('leaves the issuer group empty for a title without issuer or with an unknown one', async () => {
