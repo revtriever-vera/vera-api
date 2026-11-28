@@ -23,6 +23,7 @@ describe('expenseAverage', () => {
             months: [],
             averageMinor: null,
             fixedAverageMinor: null,
+            groceriesAverageMinor: null,
             currentMonth: '2026-11',
             latestMonthWithData: null
         });
@@ -70,6 +71,7 @@ describe('expenseAverage', () => {
             months: ['2026-09', '2026-10'],
             averageMinor: 600000,
             fixedAverageMinor: 400000,
+            groceriesAverageMinor: null,
             currentMonth: '2026-11',
             latestMonthWithData: '2026-11'
         });
@@ -85,5 +87,21 @@ describe('expenseAverage', () => {
         const result = expenseAverage('2026-11', ['2026-03', '2026-04'], [net('2026-04', 'rent', -100000)], CATEGORIES);
 
         expect(result).toMatchObject({ months: [], averageMinor: null, latestMonthWithData: '2026-04' });
+    });
+
+    it('a média de Mercado é a média por categoria do resumo, na mesma janela, com o mês sem compra contando zero', () => {
+        const groceries: CategoryInfo = { ...category('market', 'expense', 'flexible'), systemKey: 'groceries' };
+        const nets: CategoryMonthNet[] = [
+            net('2026-08', 'market', -100000),
+            net('2026-08', 'rent', -1000),
+            net('2026-09', 'rent', -1000),
+            net('2026-10', 'market', -200001),
+            net('2026-10', 'market', 1000),
+            net('2026-11', 'market', -999999)
+        ];
+
+        const result = expenseAverage('2026-11', ['2026-08', '2026-09', '2026-10', '2026-11'], nets, [...CATEGORIES, groceries]);
+
+        expect(result.groceriesAverageMinor).toBe(99667);
     });
 });

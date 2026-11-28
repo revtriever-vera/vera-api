@@ -16,6 +16,7 @@ import { PositionsApplicationModule } from '../../positions/application/position
 import { PortfolioWatchDomainModule } from '../domain/portfolio-watch-domain.module';
 import { MailModule } from '../../../core/mail/mail.module';
 import { PortfolioAgendaService } from '../services/portfolio-agenda.service';
+import { PortfolioIncomeHistoryService } from '../services/portfolio-income-history.service';
 import { PortfolioIncomeLedgerService } from '../services/portfolio-income-ledger.service';
 import { PortfolioWatchAccountEraser } from '../services/portfolio-watch-account.eraser';
 import { PortfolioWatchAccountExporter } from '../services/portfolio-watch-account.exporter';
@@ -87,6 +88,7 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioWatchDigestTemplates,
         PortfolioWeeklyChangesTemplates,
         PortfolioIncomeLedgerService,
+        PortfolioIncomeHistoryService,
         PortfolioWatchAccountEraser,
         PortfolioWatchAccountExporter,
         PortfolioWatchLogService,
@@ -99,7 +101,8 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioAgendaApplication,
         PortfolioChangesApplication,
         PortfolioChangesReaderService,
-        PortfolioIncomeLedgerService
+        PortfolioIncomeLedgerService,
+        PortfolioIncomeHistoryService
     ]
 })
 export class PortfolioWatchApplicationModule {}

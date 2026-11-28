@@ -15,7 +15,9 @@ export class SustainLogService {
             meta: {
                 state: sustain.state,
                 missingQuotes: sustain.portfolio?.missingQuotes ?? null,
-                months: sustain.spending?.months.length ?? null
+                months: sustain.spending?.months.length ?? null,
+                incomeState: sustain.income?.state ?? null,
+                incomeMonths: sustain.income?.months ?? null
             }
         });
     }
