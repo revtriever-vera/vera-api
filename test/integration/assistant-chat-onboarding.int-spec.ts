@@ -186,7 +186,8 @@ describe('o copiloto continua a conversa do onboarding', () => {
 
     it('na conversa de onboarding concluída o turno com conversationId funciona como num chat normal', async () => {
         const owner: Account = await harness.signUp('onb_chat_done');
-        const done: OnboardingBody = await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
+        await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
+        const done: OnboardingBody = await act(owner, { type: 'FINISH_NOW' });
         expect(done.status).toBe('done');
 
         const started: StartedBody = await ask(

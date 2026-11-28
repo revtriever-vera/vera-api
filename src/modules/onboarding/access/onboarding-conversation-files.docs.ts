@@ -50,7 +50,7 @@ export const FILE_PROBLEMS: Readonly<Record<FileProblem, ProblemDoc>> = {
     throttled: {
         status: 429,
         description:
-            'More than 60 files in an hour for the account, more than 30 files read by the model in an hour, or the AI limit of the month was reached',
+            'More than 60 files in an hour for the account, more than 30 files read by the model in an hour, or the monthly AI limit of the account was reached (usage.cap_reached): a read by the model counts in the limit, the B3 Excel and the exchange CSV do not',
         example: { type: 'core.too_many_attempts', title: 'TooManyAttemptsError', status: 429 }
     },
     modelUnavailable: {

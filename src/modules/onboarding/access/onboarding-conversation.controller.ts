@@ -112,7 +112,7 @@ export class OnboardingConversationController {
             'este envio". What was read comes back as a `review` card ("foi isso que eu vi"), kept as an investment import preview for ' +
             '30 minutes; nothing goes to the portfolio before CONFIRM_IMPORT. An investment file with the module off is answered with ' +
             '"Ligar Investimentos e ler", which sends the same file again with enableModule. The file is discarded as soon as it is ' +
-            'read and never stored. A read by the model counts like POST /investment-imports/preview: 30 per hour per account.'
+            'read and never stored. A read by the model counts in the monthly AI limit of the account and in the 30 reads per hour, like POST /investment-imports/preview.'
     })
     @ApiConsumes('multipart/form-data')
     @ApiBody({ schema: fileMultipartBody(conversationFileBodySchema) })

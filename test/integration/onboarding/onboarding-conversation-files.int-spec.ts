@@ -245,6 +245,50 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         expect(await quantityOf(owner, 'PETR4')).toBe(227);
     });
 
+    async function walletStep(label: string): Promise<{ account: Account; print: Buffer }> {
+        const account: Account = await harness.signUp(label);
+        await act(account, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
+        await act(account, { type: 'PICK_SOURCES', sources: ['crypto'] });
+        await act(account, { type: 'PICK_EXCHANGE', exchange: 'selfcustody' });
+        const print: Buffer = await sharp({ create: { width: 420 + label.length, height: 300, channels: 3, background: '#ffffff' } })
+            .png()
+            .toBuffer();
+        await send(account, print, 'print-carteira.png');
+        return { account, print };
+    }
+
+    it('a leitura pelo modelo no onboarding conta na cota de IA; com a cota estourada responde usage.cap_reached sem chamar o modelo', async () => {
+        const reader: { account: Account; print: Buffer } = await walletStep('files_quota');
+        llm.enqueue(snapshotAnswer([{ block: 'equities', symbol: 'PETR4', quantity: '10', price: '38.52' }]));
+
+        await send(reader.account, reader.print, 'print-carteira.png', { modelConsent: 'true' });
+
+        const usage = await harness.pg.query<{ feature: string; task: string }>(
+            'SELECT "feature", "task" FROM "PaidUsageEntries" WHERE "companyId" = $1',
+            [reader.account.company.id]
+        );
+        expect(usage.rows).toEqual([{ feature: 'ai', task: 'investment_extract' }]);
+
+        const capped: { account: Account; print: Buffer } = await walletStep('files_quota_capped');
+        await harness.pg.query(
+            `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
+             VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary_month','seed',100000000,'answered')`,
+            [crypto.randomUUID(), capped.account.company.id]
+        );
+        const before: Conversation = (await harness.call<Conversation>(capped.account.token, 'GET', '/onboarding/conversation')).body;
+        generate.mockClear();
+
+        const blocked: Reply<ProblemBody> = await upload<ProblemBody>(capped.account, capped.print, 'print-carteira.png', {
+            modelConsent: 'true'
+        });
+
+        expect([blocked.status, blocked.body.type]).toEqual([429, 'usage.cap_reached']);
+        expect(generate).not.toHaveBeenCalled();
+        const after: Conversation = (await harness.call<Conversation>(capped.account.token, 'GET', '/onboarding/conversation')).body;
+        expect(after.messages).toHaveLength(before.messages.length);
+        expect(last(after)?.payload?.card).toMatchObject({ type: 'consent' });
+    });
+
     it('o CSV da Binance é lido direto, sem modelo', async () => {
         const owner: Account = await harness.signUp('files_binance');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
