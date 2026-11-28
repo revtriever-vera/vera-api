@@ -137,17 +137,21 @@ describe('conversa de roteiro do onboarding', () => {
         expect(after.messages.slice(1).map((message: Message) => `${message.role}: ${message.text}`)).toEqual([
             'person: Meus gastos',
             'vera: Fechado. Investimentos fica desligado por enquanto; dá para ligar em Configurações › Módulos, ou é só me pedir aqui.',
-            'vera: Pronto, sua conta está montada. Aqui está o que ficou:'
+            'vera: Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.'
         ]);
-        expect(after).toMatchObject({
+        expect(after).toMatchObject({ status: 'active', step: 'spendPath', modules: { portfolio: false, spending: true }, pending: [] });
+        expect(after.messages[0]?.payload?.open).toBe(false);
+
+        await act(owner, { type: 'SPEND_PATH', path: 'later' });
+        const done: Conversation = await act(owner, { type: 'GOAL', goalBps: null });
+
+        expect(done).toMatchObject({
             status: 'done',
             step: 'done',
             remainingSteps: 0,
-            modules: { portfolio: false, spending: true },
-            pending: [{ key: 'setup.spendPath', label: 'Configuração: Gastos' }]
+            pending: [{ key: 'spending.transactions', label: 'Gastos: trazer as transações' }]
         });
-        expect(after.messages.at(-1)?.payload).toMatchObject({ card: { type: 'summary' }, open: true });
-        expect(after.messages[0]?.payload?.open).toBe(false);
+        expect(done.messages.at(-1)?.payload).toMatchObject({ card: { type: 'summary' }, open: true });
         const me = await harness.call<{ modules: Conversation['modules'] }>(owner.token, 'GET', '/auth/me');
         expect(me.body.modules).toEqual({ portfolio: false, spending: true });
         const gate = await harness.call<{ status: string; completedAt: string | null }>(owner.token, 'GET', '/onboarding');

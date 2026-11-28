@@ -11,6 +11,7 @@ import {
     SIMPLE_ACTION_TYPES
 } from '../domain/script/script.types';
 import { PORTFOLIO_REQUIRED_FIELDS, portfolioActionFields, portfolioActionSchemas, portfolioStateSchema } from './portfolio-script.schemas';
+import { SPENDING_REQUIRED_FIELDS, spendingActionFields, spendingActionSchemas, spendingStateSchema } from './spending-script.schemas';
 
 const moduleFlagsSchema = z.object({
     portfolio: z.boolean().describe('Investments module on'),
@@ -34,6 +35,7 @@ export const scriptActionSchema = z.union([
     }),
     z.object({ type: z.literal('CONFIGURE_MODULE'), module: z.nativeEnum(SCRIPT_MODULES), now: z.boolean() }),
     ...portfolioActionSchemas,
+    ...spendingActionSchemas,
     z.object({ type: z.enum(SIMPLE_ACTION_TYPES) })
 ]);
 
@@ -72,14 +74,16 @@ export const storedScriptStateSchema = z.object({
         .object({ module: z.nativeEnum(SCRIPT_MODULES), sha256: z.string(), offered: z.array(chipSchema).nullable() })
         .nullable()
         .default(null),
-    portfolio: portfolioStateSchema
+    portfolio: portfolioStateSchema,
+    spending: spendingStateSchema
 });
 
 const REQUIRED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     CONSENT: ['allow'],
     ENABLE_MODULE: ['module'],
     CONFIGURE_MODULE: ['module', 'now'],
-    ...PORTFOLIO_REQUIRED_FIELDS
+    ...PORTFOLIO_REQUIRED_FIELDS,
+    ...SPENDING_REQUIRED_FIELDS
 };
 
 export const conversationActionBodySchema = z
@@ -112,8 +116,11 @@ export const conversationActionBodySchema = z
         now: z
             .boolean()
             .optional()
-            .describe('CONFIGURE_MODULE only: `true` configures the module now; `false` leaves it for later (or declines the file offer)'),
-        ...portfolioActionFields
+            .describe(
+                'CONFIGURE_MODULE: `true` configures the module now; `false` leaves it for later (or declines the file offer). REVIEW_UNCATEGORIZED: `true` opens the review of the uncategorized transactions after the script; `false` leaves it as a pending item'
+            ),
+        ...portfolioActionFields,
+        ...spendingActionFields
     })
     .superRefine((body: Record<string, unknown> & { type: string }, ctx: z.RefinementCtx): void => {
         if (body.type === 'CHOOSE_MODULES' && body['portfolio'] !== true && body['spending'] !== true) {
@@ -138,7 +145,7 @@ export const conversationFileBodySchema = z.object({
         .nativeEnum(SCRIPT_MODULES)
         .optional()
         .describe(
-            'Send the module when the person pressed "Ligar Investimentos e ler" for this same file: the module is turned on and the file is read'
+            'Send the module when the person pressed "Ligar Investimentos e ler" or "Ligar Gastos e ler" for this same file: the module is turned on and the file is read'
         )
 });
 

@@ -153,6 +153,16 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return numeric(row?.total);
     }
 
+    public async countUncategorizedOutgoingOfImport(importId: string): Promise<number> {
+        const row: CountRow | undefined = await this.scopedSelect()
+            .select((builder) => builder.fn.countAll().as('total'))
+            .where('importId', '=', importId)
+            .where('categoryId', 'is', null)
+            .where('amountMinor', '<', '0')
+            .executeTakeFirst();
+        return numeric(row?.total);
+    }
+
     public async listPage(filter: TransactionFilter, page: number, pageSize: number): Promise<Transaction[]> {
         return this.filtered(this.scopedSelect().selectAll(), filter)
             .orderBy('date', 'desc')

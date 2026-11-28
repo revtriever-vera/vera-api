@@ -60,7 +60,12 @@ export class OnboardingConversationController {
         summary: 'Answer the onboarding conversation',
         description:
             'Sends what a button stands for (its `action`) or a typed text (`TEXT`). The script answers, the modules chosen are saved ' +
-            'on the account, and concluding stamps the onboarding as completed. Answers with the whole conversation.'
+            'on the account, and concluding stamps the onboarding as completed. Answers with the whole conversation. ' +
+            'Spending: `CREDENTIALS_SAVED` is sent after PUT /spending/connections/credentials answered 200, and `PLUGGY_CONNECTED` after ' +
+            'POST /spending/connections/connect-result; both carry no field, the server checks the saved credential and the connections ' +
+            'itself, and the credential value never enters the conversation. `CONFIRM_STATEMENT` saves the statement read by the model ' +
+            'in the suggested account, or in a new account named after the bank chosen. `GOAL` saves `savingsGoalBps` through the same ' +
+            'service as PUT /spending/settings; `goalBps: null` saves nothing.'
     })
     @ApiZodBody(conversationActionBodySchema)
     @ApiZodResponse({ status: 200, description: 'The conversation after the action', schema: onboardingConversationSchema })
@@ -92,7 +97,7 @@ export class OnboardingConversationController {
     @ApiProblemResponse({
         status: 410,
         description:
-            'CONFIRM_IMPORT only: the review expired in the instant between the check and the commit (preview.expired); a review already expired is answered in the conversation instead',
+            'CONFIRM_IMPORT or CONFIRM_STATEMENT only: the review expired in the instant between the check and the commit (preview.expired, imports.preview_expired); a review already expired is answered in the conversation instead',
         example: { type: 'preview.expired', title: 'PreviewExpiredError', status: 410 }
     })
     public async act(@Body() body: ConversationActionDto): Promise<OnboardingConversationView> {
@@ -107,12 +112,16 @@ export class OnboardingConversationController {
         summary: 'Send a file to the onboarding conversation',
         description:
             'The script decides what to do with the file at the current step. A B3 Excel (Negociação or Movimentação) or an exchange ' +
-            'CSV is read directly, without a language model. A PDF or image is never sent to the model on the first try: the answer ' +
-            'asks for the permission of that file, and the front sends the same file again with modelConsent=true after "Permitir ' +
-            'este envio". What was read comes back as a `review` card ("foi isso que eu vi"), kept as an investment import preview for ' +
-            '30 minutes; nothing goes to the portfolio before CONFIRM_IMPORT. An investment file with the module off is answered with ' +
-            '"Ligar Investimentos e ler", which sends the same file again with enableModule. The file is discarded as soon as it is ' +
-            'read and never stored. A read by the model counts in the monthly AI limit of the account and in the 30 reads per hour, like POST /investment-imports/preview.'
+            'CSV is read directly, without a language model. A bank OFX or CSV at the statement step is read directly and saved at ' +
+            'once through the statement import (its preview and its commit), in the account the preview suggests or in a new account ' +
+            'named after the bank chosen; the answer says how many transactions were saved and how many are uncategorized. A PDF or ' +
+            'image is never sent to the model on the first try: the answer asks for the permission of that file, and the front sends ' +
+            'the same file again with modelConsent=true after "Permitir este envio". What the model read comes back as a `review` card ' +
+            '("foi isso que eu vi"), kept as a preview for 30 minutes; nothing goes to the portfolio before CONFIRM_IMPORT, and nothing ' +
+            'goes to the spending before CONFIRM_STATEMENT. A file of a module that is off is answered with "Ligar Investimentos e ler" ' +
+            'or "Ligar Gastos e ler", which sends the same file again with enableModule. The file is discarded as soon as it is read ' +
+            'and never stored. A read by the model counts in the monthly AI limit of the account and in the 30 reads per hour, like ' +
+            'POST /investment-imports/preview and POST /spending/imports/preview.'
     })
     @ApiConsumes('multipart/form-data')
     @ApiBody({ schema: fileMultipartBody(conversationFileBodySchema) })

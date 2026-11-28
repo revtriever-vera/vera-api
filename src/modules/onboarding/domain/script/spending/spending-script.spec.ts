@@ -1,0 +1,677 @@
+import { describe, expect, it } from 'vitest';
+import type { StatementImported, StatementReading } from '../../../../statement-import/services/statement-file-intake.service';
+import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
+import { ONBOARDING_FILES, ONBOARDING_SCRIPT } from '../onboarding-steps';
+import { FileStep, ScriptFile, ScriptFileOutcome } from '../script-files';
+import { ScriptAction, ScriptCard, ScriptEffect, ScriptMessage, ScriptState, ScriptTurn } from '../script.types';
+import { BANK_IDS } from './spending.types';
+
+type Move =
+    | { readonly action: ScriptAction }
+    | { readonly file: ScriptFile; readonly outcome?: ScriptFileOutcome; readonly expectRead?: { readonly consent: boolean } };
+
+interface Run {
+    readonly state: ScriptState;
+    readonly log: ScriptMessage[];
+    readonly effects: ScriptEffect[];
+    readonly reads: { readonly module: string; readonly consent: boolean }[];
+}
+
+const OFX: ScriptFile = file('extrato-nubank-set-nov.ofx', 'ofx');
+const BANK_CSV: ScriptFile = file('extrato-generico.csv', 'bank_csv');
+const STATEMENT_PDF: ScriptFile = file('extrato-itau-out.pdf', 'model');
+const NEGOTIATION: ScriptFile = { ...file('negociacao-b3-2019-11-a-2026-11.xlsx', 'b3'), b3Reports: ['negotiation'] };
+const POSITION: ScriptFile = { ...file('posicao-b3-2026-11-28.xlsx', 'b3'), b3Reports: ['position'] };
+
+const ONLY_SPENDING: ScriptAction = { type: 'CHOOSE_MODULES', portfolio: false, spending: true };
+const ONLY_PORTFOLIO: ScriptAction = { type: 'CHOOSE_MODULES', portfolio: true, spending: false };
+const BOTH: ScriptAction = { type: 'CHOOSE_MODULES', portfolio: true, spending: true };
+const BY_STATEMENT: ScriptAction = { type: 'SPEND_PATH', path: 'statement' };
+const REVIEW_LATER: ScriptAction = { type: 'REVIEW_UNCATEGORIZED', now: false };
+const NO_GOAL: ScriptAction = { type: 'GOAL', goalBps: null };
+
+function file(name: string, format: ScriptFile['format']): ScriptFile {
+    return { name, sha256: `sha-${name}`, format, b3Reports: [], modelConsent: false, enableModule: null };
+}
+
+function importedOf(overrides: Partial<StatementImported> = {}): StatementImported {
+    return {
+        importId: '0190c0de-0000-7000-8000-0000000000a1',
+        accountName: 'Nubank',
+        inserted: 84,
+        duplicates: 0,
+        uncategorized: 12,
+        periodStart: '2026-09-01',
+        periodEnd: '2026-11-27',
+        ...overrides
+    };
+}
+
+function imported(overrides: Partial<StatementImported> = {}): ScriptFileOutcome {
+    return { module: 'spending', result: { kind: 'imported', imported: importedOf(overrides) } };
+}
+
+function readingOf(overrides: Partial<StatementReading> = {}): ScriptFileOutcome {
+    return {
+        module: 'spending',
+        result: {
+            kind: 'read',
+            reading: {
+                previewId: '0190c0de-0000-7000-8000-0000000000b2',
+                expiresAt: '2026-11-28T15:30:00.000Z',
+                transactions: 84,
+                periodStart: '2026-09-01',
+                periodEnd: '2026-11-27',
+                currency: 'BRL',
+                inflowMinor: 1250000,
+                outflowMinor: 941237,
+                pagesNotRead: 0,
+                suggestedAccountId: null,
+                sample: [],
+                ...overrides
+            }
+        }
+    };
+}
+
+function play(moves: readonly Move[]): Run {
+    const first: ScriptTurn = ONBOARDING_SCRIPT.initial('Marina');
+    const run: { state: ScriptState; log: ScriptMessage[]; effects: ScriptEffect[]; reads: { module: string; consent: boolean }[] } = {
+        state: first.state,
+        log: [...first.messages],
+        effects: [],
+        reads: []
+    };
+    for (const move of moves) {
+        const turn: ScriptTurn = 'action' in move ? ONBOARDING_SCRIPT.reduce(run.state, move.action) : received(run, move);
+        run.state = turn.state;
+        run.log.push(...turn.messages);
+        run.effects.push(...turn.effects);
+    }
+    return run;
+}
+
+function received(run: Pick<Run, 'state' | 'reads'>, move: Extract<Move, { file: ScriptFile }>): ScriptTurn {
+    const first: FileStep = ONBOARDING_FILES.receive(run.state, move.file, null);
+    if (first.kind === 'turn') {
+        expect(move.expectRead).toBeUndefined();
+        return first.turn;
+    }
+    expect({ consent: first.consent }).toEqual(move.expectRead);
+    run.reads.push({ module: first.module, consent: first.consent });
+    const second: FileStep = ONBOARDING_FILES.receive(run.state, move.file, move.outcome ?? imported());
+    if (second.kind === 'read') {
+        throw new Error('the script asked to read twice');
+    }
+    return second.turn;
+}
+
+function texts(messages: readonly ScriptMessage[]): string[] {
+    return messages.map((message: ScriptMessage): string => `${message.role}: ${message.text.split('\n\n')[0] ?? ''}`);
+}
+
+function chipIds(message: ScriptMessage | undefined): string[] {
+    return (message?.payload.chips ?? []).map((chip: { id: string }): string => chip.id);
+}
+
+function pendingKeys(state: ScriptState): string[] {
+    return state.pending.map((item: { key: string }): string => item.key);
+}
+
+function cardOf(message: ScriptMessage | undefined): ScriptCard | undefined {
+    return message?.payload.card;
+}
+
+describe('roteiro de gastos (roteiros guiados do protótipo)', () => {
+    it('Só gastos: extrato do Nubank em OFX, lido direto, com as transações sem categoria para revisar depois', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'nubank' } },
+            { file: OFX, expectRead: { consent: false } },
+            { action: REVIEW_LATER },
+            { action: { type: 'GOAL', goalBps: 2000 } },
+            { action: { type: 'GO_DASHBOARD' } }
+        ]);
+
+        expect(texts(run.log.slice(1))).toEqual([
+            'person: Meus gastos',
+            'vera: Fechado. Investimentos fica desligado por enquanto; dá para ligar em Configurações › Módulos, ou é só me pedir aqui.',
+            'vera: Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.',
+            'person: Mandar o extrato',
+            'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.',
+            'person: Nubank',
+            'vera: Manda o extrato. OFX ou CSV eu leio direto; se só tiver PDF ou print, manda também que eu leio de outro jeito.',
+            'person: extrato-nubank-set-nov.ofx',
+            'vera: Li 84 transações de 01/09/2026 a 27/11/2026 e salvei em Nubank.',
+            'person: Revisar depois',
+            'vera: Ok, deixo anotado.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
+            'person: 20% da renda',
+            'vera: Meta de guardar 20% da renda por mês. Eu acompanho no resumo do mês.',
+            'vera: Pronto, sua conta está montada. Aqui está o que ficou:',
+            'person: Ir para o painel',
+            'system: A pessoa vai para a Visão geral. O que ficou pendente aparece num cartão "Continuar configuração".'
+        ]);
+        expect(run.log[9]?.text.split('\n\n')[1]).toBe(
+            'Separei por categoria; 12 ficaram sem categoria porque a descrição não diz o que é.'
+        );
+        expect(chipIds(run.log[9])).toEqual(['uncategorized.now', 'uncategorized.later']);
+        expect(run.log[9]?.payload.chips?.[0]?.label).toBe('Revisar as 12 agora');
+        expect(run.reads).toEqual([{ module: 'spending', consent: false }]);
+        expect(run.effects).toEqual([
+            { type: 'modules', modules: { portfolio: false, spending: true } },
+            { type: 'savingsGoal', goalBps: 2000 }
+        ]);
+        expect(run.state.pending).toEqual([{ key: 'spending.uncategorized', label: 'Gastos: revisar 12 transações sem categoria' }]);
+        expect(run.state.status).toBe('done');
+    });
+
+    it('o nome na tela é "Sincronização automática", e os três caminhos vêm em botões', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }]);
+
+        expect(run.log.at(-1)?.payload.chips?.map((chip: { label: string }): string => chip.label)).toEqual([
+            'Sincronização automática',
+            'Mandar o extrato',
+            'Depois'
+        ]);
+        expect(JSON.stringify(run.log)).not.toContain('Conectar o banco');
+    });
+
+    it('o guia do banco vem no cartão de envio, no formato dos guias de investimentos', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: BY_STATEMENT }, { action: { type: 'PICK_BANK', bank: 'itau' } }]);
+
+        expect(cardOf(run.log.at(-1))).toEqual({
+            type: 'upload',
+            accept: '',
+            expect: 'o extrato (OFX ou CSV é o melhor)',
+            guide: {
+                key: 'itau',
+                title: 'Extrato do Itaú',
+                where: 'No internet banking, no computador. O app só gera PDF.',
+                checked: false,
+                steps: [
+                    'Vá em "Conta Corrente" › "Extrato".',
+                    'Escolha o período (até 60 dias por vez).',
+                    'Clique em "Salvar em outros formatos" e escolha "OFX/Money 2000".'
+                ],
+                links: [],
+                notes: ['A fatura do cartão só sai em PDF. Pode mandar que eu leio, ou use a sincronização automática.'],
+                reviewedOn: '2026-11-28'
+            }
+        });
+    });
+
+    it.each(BANK_IDS)('o banco %s tem botão e guia próprio no cartão de envio', (bank: (typeof BANK_IDS)[number]) => {
+        const asked: Run = play([{ action: ONLY_SPENDING }, { action: BY_STATEMENT }]);
+        expect(chipIds(asked.log.at(-1))).toContain(`banks.${bank}`);
+
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: BY_STATEMENT }, { action: { type: 'PICK_BANK', bank } }]);
+
+        expect(cardOf(run.log.at(-1))).toMatchObject({ type: 'upload', guide: { key: bank, reviewedOn: '2026-11-28' } });
+    });
+
+    it('Os dois, permissão negada (parte de gastos): extrato do Nubank, revisar depois e sem meta, que não grava nada', () => {
+        const run: Run = play([
+            { action: BOTH },
+            { action: { type: 'PICK_SOURCES', sources: [] } },
+            { action: { type: 'TARGET', choice: 'later' } },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'nubank' } },
+            { file: OFX, expectRead: { consent: false } },
+            { action: REVIEW_LATER },
+            { action: NO_GOAL }
+        ]);
+
+        expect(texts(run.log).slice(-13)).toEqual([
+            'vera: Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.',
+            'person: Mandar o extrato',
+            'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.',
+            'person: Nubank',
+            'vera: Manda o extrato. OFX ou CSV eu leio direto; se só tiver PDF ou print, manda também que eu leio de outro jeito.',
+            'person: extrato-nubank-set-nov.ofx',
+            'vera: Li 84 transações de 01/09/2026 a 27/11/2026 e salvei em Nubank.',
+            'person: Revisar depois',
+            'vera: Ok, deixo anotado.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
+            'person: Sem meta por enquanto',
+            'vera: Ok, sem meta. Dá para definir depois em Gastos › Onde cortar.',
+            'vera: Pronto, sua conta está montada. Aqui está o que ficou:'
+        ]);
+        expect(run.effects.some((effect: ScriptEffect): boolean => effect.type === 'savingsGoal')).toBe(false);
+        expect(pendingKeys(run.state)).toEqual(['portfolio.manual', 'portfolio.target', 'spending.uncategorized']);
+        expect(run.state.status).toBe('done');
+    });
+
+    it('Os dois, permissão negada (o extrato em PDF): "Não enviar" não lê nada e deixa a pendência do OFX ou CSV', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'itau' } },
+            { file: STATEMENT_PDF },
+            { action: { type: 'CONSENT', allow: false } }
+        ]);
+
+        expect(texts(run.log).slice(-5)).toEqual([
+            'person: extrato-itau-out.pdf',
+            'vera: Esse arquivo (extrato-itau-out.pdf) não é OFX nem CSV, que eu leio direto. Consigo ler mesmo assim com um modelo de linguagem, por um serviço da Vercel. As descrições das transações vão junto, então podem aparecer nomes de lojas e de pessoas. Te mostro o que eu vi e só salvo se você confirmar.',
+            'person: Não enviar',
+            'vera: Não enviei nada. Descartei o arquivo e anotei para você mandar o extrato em OFX ou CSV depois.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?'
+        ]);
+        expect(run.log.at(-4)?.payload.card).toEqual({ type: 'consent', fileName: 'extrato-itau-out.pdf', resend: { modelConsent: true } });
+        expect(run.reads).toEqual([]);
+        expect(pendingKeys(run.state)).toEqual(['spending.statementFormat']);
+        expect(run.state.spending.consent).toBeNull();
+    });
+
+    it('Liga Gastos depois: com a carteira pronta, liga Gastos, configura agora e só retoma o que falta', () => {
+        const run: Run = play([
+            { action: ONLY_PORTFOLIO },
+            { action: { type: 'PICK_SOURCES', sources: [] } },
+            { action: { type: 'TARGET', choice: 'later' } },
+            { action: { type: 'ENABLE_MODULE', module: 'spending' } },
+            { action: { type: 'CONFIGURE_MODULE', module: 'spending', now: true } },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'itau' } },
+            { file: OFX, expectRead: { consent: false }, outcome: imported({ accountName: 'Itaú' }) },
+            { action: { type: 'REVIEW_UNCATEGORIZED', now: true } },
+            { action: { type: 'GOAL', goalBps: 1000 } }
+        ]);
+
+        expect(texts(run.log).slice(-17)).toEqual([
+            'vera: Pronto, sua conta está montada. Aqui está o que ficou:',
+            'person: Ligar Gastos',
+            'vera: Gastos ligado. Quer configurar agora? Leva uns dois minutos.',
+            'person: Configurar agora',
+            'vera: Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.',
+            'person: Mandar o extrato',
+            'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.',
+            'person: Itaú',
+            'vera: Manda o extrato. OFX ou CSV eu leio direto; se só tiver PDF ou print, manda também que eu leio de outro jeito.',
+            'person: extrato-nubank-set-nov.ofx',
+            'vera: Li 84 transações de 01/09/2026 a 27/11/2026 e salvei em Itaú.',
+            'person: Revisar as 12 agora',
+            'vera: Abro a revisão das transações sem categoria quando você terminar aqui.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
+            'person: 10% da renda',
+            'vera: Meta de guardar 10% da renda por mês. Eu acompanho no resumo do mês.',
+            'vera: Pronto, sua conta está montada. Aqui está o que ficou:'
+        ]);
+        expect(run.effects).toEqual([
+            { type: 'modules', modules: { portfolio: true, spending: false } },
+            { type: 'modules', modules: { portfolio: true, spending: true } },
+            { type: 'savingsGoal', goalBps: 1000 }
+        ]);
+        expect(pendingKeys(run.state)).toEqual(['portfolio.manual', 'portfolio.target']);
+    });
+
+    it('Fora do roteiro (parte de gastos): o OFX com Gastos desligado oferece "Ligar Gastos e ler", e o reenvio liga e lê', () => {
+        const run: Run = play([
+            { action: { type: 'TEXT', text: 'quanto rendeu minha carteira?' } },
+            { file: NEGOTIATION, expectRead: { consent: false }, outcome: portfolioReading() },
+            { action: { type: 'CONFIRM_IMPORT' } },
+            { file: POSITION, expectRead: { consent: false }, outcome: portfolioReading() },
+            { action: { type: 'SKIP' } },
+            { file: OFX }
+        ]);
+
+        expect(texts(run.log.slice(-2))).toEqual([
+            'person: extrato-nubank-set-nov.ofx',
+            'vera: Esse parece um arquivo de gastos, e você deixou Gastos desligado.'
+        ]);
+        expect(run.log.at(-1)?.payload.chips).toEqual([
+            { id: 'enable.spending', label: 'Ligar Gastos e ler', action: { type: 'ENABLE_MODULE', module: 'spending', fromFile: true } },
+            {
+                id: 'enable.spending.skip',
+                label: 'Agora não',
+                quiet: true,
+                action: { type: 'CONFIGURE_MODULE', module: 'spending', now: false }
+            }
+        ]);
+        expect(run.reads).toEqual([
+            { module: 'portfolio', consent: false },
+            { module: 'portfolio', consent: false }
+        ]);
+
+        const resumed: Run = play([
+            { action: { type: 'TEXT', text: 'quanto rendeu minha carteira?' } },
+            { file: NEGOTIATION, expectRead: { consent: false }, outcome: portfolioReading() },
+            { action: { type: 'CONFIRM_IMPORT' } },
+            { file: POSITION, expectRead: { consent: false }, outcome: portfolioReading() },
+            { action: { type: 'SKIP' } },
+            { file: OFX },
+            { action: { type: 'RESUME' } },
+            { action: { type: 'TEXT', text: 'quero ligar gastos também' } }
+        ]);
+        expect(texts(resumed.log.slice(-2))).toEqual([
+            'person: quero ligar gastos também',
+            'vera: Gastos ligado. Quer configurar agora? Leva uns dois minutos.'
+        ]);
+
+        const enabled: Run = play([
+            { action: ONLY_PORTFOLIO },
+            { action: { type: 'PICK_SOURCES', sources: ['b3'] } },
+            { file: OFX },
+            { file: { ...OFX, enableModule: 'spending' }, expectRead: { consent: false } }
+        ]);
+        expect(texts(enabled.log.slice(-2))).toEqual([
+            'person: Ligar Gastos e ler',
+            'vera: Li 84 transações de 01/09/2026 a 27/11/2026 e salvei em Nubank.'
+        ]);
+        expect(enabled.effects.at(-1)).toEqual({ type: 'modules', modules: { portfolio: true, spending: true } });
+        expect(enabled.state).toMatchObject({ status: 'active', step: 'statement', plan: ['b3File', 'target'], moduleOffer: null });
+
+        const declined: Run = play([
+            { action: ONLY_PORTFOLIO },
+            { file: OFX },
+            { action: { type: 'CONFIGURE_MODULE', module: 'spending', now: false } }
+        ]);
+        expect(texts(declined.log.slice(-2))).toEqual(['person: Agora não', 'vera: Descartei o arquivo. Seguimos de onde paramos.']);
+        expect(declined.state.modules).toEqual({ portfolio: true, spending: false });
+    });
+
+    it('o OFX antes de escolher os módulos liga Gastos pelo arquivo e já mostra o que foi lido', () => {
+        const run: Run = play([{ file: OFX, expectRead: { consent: false }, outcome: imported({ uncategorized: 0 }) }]);
+
+        expect(texts(run.log.slice(1))).toEqual([
+            'person: extrato-nubank-set-nov.ofx',
+            'system: Gastos ligado pelo arquivo. Investimentos fica desligado; dá para ligar depois.',
+            'vera: Li 84 transações de 01/09/2026 a 27/11/2026 e salvei em Nubank.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?'
+        ]);
+        expect(run.log.at(-2)?.text.split('\n\n')[1]).toBe('Separei todas por categoria.');
+        expect(run.effects).toEqual([{ type: 'modules', modules: { portfolio: false, spending: true } }]);
+        expect(run.state).toMatchObject({ chosen: true, step: 'goal', modules: { portfolio: false, spending: true } });
+    });
+});
+
+function portfolioReading(): ScriptFileOutcome {
+    return {
+        module: 'portfolio',
+        result: {
+            kind: 'read',
+            reading: {
+                previewId: '0190c0de-0000-7000-8000-000000000001',
+                expiresAt: '2026-11-28T15:30:00.000Z',
+                source: 'b3',
+                documentType: 'b3_report',
+                operations: 12,
+                assets: 4,
+                blocked: 0,
+                duplicates: 0,
+                addsToPosition: 0,
+                assumedCost: 0,
+                positions: []
+            }
+        }
+    };
+}
+
+describe('extrato lido pelo modelo', () => {
+    const ASKED: readonly Move[] = [
+        { action: ONLY_SPENDING },
+        { action: BY_STATEMENT },
+        { action: { type: 'PICK_BANK', bank: 'itau' } },
+        { file: STATEMENT_PDF }
+    ];
+
+    it('pede a permissão, lê com ela, mostra total, saídas e entradas, e só grava com CONFIRM_STATEMENT', () => {
+        const review: Run = play([
+            ...ASKED,
+            { file: { ...STATEMENT_PDF, modelConsent: true }, expectRead: { consent: true }, outcome: readingOf() }
+        ]);
+
+        expect(review.reads).toEqual([{ module: 'spending', consent: true }]);
+        expect(texts(review.log.slice(-2))).toEqual([
+            'person: Permitir este envio',
+            'vera: Foi isso que eu vi no arquivo: 84 transações de 01/09/2026 a 27/11/2026, com R$ 9.412,37 de saídas e R$ 12.500,00 de entradas. Confere antes de eu salvar nos gastos.'
+        ]);
+        expect(cardOf(review.log.at(-1))).toMatchObject({
+            type: 'review',
+            module: 'spending',
+            previewId: '0190c0de-0000-7000-8000-0000000000b2',
+            transactions: 84,
+            outflowMinor: 941237,
+            inflowMinor: 1250000,
+            currency: 'BRL'
+        });
+        expect(chipIds(review.log.at(-1))).toEqual(['statement.confirm', 'statement.fix']);
+        expect(review.effects).toEqual([{ type: 'modules', modules: { portfolio: false, spending: true } }]);
+
+        const confirmed: ScriptTurn = ONBOARDING_SCRIPT.reduce(review.state, {
+            type: 'CONFIRM_STATEMENT',
+            saved: importedOf({ accountName: 'Itaú', uncategorized: 3 })
+        });
+        expect(texts(confirmed.messages)).toEqual([
+            'person: Salvar nos gastos',
+            'vera: Li 84 transações de 01/09/2026 a 27/11/2026 e salvei em Itaú.'
+        ]);
+        expect(confirmed.messages.at(-1)?.payload.chips?.[0]?.label).toBe('Revisar as 3 agora');
+        expect(confirmed.state.spending.review).toBeNull();
+    });
+
+    it('a permissão vale só para aquele arquivo: outro PDF com modelConsent pede de novo e não lê', () => {
+        const run: Run = play([...ASKED, { file: { ...file('outro.pdf', 'model'), modelConsent: true } }]);
+
+        expect(run.reads).toEqual([]);
+        expect(cardOf(run.log.at(-1))).toMatchObject({ type: 'consent', fileName: 'outro.pdf' });
+    });
+
+    it('a leitura vencida pede o arquivo de novo, sem gravar', () => {
+        const review: Run = play([
+            ...ASKED,
+            { file: { ...STATEMENT_PDF, modelConsent: true }, expectRead: { consent: true }, outcome: readingOf() }
+        ]);
+
+        const stale: ScriptTurn = ONBOARDING_SCRIPT.reduce(review.state, { type: 'CONFIRM_STATEMENT', stale: true });
+
+        expect(stale.messages.at(-1)?.text).toBe(
+            'Essa leitura venceu: eu guardo o que li por 30 minutos. Manda o arquivo de novo que eu leio na hora.'
+        );
+        expect(stale.state.spending.review).toBeNull();
+        expect(stale.effects).toEqual([]);
+    });
+
+    it('"Tem algo errado" descarta a leitura, e confirmar depois responde 409', () => {
+        const review: Run = play([
+            ...ASKED,
+            { file: { ...STATEMENT_PDF, modelConsent: true }, expectRead: { consent: true }, outcome: readingOf() }
+        ]);
+
+        const fixed: ScriptTurn = ONBOARDING_SCRIPT.reduce(review.state, { type: 'FIX_IMPORT' });
+
+        expect(texts(fixed.messages)).toEqual([
+            'person: Tem algo errado',
+            'vera: Descartei essa leitura; nada foi salvo. Manda o arquivo certo, ou o extrato em OFX ou CSV, que eu leio de novo.'
+        ]);
+        expect(() => ONBOARDING_SCRIPT.reduce(fixed.state, { type: 'CONFIRM_STATEMENT' })).toThrow(OnboardingActionOutOfStepError);
+    });
+
+    it('o modelo sem transação recebe "não consegui ler", e a etapa continua', () => {
+        const run: Run = play([
+            ...ASKED,
+            { file: { ...STATEMENT_PDF, modelConsent: true }, expectRead: { consent: true }, outcome: readingOf({ transactions: 0 }) }
+        ]);
+
+        expect(run.log.at(-1)?.text).toBe(
+            'Não consegui ler esse arquivo, e nada foi salvo. Manda outro arquivo, ou o mesmo em outro formato.'
+        );
+        expect(run.state.step).toBe('statement');
+    });
+});
+
+describe('sincronização automática', () => {
+    it('Só gastos, com o Meu Pluggy: a credencial e o widget chegam como sinais, sem o valor da credencial', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'pluggy' } },
+            { action: { type: 'CREDENTIALS_SAVED', saved: false } },
+            { action: { type: 'CREDENTIALS_SAVED', saved: true } },
+            { action: { type: 'PLUGGY_CONNECTED', connections: 2 } },
+            { action: { type: 'PLUGGY_RANGE' } },
+            { action: { type: 'GOAL', goalBps: 3000 } }
+        ]);
+
+        expect(texts(run.log).slice(-13)).toEqual([
+            'person: Sincronização automática',
+            'vera: A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
+            'vera: Ainda não encontrei uma credencial que o Meu Pluggy aceite.',
+            'person: Credencial do Meu Pluggy salva',
+            'vera: Guardei a chave cifrada e testei: está funcionando.',
+            'system: A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu 2 conexões.',
+            'vera: Recebi 2 conexões do Meu Pluggy.',
+            'person: Combinado',
+            'vera: As transações aparecem aqui conforme o banco responde, em alguns minutos.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
+            'person: 30% da renda',
+            'vera: Meta de guardar 30% da renda por mês. Eu acompanho no resumo do mês.',
+            'vera: Pronto, sua conta está montada. Aqui está o que ficou:'
+        ]);
+        const credentials: ScriptCard | undefined = cardOf(run.log[run.log.length - 12]);
+        expect(credentials).toMatchObject({
+            type: 'credentials',
+            provider: 'pluggy',
+            submit: 'PUT /spending/connections/credentials',
+            guide: { key: 'pluggy', checked: true }
+        });
+        expect(cardOf(run.log[run.log.length - 11])).toMatchObject({ type: 'credentials', retry: true });
+        expect(cardOf(run.log[run.log.length - 9])).toEqual({
+            type: 'pluggyConnect',
+            connector: 'MeuPluggy',
+            token: 'POST /spending/connections/connect-token',
+            result: 'POST /spending/connections/connect-result'
+        });
+        expect(run.effects.at(-1)).toEqual({ type: 'savingsGoal', goalBps: 3000 });
+        expect(run.state.status).toBe('done');
+    });
+
+    it('PLUGGY_CONNECTED sem nenhum banco recebido continua no widget, com a saída pelo extrato', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'pluggy' } },
+            { action: { type: 'CREDENTIALS_SAVED', saved: true } },
+            { action: { type: 'PLUGGY_CONNECTED', connections: 0 } },
+            { action: BY_STATEMENT }
+        ]);
+
+        expect(texts(run.log).slice(-3)).toEqual([
+            'vera: Ainda não recebi nenhum banco do Meu Pluggy. Abre a janela de novo e entra com a sua conta; se preferir, dá para mandar o extrato.',
+            'person: Mandar o extrato',
+            'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.'
+        ]);
+    });
+
+    it('"Prefiro mandar o extrato" sai do cartão da credencial para a escolha do banco', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'pluggy' } }, { action: BY_STATEMENT }]);
+
+        expect(texts(run.log.slice(-2))).toEqual([
+            'person: Prefiro mandar o extrato',
+            'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.'
+        ]);
+    });
+});
+
+describe('caminhos curtos, arquivos que não servem e ações fora de hora', () => {
+    it('"Depois" deixa a pendência das transações e segue para a meta', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'later' } }]);
+
+        expect(texts(run.log.slice(-3))).toEqual([
+            'person: Depois',
+            'vera: Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?'
+        ]);
+        expect(run.state.pending).toEqual([{ key: 'spending.transactions', label: 'Gastos: trazer as transações' }]);
+    });
+
+    it('"Não tenho agora" deixa a pendência do extrato e segue para a meta', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'nubank' } },
+            { action: { type: 'NO_FILE' } }
+        ]);
+
+        expect(run.state.step).toBe('goal');
+        expect(pendingKeys(run.state)).toEqual(['spending.statement']);
+    });
+
+    it('o CSV que precisa de mapeamento manda para a importação, sem gravar', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'otherbank' } },
+            {
+                file: BANK_CSV,
+                expectRead: { consent: false },
+                outcome: { module: 'spending', result: { kind: 'unreadable', reason: 'imports.mapping_required' } }
+            }
+        ]);
+
+        expect(run.log.at(-1)?.text).toBe(
+            'Esse CSV não tem as colunas num formato que eu reconheço sozinha, e nada foi salvo. Manda o OFX, ou importa esse CSV em Gastos › Importar, onde dá para dizer qual coluna é o quê.'
+        );
+        expect(run.state.step).toBe('statement');
+    });
+
+    it('o mesmo extrato de novo, sem nada novo, segue para a meta', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'nubank' } },
+            { file: OFX, expectRead: { consent: false }, outcome: imported({ inserted: 0, duplicates: 84, uncategorized: 0 }) }
+        ]);
+
+        expect(texts(run.log.slice(-2))).toEqual([
+            'vera: Li o extrato, mas essas transações já estavam aqui: nada novo foi salvo. Seguindo.',
+            'vera: Última coisa dos gastos: quer uma meta de economia por mês?'
+        ]);
+    });
+
+    it('a Negociação da B3 na etapa do extrato, com Investimentos ligado, recebe o pedido do extrato', () => {
+        const run: Run = play([
+            { action: BOTH },
+            { action: { type: 'PICK_SOURCES', sources: [] } },
+            { action: { type: 'TARGET', choice: 'later' } },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'nubank' } },
+            { file: NEGOTIATION }
+        ]);
+
+        expect(run.log.at(-1)?.text).toBe(
+            'Esse arquivo não parece um extrato de banco. Confere o passo a passo acima e manda o extrato em OFX ou CSV.'
+        );
+        expect(run.reads).toEqual([]);
+    });
+
+    it('o OFX fora da etapa do extrato, com Gastos ligado, recebe "estamos em outra etapa"', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { file: OFX }]);
+
+        expect(run.log.at(-1)?.text).toBe(
+            'Recebi extrato-nubank-set-nov.ofx, mas agora estamos em outra etapa (Como trazer os gastos). Termina esta que eu te peço o arquivo na hora certa.'
+        );
+        expect(run.reads).toEqual([]);
+    });
+
+    it('CONFIRM_STATEMENT sem leitura aberta, REVIEW_UNCATEGORIZED sem transação para revisar e GOAL fora da meta respondem 409', () => {
+        const atStatement: Run = play([
+            { action: ONLY_SPENDING },
+            { action: BY_STATEMENT },
+            { action: { type: 'PICK_BANK', bank: 'nubank' } }
+        ]);
+
+        expect(() => ONBOARDING_SCRIPT.reduce(atStatement.state, { type: 'CONFIRM_STATEMENT' })).toThrow(OnboardingActionOutOfStepError);
+        expect(() => ONBOARDING_SCRIPT.reduce(atStatement.state, REVIEW_LATER)).toThrow(OnboardingActionOutOfStepError);
+        expect(() => ONBOARDING_SCRIPT.reduce(atStatement.state, NO_GOAL)).toThrow(OnboardingActionOutOfStepError);
+        expect(() => ONBOARDING_SCRIPT.reduce(atStatement.state, { type: 'CONSENT', allow: false })).toThrow(
+            OnboardingActionOutOfStepError
+        );
+    });
+
+    it('"Concluir agora" no meio dos gastos deixa uma pendência por etapa que faltou', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: BY_STATEMENT }, { action: { type: 'FINISH_NOW' } }]);
+
+        expect(run.state.pending).toEqual([{ key: 'setup.statementBank', label: 'Configuração: Banco do extrato' }]);
+        expect(run.state.status).toBe('done');
+    });
+});

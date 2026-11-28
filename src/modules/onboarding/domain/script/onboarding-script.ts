@@ -1,6 +1,7 @@
 import { OnboardingActionOutOfStepError } from '../onboarding.errors';
 import { DASHBOARD_CHIP, moduleChips } from './script-chips';
 import { INITIAL_PORTFOLIO_STATE } from './portfolio/portfolio.types';
+import { INITIAL_SPENDING_STATE } from './spending/spending.types';
 import { textIntentsOf } from './script-text';
 import { addPending, emit, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
 import {
@@ -92,6 +93,20 @@ function greetingOf(name: string | null): string {
     return name === null ? 'Oi!' : `Oi, ${name}!`;
 }
 
+const INITIAL_STATE: ScriptState = {
+    version: SCRIPT_VERSION,
+    status: SCRIPT_STATUSES.active,
+    step: WELCOME_STEPS.modules,
+    plan: [],
+    chosen: false,
+    modules: { portfolio: false, spending: false },
+    pending: [],
+    offered: null,
+    moduleOffer: null,
+    portfolio: INITIAL_PORTFOLIO_STATE,
+    spending: INITIAL_SPENDING_STATE
+};
+
 function stepsWord(count: number): string {
     return count === 1 ? 'etapa' : 'etapas';
 }
@@ -109,20 +124,8 @@ export class OnboardingScript implements ScriptFlow {
     }
 
     public initial(name: string | null): ScriptTurn {
-        const state: ScriptState = {
-            version: SCRIPT_VERSION,
-            status: SCRIPT_STATUSES.active,
-            step: WELCOME_STEPS.modules,
-            plan: [],
-            chosen: false,
-            modules: { portfolio: false, spending: false },
-            pending: [],
-            offered: null,
-            moduleOffer: null,
-            portfolio: INITIAL_PORTFOLIO_STATE
-        };
         return say(
-            startTurn(state),
+            startTurn(INITIAL_STATE),
             [
                 `${greetingOf(name)} Eu sou a Vera. Vou montar sua conta com você em poucos minutos.`,
                 'Para começar: o que você quer acompanhar aqui?'

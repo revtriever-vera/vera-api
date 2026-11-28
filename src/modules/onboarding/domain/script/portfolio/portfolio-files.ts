@@ -1,10 +1,10 @@
-import { moduleChips } from '../script-chips';
+import { moduleChips, NO_FILE_CHIP } from '../script-chips';
 import { FileStep, replied, SCRIPT_FILE_FORMATS, ScriptFile, ScriptFileIntake, ScriptFileOutcome } from '../script-files';
 import { switchOn } from '../script-modules';
 import { isWelcomeStep, me, say, sys, withState } from '../script-turn';
 import { DONE_STEP, SCRIPT_MODULES, SCRIPT_STATUSES, ScriptChip, ScriptState, ScriptTurn } from '../script.types';
 import { ReviewSource, showReview } from './portfolio-review';
-import { NO_FILE_CHIP, withoutHolds, withPortfolio } from './portfolio-turn';
+import { withoutHolds, withPortfolio } from './portfolio-turn';
 import { ConsentOrigin, PORTFOLIO_STEPS, PortfolioConsent, REVIEW_ORIGINS } from './portfolio.types';
 
 type FileRule = (turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null) => FileStep;
@@ -56,7 +56,10 @@ function onlyPosition(source: ReviewSource): boolean {
 }
 
 function settle(turn: ScriptTurn, outcome: ScriptFileOutcome, source: ReviewSource): ScriptTurn {
-    const result: ScriptFileOutcome['result'] = outcome.result;
+    if (outcome.module !== SCRIPT_MODULES.portfolio) {
+        return say(withoutHolds(turn), UNREADABLE, { chips: STEP_CHIPS });
+    }
+    const result: Extract<ScriptFileOutcome, { module: 'portfolio' }>['result'] = outcome.result;
     if (result.kind === 'unreadable') {
         return say(withoutHolds(turn), UNREADABLE, { chips: STEP_CHIPS });
     }
@@ -167,6 +170,7 @@ export const PORTFOLIO_FILE_INTAKE: ScriptFileIntake = {
     module: SCRIPT_MODULES.portfolio,
     steps: new Set(Object.keys(STEP_RULES)),
     owns: (file: ScriptFile): boolean => OWNED_FORMATS.has(file.format),
+    reads: (file: ScriptFile): boolean => OWNED_FORMATS.has(file.format),
     atStep,
     atWelcome,
     enable

@@ -1,0 +1,235 @@
+import { guideViewOf } from '../guides/download-guide';
+import { PLUGGY_GUIDE } from '../guides/bank-guides';
+import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
+import { addPending, dropPending, emit, me, plural, say, sys } from '../script-turn';
+import { ScriptAction, ScriptCard, ScriptChip, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
+import { STATEMENT_STEP } from './spending-file-steps';
+import { bankLabelOf, toGoal, withSpending } from './spending-turn';
+import { BANKS, BankId, GOAL_CHOICES_BPS, GoalBps, OTHER_BANK, SPENDING_PENDING, SPENDING_STEPS, SpendPath } from './spending.types';
+
+const BPS_PER_UNIT: number = 10_000;
+const PERCENT: Intl.NumberFormat = new Intl.NumberFormat('pt-BR', { style: 'percent' });
+
+const PATH_LABELS: Readonly<Record<SpendPath, string>> = {
+    pluggy: 'Sincronização automática',
+    statement: 'Mandar o extrato',
+    later: 'Depois'
+};
+
+const PREFER_STATEMENT_CHIP: ScriptChip = {
+    id: 'spendPath.statement',
+    label: 'Prefiro mandar o extrato',
+    quiet: true,
+    action: { type: 'SPEND_PATH', path: 'statement' }
+};
+
+const CREDENTIALS_CARD: ScriptCard = {
+    type: 'credentials',
+    provider: 'pluggy',
+    guide: guideViewOf(PLUGGY_GUIDE),
+    submit: 'PUT /spending/connections/credentials'
+};
+
+const PLUGGY_CONNECT_CARD: ScriptCard = {
+    type: 'pluggyConnect',
+    connector: 'MeuPluggy',
+    token: 'POST /spending/connections/connect-token',
+    result: 'POST /spending/connections/connect-result'
+};
+
+function outOfStep(turn: ScriptTurn, action: ScriptAction): OnboardingActionOutOfStepError {
+    return new OnboardingActionOutOfStepError(action.type, turn.state.step, turn.state.status);
+}
+
+function percentOf(goalBps: GoalBps): string {
+    return PERCENT.format(goalBps / BPS_PER_UNIT);
+}
+
+function spendPath(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'SPEND_PATH') {
+        throw outOfStep(turn, action);
+    }
+    const preferred: boolean = action.path === 'statement' && turn.state.step === SPENDING_STEPS.pluggySecret;
+    const answered: ScriptTurn = me(turn, preferred ? PREFER_STATEMENT_CHIP.label : PATH_LABELS[action.path]);
+    if (action.path === 'later') {
+        const noted: ScriptTurn = addPending(answered, SPENDING_PENDING.transactions);
+        return toGoal(
+            say(noted, 'Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.'),
+            flow
+        );
+    }
+    return flow.enter(answered, action.path === 'pluggy' ? SPENDING_STEPS.pluggySecret : SPENDING_STEPS.statementBank);
+}
+
+function credentialsSaved(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'CREDENTIALS_SAVED') {
+        throw outOfStep(turn, action);
+    }
+    if (action.saved !== true) {
+        return say(
+            turn,
+            [
+                'Ainda não encontrei uma credencial que o Meu Pluggy aceite.',
+                'Cola o Client ID e o Client Secret no cartão abaixo. Se o Meu Pluggy recusar, confere se copiou o Client Secret inteiro: ele só aparece uma vez no painel; se perdeu, gera outro.'
+            ],
+            { card: { ...CREDENTIALS_CARD, retry: true }, chips: [PREFER_STATEMENT_CHIP] }
+        );
+    }
+    return flow.enter(me(turn, 'Credencial do Meu Pluggy salva'), SPENDING_STEPS.pluggyWidget);
+}
+
+function pluggyConnected(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'PLUGGY_CONNECTED') {
+        throw outOfStep(turn, action);
+    }
+    const connections: number = action.connections ?? 0;
+    if (connections === 0) {
+        return say(
+            turn,
+            'Ainda não recebi nenhum banco do Meu Pluggy. Abre a janela de novo e entra com a sua conta; se preferir, dá para mandar o extrato.',
+            { card: PLUGGY_CONNECT_CARD, chips: [{ ...PREFER_STATEMENT_CHIP, label: PATH_LABELS.statement }] }
+        );
+    }
+    const noted: ScriptTurn = sys(
+        withSpending(turn, { connections }),
+        `A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu ${plural(connections, 'conexão', 'conexões')}.`
+    );
+    return flow.enter(noted, SPENDING_STEPS.pluggyRange);
+}
+
+function pluggyRange(turn: ScriptTurn, _action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    const answered: ScriptTurn = dropPending(me(turn, 'Combinado'), SPENDING_PENDING.transactions.key);
+    return toGoal(say(answered, 'As transações aparecem aqui conforme o banco responde, em alguns minutos.'), flow);
+}
+
+function pickBank(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'PICK_BANK') {
+        throw outOfStep(turn, action);
+    }
+    const bank: BankId = action.bank;
+    const answered: ScriptTurn = withSpending(me(turn, bankLabelOf(bank) ?? 'Outro banco'), { bank });
+    return flow.enter(answered, SPENDING_STEPS.statement);
+}
+
+function goal(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'GOAL') {
+        throw outOfStep(turn, action);
+    }
+    if (action.goalBps === null) {
+        return flow.advance(say(me(turn, 'Sem meta por enquanto'), 'Ok, sem meta. Dá para definir depois em Gastos › Onde cortar.'));
+    }
+    const percent: string = percentOf(action.goalBps);
+    const saved: ScriptTurn = emit(me(turn, `${percent} da renda`), { type: 'savingsGoal', goalBps: action.goalBps });
+    return flow.advance(say(saved, `Meta de guardar ${percent} da renda por mês. Eu acompanho no resumo do mês.`));
+}
+
+function bankChips(): readonly ScriptChip[] {
+    return BANKS.map((bank: { readonly id: BankId; readonly label: string }): ScriptChip => ({
+        id: `banks.${bank.id}`,
+        label: bank.label,
+        ...(bank.id === OTHER_BANK ? { quiet: true } : {}),
+        action: { type: 'PICK_BANK', bank: bank.id }
+    }));
+}
+
+function goalChips(): readonly ScriptChip[] {
+    const choices: ScriptChip[] = GOAL_CHOICES_BPS.map((goalBps: GoalBps): ScriptChip => ({
+        id: `goal.${String(goalBps)}`,
+        label: `${percentOf(goalBps)} da renda`,
+        action: { type: 'GOAL', goalBps }
+    }));
+    return [...choices, { id: 'goal.none', label: 'Sem meta por enquanto', quiet: true, action: { type: 'GOAL', goalBps: null } }];
+}
+
+const SPEND_PATH_STEP: ScriptStepDefinition = {
+    key: SPENDING_STEPS.spendPath,
+    label: 'Como trazer os gastos',
+    enter: (turn: ScriptTurn): ScriptTurn =>
+        say(
+            turn,
+            'Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.',
+            {
+                chips: [
+                    { id: 'spendPath.pluggy', label: PATH_LABELS.pluggy, action: { type: 'SPEND_PATH', path: 'pluggy' } },
+                    { id: 'spendPath.statement', label: PATH_LABELS.statement, action: { type: 'SPEND_PATH', path: 'statement' } },
+                    { id: 'spendPath.later', label: PATH_LABELS.later, quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
+                ]
+            }
+        ),
+    actions: { SPEND_PATH: spendPath }
+};
+
+const PLUGGY_SECRET_STEP: ScriptStepDefinition = {
+    key: SPENDING_STEPS.pluggySecret,
+    label: 'Credencial do Meu Pluggy',
+    enter: (turn: ScriptTurn): ScriptTurn =>
+        say(
+            turn,
+            'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
+            { card: CREDENTIALS_CARD, chips: [PREFER_STATEMENT_CHIP] }
+        ),
+    actions: { CREDENTIALS_SAVED: credentialsSaved, SPEND_PATH: spendPath }
+};
+
+const PLUGGY_WIDGET_STEP: ScriptStepDefinition = {
+    key: SPENDING_STEPS.pluggyWidget,
+    label: 'Entrar no Meu Pluggy',
+    enter: (turn: ScriptTurn): ScriptTurn =>
+        say(
+            turn,
+            [
+                'Guardei a chave cifrada e testei: está funcionando.',
+                'Agora abre a janela do Meu Pluggy aqui mesmo e entra com a sua conta. Eu pego seus bancos sozinha, sem você copiar nada.'
+            ],
+            { card: PLUGGY_CONNECT_CARD, chips: [{ ...PREFER_STATEMENT_CHIP, label: PATH_LABELS.statement }] }
+        ),
+    actions: { PLUGGY_CONNECTED: pluggyConnected, SPEND_PATH: spendPath }
+};
+
+const PLUGGY_RANGE_STEP: ScriptStepDefinition = {
+    key: SPENDING_STEPS.pluggyRange,
+    label: 'Período dos gastos',
+    enter: (turn: ScriptTurn): ScriptTurn =>
+        say(
+            turn,
+            [
+                `Recebi ${plural(turn.state.spending.connections, 'conexão', 'conexões')} do Meu Pluggy.`,
+                'Na primeira sincronização eu trago o histórico que o banco liberar; depois, atualizo sozinha.'
+            ],
+            { chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }] }
+        ),
+    actions: { PLUGGY_RANGE: pluggyRange }
+};
+
+const STATEMENT_BANK_STEP: ScriptStepDefinition = {
+    key: SPENDING_STEPS.statementBank,
+    label: 'Banco do extrato',
+    enter: (turn: ScriptTurn): ScriptTurn =>
+        say(turn, 'De qual banco é o extrato? Se tiver mais de um, começa pelo principal.', { chips: bankChips() }),
+    actions: { PICK_BANK: pickBank }
+};
+
+const GOAL_STEP: ScriptStepDefinition = {
+    key: SPENDING_STEPS.goal,
+    label: 'Meta de economia',
+    enter: (turn: ScriptTurn): ScriptTurn =>
+        say(
+            turn,
+            [
+                'Última coisa dos gastos: quer uma meta de economia por mês?',
+                'A meta é a parte da renda que você quer guardar. Eu mostro quanto falta e onde dá para cortar.'
+            ],
+            { chips: goalChips() }
+        ),
+    actions: { GOAL: goal }
+};
+
+export const SPENDING_STEP_DEFINITIONS: readonly ScriptStepDefinition[] = [
+    SPEND_PATH_STEP,
+    PLUGGY_SECRET_STEP,
+    PLUGGY_WIDGET_STEP,
+    PLUGGY_RANGE_STEP,
+    STATEMENT_BANK_STEP,
+    STATEMENT_STEP,
+    GOAL_STEP
+];

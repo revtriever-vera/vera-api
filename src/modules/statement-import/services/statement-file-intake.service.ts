@@ -1,0 +1,192 @@
+import { Injectable } from '@nestjs/common';
+import { AppError } from '../../../shared/errors/app.error';
+import { TransactionImportService } from '../../transactions/services/transaction-import.service';
+import { detectFormat } from '../domain/format-detector';
+import { StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
+import {
+    IMPORT_FORMAT_VALUES,
+    IMPORT_FORMATS,
+    ImportCommitView,
+    ImportFormat,
+    ImportPreview,
+    NewAccountKind,
+    SampleRow,
+    StoredImportFormat,
+    UploadedStatement
+} from '../domain/statement-import.types';
+import { decodeStatement } from '../domain/text-decoding';
+import { AccountChoice, StatementCommitService } from './statement-commit.service';
+import { StatementPreviewService } from './statement-preview.service';
+
+export type { UploadedStatement };
+
+export type StatementFileFormat = 'ofx' | 'bank_csv';
+
+export interface StatementImported {
+    readonly importId: string;
+    readonly accountName: string;
+    readonly inserted: number;
+    readonly duplicates: number;
+    readonly uncategorized: number;
+    readonly periodStart: string | null;
+    readonly periodEnd: string | null;
+}
+
+export interface StatementReading {
+    readonly previewId: string;
+    readonly expiresAt: string;
+    readonly transactions: number;
+    readonly periodStart: string | null;
+    readonly periodEnd: string | null;
+    readonly currency: string;
+    readonly inflowMinor: number;
+    readonly outflowMinor: number;
+    readonly pagesNotRead: number;
+    readonly suggestedAccountId: string | null;
+    readonly sample: readonly SampleRow[];
+}
+
+export type StatementFileOutcome =
+    | { readonly kind: 'imported'; readonly imported: StatementImported }
+    | { readonly kind: 'read'; readonly reading: StatementReading }
+    | { readonly kind: 'unreadable'; readonly reason: string };
+
+export interface StatementTarget {
+    readonly accountId: string | null;
+    readonly accountName: string | null;
+}
+
+const DEFAULT_ACCOUNT_NAME: string = 'Conta do extrato';
+const DEFAULT_CURRENCY: string = 'BRL';
+
+const UNREADABLE_CODES: ReadonlySet<string> = new Set([
+    'imports.unsupported_format',
+    'imports.invalid_file',
+    'imports.too_many_rows',
+    'imports.file_too_large',
+    'imports.mapping_required',
+    'imports.model_unreadable',
+    'file.too_many_pages',
+    'file.unreadable'
+]);
+
+function isUnreadable(error: unknown): error is AppError {
+    return error instanceof AppError && UNREADABLE_CODES.has(error.code);
+}
+
+function isImportFormat(format: StoredImportFormat): format is ImportFormat {
+    return (IMPORT_FORMAT_VALUES as readonly string[]).includes(format);
+}
+
+function kindOf(format: ImportFormat): NewAccountKind {
+    return format === IMPORT_FORMATS.csvNubankCard ? 'credit_card' : 'other';
+}
+
+function readingOf(preview: ImportPreview, previewId: string, expiresAt: string, pagesNotRead: number): StatementReading {
+    return {
+        previewId,
+        expiresAt,
+        transactions: preview.rows,
+        periodStart: preview.periodStart,
+        periodEnd: preview.periodEnd,
+        currency: preview.currency ?? DEFAULT_CURRENCY,
+        inflowMinor: preview.totals.inflowMinor,
+        outflowMinor: preview.totals.outflowMinor,
+        pagesNotRead,
+        suggestedAccountId: preview.suggestedAccountId,
+        sample: preview.sample
+    };
+}
+
+function choiceOf(target: StatementTarget, institution: string | null, kind: NewAccountKind): AccountChoice {
+    if (target.accountId !== null) {
+        return { accountId: target.accountId };
+    }
+    return {
+        newAccountName: target.accountName ?? institution ?? DEFAULT_ACCOUNT_NAME,
+        newAccountKind: kind,
+        newAccountInstitution: institution ?? target.accountName ?? undefined
+    };
+}
+
+@Injectable()
+export class StatementFileIntakeService {
+    public constructor(
+        private readonly previews: StatementPreviewService,
+        private readonly commits: StatementCommitService,
+        private readonly previewDomain: StatementImportPreviewDomain,
+        private readonly imports: TransactionImportService
+    ) {}
+
+    public formatOf(bytes: Buffer): StatementFileFormat | null {
+        const format: ImportFormat | null = detectFormat(decodeStatement(bytes));
+        if (format === null) {
+            return null;
+        }
+        return format === IMPORT_FORMATS.ofx ? 'ofx' : 'bank_csv';
+    }
+
+    public async read(upload: UploadedStatement, modelConsent: boolean, accountName: string | null): Promise<StatementFileOutcome> {
+        try {
+            return await this.readOrImport(upload, modelConsent, accountName);
+        } catch (error: unknown) {
+            if (isUnreadable(error)) {
+                return { kind: 'unreadable', reason: error.code };
+            }
+            throw error;
+        }
+    }
+
+    public async isOpen(previewId: string): Promise<boolean> {
+        return (await this.previewDomain.findOpen(previewId)) !== null;
+    }
+
+    public async commitReading(previewId: string, target: StatementTarget): Promise<StatementImported> {
+        const view: ImportCommitView = await this.commits.commitPreview({
+            previewId,
+            ...choiceOf(target, null, 'other')
+        });
+        return this.importedOf(view);
+    }
+
+    private async readOrImport(
+        upload: UploadedStatement,
+        modelConsent: boolean,
+        accountName: string | null
+    ): Promise<StatementFileOutcome> {
+        const preview: ImportPreview = await this.previews.preview(upload, { modelConsent });
+        if (preview.model !== null) {
+            const reading: StatementReading = readingOf(
+                preview,
+                preview.model.previewId,
+                preview.model.expiresAt,
+                preview.model.pagesNotRead.length
+            );
+            return { kind: 'read', reading };
+        }
+        return { kind: 'imported', imported: await this.importText(upload, preview, accountName) };
+    }
+
+    private async importText(upload: UploadedStatement, preview: ImportPreview, accountName: string | null): Promise<StatementImported> {
+        const format: StoredImportFormat = preview.detectedFormat;
+        const chosen: ImportFormat = isImportFormat(format) ? format : IMPORT_FORMATS.csvGeneric;
+        const target: StatementTarget = { accountId: preview.suggestedAccountId, accountName };
+        const view: ImportCommitView = await this.commits.commit(upload, {
+            format: chosen,
+            ...choiceOf(target, preview.accountHint?.institution ?? null, kindOf(chosen))
+        });
+        return this.importedOf(view);
+    }
+
+    private async importedOf(view: ImportCommitView): Promise<StatementImported> {
+        return {
+            importId: view.id,
+            accountName: view.accountName,
+            inserted: view.inserted,
+            duplicates: view.duplicates,
+            uncategorized: await this.imports.countUncategorizedOutgoing(view.id),
+            periodStart: view.periodStart,
+            periodEnd: view.periodEnd
+        };
+    }
+}
