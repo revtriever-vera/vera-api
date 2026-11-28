@@ -3,6 +3,16 @@ import { LogService } from '../../../core/observability/log.service';
 
 const LOG_IDENTIFIER: string = 'portfolio-watch';
 const HISTORY_IDENTIFIER: string = 'portfolio-history-rebuild';
+const EVOLUTION_IDENTIFIER: string = 'portfolio-evolution';
+
+export interface EvolutionReadSummary {
+    readonly status: string;
+    readonly points: number;
+    readonly months: number;
+    readonly flows: number;
+    readonly rebuildRequested: boolean;
+    readonly durationMs: number;
+}
 
 export interface HistorySummary {
     readonly months: number;
@@ -30,6 +40,10 @@ export class PortfolioWatchLogService {
             identifier: LOG_IDENTIFIER,
             meta: { month, assets, missingQuotes }
         });
+    }
+
+    public evolutionRead(summary: EvolutionReadSummary): void {
+        this.logService.info({ message: 'portfolio evolution read', identifier: EVOLUTION_IDENTIFIER, meta: { ...summary } });
     }
 
     public historyQueued(): void {

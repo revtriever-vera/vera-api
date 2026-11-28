@@ -7,6 +7,7 @@ import { normalizeDecimal } from '../domain/quantity';
 
 export interface OperationRecord {
     readonly assetId: string;
+    readonly holderUserId: string | null;
     readonly kind: string;
     readonly tradeDate: string;
     readonly settlementDate: string | null;
@@ -29,6 +30,11 @@ export interface HistoryOperation {
     readonly unitPrice: string;
     readonly currency: string;
     readonly countsForQuantity: boolean;
+}
+
+export interface AllOperations {
+    readonly history: HistoryOperation[];
+    readonly records: OperationRecord[];
 }
 
 const KNOWN_KINDS: ReadonlySet<string> = new Set<string>(Object.values(OPERATION_KINDS));
@@ -57,6 +63,7 @@ function historyOf(operation: InvestmentOperation): HistoryOperation {
 function recordOf(operation: InvestmentOperation): OperationRecord {
     return {
         assetId: operation.assetId,
+        holderUserId: operation.holderUserId,
         kind: operation.kind,
         tradeDate: DateUtil.onlyLocalDateString(operation.tradeDate),
         settlementDate: operation.settlementDate === null ? null : DateUtil.onlyLocalDateString(operation.settlementDate),
@@ -82,6 +89,11 @@ export class InvestmentOperationsReaderService {
     public async historyOperations(): Promise<HistoryOperation[]> {
         const rows: InvestmentOperation[] = await this.operations.listEvery();
         return rows.map(historyOf);
+    }
+
+    public async allOperations(): Promise<AllOperations> {
+        const rows: InvestmentOperation[] = await this.operations.listEvery();
+        return { history: rows.map(historyOf), records: rows.map(recordOf) };
     }
 
     public async hasHistory(): Promise<boolean> {
