@@ -2,6 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { LogService } from '../../../core/observability/log.service';
 
 const LOG_IDENTIFIER: string = 'portfolio-watch';
+const HISTORY_IDENTIFIER: string = 'portfolio-history-rebuild';
+
+export interface HistorySummary {
+    readonly months: number;
+    readonly skippedLive: number;
+    readonly assets: number;
+    readonly titles: number;
+    readonly estimated: number;
+    readonly missing: number;
+    readonly notClosing: number;
+    readonly durationMs: number;
+    readonly followUp: boolean;
+}
 
 @Injectable()
 export class PortfolioWatchLogService {
@@ -17,6 +30,30 @@ export class PortfolioWatchLogService {
             identifier: LOG_IDENTIFIER,
             meta: { month, assets, missingQuotes }
         });
+    }
+
+    public historyQueued(): void {
+        this.logService.info({ message: 'portfolio history rebuild queued', identifier: HISTORY_IDENTIFIER });
+    }
+
+    public historyStarted(): void {
+        this.logService.info({ message: 'portfolio history rebuild started', identifier: HISTORY_IDENTIFIER });
+    }
+
+    public historyFinished(summary: HistorySummary): void {
+        this.logService.info({ message: 'portfolio history rebuild finished', identifier: HISTORY_IDENTIFIER, meta: { ...summary } });
+    }
+
+    public historyNotClosing(assetId: string, months: number): void {
+        this.logService.warn({
+            message: 'portfolio history asset does not close',
+            identifier: HISTORY_IDENTIFIER,
+            meta: { assetId, months }
+        });
+    }
+
+    public historyFailed(error: unknown): void {
+        this.logService.error({ message: 'portfolio history rebuild exhausted', identifier: HISTORY_IDENTIFIER, error });
     }
 
     public incomeRecorded(recorded: boolean): void {

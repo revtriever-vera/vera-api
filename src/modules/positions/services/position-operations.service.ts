@@ -41,6 +41,7 @@ import { fitsDecimals, normalizeDecimal } from '../domain/quantity';
 import { positionSnapshotsSchema } from '../validation/position-snapshots.schema';
 import { Evaluation, evaluateOperations, OperationFailure, ResolvedOperation } from './operation-evaluation';
 import { assertValidOperations } from './operation-validation';
+import { PositionsHoldingsEventsService } from './positions-holdings-events.service';
 
 interface PlannedAsset {
     readonly effect: PositionEffect;
@@ -73,7 +74,8 @@ export class PositionOperationsService {
         private readonly catalog: AssetCatalogService,
         private readonly assignments: ClassAssignmentService,
         private readonly resolver: ClassResolverService,
-        private readonly members: MemberDirectoryService
+        private readonly members: MemberDirectoryService,
+        private readonly events: PositionsHoldingsEventsService
     ) {}
 
     public async createImport(input: NewImportInput): Promise<InvestmentImport> {
@@ -122,6 +124,7 @@ export class PositionOperationsService {
         await this.store(importId, holderUserId, planned);
         const after: PositionSnapshotEntry[] = await this.write(holderUserId, planned);
         await this.imports.saveSnapshots(importId, before, after);
+        await this.events.changed();
         return {
             applied: fresh.length,
             skippedDuplicates: operations.length - fresh.length,
@@ -144,6 +147,7 @@ export class PositionOperationsService {
         }
         await this.operations.softDeleteByImport(importId);
         await this.imports.markUndone(importId);
+        await this.events.changed();
     }
 
     private async assertHolder(holderUserId: string | null): Promise<void> {
