@@ -46,4 +46,9 @@ export class InvestmentOperationsReaderService {
     public async hasHistory(): Promise<boolean> {
         return this.operations.hasAny();
     }
+
+    public async firstTradeDate(): Promise<string | null> {
+        const earliest: InvestmentOperation | null = await this.operations.earliestTraded();
+        return earliest === null ? null : DateUtil.onlyLocalDateString(earliest.tradeDate);
+    }
 }

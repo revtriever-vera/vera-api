@@ -31,6 +31,10 @@ export class InvestmentOperationDomain {
         return this.operations.hasAny();
     }
 
+    public async earliestTraded(): Promise<InvestmentOperation | null> {
+        return this.operations.findEarliestTraded();
+    }
+
     public async listCreatedAfter(assetIds: readonly string[], after: Date): Promise<InvestmentOperation[]> {
         return this.operations.listCreatedAfter(assetIds, after);
     }

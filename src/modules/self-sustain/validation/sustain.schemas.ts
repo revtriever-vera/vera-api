@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SUSTAIN_STATES } from '../domain/sustain.types';
+import { sustainProjectionSchema } from './sustain-projection.schemas';
 
 const minor = (description: string): z.ZodNumber => z.number().int().describe(description);
 const month = z.string().describe('Month, YYYY-MM');
@@ -103,7 +104,8 @@ export const sustainResponseSchema = z.object({
                 .describe('target.totalMinor − portfolio.totalMinor, never negative; null when the investments module is off')
         })
         .nullable()
-        .describe('Net worth that covers 100% of the average expense; null without a usable spending average')
+        .describe('Net worth that covers 100% of the average expense; null without a usable spending average'),
+    projection: sustainProjectionSchema
 });
 
 export type SustainResponse = z.infer<typeof sustainResponseSchema>;

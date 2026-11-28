@@ -60,6 +60,10 @@ export class InvestmentOperationsRepository extends TenantRepository<'Investment
         return (await this.findMany({}, { limit: 1 })).length > 0;
     }
 
+    public async findEarliestTraded(): Promise<InvestmentOperation | null> {
+        return (await this.findMany({}, { limit: 1, orderBy: ORDER_BY_DAY }))[0] ?? null;
+    }
+
     public async listCreatedAfter(assetIds: readonly string[], after: Date): Promise<InvestmentOperation[]> {
         return this.findMany(
             { assetId: assetIds, createdAt: { '>': after } },

@@ -241,7 +241,8 @@ describe('self-sustain', () => {
             sustainable: null,
             spending: null,
             coverage: null,
-            target: null
+            target: null,
+            projection: expect.objectContaining({ state: 'unavailable', year: null, contribution: null })
         });
     });
 
