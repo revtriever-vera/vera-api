@@ -65,6 +65,33 @@ describe('meses reconstruídos', () => {
         expect(entryOf(byMonth, '2025-05', 'petr4')).toMatchObject({ quantity: '300', price: '38.37', valueMinor: 1_151_100 });
     });
 
+    it('desdobro e grupamento entre o preço da pessoa e o mês ajustam o preço estimado, sem valorização falsa no mês do evento', () => {
+        const split: AssetHistory = stock({
+            lines: [
+                {
+                    quantity: '150',
+                    createdOn: '2026-11-28',
+                    operations: [
+                        { kind: 'buy', tradeDate: '2025-02-10', lineNumber: 1, quantity: '200' },
+                        { kind: 'split', tradeDate: '2025-03-12', lineNumber: 1, quantity: '1.5' },
+                        { kind: 'reverse_split', tradeDate: '2025-04-07', lineNumber: 1, quantity: '2' }
+                    ]
+                }
+            ],
+            trades: [{ tradeDate: '2025-02-10', unitPrice: '36.1' }]
+        });
+        const byMonth: Map<string, MonthlySnapshotEntry[]> = historyEntriesOf(input({ assets: [split] }));
+
+        expect(entryOf(byMonth, '2025-03', 'petr4')).toMatchObject({ quantity: '200', price: '36.1', valueMinor: 722_000 });
+        expect(entryOf(byMonth, '2025-04', 'petr4')).toMatchObject({ quantity: '300', price: '24.06666667', valueMinor: 722_000 });
+        expect(entryOf(byMonth, '2025-05', 'petr4')).toMatchObject({
+            quantity: '150',
+            price: '48.13333333',
+            priceDate: '2025-02-10',
+            valueMinor: 722_000
+        });
+    });
+
     it('o fechamento da fonte vence a estimativa e o preço do relatório vence a fonte', () => {
         const closes: Map<string, Map<string, DatedPrice>> = new Map([
             ['petr4', new Map([['2025-03-31', { price: '40', priceDate: '2025-03-31' }]])]

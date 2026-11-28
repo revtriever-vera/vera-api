@@ -41,6 +41,10 @@ export class InvestmentOperationDomain {
         return this.operations.hasAny();
     }
 
+    public async listMovesTradedAfter(assetId: string, holderUserId: string | null, after: string): Promise<InvestmentOperation[]> {
+        return this.operations.listMovesTradedAfter(assetId, holderUserId, after);
+    }
+
     public async listCreatedAfter(assetIds: readonly string[], after: Date): Promise<InvestmentOperation[]> {
         return this.operations.listCreatedAfter(assetIds, after);
     }

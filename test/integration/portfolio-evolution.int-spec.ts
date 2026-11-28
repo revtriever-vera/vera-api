@@ -101,7 +101,7 @@ describe('série da evolução do patrimônio', () => {
         return id;
     }
 
-    async function importFile(account: Account, file: Buffer, name: string): Promise<void> {
+    async function importFile(account: Account, file: Buffer, name: string, positionMode: string = 'history_only'): Promise<void> {
         const form: FormData = new FormData();
         form.append('file', new Blob([new Uint8Array(file)]), name);
         const response: Response = await fetch(`${origin}/investment-imports/preview`, {
@@ -117,7 +117,7 @@ describe('série da evolução do patrimônio', () => {
                 .map((line: LineBody) => ({ lineId: line.lineId, skip: true })),
             ...preview.operations
                 .filter((line: LineBody): boolean => line.status !== 'blocked' && line.reason === 'position_mode_required')
-                .map((line: LineBody) => ({ lineId: line.lineId, positionMode: 'history_only' }))
+                .map((line: LineBody) => ({ lineId: line.lineId, positionMode }))
         ];
         const committed = await harness.call<{ importId: string }>(account.token, 'POST', '/investment-imports', {
             previewId: preview.previewId,
@@ -200,6 +200,42 @@ describe('série da evolução do patrimônio', () => {
             TODAY
         ]);
         expect(window.period?.startMinor).toBe(window.points[0]?.totalMinor);
+    });
+
+    it('desdobro depois de uma venda: o fator vem da posição na data do evento, o último mês fecha com a Visão geral e não nasce aporte nem valorização sem operação', async () => {
+        const account: Account = await harness.signUp('evolution-split');
+        await importFile(account, stripped('b3-negociacao.csv'), 'negociacao.csv', 'add');
+        await importFile(account, stripped('b3-movimentacao.csv', ['CDB-EX', 'DEB-EX']), 'movimentacao.csv', 'add');
+        await rebuild(account);
+        const itub: string = assetIds['ITUB4'] as string;
+
+        const split = await harness.pg.query<{ quantity: string }>(
+            `SELECT "quantity"::text AS "quantity" FROM "InvestmentOperations" WHERE "companyId" = $1 AND "assetId" = $2 AND "kind" = 'split'`,
+            [account.company.id, itub]
+        );
+        expect(split.rows.map((row) => Number(row.quantity))).toEqual([1.5]);
+        const months = await harness.pg.query<{ month: string; quantity: string; valueMinor: string; priceQuality: string }>(
+            `SELECT "month", "quantity"::text AS "quantity", "valueMinor"::text AS "valueMinor", "priceQuality"
+             FROM "PortfolioMonthlySnapshots" WHERE "companyId" = $1 AND "assetId" = $2 AND "source" = 'rebuilt' ORDER BY "month"`,
+            [account.company.id, itub]
+        );
+        const byMonth: Map<string, { quantity: number; valueMinor: number; priceQuality: string }> = new Map(
+            months.rows.map((row) => [
+                row.month,
+                { quantity: Number(row.quantity), valueMinor: Number(row.valueMinor), priceQuality: row.priceQuality }
+            ])
+        );
+        expect(byMonth.get('2025-12')?.quantity).toBe(200);
+        expect(byMonth.get('2026-01')?.quantity).toBe(300);
+        expect(byMonth.get('2026-08')?.quantity).toBe(300);
+        expect(months.rows.at(-1)?.month).toBe(CURRENT_MONTH);
+        expect(Number(months.rows.at(-1)?.quantity)).toBe(400);
+        expect(byMonth.get('2026-01')?.valueMinor).toBe(byMonth.get('2025-12')?.valueMinor);
+
+        const body: EvolutionResponse = await evolution(account);
+        expectClosing(body.points);
+        expect(body.points.at(-1)?.contributionMinor).toBe(0);
+        expect(body.points.reduce((sum: number, point: Point) => sum + point.contributionMinor, 0)).toBe(6_359_185);
     });
 
     it('um mês com ativo sem preço tira o ativo do valor e do aporte e conta missingCount = 1', async () => {
