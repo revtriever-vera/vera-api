@@ -28,6 +28,7 @@ import {
 } from '../domain/positions.types';
 import { fitsDecimals } from '../domain/quantity';
 import { PositionsLogService } from '../services/positions-log.service';
+import { PositionsHoldingsEventsService } from '../services/positions-holdings-events.service';
 import { PositionsMetricsService } from '../services/positions-metrics.service';
 
 @Injectable()
@@ -39,7 +40,8 @@ export class PositionApplication {
         private readonly resolver: ClassResolverService,
         private readonly members: MemberDirectoryService,
         private readonly logs: PositionsLogService,
-        private readonly metrics: PositionsMetricsService
+        private readonly metrics: PositionsMetricsService,
+        private readonly events: PositionsHoldingsEventsService
     ) {}
 
     @UsingTransaction()
@@ -60,6 +62,7 @@ export class PositionApplication {
         }
         await this.assignments.assign(POSITION_SUBJECT_TYPE, created.id, classId);
         this.recordWrite(POSITION_ACTIONS.created, created);
+        await this.events.changed();
         return toPositionView(created, classId);
     }
 
@@ -77,6 +80,7 @@ export class PositionApplication {
         const patch: PositionPatch = { quantity: input.quantity, averagePrice: input.averagePrice, holderUserId };
         const updated: Position = (await this.positions.update(id, patch)) ?? (await this.require(id));
         this.recordWrite(POSITION_ACTIONS.updated, updated);
+        await this.events.changed();
         return toPositionView(updated, await this.assignments.requireClassId(POSITION_SUBJECT_TYPE, updated.id));
     }
 
@@ -86,6 +90,7 @@ export class PositionApplication {
         await this.positions.remove(position.id);
         await this.assignments.release(POSITION_SUBJECT_TYPE, position.id);
         this.recordWrite(POSITION_ACTIONS.removed, position);
+        await this.events.changed();
     }
 
     private async activeAsset(assetId: string): Promise<Asset> {

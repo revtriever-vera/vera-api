@@ -7,8 +7,10 @@ import {
     MonthlySnapshotEntry,
     MonthlySnapshotRow,
     PRUNE_BATCH,
+    SNAPSHOT_HISTORY_LIMIT,
     SNAPSHOT_MONTH_LIMIT,
-    SNAPSHOT_SOURCES
+    SNAPSHOT_SOURCES,
+    SnapshotSource
 } from '../domain/portfolio-watch.types';
 
 @Injectable()
@@ -23,6 +25,39 @@ export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'Portf
             { companyId, month },
             entries.map((entry: MonthlySnapshotEntry) => ({ id: IdUtil.newId(), companyId, month, ...entry }))
         );
+    }
+
+    public async liveMonths(): Promise<string[]> {
+        const rows: { month: string }[] = await this.selectScoped()
+            .select('month')
+            .distinct()
+            .where('source', '=', SNAPSHOT_SOURCES.live)
+            .execute();
+        return rows.map((row: { month: string }): string => row.month);
+    }
+
+    public async listBySource(source: SnapshotSource): Promise<MonthlySnapshotRow[]> {
+        return this.findMany({ source }, { limit: SNAPSHOT_HISTORY_LIMIT, orderBy: [{ property: 'month', direction: 'asc' }] });
+    }
+
+    public async removeDerivedMonthsExcept(keep: readonly string[]): Promise<number> {
+        const derived: SnapshotSource[] = [SNAPSHOT_SOURCES.rebuilt, SNAPSHOT_SOURCES.report];
+        const kept: ReadonlySet<string> = new Set<string>(keep);
+        const months: string[] = (await this.derivedMonths()).filter((month: string): boolean => !kept.has(month));
+        let removed: number = 0;
+        for (const month of months) {
+            removed += await this.hardDeleteWhere({ month, source: derived }, PRUNE_BATCH);
+        }
+        return removed;
+    }
+
+    private async derivedMonths(): Promise<string[]> {
+        const rows: { month: string }[] = await this.selectScoped()
+            .select('month')
+            .distinct()
+            .where('source', 'in', [SNAPSHOT_SOURCES.rebuilt, SNAPSHOT_SOURCES.report])
+            .execute();
+        return rows.map((row: { month: string }): string => row.month);
     }
 
     public async pruneLiveBefore(month: string): Promise<number> {

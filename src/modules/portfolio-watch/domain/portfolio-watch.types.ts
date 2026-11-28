@@ -8,6 +8,7 @@ export const SNAPSHOT_RETENTION_MONTHS: number = 36;
 export const EXPORT_PAGE: number = 500;
 export const PRUNE_BATCH: number = 500;
 export const SNAPSHOT_MONTH_LIMIT: number = 5000;
+export const SNAPSHOT_HISTORY_LIMIT: number = 50_000;
 export const LEDGER_MONTH_LIMIT: number = 5000;
 
 export const SNAPSHOT_SOURCES = { live: 'live', rebuilt: 'rebuilt', report: 'report' } as const;

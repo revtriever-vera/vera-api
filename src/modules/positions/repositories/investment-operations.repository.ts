@@ -44,6 +44,10 @@ export class InvestmentOperationsRepository extends TenantRepository<'Investment
         return this.findMany({}, { limit: MAX_OPERATIONS_PER_IMPORT, orderBy: ORDER_BY_DAY });
     }
 
+    public async listPage(offset: number, limit: number): Promise<InvestmentOperation[]> {
+        return this.findMany({}, { limit, offset, orderBy: [...ORDER_BY_DAY, { property: 'id', direction: 'asc' }] });
+    }
+
     public async listTradedBetween(from: string, to: string): Promise<InvestmentOperation[]> {
         return this.selectScoped()
             .selectAll()

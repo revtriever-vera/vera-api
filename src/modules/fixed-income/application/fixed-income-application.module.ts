@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigType } from '@nestjs/config';
 import { ContextModule } from '../../../core/context/context.module';
+import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
 import { ThrottleModule } from '../../../core/throttle/throttle.module';
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
@@ -12,6 +13,7 @@ import { BcbSgsSeriesDriver } from '../drivers/bcb-sgs-series.driver';
 import { MockIndexSeriesDriver } from '../drivers/mock-index-series.driver';
 import { IndexSeriesSourcePort } from '../ports/index-series-source.port';
 import { FixedIncomeServicesModule } from '../services/fixed-income-services.module';
+import { FixedIncomeHoldingsEventsService } from '../services/fixed-income-holdings-events.service';
 import { FixedIncomeTitleImporterService } from '../services/fixed-income-title-importer.service';
 import { FixedIncomePreviewApplication } from './fixed-income-preview.application';
 import { FixedIncomeSampleApplication } from './fixed-income-sample.application';
@@ -23,6 +25,7 @@ import { IndexSyncApplication } from './index-sync.application';
         ConfigModule.forFeature(fixedIncomeConfig),
         ContextModule,
         QueueModule,
+        ObservabilityModule,
         ThrottleModule,
         AllocationApplicationModule,
         IdentityApplicationModule,
@@ -46,7 +49,8 @@ import { IndexSyncApplication } from './index-sync.application';
         FixedIncomePreviewApplication,
         FixedIncomeSampleApplication,
         IndexSyncApplication,
-        FixedIncomeTitleImporterService
+        FixedIncomeTitleImporterService,
+        FixedIncomeHoldingsEventsService
     ],
     exports: [
         FixedIncomeTitleApplication,

@@ -3,7 +3,8 @@ import { DateUtil } from '../../../shared/utils/date.util';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { PortfolioMonthlySnapshotsRepository } from '../repositories/portfolio-monthly-snapshots.repository';
 import { isCompleteLiveMonth, monthsBefore, priceQualityOf, snapshotSourceOf } from './monthly-snapshot-entries';
-import { MonthlySnapshotEntry, MonthlySnapshotRow, SNAPSHOT_RETENTION_MONTHS } from './portfolio-watch.types';
+import { DatedPrice } from './history-rebuild.types';
+import { MonthlySnapshotEntry, MonthlySnapshotRow, SNAPSHOT_RETENTION_MONTHS, SNAPSHOT_SOURCES } from './portfolio-watch.types';
 
 @Injectable()
 export class PortfolioMonthlySnapshotDomain {
@@ -13,6 +14,31 @@ export class PortfolioMonthlySnapshotDomain {
     public async saveMonth(month: string, entries: readonly MonthlySnapshotEntry[]): Promise<void> {
         await this.snapshots.replaceMonth(month, entries);
         await this.snapshots.pruneLiveBefore(monthsBefore(month, SNAPSHOT_RETENTION_MONTHS));
+    }
+
+    @UsingTransaction()
+    public async replaceHistory(byMonth: ReadonlyMap<string, readonly MonthlySnapshotEntry[]>): Promise<string[]> {
+        const live: Set<string> = new Set<string>(await this.snapshots.liveMonths());
+        const written: string[] = [...byMonth.keys()].filter((month: string): boolean => !live.has(month));
+        for (const month of written) {
+            await this.snapshots.replaceMonth(month, byMonth.get(month) ?? []);
+        }
+        await this.snapshots.removeDerivedMonthsExcept(written);
+        return written;
+    }
+
+    public async reportPrices(): Promise<Map<string, Map<string, DatedPrice>>> {
+        const rows: MonthlySnapshotRow[] = await this.snapshots.listBySource(SNAPSHOT_SOURCES.report);
+        const byMonth: Map<string, Map<string, DatedPrice>> = new Map<string, Map<string, DatedPrice>>();
+        for (const row of rows) {
+            if (row.price === null || row.priceDate === null) {
+                continue;
+            }
+            const prices: Map<string, DatedPrice> = byMonth.get(row.month) ?? new Map<string, DatedPrice>();
+            prices.set(row.assetId, { price: row.price, priceDate: DateUtil.onlyLocalDateString(new Date(row.priceDate)) });
+            byMonth.set(row.month, prices);
+        }
+        return byMonth;
     }
 
     public async entriesOf(month: string): Promise<MonthlySnapshotEntry[]> {

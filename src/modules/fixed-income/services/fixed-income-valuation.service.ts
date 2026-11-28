@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { HolderFilter } from '../../../shared/holder/holder-filter';
+import { ANY_HOLDER, HolderFilter } from '../../../shared/holder/holder-filter';
 import { DateUtil } from '../../../shared/utils/date.util';
+import { monthEndsBetween } from '../../../shared/utils/month.util';
 import { CurveSeries, FixedIncomeValuation, VALUATION_STATUSES } from '../domain/curve/curve.types';
 import { valueTitle } from '../domain/curve/value-title';
 import { FixedIncomeTitleDomain } from '../domain/fixed-income-title.domain';
@@ -10,7 +11,21 @@ import { IndexSeriesDomain } from '../domain/index-series.domain';
 import { FixedIncomeLogService } from './fixed-income-log.service';
 import { FixedIncomeMetricsService } from './fixed-income-metrics.service';
 
-export type { ValuedTitle };
+export type { FixedIncomeTitle, ValuedTitle };
+
+export interface DatedValuation {
+    readonly date: string;
+    readonly valuation: FixedIncomeValuation;
+}
+
+export interface TitleHistory {
+    readonly title: FixedIncomeTitle;
+    readonly valuations: readonly DatedValuation[];
+}
+
+function closingsHeld(title: FixedIncomeTitle, lastDate: string): string[] {
+    return monthEndsBetween(title.appliedAt, lastDate).filter((date: string): boolean => date < title.maturityDate);
+}
 
 @Injectable()
 export class FixedIncomeValuationService {
@@ -28,6 +43,23 @@ export class FixedIncomeValuationService {
     public async valueAll(asOf: Date, filter: HolderFilter): Promise<ReadonlyArray<ValuedTitle>> {
         const titles: FixedIncomeTitle[] = await this.titles.listByHolder(filter);
         return this.valueMany(titles, asOf);
+    }
+
+    public async monthEndHistory(lastDate: string): Promise<TitleHistory[]> {
+        const titles: FixedIncomeTitle[] = (await this.titles.listByHolder(ANY_HOLDER)).filter(
+            (title: FixedIncomeTitle): boolean => !title.isSample
+        );
+        if (titles.length === 0) {
+            return [];
+        }
+        const series: CurveSeries = await this.indexSeries.loadCurveSeries();
+        return titles.map((title: FixedIncomeTitle): TitleHistory => ({
+            title,
+            valuations: closingsHeld(title, lastDate).map((date: string): DatedValuation => ({
+                date,
+                valuation: valueTitle(title, series, date)
+            }))
+        }));
     }
 
     public async valueOne(id: string, asOf: Date): Promise<ValuedTitle> {

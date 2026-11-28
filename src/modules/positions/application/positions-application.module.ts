@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
+import { QueueModule } from '../../../core/queue/queue.module';
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { CatalogApplicationModule } from '../../catalog/application/catalog-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
@@ -14,11 +16,20 @@ import { PositionOperationsService } from '../services/position-operations.servi
 import { PositionsAccountExporter } from '../services/positions-account.exporter';
 import { PositionsSampleDataService } from '../services/positions-sample-data.service';
 import { PositionsLogService } from '../services/positions-log.service';
+import { PositionsHoldingsEventsService } from '../services/positions-holdings-events.service';
 import { PositionsMetricsService } from '../services/positions-metrics.service';
 import { PositionApplication } from './position.application';
 
 @Module({
-    imports: [PositionsDomainModule, CatalogApplicationModule, AllocationApplicationModule, IdentityApplicationModule, ObservabilityModule],
+    imports: [
+        PositionsDomainModule,
+        CatalogApplicationModule,
+        AllocationApplicationModule,
+        IdentityApplicationModule,
+        ObservabilityModule,
+        QueueModule,
+        ContextModule
+    ],
     providers: [
         PositionApplication,
         PositionsLogService,
@@ -31,7 +42,8 @@ import { PositionApplication } from './position.application';
         PositionOperationsService,
         InvestmentImportReaderService,
         PositionsSampleDataService,
-        PositionsHolderDepartureHandler
+        PositionsHolderDepartureHandler,
+        PositionsHoldingsEventsService
     ],
     exports: [
         PositionApplication,
