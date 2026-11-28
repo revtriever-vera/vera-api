@@ -60,6 +60,7 @@ export const portfolioStateSchema = z
                 movement: z.boolean()
             })
             .nullable(),
-        consent: z.object({ sha256: z.string(), step: z.string(), origin: z.enum(['note', 'foreign', 'cryptoPrint']) }).nullable()
+        consent: z.object({ sha256: z.string(), step: z.string(), origin: z.enum(['note', 'foreign', 'cryptoPrint']) }).nullable(),
+        evolutionPreviewed: z.boolean().default(false)
     })
     .default(INITIAL_PORTFOLIO_STATE);

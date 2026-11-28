@@ -7,6 +7,7 @@ import { PortfolioIncomeLedgerDomain } from '../domain/portfolio-income-ledger.d
 import { PortfolioMonthlySnapshotDomain } from '../domain/portfolio-monthly-snapshot.domain';
 import { MonthlySnapshotEntry } from '../domain/portfolio-watch.types';
 import { EvolutionSourceData } from '../ports/evolution-source.port';
+import { PortfolioEvolutionReaderService } from '../services/portfolio-evolution-reader.service';
 import { PortfolioWatchLogService } from '../services/portfolio-watch-log.service';
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
 import { PortfolioEvolutionApplication } from './portfolio-evolution.application';
@@ -64,11 +65,15 @@ function build(data: EvolutionSourceData, rebuild: HistoryRebuildView, history: 
     const publisher = { requestHistoryRebuild: vi.fn().mockResolvedValue(undefined) };
     const rebuilds = { view: vi.fn().mockResolvedValue(rebuild), markQueued: vi.fn().mockResolvedValue(undefined) };
     const logs = { evolutionRead: vi.fn(), historyQueued: vi.fn() };
-    const application: PortfolioEvolutionApplication = new PortfolioEvolutionApplication(
+    const reader: PortfolioEvolutionReaderService = new PortfolioEvolutionReaderService(
         { load: vi.fn().mockResolvedValue(data), rates: vi.fn().mockResolvedValue(new Map()) },
         { history: vi.fn().mockResolvedValue(history) } as unknown as PortfolioMonthlySnapshotDomain,
         rebuilds as unknown as PortfolioHistoryRebuildDomain,
-        { datedPaidBetween: vi.fn().mockResolvedValue([]) } as unknown as PortfolioIncomeLedgerDomain,
+        { datedPaidBetween: vi.fn().mockResolvedValue([]) } as unknown as PortfolioIncomeLedgerDomain
+    );
+    const application: PortfolioEvolutionApplication = new PortfolioEvolutionApplication(
+        reader,
+        rebuilds as unknown as PortfolioHistoryRebuildDomain,
         publisher as unknown as PortfolioWatchPublisherService,
         { get: () => ({ requestId: 'r', companyId: 'company-1', locale: 'pt-BR' }) } as unknown as AppContext,
         logs as unknown as PortfolioWatchLogService

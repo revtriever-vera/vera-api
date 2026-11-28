@@ -140,7 +140,8 @@ describe('roteiro de investimentos (roteiros guiados do protótipo)', () => {
         expect(run.effects).toEqual([
             { type: 'modules', modules: { portfolio: true, spending: false } },
             { type: 'portfolioImport', previewId: '0190c0de-0000-7000-8000-000000000001' },
-            { type: 'portfolioImport', previewId: '0190c0de-0000-7000-8000-000000000001' }
+            { type: 'portfolioImport', previewId: '0190c0de-0000-7000-8000-000000000001' },
+            { type: 'evolutionPreview', at: 2 }
         ]);
         expect(run.state.status).toBe('done');
         expect(pendingKeys(run.state)).toEqual(['portfolio.target']);
@@ -440,6 +441,82 @@ describe('roteiro de investimentos (roteiros guiados do protótipo)', () => {
         ]);
         expect(run.state.step).toBe('target');
         expect(pendingKeys(run.state)).toEqual(['portfolio.manual']);
+    });
+});
+
+describe('prévia da evolução depois da B3', () => {
+    const TO_B3: readonly Move[] = [{ action: ONLY_PORTFOLIO }, { action: { type: 'PICK_SOURCES', sources: ['b3'] } }];
+
+    function previews(run: Run): ScriptEffect[] {
+        return run.effects.filter((effect: ScriptEffect): boolean => effect.type === 'evolutionPreview');
+    }
+
+    it('a Negociação sozinha não pede a prévia: ela espera a Movimentação', () => {
+        const run: Run = play([...TO_B3, { file: NEGOTIATION, expectRead: { consent: false } }, { action: CONFIRM }]);
+
+        expect(run.state.step).toBe('b3Movement');
+        expect(previews(run)).toEqual([]);
+        expect(run.state.portfolio.evolutionPreviewed).toBe(false);
+    });
+
+    it('sem a Movimentação ("Não tenho agora"), a prévia sai logo depois da resposta, antes da etapa seguinte', () => {
+        const negotiated: Run = play([...TO_B3, { file: NEGOTIATION, expectRead: { consent: false } }, { action: CONFIRM }]);
+        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(negotiated.state, { type: 'NO_FILE' });
+
+        expect(turn.effects).toEqual([{ type: 'evolutionPreview', at: 2 }]);
+        expect(texts(turn.messages.slice(0, 2))).toEqual([
+            'person: Não tenho agora',
+            'vera: Sem problema, deixo anotado e te lembro no painel. Seguindo.'
+        ]);
+        expect(turn.state.portfolio.evolutionPreviewed).toBe(true);
+    });
+
+    it('"Não tenho agora" na Negociação não pede a prévia', () => {
+        const run: Run = play([...TO_B3, { action: { type: 'NO_FILE' } }]);
+
+        expect(previews(run)).toEqual([]);
+    });
+
+    it('um arquivo com a Negociação e a Movimentação pede a prévia uma vez, depois do "Salvei"', () => {
+        const both: ScriptFile = file('b3-completo.xlsx', 'b3', ['negotiation', 'movement']);
+        const run: Run = play([...TO_B3, { file: both, expectRead: { consent: false } }, { action: CONFIRM }]);
+
+        expect(previews(run)).toEqual([{ type: 'evolutionPreview', at: 2 }]);
+        expect(run.state.step).toBe('target');
+    });
+
+    it('com a prévia já mostrada, outra B3 gravada não pede de novo', () => {
+        const reviewing: Run = play([
+            ...TO_B3,
+            { file: NEGOTIATION, expectRead: { consent: false } },
+            { action: CONFIRM },
+            { file: MOVEMENT, expectRead: { consent: false } }
+        ]);
+        const shown: ScriptState = { ...reviewing.state, portfolio: { ...reviewing.state.portfolio, evolutionPreviewed: true } };
+
+        expect(ONBOARDING_SCRIPT.reduce(shown, CONFIRM).effects).toEqual([
+            { type: 'portfolioImport', previewId: '0190c0de-0000-7000-8000-000000000001' }
+        ]);
+    });
+
+    it('cripto e nota não pedem a prévia', () => {
+        const note: ScriptFile = file('nota-corretagem.pdf', 'model', []);
+        const noted: Run = play([
+            ...TO_B3,
+            { file: note },
+            { file: { ...note, modelConsent: true }, expectRead: { consent: true }, outcome: reading({ source: 'model' }) },
+            { action: CONFIRM }
+        ]);
+        const crypto: Run = play([
+            { action: ONLY_PORTFOLIO },
+            { action: { type: 'PICK_SOURCES', sources: ['crypto'] } },
+            { action: { type: 'PICK_EXCHANGE', exchange: 'binance' } },
+            { file: BINANCE_CSV, expectRead: { consent: false }, outcome: reading({ source: 'crypto_csv' }) },
+            { action: CONFIRM }
+        ]);
+
+        expect(previews(noted)).toEqual([]);
+        expect(previews(crypto)).toEqual([]);
     });
 });
 

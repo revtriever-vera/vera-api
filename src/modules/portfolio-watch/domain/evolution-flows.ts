@@ -43,6 +43,13 @@ function nativeCashFlow(operation: CashOperationRow): number {
         : -(operation.grossMinor - operation.feesMinor);
 }
 
+export function operationCountOf(sources: PositionFlowSources): number {
+    const pairs: Set<string> = pairsOf(sources.positions);
+    return sources.cashOperations.filter((operation: CashOperationRow): boolean =>
+        pairs.has(pairKeyOf(operation.assetId, operation.holderUserId))
+    ).length;
+}
+
 export function tradeFlowsOf(sources: PositionFlowSources): EvolutionFlow[] {
     const pairs: Set<string> = pairsOf(sources.positions);
     return sources.cashOperations
