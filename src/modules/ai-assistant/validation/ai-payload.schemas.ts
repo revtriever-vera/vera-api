@@ -66,13 +66,24 @@ export const cutsContextSchema: z.ZodType<AiCutsContext> = z
     })
     .strict();
 
+const unknownValueSchema = z
+    .object({
+        ativos: z.number().int().describe('Holdings whose value is unknown and left out of the sums'),
+        motivos: z.array(z.enum(['sem_cambio', 'sem_cotacao'])).describe('Why: no exchange rate, no quote')
+    })
+    .strict();
+
 const classEntrySchema = z
     .object({
         chave: text('Stable key of the class'),
         rotulo_padrao: text('Default label of a system class').optional(),
-        atual: text('Current share, formatted'),
+        atual: text('Current share, formatted; null when no holding of the class has a known value').nullable(),
         meta: text('Target share, formatted'),
-        situacao: z.enum(['abaixo', 'dentro', 'acima']).describe('Against the tolerance band')
+        situacao: z
+            .enum(['abaixo', 'dentro', 'acima'])
+            .nullable()
+            .describe('Against the tolerance band; null when no holding of the class has a known value'),
+        sem_valor: unknownValueSchema.optional()
     })
     .strict();
 
@@ -89,7 +100,8 @@ export const portfolioContextSchema: z.ZodType<AiPortfolioContext> = z
                 por_classe: z.array(z.object({ chave: text('Class key'), valor: text('Amount, formatted') }).strict())
             })
             .strict()
-            .optional()
+            .optional(),
+        sem_valor: unknownValueSchema.optional()
     })
     .strict();
 
@@ -123,7 +135,8 @@ export const concentrationContextSchema: z.ZodType<AiConcentrationContext> = z
                     })
                     .strict()
             )
-            .describe('Sectors of the equity holdings')
+            .describe('Sectors of the equity holdings'),
+        sem_valor: unknownValueSchema.optional()
     })
     .strict();
 

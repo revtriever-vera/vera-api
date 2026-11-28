@@ -432,7 +432,7 @@ function researchToolsOf(locale: AppLocale): readonly AskVeraTool[] {
 }
 
 export function appFixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
-    const concentration: ReturnType<typeof buildConcentrationContext> = buildConcentrationContext(CONCENTRATION_FIXTURE, locale);
+    const concentration: ReturnType<typeof buildConcentrationContext> = buildConcentrationContext(CONCENTRATION_FIXTURE, null, locale);
     const maturities: ReturnType<typeof buildMaturitiesContext> = buildMaturitiesContext(MATURITIES_FIXTURE, '2027-03', locale);
     const benchmarks: ReturnType<typeof buildBenchmarksContext> = buildBenchmarksContext(BENCHMARKS_FIXTURE, undefined, locale);
     return [
