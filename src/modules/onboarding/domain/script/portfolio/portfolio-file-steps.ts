@@ -36,11 +36,23 @@ function askFor(turn: ScriptTurn, text: string | readonly string[], spec: Upload
     return say(withoutHolds(turn), text, { card: uploadCard(spec), chips: [NO_FILE_CHIP] });
 }
 
+function withEvolutionPreview(turn: ScriptTurn): ScriptTurn {
+    if (turn.state.portfolio.evolutionPreviewed) {
+        return turn;
+    }
+    return emit(withPortfolio(turn, { evolutionPreviewed: true }), { type: 'evolutionPreview', at: turn.messages.length });
+}
+
+function skipsMovementAfterNegotiation(turn: ScriptTurn): boolean {
+    return turn.state.step === PORTFOLIO_STEPS.b3Movement && turn.state.portfolio.negotiation;
+}
+
 function noFile(turn: ScriptTurn, _action: ScriptAction, flow: ScriptFlow): ScriptTurn {
     const pending: PendingItem | undefined = NO_FILE_PENDING[turn.state.step];
     const answered: ScriptTurn = withoutHolds(me(turn, 'Não tenho agora'));
     const noted: ScriptTurn = pending === undefined ? answered : addPending(answered, pending);
-    return flow.advance(say(noted, 'Sem problema, deixo anotado e te lembro no painel. Seguindo.'));
+    const said: ScriptTurn = say(noted, 'Sem problema, deixo anotado e te lembro no painel. Seguindo.');
+    return flow.advance(skipsMovementAfterNegotiation(turn) ? withEvolutionPreview(said) : said);
 }
 
 function consent(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
@@ -75,8 +87,11 @@ function afterB3(turn: ScriptTurn, review: PortfolioReview, flow: ScriptFlow): S
     if (atNegotiation && !negotiation) {
         return flow.enter(dropped, PORTFOLIO_STEPS.b3File);
     }
-    const asksMovement: boolean = atNegotiation && !movement && !dropped.state.plan.includes(PORTFOLIO_STEPS.b3Movement);
-    return flow.advance(asksMovement ? withState(dropped, { plan: [PORTFOLIO_STEPS.b3Movement, ...dropped.state.plan] }) : dropped);
+    if (atNegotiation && !movement) {
+        const planned: boolean = dropped.state.plan.includes(PORTFOLIO_STEPS.b3Movement);
+        return flow.advance(planned ? dropped : withState(dropped, { plan: [PORTFOLIO_STEPS.b3Movement, ...dropped.state.plan] }));
+    }
+    return flow.advance(withEvolutionPreview(dropped));
 }
 
 function afterOther(turn: ScriptTurn, review: PortfolioReview, flow: ScriptFlow): ScriptTurn {

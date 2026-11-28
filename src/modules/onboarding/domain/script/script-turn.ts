@@ -11,6 +11,8 @@ import {
 } from './script.types';
 
 const PARAGRAPH_SEPARATOR: string = '\n\n';
+const MINOR_UNIT_BASE: number = 10;
+const DEFAULT_FRACTION_DIGITS: number = 2;
 
 export function startTurn(state: ScriptState): ScriptTurn {
     return { state, messages: [], effects: [] };
@@ -54,6 +56,12 @@ export function emit(turn: ScriptTurn, effect: ScriptEffect): ScriptTurn {
 
 export function plural(count: number, one: string, many: string): string {
     return `${String(count)} ${count === 1 ? one : many}`;
+}
+
+export function moneyText(minor: number, currency: string): string {
+    const format: Intl.NumberFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency });
+    const digits: number = format.resolvedOptions().maximumFractionDigits ?? DEFAULT_FRACTION_DIGITS;
+    return format.format(minor / MINOR_UNIT_BASE ** digits);
 }
 
 export function isWelcomeStep(step: string): boolean {
