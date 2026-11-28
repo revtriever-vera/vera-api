@@ -1,6 +1,6 @@
 import { CreateOperationData } from '../repositories/investment-operations.repository';
 import { affectsPosition } from './average-cost';
-import { OperationInput } from './investment-operations.types';
+import { OperationInput, STORED_UNKNOWN_PRICE } from './investment-operations.types';
 import { operationFingerprint } from './operation-fingerprint';
 
 export interface RowSource {
@@ -16,7 +16,7 @@ type Amounts = Pick<
 function amountsOf(operation: OperationInput): Amounts {
     return {
         quantity: operation.quantity,
-        unitPrice: operation.unitPrice,
+        unitPrice: operation.unitPrice ?? STORED_UNKNOWN_PRICE,
         grossMinor: operation.grossMinor,
         feesMinor: operation.feesMinor,
         withheldTaxMinor: operation.withheldTaxMinor,
