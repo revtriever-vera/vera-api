@@ -726,6 +726,23 @@ export interface LlmCalls {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface ManualPrices {
+    assetId: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    createdBy: string | null;
+    currency: string;
+    deletedAt: Timestamp | null;
+    enteredCurrency: string | null;
+    enteredPrice: Numeric | null;
+    exchangeRate: Numeric | null;
+    exchangeRateDate: Timestamp | null;
+    id: string;
+    price: Numeric;
+    priceDate: Timestamp;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface MarketDocuments {
     assetIds: Generated<string[]>;
     attempts: Generated<number>;
@@ -1452,6 +1469,7 @@ export interface DB {
     InvestmentImports: InvestmentImports;
     InvestmentOperations: InvestmentOperations;
     LlmCalls: LlmCalls;
+    ManualPrices: ManualPrices;
     MarketDocuments: MarketDocuments;
     MarketDocumentSummaries: MarketDocumentSummaries;
     MarketIndexPoints: MarketIndexPoints;

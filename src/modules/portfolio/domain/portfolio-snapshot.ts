@@ -1,7 +1,7 @@
 import { dollarExposureOf } from './dollar-exposure';
 import { largestDeviationOf, outsideCountOf, summarizeClasses } from './class-summary';
 import { effectiveAssetTargets, TargetCandidate } from './effective-targets';
-import { BareHolding, positionHolding, titleHolding, ValuationContext } from './holding-builder';
+import { BareHolding, ChosenPrice, chosenPriceOf, positionHolding, titleHolding, ValuationContext } from './holding-builder';
 import {
     ClassSummary,
     HOLDING_KINDS,
@@ -13,9 +13,11 @@ import {
     SourceAsset,
     SourceAssignment,
     SourceClass,
+    SourceManualPrice,
     SourcePosition,
     SourceQuote,
-    SourceTitle
+    SourceTitle,
+    VALUE_SOURCES
 } from './portfolio.types';
 
 interface Placement {
@@ -27,17 +29,24 @@ function keyOf(subjectType: string, subjectId: string): string {
     return `${subjectType}:${subjectId}`;
 }
 
+function byAssetId<T extends { readonly assetId: string }>(items: readonly T[]): Map<string, T> {
+    return new Map<string, T>(items.map((item: T): [string, T] => [item.assetId, item]));
+}
+
 function bareHoldingsOf(source: PortfolioSourceData): BareHolding[] {
     const context: ValuationContext = { baseCurrency: source.baseCurrency, usdRate: source.usdRate };
     const assets: Map<string, SourceAsset> = new Map<string, SourceAsset>(
         source.assets.map((asset: SourceAsset): [string, SourceAsset] => [asset.id, asset])
     );
-    const quotes: Map<string, SourceQuote> = new Map<string, SourceQuote>(
-        source.quotes.map((quote: SourceQuote): [string, SourceQuote] => [quote.assetId, quote])
-    );
+    const quotes: Map<string, SourceQuote> = byAssetId(source.quotes);
+    const manualPrices: Map<string, SourceManualPrice> = byAssetId(source.manualPrices);
     const positions: BareHolding[] = source.positions.flatMap((position: SourcePosition): BareHolding[] => {
         const asset: SourceAsset | undefined = assets.get(position.assetId);
-        return asset === undefined ? [] : [positionHolding(position, asset, quotes.get(asset.id) ?? null, context)];
+        if (asset === undefined) {
+            return [];
+        }
+        const chosen: ChosenPrice | null = chosenPriceOf(asset, quotes.get(asset.id) ?? null, manualPrices.get(asset.id) ?? null);
+        return [positionHolding(position, asset, chosen, context)];
     });
     return [...positions, ...source.titles.map((title: SourceTitle): BareHolding => titleHolding(title, context))];
 }
@@ -91,6 +100,10 @@ function sortHoldings(holdings: readonly Holding[], classes: readonly ClassSumma
     );
 }
 
+function isManuallyPriced(holding: Holding): boolean {
+    return holding.valueSource === VALUE_SOURCES.manual && !holding.isZeroQuantity;
+}
+
 function qualityOf(holdings: readonly Holding[]): PortfolioQuality {
     const count = (predicate: (holding: Holding) => boolean): number => holdings.filter(predicate).length;
     return {
@@ -98,7 +111,9 @@ function qualityOf(holdings: readonly Holding[]): PortfolioQuality {
         staleQuotes: count((holding: Holding): boolean => holding.stale),
         estimatedFixedIncome: count((holding: Holding): boolean => holding.kind === HOLDING_KINDS.fixedIncome && holding.estimated),
         indexDataMissing: count((holding: Holding): boolean => holding.indexDataMissing),
-        missingRates: count((holding: Holding): boolean => holding.missingRate)
+        missingRates: count((holding: Holding): boolean => holding.missingRate),
+        manualPrices: count(isManuallyPriced),
+        manualValueMinor: sumOf(holdings.filter(isManuallyPriced))
     };
 }
 

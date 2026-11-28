@@ -5,6 +5,7 @@ import {
     HOLDING_KINDS,
     Holding,
     SourceAsset,
+    SourceManualPrice,
     SourcePosition,
     SourceQuote,
     SourceRate,
@@ -27,23 +28,62 @@ type PricingFields = Pick<BareHolding, 'unitPrice' | 'priceCurrency' | 'priceDat
 type QuantityFlags = Pick<BareHolding, 'isZeroQuantity' | 'missingQuote' | 'stale' | 'isSample'>;
 type AmountFields = Pick<BareHolding, 'nativeValueMinor' | 'nativeCurrency' | 'valueMinor' | 'missingRate'>;
 
-function pricingOf(asset: SourceAsset, quote: SourceQuote | null): PricingFields {
+export interface ChosenPrice {
+    readonly price: string;
+    readonly currency: string;
+    readonly priceDate: string;
+    readonly valueSource: ValueSource;
+    readonly stale: boolean;
+}
+
+function quotePriceOf(asset: SourceAsset, quote: SourceQuote): ChosenPrice {
     const byMarket: ValueSource = VALUE_SOURCE_BY_MARKET[asset.market] ?? VALUE_SOURCES.brapi;
     return {
-        unitPrice: quote?.price ?? null,
-        priceCurrency: quote?.currency ?? null,
-        priceDate: quote?.priceDate ?? null,
-        valueSource: quote === null ? byMarket : (VALUE_SOURCE_BY_PROVIDER[quote.source] ?? byMarket)
+        price: quote.price,
+        currency: quote.currency,
+        priceDate: quote.priceDate,
+        valueSource: VALUE_SOURCE_BY_PROVIDER[quote.source] ?? byMarket,
+        stale: quote.stale
     };
 }
 
-function flagsOf(position: SourcePosition, quote: SourceQuote | null): QuantityFlags {
+function manualPriceOf(manual: SourceManualPrice): ChosenPrice {
+    return {
+        price: manual.price,
+        currency: manual.currency,
+        priceDate: manual.priceDate,
+        valueSource: VALUE_SOURCES.manual,
+        stale: manual.stale
+    };
+}
+
+function quoteWins(quote: SourceQuote, manual: SourceManualPrice | null): boolean {
+    return !quote.stale || manual === null || manual.priceDate <= quote.priceDate;
+}
+
+export function chosenPriceOf(asset: SourceAsset, quote: SourceQuote | null, manual: SourceManualPrice | null): ChosenPrice | null {
+    if (quote !== null && quoteWins(quote, manual)) {
+        return quotePriceOf(asset, quote);
+    }
+    return manual === null ? null : manualPriceOf(manual);
+}
+
+function pricingOf(asset: SourceAsset, chosen: ChosenPrice | null): PricingFields {
+    return {
+        unitPrice: chosen?.price ?? null,
+        priceCurrency: chosen?.currency ?? null,
+        priceDate: chosen?.priceDate ?? null,
+        valueSource: chosen?.valueSource ?? VALUE_SOURCE_BY_MARKET[asset.market] ?? VALUE_SOURCES.brapi
+    };
+}
+
+function flagsOf(position: SourcePosition, chosen: ChosenPrice | null): QuantityFlags {
     const isZeroQuantity: boolean = DecimalUtil.of(position.quantity).isZero();
     return {
         isSample: position.isSample,
         isZeroQuantity,
-        missingQuote: quote === null && !isZeroQuantity,
-        stale: quote?.stale === true && !isZeroQuantity
+        missingQuote: chosen === null && !isZeroQuantity,
+        stale: chosen?.stale === true && !isZeroQuantity
     };
 }
 
@@ -94,10 +134,10 @@ function identityOf(position: SourcePosition, asset: SourceAsset): IdentityField
 export function positionHolding(
     position: SourcePosition,
     asset: SourceAsset,
-    quote: SourceQuote | null,
+    chosen: ChosenPrice | null,
     context: ValuationContext
 ): BareHolding {
-    const native: number = quote === null ? 0 : nativeValueOf(position.quantity, quote.price, asset.currency);
+    const native: number = chosen === null ? 0 : nativeValueOf(position.quantity, chosen.price, asset.currency);
     const valued: ValuedAmount = valueNative(native, asset.currency, context.baseCurrency, context.usdRate);
     return {
         ...identityOf(position, asset),
@@ -107,8 +147,8 @@ export function positionHolding(
         matured: false,
         indexDataMissing: false,
         holderUserId: position.holderUserId,
-        ...pricingOf(asset, quote),
-        ...flagsOf(position, quote),
+        ...pricingOf(asset, chosen),
+        ...flagsOf(position, chosen),
         ...amountsOf(valued, asset.currency)
     };
 }
