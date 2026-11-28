@@ -33,8 +33,11 @@ export type AskVeraInput = AskRoute & {
     readonly messageId: string;
     readonly allowedTools: ReadonlySet<string>;
     readonly extraTools?: readonly AskVeraTool[];
-    readonly importAttached?: boolean;
+    readonly attachment?: AskVeraAttachment;
 };
+
+export const ASK_VERA_ATTACHMENTS = { import: 'import', priceUpdate: 'price_update' } as const;
+export type AskVeraAttachment = (typeof ASK_VERA_ATTACHMENTS)[keyof typeof ASK_VERA_ATTACHMENTS];
 
 export interface AskVeraProposal {
     readonly tool: string;

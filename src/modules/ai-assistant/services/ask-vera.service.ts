@@ -34,7 +34,8 @@ import { AskVeraTelemetryService } from './ask-vera-telemetry.service';
 import { AskVeraToolRegistry } from './ask-vera-tool.registry';
 
 export type { AskVeraAnswer, AskVeraInput, AskVeraProposal, AskVeraSent, AskVeraTurn } from '../domain/ask-vera.types';
-export { ASK_VERA_HELP_FEATURE, ASK_VERA_TOOL_KINDS } from '../domain/ask-vera.types';
+export { ASK_VERA_ATTACHMENTS, ASK_VERA_HELP_FEATURE, ASK_VERA_TOOL_KINDS } from '../domain/ask-vera.types';
+export type { AskVeraAttachment } from '../domain/ask-vera.types';
 export { INVESTMENT_NOTICE_TOOLS } from '../domain/ask-vera.types';
 export { investmentNoticeText, pixRefusalText } from '../domain/ask-fixed-replies';
 export { isReminderRequest } from '../domain/ask-prefilter';
@@ -48,7 +49,7 @@ function systemPromptOf(input: AskVeraInput, today: string): string {
               today,
               input.screen,
               [...input.allowedTools].some((tool: string): boolean => PROPOSAL_TOOLS.has(tool)),
-              input.importAttached === true
+              input.attachment ?? null
           )
         : askVeraSystemPromptOf(input.locale, today);
 }

@@ -20,6 +20,8 @@ import { InvestmentImportMetricsService } from '../services/investment-import-me
 import { ModelDocumentService } from '../services/model-document.service';
 import { ModelReaderService } from '../services/model-reader.service';
 import { NoteAssetResolverService } from '../services/note-asset-resolver.service';
+import { PriceUpdateAssistantService } from '../services/price-update-assistant.service';
+import { PriceUpdateExecutor } from '../services/price-update-assistant.executor';
 import { StatementReaderService } from '../services/statement-reader.service';
 import { InvestmentImportCommitApplication } from './investment-import-commit.application';
 import { InvestmentImportListApplication } from './investment-import-list.application';
@@ -46,6 +48,8 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         InvestmentImportCommitService,
         InvestmentImportAssistantService,
         InvestmentImportExecutor,
+        PriceUpdateAssistantService,
+        PriceUpdateExecutor,
         InvestmentFileIntakeService,
         FixedIncomeProposalService,
         StatementReaderService,

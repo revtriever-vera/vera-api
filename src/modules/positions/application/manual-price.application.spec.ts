@@ -6,6 +6,7 @@ import { ExchangeRateReaderService } from '../../market-data/services/exchange-r
 import { ManualPriceDomain } from '../domain/manual-price.domain';
 import { ManualPrice, ManualPriceWrite } from '../domain/manual-prices.types';
 import { ManualPricesLogService } from '../services/manual-prices-log.service';
+import { ManualPriceWriterService } from '../services/manual-price-writer.service';
 import { ManualPriceApplication } from './manual-price.application';
 
 const TODAY: string = DateUtil.todayInBrazil();
@@ -21,11 +22,19 @@ function setup(asset: Record<string, unknown>, rate: unknown = { currency: 'USD'
     const remove = vi.fn().mockResolvedValue(true);
     const logs = { saved: vi.fn(), removed: vi.fn() };
     const latest = vi.fn().mockResolvedValue(rate);
-    const application: ManualPriceApplication = new ManualPriceApplication(
-        { save, remove } as unknown as ManualPriceDomain,
-        { requireById: vi.fn().mockResolvedValue(asset) } as unknown as AssetCatalogService,
+    const domain: ManualPriceDomain = { save, remove } as unknown as ManualPriceDomain;
+    const catalog: AssetCatalogService = { requireById: vi.fn().mockResolvedValue(asset) } as unknown as AssetCatalogService;
+    const writer: ManualPriceWriterService = new ManualPriceWriterService(
+        domain,
+        catalog,
         { latest } as unknown as ExchangeRateReaderService,
         { getOrNull: () => ({ requestId: 'r', companyId: 'c', userId: 'u' }) } as unknown as AppContext,
+        logs as unknown as ManualPricesLogService
+    );
+    const application: ManualPriceApplication = new ManualPriceApplication(
+        writer,
+        domain,
+        catalog,
         logs as unknown as ManualPricesLogService
     );
     return { application, save, remove, logs, latest };

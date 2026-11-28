@@ -22,6 +22,8 @@ interface ScreenSpec {
     readonly labels: ScreenLabels;
     readonly rows: readonly ScreenRow[];
     readonly total: string;
+    readonly money?: string;
+    readonly asOf?: string;
 }
 
 export interface ScreenFile {
@@ -51,6 +53,16 @@ const KNOWN_ROWS: readonly ScreenRow[] = [
     { ticker: 'HGLG11', quantity: '60', price: '158,20', value: '9.492,00' }
 ];
 
+const US_ROWS: readonly ScreenRow[] = [
+    { ticker: 'AAPL', quantity: '10', price: 'US$ 230,10', value: 'US$ 2.301,00' },
+    { ticker: 'VOO', quantity: '2', price: 'US$ 540,00', value: 'US$ 1.080,00' }
+];
+
+const EXCHANGE_ROWS: readonly ScreenRow[] = [
+    { ticker: 'BTC', quantity: '0,1', price: 'R$ 512.300,00', value: 'R$ 51.230,00' },
+    { ticker: 'ETH', quantity: '2', price: 'R$ 17.450,00', value: 'R$ 34.900,00' }
+];
+
 const UNKNOWN_ROWS: readonly ScreenRow[] = [
     { ticker: 'ZZZZ99', quantity: '120', price: '12,30', value: '1.476,00' },
     { ticker: 'QQQQ3', quantity: '75', price: '8,05', value: '603,75' },
@@ -70,7 +82,10 @@ function renderScreen(spec: ScreenSpec): Raster {
     drawText(raster, SYNTHETIC_BROKER, 40, 30, 3, [255, 255, 255]);
     drawText(raster, spec.labels.title, 40, 90, 4, [255, 255, 255]);
     drawText(raster, spec.labels.total, 40, 200, 3, MUTED);
-    drawText(raster, `R$ ${spec.total}`, 40, 250, 6, INK);
+    drawText(raster, `${spec.money ?? 'R$'} ${spec.total}`, 40, 250, 6, INK);
+    if (spec.asOf !== undefined) {
+        drawText(raster, spec.asOf, WIDTH - 40 - textWidth(spec.asOf, 2), 210, 2, MUTED);
+    }
     drawText(raster, `${spec.labels.quantity} X ${spec.labels.price}`, 40, 320, 2, MUTED);
     drawText(raster, spec.labels.value, WIDTH - 40 - textWidth(spec.labels.value, 2), 320, 2, MUTED);
     spec.rows.forEach((row: ScreenRow, index: number): void => {
@@ -99,6 +114,14 @@ export function buildBrokerScreens(): ScreenFile[] {
         { name: 'tela-escura', raster: addNoise(scaleBrightness(sharp, 0.22), 14, 11) },
         { name: 'tela-numero-ilegivel', raster: illegibleNumbers(sharp) },
         { name: 'tela-ativo-inexistente', raster: renderScreen({ ...BASE_SPEC, rows: UNKNOWN_ROWS, total: '5.076,75' }) },
-        { name: 'tela-ingles', raster: renderScreen({ ...BASE_SPEC, labels: ENGLISH }) }
+        { name: 'tela-ingles', raster: renderScreen({ ...BASE_SPEC, labels: ENGLISH }) },
+        {
+            name: 'tela-corretora-eua',
+            raster: renderScreen({ labels: PORTUGUESE, rows: US_ROWS, total: '3.381,00', money: 'US$', asOf: 'POSICAO EM 27/11/2026' })
+        },
+        {
+            name: 'tela-exchange-reais',
+            raster: renderScreen({ labels: PORTUGUESE, rows: EXCHANGE_ROWS, total: '86.130,00', asOf: 'ATUALIZADO EM 27/11/2026' })
+        }
     ];
 }
