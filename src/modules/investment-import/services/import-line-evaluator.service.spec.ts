@@ -79,6 +79,13 @@ describe('ImportLineEvaluatorService with a statement from a broker abroad', () 
         expect(first).toMatchObject({ status: 'ok', assetId: 'a-aapl' });
     });
 
+    it('prefers the asset the company registered over a delisted US catalog asset with the same symbol', async () => {
+        const delisted: Asset = { ...APPLE, id: 'a-old', status: 'delisted' };
+        const own: Asset = { ...APPLE, externalId: '0199-company:AAPL' };
+        const [first] = await evaluate(rig('15', new Map(), [delisted], [own]), [line()]);
+        expect(first).toMatchObject({ status: 'ok', assetId: 'a-aapl' });
+    });
+
     it('asks to check when the quantity after the import does not match the summary', async () => {
         const [first] = await evaluate(rig('5', new Map()), [line()]);
         expect(first).toMatchObject({ status: 'check', reason: 'position_mismatch' });

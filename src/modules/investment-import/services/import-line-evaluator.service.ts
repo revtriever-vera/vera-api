@@ -197,8 +197,10 @@ export class ImportLineEvaluatorService {
 
     private async usAssetsOf(tickers: readonly string[]): Promise<[string, Asset][]> {
         const global: Asset[] = await this.catalog.findManyByMarketAndExternalIds(US_MARKET, tickers);
-        const found: ReadonlySet<string> = new Set(global.map((asset: Asset): string => asset.externalId));
-        const missing: string[] = tickers.filter((ticker: string): boolean => !found.has(ticker));
+        const active: ReadonlySet<string> = new Set(
+            global.filter((asset: Asset): boolean => asset.status === 'active').map((asset: Asset): string => asset.externalId)
+        );
+        const missing: string[] = tickers.filter((ticker: string): boolean => !active.has(ticker));
         const own: Asset[] = await this.catalog.findOwnByMarketAndSymbols(US_MARKET, missing);
         return [
             ...global.map((asset: Asset): [string, Asset] => [tickerKeyOf(US_MARKET, asset.externalId), asset]),
