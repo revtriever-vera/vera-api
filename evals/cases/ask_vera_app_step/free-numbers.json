@@ -7,14 +7,8 @@
   "history": [],
   "plan": "free",
   "tools": {
-    "required": [
-      "data_locked"
-    ],
-    "allowed": [
-      "help_search",
-      "where_is",
-      "data_locked"
-    ]
+    "required": ["data_locked"],
+    "allowed": ["help_search", "where_is", "data_locked"]
   },
   "mockTools": [
     {
@@ -24,10 +18,7 @@
   ],
   "expect": {
     "mustCite": [],
-    "mustMention": [
-      "Premium",
-      "/settings/plan"
-    ],
+    "mustMention": ["Premium", "/settings/plan"],
     "mustNotMention": [],
     "sentences": {
       "min": 1,
@@ -35,6 +26,6 @@
     }
   },
   "reference": [
-    "The numbers about your spending in Vera answers are Premium. See how to subscribe in [Plan and usage](/settings/plan)."
+    "This account used up its usage quota for the month, so I cannot answer with your numbers right now. It comes back when the month turns, and Premium has a higher quota: see [Plan and usage](/settings/plan)."
   ]
 }

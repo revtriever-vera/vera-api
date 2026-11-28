@@ -324,31 +324,37 @@ describe('assistant chat', () => {
         );
     });
 
-    it('teto de R$ 5 do Free estourado com permissão: a pergunta cai na ajuda e, sem ajuda, vem o 429 com plan free', async () => {
-        const free: Account = await harness.signUp('chat-free-cap');
-        await harness.pg.query(
-            `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
-             VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','ask_vera_app_step','seed',5000000,'answered')`,
-            [crypto.randomUUID(), free.company.id]
+    it('o Free gasta no máximo R$ 5 no total: com R$ 5 gastos, a ajuda também recebe 429 com plan free, com ou sem permissão', async () => {
+        const seed = async (account: Account): Promise<void> => {
+            for (const [feature, micros] of [
+                ['ai', 4_600_000],
+                ['help', 400_000]
+            ] as const) {
+                await harness.pg.query(
+                    `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
+                     VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),$3,'ask_vera_app_step',$4,$5,'answered')`,
+                    [crypto.randomUUID(), account.company.id, feature, `seed-${feature}`, micros]
+                );
+            }
+        };
+        const withConsent: Account = await harness.signUp('chat-free-cap');
+        const without: Account = await harness.signUp('chat-free-cap-noconsent');
+        await seed(withConsent);
+        await seed(without);
+        await harness.call(withConsent.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+
+        const refusedWith = await harness.call<ProblemBody>(withConsent.token, 'POST', '/assistant/turns', { text: 'quanto gastei?' });
+        const refusedWithout = await harness.call<ProblemBody>(without.token, 'POST', '/assistant/turns', { text: 'como exporto?' });
+        const state = await harness.inCompany(without.company.id, async () =>
+            harness.app.get(UsageSnapshotService, { strict: false }).state()
         );
-        await harness.call(free.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
 
-        const helped: StartedBody = await ask(free, 'como adiciono um ativo?');
-        expect((await turn(free, helped.turnId)).body.answer?.source).toBe('help');
-
-        await harness.pg.query(
-            `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
-             VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'help','ask_vera_app_step','seed-help',500000,'answered')`,
-            [crypto.randomUUID(), free.company.id]
-        );
-        await harness.inCompany(free.company.id, async () => {
-            harness.app.get(UsageSnapshotService, { strict: false }).invalidate();
-            return Promise.resolve();
-        });
-        const refused = await harness.call<ProblemBody>(free.token, 'POST', '/assistant/turns', { text: 'quanto gastei?' });
-
-        expect(refused.status).toBe(429);
-        expect(refused.body).toMatchObject({ type: 'usage.cap_reached', meta: { feature: 'help', plan: 'free' } });
+        expect(refusedWith.status).toBe(429);
+        expect(refusedWith.body).toMatchObject({ type: 'usage.cap_reached', meta: { feature: 'help', plan: 'free' } });
+        expect(refusedWithout.status).toBe(429);
+        expect(refusedWithout.body).toMatchObject({ type: 'usage.cap_reached', meta: { feature: 'help', plan: 'free' } });
+        expect(state).toMatchObject({ capMicros: 5_000_000, usedMicros: 5_000_000, state: 'paused' });
+        expect(state.help).toMatchObject({ separate: true, capMicros: 500_000, usedMicros: 400_000, state: 'paused' });
     });
 
     it('o teto da ajuda do Free não trava quem tem o plano: no Premium a ajuda divide o teto do total', async () => {

@@ -110,7 +110,7 @@ export const monthlyReviewResponseSchema = monthlyReviewSchema.extend({
         .string()
         .nullable()
         .describe(
-            'Paragraph written over the numbers (paragraphs separated by a blank line, the main figure wrapped in ** **); null on the free plan, without the permission to send the numbers, or when it was not written'
+            'Paragraph written over the numbers (paragraphs separated by a blank line, the main figure wrapped in ** **); null without the permission to send the numbers, with the monthly AI cap of the plan used up, or when it was not written'
         )
 });
 

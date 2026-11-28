@@ -31,8 +31,10 @@ describe('helpSearchPayload', () => {
     });
 
     it('marca o que é do Premium', () => {
-        const payload = helpSearchPayload(HELP_CATALOG, 'google agenda', 'pt-BR');
-        expect((payload.entradas as Record<string, unknown>[])[0]).toMatchObject({ plano: 'premium' });
+        const premium = helpSearchPayload(HELP_CATALOG, 'vincular whatsapp', 'pt-BR');
+        const everyPlan = helpSearchPayload(HELP_CATALOG, 'google agenda', 'pt-BR');
+        expect((premium.entradas as Record<string, unknown>[])[0]).toMatchObject({ plano: 'premium' });
+        expect((everyPlan.entradas as Record<string, unknown>[])[0]).toMatchObject({ plano: 'todos' });
     });
 
     it('avisa quando não há resultado', () => {

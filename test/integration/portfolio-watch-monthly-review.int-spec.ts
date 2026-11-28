@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
+import { UsageSnapshotService } from '../../src/core/usage/services/usage-snapshot.service';
 import { EnqueueMailRequest } from '../../src/core/mail/mailer.port';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
@@ -294,17 +295,56 @@ describe('revisão mensal da carteira', () => {
             .summary;
     }
 
-    it('Free: os números ficam, sem chamada ao modelo, sem e-mail e sem parágrafo; o ai-payload responde', async () => {
+    it('Free sem a permissão de envio: e-mail só com os números, sem chamada ao modelo; o ai-payload responde', async () => {
         const account: Account = await ready('rev-free');
 
         await review(account);
 
         expect(calls).not.toHaveBeenCalled();
-        expect(reviewMails()).toHaveLength(0);
+        expect(reviewMails()).toHaveLength(1);
+        expect(reviewMails()[0]?.props['paragraphs']).toBeUndefined();
         expect(await stored(account)).toBe(0);
         expect((await fetched(account)).returnPct).toBeCloseTo(10.46, 2);
         expect(await summaryOf(account)).toBeNull();
         expect((await harness.call(account.token, 'GET', `/ai/payload?kind=monthly_review&month=${MONTH}`)).status).toBe(200);
+    });
+
+    it('Free com permissão e a cota de R$ 5 esgotada: e-mail só com os números, sem chamada ao modelo', async () => {
+        const account: Account = await ready('rev-free-capped');
+        expect((await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' })).status).toBeLessThan(
+            300
+        );
+        await harness.pg.query(
+            `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
+             VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary','seed',5000000,'answered')`,
+            [crypto.randomUUID(), account.company.id]
+        );
+        await harness.inCompany(account.company.id, async () => {
+            harness.app.get(UsageSnapshotService, { strict: false }).invalidate();
+            return Promise.resolve();
+        });
+
+        await review(account);
+
+        expect(calls).not.toHaveBeenCalled();
+        expect(reviewMails()).toHaveLength(1);
+        expect(reviewMails()[0]?.props['paragraphs']).toBeUndefined();
+        expect(await stored(account)).toBe(0);
+    });
+
+    it('Free com permissão: escreve o parágrafo do Raio-X, guarda, manda no e-mail e mostra na tela', async () => {
+        const account: Account = await ready('rev-free-consent');
+        expect((await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' })).status).toBeLessThan(
+            300
+        );
+        mock.enqueue(GOOD_PARAGRAPHS);
+
+        await review(account);
+
+        expect(calls).toHaveBeenCalledTimes(1);
+        expect(await stored(account)).toBe(1);
+        expect(JSON.parse(reviewMails()[0]?.props['paragraphs'] ?? '[]')).toHaveLength(2);
+        expect(await summaryOf(account)).toBe('A carteira rendeu **+10,46%** em outubro.\n\nITUB4 subiu +10,00% no preço.');
     });
 
     it('Premium sem a permissão de envio: e-mail só com os números e nenhuma chamada ao modelo', async () => {

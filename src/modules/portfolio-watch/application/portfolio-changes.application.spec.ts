@@ -2,12 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { ContextHolder } from '../../../core/context/as-company.decorator';
 import { AppContext } from '../../../core/context/app-context.port';
 import { NoticeService } from '../../notices/services/notice.service';
-import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { PositionReaderService } from '../../positions/services/position-reader.service';
 import { PortfolioWatchLogService } from '../services/portfolio-watch-log.service';
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
 import { ChangeItem, ChangesFeed, ChangesQuery, MAX_CHANGES_ITEMS } from '../domain/portfolio-changes.types';
-import { FeatureLockedError } from '../domain/portfolio-watch.errors';
 import { PortfolioChangesReaderService } from '../services/portfolio-changes-reader.service';
 import { PortfolioChangesApplication } from './portfolio-changes.application';
 
@@ -34,7 +32,7 @@ function item(index: number, relevance: number | null = 1): ChangeItem {
     };
 }
 
-function build(plan: string, total: number, items: ChangeItem[] = []) {
+function build(total: number, items: ChangeItem[] = []) {
     ContextHolder.set({
         get: () => ({}),
         run: (_context: unknown, fn: () => Promise<unknown>): Promise<unknown> => fn()
@@ -49,7 +47,6 @@ function build(plan: string, total: number, items: ChangeItem[] = []) {
     const requestWeekly = vi.fn().mockResolvedValue(undefined);
     const application: PortfolioChangesApplication = new PortfolioChangesApplication(
         { read } as unknown as PortfolioChangesReaderService,
-        { planOf: vi.fn().mockResolvedValue(plan) } as unknown as PlanGateService,
         { companyIdsWithRealPositions: vi.fn().mockResolvedValue(['c1', 'c2']) } as unknown as PositionReaderService,
         { notify } as unknown as NoticeService,
         { requestWeekly } as unknown as PortfolioWatchPublisherService,
@@ -60,25 +57,16 @@ function build(plan: string, total: number, items: ChangeItem[] = []) {
 }
 
 describe('PortfolioChangesApplication', () => {
-    it('plano Free recebe plan.feature_locked com a contagem de documentos e nenhum conteúdo', async () => {
-        const error: unknown = await build('free', 4)
-            .application.list(QUERY)
-            .catch((caught: unknown): unknown => caught);
+    it('qualquer plano recebe o feed, no máximo o teto de itens', async () => {
+        const full: ChangesFeed = await build(MAX_CHANGES_ITEMS + 5).application.list(QUERY);
+        const short: ChangesFeed = await build(2).application.list(QUERY);
 
-        expect(error).toBeInstanceOf(FeatureLockedError);
-        expect(error).toMatchObject({ code: 'plan.feature_locked', status: 402, meta: { documentCount: 4 } });
-    });
-
-    it('Premium e auto-hospedado recebem o feed, no máximo o teto de itens', async () => {
-        const premium: ChangesFeed = await build('premium', MAX_CHANGES_ITEMS + 5).application.list(QUERY);
-        const selfHosted: ChangesFeed = await build('self_hosted', 2).application.list(QUERY);
-
-        expect(premium.items).toHaveLength(MAX_CHANGES_ITEMS);
-        expect(selfHosted.items).toHaveLength(2);
+        expect(full.items).toHaveLength(MAX_CHANGES_ITEMS);
+        expect(short.items).toHaveLength(2);
     });
 
     it('a varredura semanal pede uma avaliação por conta com posição, com a semana ISO no job', async () => {
-        const { application, requestWeekly } = build('premium', 0);
+        const { application, requestWeekly } = build(0);
 
         const total: number = await application.fanOutWeekly(NOW);
 
@@ -94,7 +82,7 @@ describe('PortfolioChangesApplication', () => {
             item(3, null),
             ...Array.from({ length: 6 }, (_u: unknown, i: number) => item(10 + i, 2))
         ];
-        const { application, notify, read } = build('premium', 0, items);
+        const { application, notify, read } = build(0, items);
 
         const sent: number = await application.evaluateWeekly('c1', NOW);
 
@@ -107,15 +95,10 @@ describe('PortfolioChangesApplication', () => {
         expect(request.props['portfolioUrl']).toBe('https://app.example.com/portfolio');
     });
 
-    it('sem documento de relevância 2 ou mais, ou em conta Free, não manda nada', async () => {
-        const low = build('premium', 0, [item(1, 1), item(2, null)]);
-        const free = build('free', 0, [item(1, 3)]);
+    it('sem documento de relevância 2 ou mais não manda nada', async () => {
+        const low = build(0, [item(1, 1), item(2, null)]);
 
         expect(await low.application.evaluateWeekly('c1', NOW)).toBe(0);
-        expect(await free.application.evaluateWeekly('c1', NOW)).toBe(0);
-
         expect(low.notify).not.toHaveBeenCalled();
-        expect(free.notify).not.toHaveBeenCalled();
-        expect(free.read).not.toHaveBeenCalled();
     });
 });

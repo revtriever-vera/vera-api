@@ -8,7 +8,6 @@ import {
     ReviewClassLabel,
     StoredMonthlyReviewSummary
 } from '../../ai-assistant/services/monthly-review-summary.service';
-import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { MonthlyReview } from '../validation/monthly-review.schemas';
 
 const PARAGRAPH_SEPARATOR: string = '\n\n';
@@ -19,7 +18,6 @@ export class MonthlyReviewNarrativeService {
         private readonly summaries: MonthlyReviewSummaryService,
         private readonly classes: ClassReaderService,
         private readonly names: ClassDisplayNameService,
-        private readonly gate: PlanGateService,
         private readonly context: AppContext
     ) {}
 
@@ -28,9 +26,6 @@ export class MonthlyReviewNarrativeService {
     }
 
     public async storedOf(month: string): Promise<string | null> {
-        if ((await this.gate.planOf()) === 'free') {
-            return null;
-        }
         const stored: StoredMonthlyReviewSummary | null = await this.summaries.storedOf(month);
         return stored === null ? null : stored.paragraphs.join(PARAGRAPH_SEPARATOR);
     }

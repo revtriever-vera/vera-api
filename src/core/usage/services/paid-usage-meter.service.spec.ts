@@ -90,6 +90,15 @@ describe('PaidUsageMeter.assertRoom da ajuda', () => {
         await expect(meter.assertRoom({ feature: 'help', task: 't', estimateMicros: 1000 })).resolves.toBeUndefined();
     });
 
+    it('com o total esgotado a ajuda também para, mesmo com folga na faixa própria', async () => {
+        const meter = build(stateOf({ usedMicros: 4_000_000, state: 'paused', help: { ...SEPARATE, usedMicros: 0 } })).meter;
+
+        await expect(meter.assertRoom({ feature: 'help', task: 't', estimateMicros: 0 })).rejects.toMatchObject({
+            code: 'usage.cap_reached',
+            meta: { feature: 'help', plan: 'free' }
+        });
+    });
+
     it('a ajuda esgotada não trava a função paga', async () => {
         const meter = build(stateOf({ help: { ...SEPARATE, usedMicros: 500_000 } })).meter;
 
