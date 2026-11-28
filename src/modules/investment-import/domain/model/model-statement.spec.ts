@@ -101,8 +101,51 @@ describe('statementOfModelAnswers', () => {
             expect(snapshot({ documentType: 'b3_report' }).operations).toHaveLength(1);
         });
 
-        it('moeda que não é real não vira compra', () => {
+        it('moeda que não é real não vira compra de ações', () => {
             expect(snapshot({ currency: 'USD' }).operations).toEqual([]);
+        });
+
+        function wallet(currency: string, rows: unknown[]): ParsedInvestmentStatement {
+            return read([JSON.stringify({ documentType: 'screenshot', currency, operations: [], notes: null, positions: rows })]);
+        }
+
+        it.each(['BRL', 'USD'])('saldo de cripto sem preço (em %s) vira compra de hoje só com a quantidade', (currency: string) => {
+            const statement: ParsedInvestmentStatement = wallet(currency, [
+                { block: 'equities', symbol: 'btc', quantity: '0.0125', price: null },
+                { block: 'equities', symbol: 'ETH', quantity: '1.8', price: null },
+                { block: 'equities', symbol: 'VALE3', quantity: '100', price: null }
+            ]);
+
+            expect(
+                statement.operations.map((line: ParsedOperation) => [
+                    line.ticker,
+                    line.quantity,
+                    line.unitPrice,
+                    line.grossMinor,
+                    line.check
+                ])
+            ).toEqual([
+                ['BTC', '0.0125', null, null, 'assumed_cost'],
+                ['ETH', '1.8', null, null, 'assumed_cost']
+            ]);
+            expect(statement.operations[0]).toMatchObject({ kind: 'buy', tradeDate: TODAY, currency });
+        });
+
+        it('o preço de cripto só entra num print em real; em outra moeda fica só a quantidade', () => {
+            const row: unknown = { block: 'equities', symbol: 'BTC', quantity: '0.5', price: '350000' };
+
+            expect(wallet('BRL', [row]).operations[0]).toMatchObject({ unitPrice: '350000', grossMinor: 17500000 });
+            expect(wallet('USD', [row]).operations[0]).toMatchObject({ unitPrice: null, grossMinor: null, currency: 'USD' });
+        });
+
+        it('a mesma moeda repetida no print conta uma vez, e saldo zero fica de fora', () => {
+            const statement: ParsedInvestmentStatement = wallet('USD', [
+                { block: 'equities', symbol: 'BTC', quantity: '0.0125', price: null },
+                { block: 'equities', symbol: 'btc', quantity: '0.5', price: null },
+                { block: 'equities', symbol: 'SOL', quantity: '0', price: null }
+            ]);
+
+            expect(statement.operations.map((line: ParsedOperation): string => `${line.ticker} ${line.quantity}`)).toEqual(['BTC 0.0125']);
         });
 
         it('com operações lidas, a posição não vira compra', () => {

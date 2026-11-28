@@ -1,5 +1,6 @@
 import { DecimalUtil, mulDecimal, toMinor } from '../../../../shared/utils/decimal.util';
 import { LINE_REASONS } from '../investment-import.types';
+import { looksLikeB3Ticker } from '../ticker-shape';
 import {
     FOREIGN_BLOCKS,
     ForeignExtras,
@@ -10,7 +11,7 @@ import {
 } from '../investment-statement.types';
 
 const USD: string = 'USD';
-const EMPTY_EXTRAS: ForeignExtras = { periodStart: null, periodEnd: null, positions: [], withholdings: [], cashMovements: [] };
+const BRL: string = 'BRL';
 const TRADE_KINDS: ReadonlySet<string> = new Set(['buy', 'sell']);
 
 function tradedSymbolsOf(statement: ParsedInvestmentStatement): ReadonlySet<string> {
@@ -44,11 +45,11 @@ function pricingOf(
     tradeDate: string,
     currency: string
 ): Pick<ParsedOperation, 'unitPrice' | 'grossMinor' | 'matchKey'> {
-    const unitPrice: string = position.price ?? '0';
+    const unitPrice: string | null = position.price;
     return {
         unitPrice,
-        grossMinor: toMinor(mulDecimal(position.quantity, unitPrice), currency),
-        matchKey: [tradeDate, position.symbol, 'buy', position.quantity, unitPrice].join('|')
+        grossMinor: unitPrice === null ? null : toMinor(mulDecimal(position.quantity, unitPrice), currency),
+        matchKey: [tradeDate, position.symbol, 'buy', position.quantity, unitPrice ?? ''].join('|')
     };
 }
 
@@ -89,12 +90,33 @@ export function assumedOperationsOf(statement: ParsedInvestmentStatement): Parse
     );
 }
 
+function snapshotPriceOf(position: ForeignPosition, currency: string): string | null {
+    return currency === BRL && isPositive(position.price) ? position.price : null;
+}
+
+function snapshotHoldingOf(position: ForeignPosition, currency: string): ForeignPosition | null {
+    const price: string | null = snapshotPriceOf(position, currency);
+    if (position.block !== FOREIGN_BLOCKS.equities || !isPositive(position.quantity)) {
+        return null;
+    }
+    return price === null && looksLikeB3Ticker(position.symbol) ? null : { ...position, price };
+}
+
+function snapshotHoldingsOf(positions: readonly ForeignPosition[], currency: string): ForeignPosition[] {
+    const seen: Set<string> = new Set();
+    return positions.flatMap((position: ForeignPosition): ForeignPosition[] => {
+        const holding: ForeignPosition | null = seen.has(position.symbol) ? null : snapshotHoldingOf(position, currency);
+        seen.add(position.symbol);
+        return holding === null ? [] : [holding];
+    });
+}
+
 /**
- * A portfolio snapshot (a print or a position PDF, no trades at all) becomes one buy per priced equity position, dated
- * the day of the reading and flagged `assumed_cost`. A position the Vera already holds is ignored when the line is evaluated.
+ * A portfolio snapshot (a print or a position PDF, no trades at all) becomes one buy per equity position held, dated
+ * the day of the reading and flagged `assumed_cost`. The printed price is kept only on a snapshot in reais. A stock
+ * without it is left out; a crypto balance (a code that is not a B3 ticker) keeps the quantity alone, and the user fills
+ * the average price later. A position the Vera already holds is ignored when the line is evaluated.
  */
 export function snapshotOperationsOf(positions: readonly ForeignPosition[], currency: string, today: string): ParsedOperation[] {
-    return summaryOnlyOf({ ...EMPTY_EXTRAS, positions }, new Set()).map((position: ForeignPosition): ParsedOperation =>
-        buyOf(position, today, currency)
-    );
+    return snapshotHoldingsOf(positions, currency).map((position: ForeignPosition): ParsedOperation => buyOf(position, today, currency));
 }
