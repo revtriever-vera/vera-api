@@ -3,14 +3,13 @@ import { EditedLine, POSITION_MODES } from '../domain/investment-import.types';
 import { grossOf } from '../domain/line-evaluation';
 import { grossBrlOf } from '../domain/foreign/foreign-dollar';
 
-const NO_PRICE: string = '0';
 const EVENT_KINDS: ReadonlySet<string> = new Set(['split', 'reverse_split']);
 
 function costOf(edited: EditedLine): Pick<OperationInput, 'quantity' | 'unitPrice' | 'grossMinor' | 'feesMinor' | 'currency'> {
     const { line } = edited;
     return {
         quantity: line.quantity,
-        unitPrice: line.unitPrice ?? NO_PRICE,
+        unitPrice: line.unitPrice,
         grossMinor: grossOf(edited),
         feesMinor: edited.feesMinor,
         currency: line.currency

@@ -143,6 +143,15 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         return row === undefined ? null : Number(row.quantity);
     }
 
+    async function averagePriceOf(account: Account, symbol: string): Promise<string | null | undefined> {
+        const rows = await harness.pg.query<{ averagePrice: string | null }>(
+            `SELECT p."averagePrice" FROM "Positions" p JOIN "Assets" a ON a."id" = p."assetId"
+             WHERE p."companyId" = $1 AND a."symbol" = $2 AND p."deletedAt" IS NULL`,
+            [account.company.id, symbol]
+        );
+        return rows.rows[0]?.averagePrice;
+    }
+
     it('Só investimentos: a Negociação e a Movimentação são lidas direto, conferidas, e só gravam com CONFIRM_IMPORT', async () => {
         const owner: Account = await harness.signUp('files_b3');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
@@ -280,6 +289,8 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
 
             expect(await quantityOf(account, 'BTC')).toBe(0.0125);
             expect(await quantityOf(account, 'ETH')).toBe(1.8);
+            expect(await averagePriceOf(account, 'BTC')).toBeNull();
+            expect(await averagePriceOf(account, 'ETH')).toBeNull();
         }
     );
 
