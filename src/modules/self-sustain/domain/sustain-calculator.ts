@@ -1,4 +1,5 @@
 import { DecimalUtil } from '../../../shared/utils/decimal.util';
+import { computeIncome } from './sustain-income';
 import {
     BPS_BASE,
     MONTHS_PER_YEAR,
@@ -114,6 +115,10 @@ function coverageOf(monthlyMinor: number, spending: SustainSpendingInput): Susta
     };
 }
 
+function monthlyOf(input: SustainInput): number | null {
+    return input.portfolio === null || input.portfolio.empty ? null : sustainableMonthlyMinor(input.portfolio.totalMinor, input.rateBps);
+}
+
 const UNSUPPORTED: Omit<Sustain, 'rateBps'> = {
     state: SUSTAIN_STATES.unsupportedCurrency,
     currency: SUSTAIN_CURRENCY,
@@ -121,7 +126,8 @@ const UNSUPPORTED: Omit<Sustain, 'rateBps'> = {
     sustainable: null,
     spending: null,
     coverage: null,
-    target: null
+    target: null,
+    income: null
 };
 
 /**
@@ -135,8 +141,7 @@ export function computeSustain(input: SustainInput): Sustain {
         return { ...UNSUPPORTED, rateBps: input.rateBps };
     }
     const portfolio: SustainPortfolio | null = portfolioOf(input.portfolio);
-    const monthlyMinor: number | null =
-        input.portfolio === null || input.portfolio.empty ? null : sustainableMonthlyMinor(input.portfolio.totalMinor, input.rateBps);
+    const monthlyMinor: number | null = monthlyOf(input);
     return {
         state,
         rateBps: input.rateBps,
@@ -148,6 +153,7 @@ export function computeSustain(input: SustainInput): Sustain {
             state === SUSTAIN_STATES.ready && monthlyMinor !== null && input.spending !== null
                 ? coverageOf(monthlyMinor, input.spending)
                 : null,
-        target: targetOf(input, portfolio)
+        target: targetOf(input, portfolio),
+        income: input.income === null ? null : computeIncome(input.income, input.spending)
     };
 }

@@ -3,6 +3,7 @@ import { ObservabilityModule } from '../../../core/observability/observability.m
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
 import { PortfolioApplicationModule } from '../../portfolio/application/portfolio-application.module';
+import { PortfolioWatchApplicationModule } from '../../portfolio-watch/application/portfolio-watch-application.module';
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { SustainLogService } from '../services/sustain-log.service';
@@ -15,6 +16,7 @@ import { SustainApplication } from './sustain.application';
         IdentityApplicationModule,
         AllocationApplicationModule,
         PortfolioApplicationModule,
+        PortfolioWatchApplicationModule,
         SpendingSummaryApplicationModule,
         TransactionsApplicationModule
     ],

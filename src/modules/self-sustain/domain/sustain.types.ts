@@ -1,3 +1,5 @@
+import { SustainIncome, SustainIncomeInput } from './sustain-income.types';
+
 export const SUSTAIN_RATE_BPS: number = 400;
 export const SUSTAIN_CURRENCY = 'BRL' as const;
 export const BPS_BASE: number = 10_000;
@@ -30,6 +32,7 @@ export interface SustainSpendingInput {
     readonly currentMonth: string;
     readonly latestMonthWithData: string | null;
     readonly hasSample: boolean;
+    readonly groceriesAverageMinor: number | null;
 }
 
 export interface SustainInput {
@@ -37,6 +40,7 @@ export interface SustainInput {
     readonly portfolio: SustainPortfolioInput | null;
     readonly spending: SustainSpendingInput | null;
     readonly rateBps: number;
+    readonly income: SustainIncomeInput | null;
 }
 
 export interface SustainPortfolio {
@@ -73,4 +77,5 @@ export interface Sustain {
     readonly spending: SustainSpending | null;
     readonly coverage: SustainCoverage | null;
     readonly target: SustainTarget | null;
+    readonly income: SustainIncome | null;
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INCOME_STATES } from '../domain/sustain-income.types';
 import { SUSTAIN_STATES } from '../domain/sustain.types';
 
 const minor = (description: string): z.ZodNumber => z.number().int().describe(description);
@@ -59,6 +60,56 @@ export const sustainSpendingSchema = z
     })
     .describe('Spending side; null when the spending module is off or the currency is unsupported');
 
+const nullableMinor = (description: string): z.ZodNullable<z.ZodNumber> => z.number().int().nullable().describe(description);
+
+export const sustainIncomeSchema = z
+    .object({
+        state: z
+            .enum([INCOME_STATES.ready, INCOME_STATES.shortHistory, INCOME_STATES.noHistory])
+            .describe(
+                'ready (6 to 12 closed months of history), short_history (1 to 5: only totalMinor, no average nor share), ' +
+                    'no_history (no closed month since the first imported operation or recorded income)'
+            ),
+        months: z
+            .number()
+            .int()
+            .describe(
+                'Closed months counted, up to 12, from the first month with any imported operation or recorded income (account time zone)'
+            ),
+        fromMonth: month.nullable().describe('First month of the window; null in no_history'),
+        toMonth: month.nullable().describe('Last closed month of the window; null in no_history'),
+        totalMinor: nullableMinor(
+            'Income received in the window, in BRL minor units. Per month, the imported income operations net of withheld tax; in a month ' +
+                'without any, the income estimated from the position on the ex-date (gross). Same rule as the monthly review. Null in no_history'
+        ),
+        monthlyAverageMinor: nullableMinor('totalMinor ÷ months, rounded down; null unless state is ready'),
+        fixedCoverageBps: z
+            .number()
+            .int()
+            .nullable()
+            .describe(
+                'monthlyAverageMinor × 10000 ÷ spending.fixedAverageMinor, rounded down; null unless state is ready, without a fixed ' +
+                    'expense average or with the spending module off'
+            ),
+        groceriesAverageMinor: nullableMinor(
+            'Monthly average of the Groceries system category (same average as the month summary, same 3-month window as ' +
+                'spending.months), in BRL minor units; null when it is zero, there is no closed month or the spending module is off'
+        ),
+        groceriesMonths: z
+            .number()
+            .int()
+            .nullable()
+            .describe('totalMinor ÷ groceriesAverageMinor, rounded down; null unless state is ready or without groceriesAverageMinor'),
+        excludedCount: z.number().int().describe('Income entries in another currency without a BRL amount, left out of totalMinor'),
+        sources: z
+            .object({
+                operations: z.number().int().describe('Months whose income came from imported operations'),
+                ledger: z.number().int().describe('Months whose income was estimated from the position on the ex-date')
+            })
+            .describe('Months with income, by source; a month without any income counts in neither')
+    })
+    .describe('Income actually received in the last closed months; null when the investments module is off or the currency is unsupported');
+
 export const sustainResponseSchema = z.object({
     state: sustainStateSchema,
     rateBps: z.number().int().describe('Annual withdrawal rate used, in basis points (400 = 4% a year)'),
@@ -103,7 +154,8 @@ export const sustainResponseSchema = z.object({
                 .describe('target.totalMinor − portfolio.totalMinor, never negative; null when the investments module is off')
         })
         .nullable()
-        .describe('Net worth that covers 100% of the average expense; null without a usable spending average')
+        .describe('Net worth that covers 100% of the average expense; null without a usable spending average'),
+    income: sustainIncomeSchema.nullable()
 });
 
 export type SustainResponse = z.infer<typeof sustainResponseSchema>;

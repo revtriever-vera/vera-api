@@ -14,12 +14,13 @@ function spending(overrides: Partial<SustainSpendingInput> = {}): SustainSpendin
         currentMonth: '2026-11',
         latestMonthWithData: '2026-11',
         hasSample: false,
+        groceriesAverageMinor: 132_000,
         ...overrides
     };
 }
 
 function input(overrides: Partial<SustainInput> = {}): SustainInput {
-    return { baseCurrency: 'BRL', portfolio: portfolio(), spending: spending(), rateBps: SUSTAIN_RATE_BPS, ...overrides };
+    return { baseCurrency: 'BRL', portfolio: portfolio(), spending: spending(), rateBps: SUSTAIN_RATE_BPS, income: null, ...overrides };
 }
 
 const NO_AVERAGE: Partial<SustainSpendingInput> = { months: [], averageMinor: null, fixedAverageMinor: null };
@@ -42,7 +43,8 @@ describe('computeSustain', () => {
                 availableOn: null
             },
             coverage: { totalBps: 1797, fixedBps: 3100 },
-            target: { totalMinor: 207_000_000, remainingMinor: 169_800_000 }
+            target: { totalMinor: 207_000_000, remainingMinor: 169_800_000 },
+            income: null
         });
     });
 
@@ -80,7 +82,8 @@ describe('computeSustain', () => {
             sustainable: null,
             spending: null,
             coverage: null,
-            target: null
+            target: null,
+            income: null
         });
     });
 
