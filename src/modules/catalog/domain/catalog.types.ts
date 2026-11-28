@@ -127,6 +127,41 @@ export const MARKET_ATTRIBUTES: Readonly<Record<CatalogMarket, MarketAttributes>
     CVM: { quantityDecimals: 8, quotesProvider: QUOTES_PROVIDERS.cvm }
 };
 
+export const OWN_ASSET_MARKETS = {
+    us: MARKETS.us,
+    crypto: MARKETS.crypto
+} as const;
+
+export type OwnAssetMarket = (typeof OWN_ASSET_MARKETS)[keyof typeof OWN_ASSET_MARKETS];
+
+export const OWN_ASSET_KINDS = {
+    stock: ASSET_KINDS.stock,
+    etf: ASSET_KINDS.etf,
+    reit: ASSET_KINDS.reit,
+    crypto: ASSET_KINDS.crypto
+} as const;
+
+export type OwnAssetKind = (typeof OWN_ASSET_KINDS)[keyof typeof OWN_ASSET_KINDS];
+
+export const OWN_ASSET_SYMBOL_MAX_LENGTH: number = 12;
+export const OWN_ASSET_NAME_MAX_LENGTH: number = 120;
+export const OWN_ASSET_SYMBOL_PATTERN: RegExp = /^[A-Z0-9.-]+$/;
+
+export interface OwnAssetInput {
+    readonly market: OwnAssetMarket;
+    readonly symbol: string;
+    readonly name: string;
+    readonly kind: OwnAssetKind;
+}
+
+export interface OwnAssetExport {
+    readonly market: string;
+    readonly symbol: string;
+    readonly name: string;
+    readonly kind: string;
+    readonly createdAt: string;
+}
+
 export const SEARCH_MAX_LIMIT: number = 30;
 export const SEARCH_DEFAULT_LIMIT: number = 20;
 export const SEARCH_MAX_TEXT_LENGTH: number = 60;
@@ -137,7 +172,7 @@ type StoredAsset = Selectable<Assets>;
 export type Asset = Omit<StoredAsset, 'maturityDate'> & { readonly maturityDate: string | null };
 export type CatalogSyncRun = Selectable<CatalogSyncRuns>;
 
-export type AssetWrite = Omit<Asset, 'id' | 'createdAt' | 'updatedAt' | 'seenAt' | 'status' | 'popularRank' | 'rank'> & {
+export type AssetWrite = Omit<Asset, 'id' | 'companyId' | 'createdAt' | 'updatedAt' | 'seenAt' | 'status' | 'popularRank' | 'rank'> & {
     readonly popularRank: number | null;
     readonly rank: number | null;
 };
@@ -174,6 +209,10 @@ export interface StatusCount {
 }
 
 export type AssetsDatabase = Pick<DB, 'Assets'>;
+
+export type OwnAssetReferencingTable = 'AssetQuotes' | 'QuoteFetchFailures' | 'PortfolioEvents' | 'AssetIssuerLinks';
+
+export type OwnAssetReferencesDatabase = Pick<DB, 'Assets' | OwnAssetReferencingTable>;
 
 export const SOURCE_ERROR_CODES = {
     unreachable: 'catalog.source_unreachable',

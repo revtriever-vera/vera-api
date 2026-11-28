@@ -12,6 +12,8 @@ import { FinnhubSymbolsDriver } from '../drivers/finnhub-symbols.driver';
 import { TesouroTitlesDriver } from '../drivers/tesouro-titles.driver';
 import { ASSET_SOURCES, AssetSourcePort } from '../ports/asset-source.port';
 import { AssetCatalogService } from '../services/asset-catalog.service';
+import { CatalogAccountEraser } from '../services/catalog-account.eraser';
+import { CatalogAccountExporter } from '../services/catalog-account.exporter';
 import { AssetSourceRegistryService, selectAssetSources } from '../services/asset-source-registry.service';
 import { CatalogLogService } from '../services/catalog-log.service';
 import { CatalogMetricsService } from '../services/catalog-metrics.service';
@@ -22,13 +24,17 @@ import { CvmPeriodicReaderService } from '../services/cvm-periodic-reader.servic
 import { TesouroCsvReaderService } from '../services/tesouro-csv-reader.service';
 import { AssetSearchApplication } from './asset-search.application';
 import { CatalogSyncApplication } from './catalog-sync.application';
+import { OwnAssetApplication } from './own-asset.application';
 
 @Module({
     imports: [ConfigModule.forFeature(catalogConfig), CatalogDomainModule, QueueModule, ObservabilityModule],
     providers: [
         AssetSearchApplication,
         CatalogSyncApplication,
+        OwnAssetApplication,
         AssetCatalogService,
+        CatalogAccountEraser,
+        CatalogAccountExporter,
         AssetSourceRegistryService,
         CatalogLogService,
         CatalogMetricsService,
@@ -72,6 +78,7 @@ import { CatalogSyncApplication } from './catalog-sync.application';
     exports: [
         AssetSearchApplication,
         CatalogSyncApplication,
+        OwnAssetApplication,
         AssetCatalogService,
         TesouroCsvReaderService,
         CvmDailyInformeReaderService,

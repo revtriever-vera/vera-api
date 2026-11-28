@@ -29,9 +29,15 @@ function line(extra: Partial<StoredLine> = {}): StoredLine {
     };
 }
 
-function rig(afterQuantity: string, latest: Map<string, string>, assets: Asset[] = [APPLE]): ImportLineEvaluatorService {
-    const catalog: Pick<AssetCatalogService, 'findManyByMarketAndExternalIds' | 'findBestByMarketAndSymbols' | 'findManyByIds'> = {
+function rig(afterQuantity: string, latest: Map<string, string>, assets: Asset[] = [APPLE], own: Asset[] = []): ImportLineEvaluatorService {
+    const catalog: Pick<
+        AssetCatalogService,
+        'findManyByMarketAndExternalIds' | 'findBestByMarketAndSymbols' | 'findManyByIds' | 'findOwnByMarketAndSymbols'
+    > = {
         findManyByMarketAndExternalIds: vi.fn((market: string): Promise<Asset[]> => Promise.resolve(market === 'US' ? assets : [])),
+        findOwnByMarketAndSymbols: vi.fn((market: string, symbols: readonly string[]): Promise<Asset[]> =>
+            Promise.resolve(market === 'US' ? own.filter((asset: Asset): boolean => symbols.includes(asset.symbol)) : [])
+        ),
         findBestByMarketAndSymbols: vi.fn((): Promise<Asset[]> => Promise.resolve([])),
         findManyByIds: vi.fn((): Promise<Asset[]> => Promise.resolve([]))
     };
@@ -65,6 +71,12 @@ describe('ImportLineEvaluatorService with a statement from a broker abroad', () 
     it('says the asset was not found when the US catalog has no symbol', async () => {
         const [first] = await evaluate(rig('15', new Map(), []), [line()]);
         expect(first).toMatchObject({ status: 'blocked', reason: 'asset_not_found' });
+    });
+
+    it('falls back to the asset the company registered when the US catalog has no symbol', async () => {
+        const own: Asset = { ...APPLE, externalId: '0199-company:AAPL' };
+        const [first] = await evaluate(rig('15', new Map(), [], [own]), [line()]);
+        expect(first).toMatchObject({ status: 'ok', assetId: 'a-aapl' });
     });
 
     it('asks to check when the quantity after the import does not match the summary', async () => {
@@ -105,6 +117,7 @@ describe('ImportLineEvaluatorService with an assumed-cost line on an asset that 
         );
         const catalog = {
             findManyByMarketAndExternalIds: vi.fn((m: string): Promise<Asset[]> => Promise.resolve(m === 'US' ? [APPLE] : [])),
+            findOwnByMarketAndSymbols: vi.fn((): Promise<Asset[]> => Promise.resolve([])),
             findBestByMarketAndSymbols: vi.fn((): Promise<Asset[]> => Promise.resolve([])),
             findManyByIds: vi.fn((): Promise<Asset[]> => Promise.resolve([]))
         };

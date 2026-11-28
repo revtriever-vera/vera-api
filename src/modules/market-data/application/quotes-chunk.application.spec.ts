@@ -62,8 +62,8 @@ function rig(chain: QuoteProviderPort[], assets: QuotableAsset[], stored: { asse
         { fetched } as unknown as MarketDataMetricsService
     );
     const catalog: AssetCatalogService = {
-        findManyByIds: vi.fn().mockResolvedValue(assets),
-        findById: vi
+        findManyByIdsAcrossCompanies: vi.fn().mockResolvedValue(assets),
+        findByIdAcrossCompanies: vi
             .fn()
             .mockImplementation(async (id: string) => Promise.resolve(assets.find((item: QuotableAsset) => item.id === id) ?? null))
     } as unknown as AssetCatalogService;
