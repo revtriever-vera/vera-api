@@ -8,6 +8,7 @@ import { SpendingSummaryDomainModule } from '../domain/spending-summary-domain.m
 import { SpendingExpenseAverageService } from '../services/spending-expense-average.service';
 import { SpendingSettingsAccountExporter } from '../services/spending-settings-account.exporter';
 import { SpendingSettingsReaderService } from '../services/spending-settings-reader.service';
+import { SpendingSettingsWriterService } from '../services/spending-settings-writer.service';
 import { SpendingSummaryLogService } from '../services/spending-summary-log.service';
 import { SpendingSummaryMetricsService } from '../services/spending-summary-metrics.service';
 import { SpendingSummaryService } from '../services/spending-summary.service';
@@ -28,11 +29,19 @@ import { SummaryApplication } from './summary.application';
         SettingsApplication,
         SpendingSummaryService,
         SpendingSettingsReaderService,
+        SpendingSettingsWriterService,
         SpendingExpenseAverageService,
         SpendingSettingsAccountExporter,
         SpendingSummaryLogService,
         SpendingSummaryMetricsService
     ],
-    exports: [SummaryApplication, SettingsApplication, SpendingSummaryService, SpendingSettingsReaderService, SpendingExpenseAverageService]
+    exports: [
+        SummaryApplication,
+        SettingsApplication,
+        SpendingSummaryService,
+        SpendingSettingsReaderService,
+        SpendingSettingsWriterService,
+        SpendingExpenseAverageService
+    ]
 })
 export class SpendingSummaryApplicationModule {}

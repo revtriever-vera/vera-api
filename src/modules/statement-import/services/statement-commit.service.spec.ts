@@ -5,11 +5,11 @@ import { TransactionImportService } from '../../transactions/services/transactio
 import { TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
 import { TransactionFingerprintService } from '../../transactions/services/transaction-fingerprint.service';
 import { CurrencyMismatchError, MappingRequiredError } from '../domain/statement-import.errors';
-import { StatementImportLogService } from '../services/statement-import-log.service';
-import { StatementImportMetricsService } from '../services/statement-import-metrics.service';
+import { StatementImportLogService } from './statement-import-log.service';
+import { StatementImportMetricsService } from './statement-import-metrics.service';
 import { StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
-import { StatementParserService } from '../services/statement-parser.service';
-import { ImportCommitApplication } from './import-commit.application';
+import { StatementParserService } from './statement-parser.service';
+import { StatementCommitService } from './statement-commit.service';
 
 const ACCOUNT = { id: 'acc-1', name: 'Nubank Cartão', currency: 'BRL' };
 
@@ -53,7 +53,7 @@ function build(
         requireOpen: vi.fn().mockResolvedValue(OPEN_PREVIEW),
         consume: vi.fn().mockResolvedValue(undefined)
     };
-    const application = new ImportCommitApplication(
+    const application = new StatementCommitService(
         new StatementParserService(new TransactionFingerprintService()),
         imports as unknown as TransactionImportService,
         ingestion as unknown as TransactionIngestionService,
@@ -81,7 +81,7 @@ const OPEN_PREVIEW = {
 
 const upload = (name: string) => ({ buffer: fixture(name), originalname: name, size: fixture(name).length });
 
-describe('ImportCommitApplication', () => {
+describe('StatementCommitService', () => {
     it('grava na conta existente pelo ciclo record, ingest e finish, e conta duplicadas pelo que não entrou', async () => {
         const { application, imports, ingestion } = build();
 
@@ -215,7 +215,7 @@ describe('ImportCommitApplication', () => {
     });
 });
 
-describe('ImportCommitApplication.commitPreview', () => {
+describe('StatementCommitService.commitPreview', () => {
     it('grava a leitura do modelo com formato e origem model, consome a prévia e não lê arquivo', async () => {
         const { application, imports, ingestion, previews } = build(() =>
             Promise.resolve({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0 })

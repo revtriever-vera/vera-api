@@ -19,6 +19,7 @@ import { OnboardingState } from '../domain/onboarding.types';
 import { ONBOARDING_FILES, ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
 import { FileStep, ScriptFile, ScriptFileOutcome } from '../domain/script/script-files';
 import {
+    SCRIPT_MODULES,
     SCRIPT_STATUSES,
     ScriptAction,
     ScriptEffect,
@@ -29,6 +30,7 @@ import {
     ScriptTurn
 } from '../domain/script/script.types';
 import { OnboardingLogService } from '../services/onboarding-log.service';
+import { SpendingScriptService } from '../services/spending-script.service';
 import { OnboardingConversationView } from '../validation/onboarding-conversation.schemas';
 import { conversationViewOf } from './onboarding-conversation.view';
 import { storedScriptOf } from './onboarding-state.view';
@@ -38,7 +40,8 @@ export interface ConversationFileOptions {
     readonly enableModule: ScriptModule | null;
 }
 
-type FileRoute = { readonly view: OnboardingConversationView } | { readonly read: Extract<FileStep, { kind: 'read' }> };
+type FileRoute =
+    { readonly view: OnboardingConversationView } | { readonly read: Extract<FileStep, { kind: 'read' }>; readonly script: ScriptState };
 
 interface ScriptSession {
     readonly record: OnboardingState;
@@ -63,6 +66,7 @@ export class OnboardingConversationApplication {
         private readonly modules: AccountModulesService,
         private readonly currentUser: CurrentUserService,
         private readonly investmentFiles: InvestmentFileIntakeService,
+        private readonly spending: SpendingScriptService,
         private readonly log: OnboardingLogService
     ) {}
 
@@ -82,14 +86,27 @@ export class OnboardingConversationApplication {
 
     public async receive(upload: UploadedReport | undefined, options: ConversationFileOptions): Promise<OnboardingConversationView> {
         const present: UploadedReport = this.investmentFiles.present(upload);
-        const facts: InvestmentFileFacts = await this.investmentFiles.describe(present);
-        const file: ScriptFile = { ...facts, modelConsent: options.modelConsent, enableModule: options.enableModule };
+        const file: ScriptFile = await this.fileOf(present, options);
         const route: FileRoute = await this.routeFile(file);
         if ('view' in route) {
             return route.view;
         }
+        return this.settleFile(file, await this.read(present, route));
+    }
+
+    private async fileOf(present: UploadedReport, options: ConversationFileOptions): Promise<ScriptFile> {
+        const facts: InvestmentFileFacts = await this.investmentFiles.describe(present);
+        const format: ScriptFile['format'] =
+            facts.format === 'unknown' ? (this.spending.formatOf(present.buffer) ?? facts.format) : facts.format;
+        return { ...facts, format, modelConsent: options.modelConsent, enableModule: options.enableModule };
+    }
+
+    private async read(present: UploadedReport, route: Extract<FileRoute, { read: unknown }>): Promise<ScriptFileOutcome> {
+        if (route.read.module === SCRIPT_MODULES.spending) {
+            return { module: SCRIPT_MODULES.spending, result: await this.spending.read(present, route.read.consent, route.script) };
+        }
         const result: InvestmentFileOutcome = await this.investmentFiles.read(present, route.read.consent);
-        return this.settleFile(file, { module: 'portfolio', result });
+        return { module: SCRIPT_MODULES.portfolio, result };
     }
 
     @UsingTransaction()
@@ -97,7 +114,7 @@ export class OnboardingConversationApplication {
         const session: ScriptSession = await this.session();
         const step: FileStep = ONBOARDING_FILES.receive(session.script, file, null);
         if (step.kind === 'read') {
-            return { read: step };
+            return { read: step, script: session.script };
         }
         return { view: await this.saveFileTurn(session, file, step.turn, false) };
     }
@@ -125,7 +142,10 @@ export class OnboardingConversationApplication {
 
     private async prepared(state: ScriptState, action: ScriptAction): Promise<ScriptAction> {
         const review: ScriptState['portfolio']['review'] = state.portfolio.review;
-        if (action.type !== 'CONFIRM_IMPORT' || review === null) {
+        if (action.type !== 'CONFIRM_IMPORT') {
+            return this.spending.prepared(state, action);
+        }
+        if (review === null) {
             return action;
         }
         return { ...action, stale: !(await this.investmentFiles.isOpen(review.previewId)) };
@@ -156,6 +176,10 @@ export class OnboardingConversationApplication {
     private async apply(effect: ScriptEffect): Promise<void> {
         if (effect.type === 'portfolioImport') {
             await this.investmentFiles.commit(effect.previewId);
+            return;
+        }
+        if (effect.type === 'savingsGoal') {
+            await this.spending.saveGoal(effect.goalBps);
             return;
         }
         await this.modules.change(effect.modules);

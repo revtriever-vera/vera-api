@@ -1,4 +1,5 @@
 import type { PortfolioAction, PortfolioEffect, PortfolioScriptState } from './portfolio/portfolio.types';
+import type { SpendingAction, SpendingEffect, SpendingScriptState } from './spending/spending.types';
 
 export const SCRIPT_VERSION = 1;
 
@@ -70,16 +71,9 @@ export const SIMPLE_ACTION_TYPES = [
     'RESUME',
     'FINISH_NOW',
     'GO_DASHBOARD',
-    'PICK_BANK',
     'NO_FILE',
     'FIX_IMPORT',
-    'CONFIRM_STATEMENT',
-    'SPEND_PATH',
-    'CREDENTIALS_SAVED',
-    'PLUGGY_CONNECTED',
-    'PLUGGY_RANGE',
-    'REVIEW_UNCATEGORIZED',
-    'GOAL'
+    'PLUGGY_RANGE'
 ] as const;
 export type SimpleActionType = (typeof SIMPLE_ACTION_TYPES)[number];
 
@@ -93,6 +87,7 @@ export type ScriptAction =
     | { readonly type: 'CONSENT'; readonly allow: boolean }
     | ModuleAction
     | PortfolioAction
+    | SpendingAction
     | { readonly type: SimpleActionType };
 
 export interface ScriptChip {
@@ -140,9 +135,10 @@ export interface ScriptState {
     readonly offered: readonly ScriptChip[] | null;
     readonly moduleOffer: ModuleOffer | null;
     readonly portfolio: PortfolioScriptState;
+    readonly spending: SpendingScriptState;
 }
 
-export type ScriptEffect = { readonly type: 'modules'; readonly modules: ScriptModules } | PortfolioEffect;
+export type ScriptEffect = { readonly type: 'modules'; readonly modules: ScriptModules } | PortfolioEffect | SpendingEffect;
 
 export interface ScriptTurn {
     readonly state: ScriptState;

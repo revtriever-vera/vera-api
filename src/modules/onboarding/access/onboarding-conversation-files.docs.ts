@@ -16,7 +16,7 @@ export function fileMultipartBody(schema: ZodTypeAny): Record<string, unknown> {
             file: {
                 type: 'string',
                 format: 'binary',
-                description: `The file the person sent: B3 Excel, exchange CSV, PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(MAX_FILE_MB)} MB`
+                description: `The file the person sent: B3 Excel, exchange CSV, bank OFX or CSV, PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(MAX_FILE_MB)} MB`
             },
             ...properties
         },
@@ -50,12 +50,13 @@ export const FILE_PROBLEMS: Readonly<Record<FileProblem, ProblemDoc>> = {
     throttled: {
         status: 429,
         description:
-            'More than 60 files in an hour for the account, more than 30 files read by the model in an hour, or the monthly AI limit of the account was reached (usage.cap_reached): a read by the model counts in the limit, the B3 Excel and the exchange CSV do not',
+            'More than 60 files in an hour for the account, more than 30 files read by the model in an hour, or the monthly AI limit of the account was reached (usage.cap_reached): a read by the model counts in the limit, the B3 Excel, the exchange CSV and the bank OFX or CSV do not',
         example: { type: 'core.too_many_attempts', title: 'TooManyAttemptsError', status: 429 }
     },
     modelUnavailable: {
         status: 503,
-        description: 'No language model is configured (model.unavailable); the B3 Excel and the exchange CSV work without it',
+        description:
+            'No language model is configured (model.unavailable, imports.model_unavailable); the B3 Excel, the exchange CSV and the bank OFX or CSV work without it',
         example: { type: 'model.unavailable', title: 'ModelUnavailableError', status: 503 }
     }
 };
