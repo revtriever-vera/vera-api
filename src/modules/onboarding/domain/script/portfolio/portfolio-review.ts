@@ -1,7 +1,7 @@
 import type { InvestmentFileReading } from '../../../../investment-import/services/investment-file-intake.service';
-import { say } from '../script-turn';
+import { plural, say } from '../script-turn';
 import { ScriptChip, ScriptTurn } from '../script.types';
-import { plural, withPortfolio } from './portfolio-turn';
+import { withPortfolio } from './portfolio-turn';
 import { PortfolioReview, REVIEW_ORIGINS, ReviewOrigin } from './portfolio.types';
 
 const REVIEW_CHIPS: readonly ScriptChip[] = [

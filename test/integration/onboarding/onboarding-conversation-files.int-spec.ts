@@ -208,9 +208,9 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         expect(finished.pending.map((item: { key: string }) => item.key)).toEqual([
             'portfolio.b3Movement',
             'portfolio.foreignManual',
-            'portfolio.target',
-            'setup.spendPath'
+            'portfolio.target'
         ]);
+        expect(finished.step).toBe('spendPath');
         expect(generate).not.toHaveBeenCalled();
         expect(await count('InvestmentImportPreviews', owner)).toBe(previewsBefore);
         const calls = await harness.pg.query('SELECT 1 FROM "LlmCalls" WHERE "companyId" = $1', [owner.company.id]);

@@ -52,6 +52,10 @@ export function emit(turn: ScriptTurn, effect: ScriptEffect): ScriptTurn {
     return { ...turn, effects: [...turn.effects, effect] };
 }
 
+export function plural(count: number, one: string, many: string): string {
+    return `${String(count)} ${count === 1 ? one : many}`;
+}
+
 export function isWelcomeStep(step: string): boolean {
     return step === WELCOME_STEPS.modules || step === WELCOME_STEPS.explain;
 }

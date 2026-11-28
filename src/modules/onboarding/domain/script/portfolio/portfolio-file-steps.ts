@@ -1,7 +1,8 @@
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
-import { addPending, dropPending, emit, me, say, withState } from '../script-turn';
+import { NO_FILE_CHIP } from '../script-chips';
+import { addPending, dropPending, emit, me, plural, say, withState } from '../script-turn';
 import { PendingItem, ScriptAction, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
-import { NO_FILE_CHIP, plural, uploadCard, UploadSpec, withoutHolds, withPortfolio } from './portfolio-turn';
+import { uploadCard, UploadSpec, withoutHolds, withPortfolio } from './portfolio-turn';
 import {
     ConsentOrigin,
     PORTFOLIO_PENDING,

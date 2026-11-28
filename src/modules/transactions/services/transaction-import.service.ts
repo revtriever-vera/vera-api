@@ -67,4 +67,8 @@ export class TransactionImportService {
     public async countCompleted(): Promise<number> {
         return this.imports.countCompleted();
     }
+
+    public async countUncategorizedOutgoing(importId: string): Promise<number> {
+        return this.transactions.countUncategorizedOutgoingOfImport(importId);
+    }
 }

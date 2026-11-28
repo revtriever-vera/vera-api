@@ -2,6 +2,7 @@ import { OnboardingActionOutOfStepError } from '../domain/onboarding.errors';
 import { SCRIPT_MODULES, SIMPLE_ACTION_TYPES, ScriptAction, ScriptModule, SimpleActionType } from '../domain/script/script.types';
 import { ConversationActionBody } from '../validation/onboarding-conversation.schemas';
 import { portfolioActionOf } from './portfolio-action.mapper';
+import { spendingActionOf } from './spending-action.mapper';
 
 function isSimple(type: string): type is SimpleActionType {
     return (SIMPLE_ACTION_TYPES as readonly string[]).includes(type);
@@ -24,7 +25,7 @@ function fieldedActionOf(body: ConversationActionBody): ScriptAction | null {
         case 'CONFIGURE_MODULE':
             return { type: body.type, module: moduleOf(body), now: body.now === true };
         default:
-            return portfolioActionOf(body);
+            return portfolioActionOf(body) ?? spendingActionOf(body);
     }
 }
 

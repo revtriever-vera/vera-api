@@ -214,10 +214,11 @@ describe('roteiro de investimentos (roteiros guiados do protótipo)', () => {
             'vera: Quer definir a carteira-alvo agora? É a divisão que você quer entre as classes.',
             'person: Depois',
             'vera: Ok, fica para depois.',
-            'vera: Pronto, sua conta está montada. Aqui está o que ficou:'
+            'vera: Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.'
         ]);
         expect(run.reads).toEqual([{ consent: false }]);
-        expect(pendingKeys(run.state)).toEqual(['portfolio.b3Movement', 'portfolio.foreignManual', 'portfolio.target', 'setup.spendPath']);
+        expect(run.state.step).toBe('spendPath');
+        expect(pendingKeys(run.state)).toEqual(['portfolio.b3Movement', 'portfolio.foreignManual', 'portfolio.target']);
         expect(run.state.portfolio.consent).toBeNull();
     });
 
@@ -472,7 +473,7 @@ describe('arquivo de investimento com Investimentos desligado', () => {
         ]);
         expect(run.log.at(-1)?.payload.card).toMatchObject({ type: 'review' });
         expect(run.effects.at(-1)).toEqual({ type: 'modules', modules: { portfolio: true, spending: true } });
-        expect(run.state).toMatchObject({ status: 'active', step: 'b3File', plan: ['target'], moduleOffer: null });
+        expect(run.state).toMatchObject({ status: 'active', step: 'b3File', plan: ['target', 'spendPath'], moduleOffer: null });
     });
 
     it('um PDF com o módulo desligado liga e pede a permissão antes de ler', () => {
@@ -514,12 +515,29 @@ describe('arquivo de investimento com Investimentos desligado', () => {
     it('"Mais tarde" deixa a pendência e a conversa concluída', () => {
         const run: Run = play([
             { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'later' } },
+            { action: { type: 'GOAL', goalBps: null } },
             { action: { type: 'ENABLE_MODULE', module: 'portfolio' } },
             { action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false } }
         ]);
 
         expect(run.log.at(-1)?.text).toBe('Ok. Fica um cartão no painel para você continuar.');
         expect(run.state.status).toBe('done');
+        expect(pendingKeys(run.state)).toContain('setup.sources');
+    });
+
+    it('"Mais tarde" no meio dos gastos deixa a pendência e volta à etapa em que estava', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'ENABLE_MODULE', module: 'portfolio' } },
+            { action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false } }
+        ]);
+
+        expect(texts(run.log.slice(-2))).toEqual([
+            'vera: Ok. Fica um cartão no painel para você continuar.',
+            'vera: Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.'
+        ]);
+        expect(run.state).toMatchObject({ status: 'active', step: 'spendPath' });
         expect(pendingKeys(run.state)).toContain('setup.sources');
     });
 });

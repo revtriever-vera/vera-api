@@ -1,20 +1,25 @@
 import type { InvestmentFileFormat, InvestmentFileOutcome } from '../../../investment-import/services/investment-file-intake.service';
+import type { StatementFileFormat, StatementFileOutcome } from '../../../statement-import/services/statement-file-intake.service';
 import { moduleChips } from './script-chips';
 import { MODULE_NAMES, offeredOf } from './script-modules';
 import { me, say, startTurn, withState } from './script-turn';
 import { SCRIPT_STATUSES, ScriptChip, ScriptFlow, ScriptModule, ScriptState, ScriptTurn } from './script.types';
 
-export type ScriptFileFormat = InvestmentFileFormat;
+export type ScriptFileFormat = InvestmentFileFormat | StatementFileFormat;
 
 export const SCRIPT_FILE_FORMATS: {
     readonly b3: 'b3';
     readonly cryptoCsv: 'crypto_csv';
     readonly model: 'model';
+    readonly ofx: 'ofx';
+    readonly bankCsv: 'bank_csv';
     readonly unknown: 'unknown';
 } = {
     b3: 'b3',
     cryptoCsv: 'crypto_csv',
     model: 'model',
+    ofx: 'ofx',
+    bankCsv: 'bank_csv',
     unknown: 'unknown'
 };
 
@@ -27,7 +32,9 @@ export interface ScriptFile {
     readonly enableModule: ScriptModule | null;
 }
 
-export type ScriptFileOutcome = { readonly module: 'portfolio'; readonly result: InvestmentFileOutcome };
+export type ScriptFileOutcome =
+    | { readonly module: 'portfolio'; readonly result: InvestmentFileOutcome }
+    | { readonly module: 'spending'; readonly result: StatementFileOutcome };
 
 export type FileStep =
     | { readonly kind: 'turn'; readonly turn: ScriptTurn }
@@ -37,6 +44,7 @@ export interface ScriptFileIntake {
     readonly module: ScriptModule;
     readonly steps: ReadonlySet<string>;
     owns(file: ScriptFile): boolean;
+    reads(file: ScriptFile): boolean;
     atStep(turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null, flow: ScriptFlow): FileStep;
     atWelcome(turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null, flow: ScriptFlow): FileStep | null;
     enable(turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null, flow: ScriptFlow): FileStep;
@@ -80,15 +88,29 @@ export class ScriptFileRouter {
             return enabling.enable(turn, file, outcome, this.flow);
         }
         const owner: ScriptFileIntake | undefined = this.ownerOfStep(state);
-        if (owner !== undefined) {
+        if (owner?.reads(file) === true) {
             return owner.atStep(turn, file, outcome, this.flow);
         }
         const family: ScriptFileIntake | undefined = this.intakes.find((intake: ScriptFileIntake): boolean => intake.owns(file));
-        if (family !== undefined && state.chosen && !state.modules[family.module]) {
-            return replied(offerModule(turn, file, family.module));
+        const elsewhere: FileStep | null = this.offerOrStep(turn, file, outcome, { owner, family });
+        if (elsewhere !== null) {
+            return elsewhere;
         }
         const welcome: FileStep | null = family !== undefined && !state.chosen ? family.atWelcome(turn, file, outcome, this.flow) : null;
         return welcome ?? replied(this.stray(turn, file));
+    }
+
+    private offerOrStep(
+        turn: ScriptTurn,
+        file: ScriptFile,
+        outcome: ScriptFileOutcome | null,
+        intakes: { readonly owner: ScriptFileIntake | undefined; readonly family: ScriptFileIntake | undefined }
+    ): FileStep | null {
+        const state: ScriptState = turn.state;
+        if (intakes.family !== undefined && state.chosen && !state.modules[intakes.family.module]) {
+            return replied(offerModule(turn, file, intakes.family.module));
+        }
+        return intakes.owner === undefined ? null : intakes.owner.atStep(turn, file, outcome, this.flow);
     }
 
     private enablingOf(state: ScriptState, file: ScriptFile): ScriptFileIntake | undefined {

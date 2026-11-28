@@ -48,6 +48,11 @@ export class StatementImportPreviewDomain {
         return found === undefined ? null : openOf(found);
     }
 
+    public async findOpen(id: string, now: Date = new Date()): Promise<OpenModelPreview | null> {
+        const found: StatementImportPreview | null = await this.previews.findById(id);
+        return found === null || !isOpen(found, now) ? null : openOf(found);
+    }
+
     public async requireOpen(id: string, now: Date = new Date()): Promise<OpenModelPreview> {
         const found: StatementImportPreview | null = await this.previews.findById(id);
         if (found === null || !isOpen(found, now)) {

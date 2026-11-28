@@ -3,11 +3,11 @@ import { fixture } from '../../../../test/support/statement-fixtures';
 import { FinancialAccountService } from '../../transactions/services/financial-account.service';
 import { TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { TransactionFingerprintService } from '../../transactions/services/transaction-fingerprint.service';
-import { StatementImportLogService } from '../services/statement-import-log.service';
-import { StatementImportMetricsService } from '../services/statement-import-metrics.service';
-import { StatementModelPreviewService } from '../services/statement-model-preview.service';
-import { StatementParserService } from '../services/statement-parser.service';
-import { ImportPreviewApplication } from './import-preview.application';
+import { StatementImportLogService } from './statement-import-log.service';
+import { StatementImportMetricsService } from './statement-import-metrics.service';
+import { StatementModelPreviewService } from './statement-model-preview.service';
+import { StatementParserService } from './statement-parser.service';
+import { StatementPreviewService } from './statement-preview.service';
 
 function build(previous: { createdAt: string } | null = null) {
     const imports = { findCompletedByHash: vi.fn().mockResolvedValue(previous) };
@@ -17,7 +17,7 @@ function build(previous: { createdAt: string } | null = null) {
     const logs = { record: vi.fn() };
     const metrics = { imported: vi.fn() };
     const models = { accepts: vi.fn().mockReturnValue(false), preview: vi.fn(), expire: vi.fn() };
-    const application = new ImportPreviewApplication(
+    const application = new StatementPreviewService(
         new StatementParserService(new TransactionFingerprintService()),
         imports as unknown as TransactionImportService,
         accounts as unknown as FinancialAccountService,
@@ -30,7 +30,7 @@ function build(previous: { createdAt: string } | null = null) {
 
 const upload = (name: string, originalname: string = name) => ({ buffer: fixture(name), originalname, size: fixture(name).length });
 
-describe('ImportPreviewApplication', () => {
+describe('StatementPreviewService', () => {
     it('devolve formato, período, amostra, dica e a conta sugerida', async () => {
         const { application } = build();
 
