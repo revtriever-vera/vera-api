@@ -245,6 +245,44 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         expect(await quantityOf(owner, 'PETR4')).toBe(227);
     });
 
+    it.each(['BRL', 'USD'])(
+        'Cripto na carteira própria: o print só com saldos (sem preço, em %s) mostra as moedas e as quantidades e grava a quantidade',
+        async (currency: string) => {
+            const { account, print } = await walletStep(`files_wallet_balances_${currency.toLowerCase()}`);
+            llm.enqueue(
+                JSON.stringify({
+                    documentType: 'screenshot',
+                    currency,
+                    operations: null,
+                    notes: null,
+                    positions: [
+                        { block: 'equities', symbol: 'BTC', quantity: '0.0125', price: null },
+                        { block: 'equities', symbol: 'ETH', quantity: '1.8', price: null }
+                    ]
+                })
+            );
+
+            const review: Conversation = await send(account, print, 'print-carteira.png', { modelConsent: 'true' });
+
+            expect(last(review)?.text).toContain('Foi isso que eu vi no arquivo: 2 operações em 2 ativos.');
+            expect(last(review)?.text).toContain('O print não traz o preço de compra');
+            expect(last(review)?.payload?.card).toMatchObject({
+                type: 'review',
+                missingCost: true,
+                positions: [
+                    { ticker: 'BTC', quantity: '0.0125' },
+                    { ticker: 'ETH', quantity: '1.8' }
+                ]
+            });
+            expect(await quantityOf(account, 'BTC')).toBeNull();
+
+            await act(account, { type: 'CONFIRM_IMPORT' });
+
+            expect(await quantityOf(account, 'BTC')).toBe(0.0125);
+            expect(await quantityOf(account, 'ETH')).toBe(1.8);
+        }
+    );
+
     async function walletStep(label: string): Promise<{ account: Account; print: Buffer }> {
         const account: Account = await harness.signUp(label);
         await act(account, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
