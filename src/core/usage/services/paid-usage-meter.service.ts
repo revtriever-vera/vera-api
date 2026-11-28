@@ -15,6 +15,7 @@ import {
     RecordUsageInput,
     UsageDetail,
     UsageFeature,
+    UsagePlan,
     UsageState,
     USAGE_STATES,
     UsageThresholdPayload
@@ -28,11 +29,20 @@ interface Budget {
     readonly usedMicros: number;
 }
 
-function budgetOf(state: UsageState, feature: UsageFeature): Budget {
+function budgetsOf(state: UsageState, feature: UsageFeature): Budget[] {
+    const main: Budget = { capMicros: state.capMicros, usedMicros: state.usedMicros };
     if (feature === 'help' && state.help.separate) {
-        return { capMicros: state.help.capMicros, usedMicros: state.help.usedMicros };
+        return [main, { capMicros: state.help.capMicros, usedMicros: state.help.usedMicros }];
     }
-    return { capMicros: state.capMicros, usedMicros: state.usedMicros };
+    return [main];
+}
+
+function fits(budget: Budget, estimateMicros: number): boolean {
+    if (budget.capMicros === null) {
+        return true;
+    }
+    const remaining: number = budget.capMicros - budget.usedMicros;
+    return remaining > 0 && estimateMicros <= remaining;
 }
 
 @Injectable()
@@ -52,19 +62,18 @@ export class PaidUsageMeter {
         return this.snapshots.state();
     }
 
+    public async plan(): Promise<UsagePlan | null> {
+        return this.holder.plan();
+    }
+
     public async assertRoom(input: AssertRoomInput): Promise<void> {
         const state: UsageState = await this.snapshots.state();
-        const budget: Budget = budgetOf(state, input.feature);
-        if (budget.capMicros === null) {
-            return;
-        }
-        const remaining: number = budget.capMicros - budget.usedMicros;
-        if (remaining > 0 && input.estimateMicros <= remaining) {
+        if (budgetsOf(state, input.feature).every((budget: Budget): boolean => fits(budget, input.estimateMicros))) {
             return;
         }
         this.logs.capReached(input.feature, input.task, state.period);
         this.metrics.capReached(input.feature);
-        throw new CapReachedError(input.feature, state.resetsAt);
+        throw new CapReachedError(input.feature, state.resetsAt, await this.holder.plan());
     }
 
     public async record(input: RecordUsageInput): Promise<void> {

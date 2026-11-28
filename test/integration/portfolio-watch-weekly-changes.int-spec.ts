@@ -128,14 +128,14 @@ describe('e-mail semanal "O que mudou"', () => {
         expect(mails()).toHaveLength(0);
     });
 
-    it('conta Free não recebe', async () => {
+    it('conta Free também recebe', async () => {
         const free: Account = await account('weekly-free', false);
         await document('alto', daysAgo(1), 3);
 
         const sent: number = await evaluate(free);
 
-        expect(sent).toBe(0);
-        expect(mails()).toHaveLength(0);
+        expect(sent).toBe(1);
+        expect(mails()).toHaveLength(1);
     });
 
     it('quem desligou o aviso não recebe', async () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NoticeService } from '../../notices/services/notice.service';
-import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { MonthlyReview } from '../validation/monthly-review.schemas';
 import { MonthlyReviewAnnouncerService } from './monthly-review-announcer.service';
 import { MonthlyReviewNarrativeService } from './monthly-review-narrative.service';
@@ -19,12 +18,11 @@ const REVIEW = {
     income: { amountMinor: 5000, source: 'operations' }
 } as unknown as MonthlyReview;
 
-function make(plan: string, paragraphs: readonly string[] | null) {
+function make(paragraphs: readonly string[] | null) {
     const notify = vi.fn().mockResolvedValue({ sent: 2, skipped: 0 });
     const paragraphsOf = vi.fn().mockResolvedValue(paragraphs);
     const logs = { reviewAnnounced: vi.fn() };
     const service: MonthlyReviewAnnouncerService = new MonthlyReviewAnnouncerService(
-        { planOf: vi.fn().mockResolvedValue(plan) } as unknown as PlanGateService,
         { paragraphsOf } as unknown as MonthlyReviewNarrativeService,
         { notify } as unknown as NoticeService,
         logs as unknown as PortfolioWatchLogService,
@@ -34,16 +32,8 @@ function make(plan: string, paragraphs: readonly string[] | null) {
 }
 
 describe('MonthlyReviewAnnouncerService', () => {
-    it('no plano grátis não escreve parágrafo nem manda e-mail', async () => {
-        const { service, notify, paragraphsOf } = make('free', null);
-
-        expect(await service.announce(COMPANY, REVIEW)).toBe(0);
-        expect(paragraphsOf).not.toHaveBeenCalled();
-        expect(notify).not.toHaveBeenCalled();
-    });
-
-    it('no Premium manda o aviso do mês, com a chave do mês, os números e o parágrafo', async () => {
-        const { service, notify, logs } = make('premium', ['Rendeu **+1,50%**.']);
+    it('em qualquer plano manda o aviso do mês, com a chave do mês, os números e o parágrafo', async () => {
+        const { service, notify, logs } = make(['Rendeu **+1,50%**.']);
 
         expect(await service.announce(COMPANY, REVIEW)).toBe(2);
         expect(notify).toHaveBeenCalledTimes(1);
@@ -64,7 +54,7 @@ describe('MonthlyReviewAnnouncerService', () => {
     });
 
     it('sem permissão ou sem cota o e-mail sai só com os números', async () => {
-        const { service, notify, logs } = make('premium', null);
+        const { service, notify, logs } = make(null);
 
         await service.announce(COMPANY, REVIEW);
 

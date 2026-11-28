@@ -14,8 +14,9 @@ const PRIVACY_LINK: string = '/settings/privacy';
 
 const TEXTS: Readonly<Record<DataLock, Readonly<Record<AppLocale, string>>>> = {
     premium: {
-        'pt-BR': 'Responder com os números da conta e do mercado é do Premium. Diga para ver o plano e dê o link.',
-        en: 'Answering with the account and market numbers is Premium. Tell them to see the plan and give the link.'
+        'pt-BR':
+            'O limite de IA do mês desta conta acabou, ou o plano não libera a IA. Diga que volta quando o mês virar, que o Premium tem um limite maior, e dê o link do plano.',
+        en: 'This account used up its AI limit for the month, or the plan does not allow the AI. Tell them it comes back when the month turns, that Premium has a higher limit, and give the plan link.'
     },
     permission: {
         'pt-BR':
