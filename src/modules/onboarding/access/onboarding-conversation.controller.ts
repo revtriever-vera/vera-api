@@ -1,18 +1,28 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodResponse } from '../../../core/http/api-zod.decorators';
+import { RateLimit, RateLimitSubject } from '../../../core/throttle/rate-limit.decorator';
 import { JwtAuthGuard } from '../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../identity/services/roles.guard';
+import type { UploadedReport } from '../../investment-import/services/investment-file-intake.service';
+import { InvestmentUploadInterceptor } from '../../investment-import/services/investment-upload.interceptor';
 import { OnboardingConversationApplication } from '../application/onboarding-conversation.application';
 import { scriptActionOf } from '../services/script-action.mapper';
 import {
     ConversationActionDto,
     conversationActionBodySchema,
+    conversationFileBodySchema,
+    ConversationFileDto,
     OnboardingConversationView,
     onboardingConversationSchema
 } from '../validation/onboarding-conversation.schemas';
+import { FILE_PROBLEMS, fileMultipartBody, FILES_PER_HOUR, ONE_HOUR_SECONDS } from './onboarding-conversation-files.docs';
+
+function companyOf(subject: RateLimitSubject): string | null {
+    return subject.companyId ?? null;
+}
 
 @ApiTags('onboarding')
 @Controller('onboarding/conversation')
@@ -79,7 +89,44 @@ export class OnboardingConversationController {
             meta: { action: 'CONFIRM_IMPORT', step: 'modules', status: 'active' }
         }
     })
+    @ApiProblemResponse({
+        status: 410,
+        description:
+            'CONFIRM_IMPORT only: the review expired in the instant between the check and the commit (preview.expired); a review already expired is answered in the conversation instead',
+        example: { type: 'preview.expired', title: 'PreviewExpiredError', status: 410 }
+    })
     public async act(@Body() body: ConversationActionDto): Promise<OnboardingConversationView> {
         return this.conversation.act(scriptActionOf(body));
+    }
+
+    @Post('files')
+    @HttpCode(HttpStatus.OK)
+    @RateLimit({ key: 'onboarding-conversation-files', limit: FILES_PER_HOUR, windowSeconds: ONE_HOUR_SECONDS, identify: companyOf })
+    @UseInterceptors(InvestmentUploadInterceptor)
+    @ApiOperation({
+        summary: 'Send a file to the onboarding conversation',
+        description:
+            'The script decides what to do with the file at the current step. A B3 Excel (Negociação or Movimentação) or an exchange ' +
+            'CSV is read directly, without a language model. A PDF or image is never sent to the model on the first try: the answer ' +
+            'asks for the permission of that file, and the front sends the same file again with modelConsent=true after "Permitir ' +
+            'este envio". What was read comes back as a `review` card ("foi isso que eu vi"), kept as an investment import preview for ' +
+            '30 minutes; nothing goes to the portfolio before CONFIRM_IMPORT. An investment file with the module off is answered with ' +
+            '"Ligar Investimentos e ler", which sends the same file again with enableModule. The file is discarded as soon as it is ' +
+            'read and never stored. A read by the model counts like POST /investment-imports/preview: 30 per hour per account.'
+    })
+    @ApiConsumes('multipart/form-data')
+    @ApiBody({ schema: fileMultipartBody(conversationFileBodySchema) })
+    @ApiZodResponse({ status: 200, description: 'The conversation after the file', schema: onboardingConversationSchema })
+    @ApiProblemResponse(FILE_PROBLEMS.invalid)
+    @ApiProblemResponse(FILE_PROBLEMS.unauthorized)
+    @ApiProblemResponse(FILE_PROBLEMS.forbidden)
+    @ApiProblemResponse(FILE_PROBLEMS.tooLarge)
+    @ApiProblemResponse(FILE_PROBLEMS.throttled)
+    @ApiProblemResponse(FILE_PROBLEMS.modelUnavailable)
+    public async receive(
+        @UploadedFile() file: UploadedReport | undefined,
+        @Body() body: ConversationFileDto
+    ): Promise<OnboardingConversationView> {
+        return this.conversation.receive(file, { modelConsent: body.modelConsent, enableModule: body.enableModule ?? null });
     }
 }

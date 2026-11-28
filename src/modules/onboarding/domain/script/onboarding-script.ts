@@ -1,5 +1,6 @@
 import { OnboardingActionOutOfStepError } from '../onboarding.errors';
 import { DASHBOARD_CHIP, moduleChips } from './script-chips';
+import { INITIAL_PORTFOLIO_STATE } from './portfolio/portfolio.types';
 import { textIntentsOf } from './script-text';
 import { addPending, emit, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
 import {
@@ -13,6 +14,7 @@ import {
     ScriptActionHandler,
     ScriptActionType,
     ScriptFlow,
+    ScriptGlobalActions,
     ScriptModules,
     ScriptState,
     ScriptStepDefinition,
@@ -97,7 +99,10 @@ function stepsWord(count: number): string {
 export class OnboardingScript implements ScriptFlow {
     private readonly steps: ReadonlyMap<string, ScriptStepDefinition>;
 
-    public constructor(steps: readonly ScriptStepDefinition[]) {
+    public constructor(
+        steps: readonly ScriptStepDefinition[],
+        private readonly globals: ScriptGlobalActions = {}
+    ) {
         this.steps = new Map<string, ScriptStepDefinition>(
             steps.map((step: ScriptStepDefinition): [string, ScriptStepDefinition] => [step.key, step])
         );
@@ -112,7 +117,9 @@ export class OnboardingScript implements ScriptFlow {
             chosen: false,
             modules: { portfolio: false, spending: false },
             pending: [],
-            offered: null
+            offered: null,
+            moduleOffer: null,
+            portfolio: INITIAL_PORTFOLIO_STATE
         };
         return say(
             startTurn(state),
@@ -126,9 +133,9 @@ export class OnboardingScript implements ScriptFlow {
 
     public reduce(state: ScriptState, action: ScriptAction): ScriptTurn {
         const turn: ScriptTurn = startTurn(state);
-        const stepHandler: ScriptActionHandler | undefined = this.stepHandlerOf(state, action);
-        if (stepHandler !== undefined) {
-            return stepHandler(turn, action, this);
+        const handler: ScriptActionHandler | undefined = this.stepHandlerOf(state, action) ?? this.globalOf(action);
+        if (handler !== undefined) {
+            return handler(turn, action, this);
         }
         if (!this.accepts(state, action)) {
             throw new OnboardingActionOutOfStepError(action.type, state.step, state.status);
@@ -151,11 +158,26 @@ export class OnboardingScript implements ScriptFlow {
             return this.finish(turn);
         }
         const planned: ScriptTurn = withState(turn, { plan: rest });
-        const definition: ScriptStepDefinition | undefined = this.steps.get(next);
-        if (definition !== undefined) {
-            return definition.enter(withState(planned, { step: next }), this);
+        if (this.steps.has(next)) {
+            return this.enter(planned, next);
         }
         return this.advance(addPending(planned, this.pendingOf(next)));
+    }
+
+    public enter(turn: ScriptTurn, step: string): ScriptTurn {
+        const definition: ScriptStepDefinition | undefined = this.steps.get(step);
+        if (definition === undefined) {
+            return this.advance(addPending(turn, this.pendingOf(step)));
+        }
+        return definition.enter(withState(turn, { step }), this);
+    }
+
+    public pendingOf(step: string): PendingItem {
+        return { key: `setup.${step}`, label: `Configuração: ${this.labelOf(step)}` };
+    }
+
+    public labelOf(step: string): string {
+        return this.steps.get(step)?.label ?? FIXED_LABELS[step] ?? step;
     }
 
     private stepHandlerOf(state: ScriptState, action: ScriptAction): ScriptActionHandler | undefined {
@@ -164,6 +186,11 @@ export class OnboardingScript implements ScriptFlow {
             return undefined;
         }
         return this.steps.get(state.step)?.actions[type];
+    }
+
+    private globalOf(action: ScriptAction): ScriptActionHandler | undefined {
+        const type: ScriptActionType = action.type;
+        return isStepActionType(type) ? this.globals[type] : undefined;
     }
 
     private accepts(state: ScriptState, action: ScriptAction): boolean {
@@ -291,9 +318,13 @@ export class OnboardingScript implements ScriptFlow {
 
     private text(turn: ScriptTurn, action: TextAction): ScriptTurn {
         const text: string = action.text.trim();
-        const intent: ScriptAction | undefined = textIntentsOf(turn.state, text).find((candidate: ScriptAction): boolean =>
-            this.accepts(turn.state, candidate)
+        const intent: ScriptAction | undefined = textIntentsOf(turn.state, text).find(
+            (candidate: ScriptAction): boolean => this.accepts(turn.state, candidate) || this.globalOf(candidate) !== undefined
         );
+        const global: ScriptActionHandler | undefined = intent === undefined ? undefined : this.globalOf(intent);
+        if (intent !== undefined && global !== undefined) {
+            return global(me(turn, text), intent, this);
+        }
         if (intent !== undefined) {
             return this.runSkeleton(turn, intent);
         }
@@ -311,13 +342,5 @@ export class OnboardingScript implements ScriptFlow {
     private finish(turn: ScriptTurn): ScriptTurn {
         const done: ScriptTurn = withState(turn, { step: DONE_STEP, status: SCRIPT_STATUSES.done, plan: [] });
         return say(done, 'Pronto, sua conta está montada. Aqui está o que ficou:', { card: { type: 'summary' }, chips: [DASHBOARD_CHIP] });
-    }
-
-    private pendingOf(step: string): PendingItem {
-        return { key: `setup.${step}`, label: `Configuração: ${this.labelOf(step)}` };
-    }
-
-    private labelOf(step: string): string {
-        return this.steps.get(step)?.label ?? FIXED_LABELS[step] ?? step;
     }
 }

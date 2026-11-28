@@ -4,11 +4,13 @@ import {
     MAX_SCRIPT_TEXT_CHARS,
     SCRIPT_ACTION_TYPES,
     SCRIPT_CARD_TYPES,
+    SCRIPT_MODULES,
     SCRIPT_ROLES,
     SCRIPT_STATUSES,
     SCRIPT_VERSION,
     SIMPLE_ACTION_TYPES
 } from '../domain/script/script.types';
+import { PORTFOLIO_REQUIRED_FIELDS, portfolioActionFields, portfolioActionSchemas, portfolioStateSchema } from './portfolio-script.schemas';
 
 const moduleFlagsSchema = z.object({
     portfolio: z.boolean().describe('Investments module on'),
@@ -23,6 +25,15 @@ export const scriptActionSchema = z.union([
         typed: z.string().optional()
     }),
     z.object({ type: z.literal('TEXT'), text: z.string() }),
+    z.object({ type: z.literal('CONSENT'), allow: z.boolean() }),
+    z.object({
+        type: z.literal('ENABLE_MODULE'),
+        module: z.nativeEnum(SCRIPT_MODULES),
+        fromFile: z.boolean().optional(),
+        typed: z.boolean().optional()
+    }),
+    z.object({ type: z.literal('CONFIGURE_MODULE'), module: z.nativeEnum(SCRIPT_MODULES), now: z.boolean() }),
+    ...portfolioActionSchemas,
     z.object({ type: z.enum(SIMPLE_ACTION_TYPES) })
 ]);
 
@@ -56,8 +67,20 @@ export const storedScriptStateSchema = z.object({
     chosen: z.boolean(),
     modules: moduleFlagsSchema,
     pending: z.array(pendingSchema),
-    offered: z.array(chipSchema).nullable()
+    offered: z.array(chipSchema).nullable(),
+    moduleOffer: z
+        .object({ module: z.nativeEnum(SCRIPT_MODULES), sha256: z.string(), offered: z.array(chipSchema).nullable() })
+        .nullable()
+        .default(null),
+    portfolio: portfolioStateSchema
 });
+
+const REQUIRED_FIELDS: Readonly<Record<string, readonly string[]>> = {
+    CONSENT: ['allow'],
+    ENABLE_MODULE: ['module'],
+    CONFIGURE_MODULE: ['module', 'now'],
+    ...PORTFOLIO_REQUIRED_FIELDS
+};
 
 export const conversationActionBodySchema = z
     .object({
@@ -72,16 +95,56 @@ export const conversationActionBodySchema = z
             .min(1)
             .max(MAX_SCRIPT_TEXT_CHARS)
             .optional()
-            .describe('TEXT only: what the person typed, up to 1000 characters')
+            .describe('TEXT only: what the person typed, up to 1000 characters'),
+        allow: z
+            .boolean()
+            .optional()
+            .describe(
+                'CONSENT only: `false` declines sending the file to the model. `true` is never sent here: the front sends the same file again to POST /onboarding/conversation/files with modelConsent=true'
+            ),
+        module: z.nativeEnum(SCRIPT_MODULES).optional().describe('ENABLE_MODULE and CONFIGURE_MODULE only: the module'),
+        fromFile: z
+            .boolean()
+            .optional()
+            .describe(
+                'ENABLE_MODULE only: `true` is never sent here: "Ligar e ler" sends the same file again to POST /onboarding/conversation/files with enableModule'
+            ),
+        now: z
+            .boolean()
+            .optional()
+            .describe('CONFIGURE_MODULE only: `true` configures the module now; `false` leaves it for later (or declines the file offer)'),
+        ...portfolioActionFields
     })
-    .superRefine((body: { type: string; portfolio?: boolean; spending?: boolean; text?: string }, ctx: z.RefinementCtx): void => {
-        if (body.type === 'CHOOSE_MODULES' && body.portfolio !== true && body.spending !== true) {
+    .superRefine((body: Record<string, unknown> & { type: string }, ctx: z.RefinementCtx): void => {
+        if (body.type === 'CHOOSE_MODULES' && body['portfolio'] !== true && body['spending'] !== true) {
             ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['portfolio'], message: 'CHOOSE_MODULES needs at least one module on' });
         }
-        if (body.type === 'TEXT' && body.text === undefined) {
-            ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['text'], message: 'TEXT needs the text' });
+        const required: readonly string[] = body.type === 'TEXT' ? ['text'] : (REQUIRED_FIELDS[body.type] ?? []);
+        const missing: readonly string[] = required.filter((name: string): boolean => body[name] === undefined);
+        for (const field of missing) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: `${body.type} needs ${field}` });
         }
     });
+
+export const conversationFileBodySchema = z.object({
+    modelConsent: z
+        .enum(['true', 'false'])
+        .optional()
+        .transform((value: 'true' | 'false' | undefined): boolean => value === 'true')
+        .describe(
+            'Send `true` when the person pressed "Permitir este envio" for this same file. Without it, a PDF or image is never sent to the model: the answer asks for the permission. Valid only for the file the conversation asked about'
+        ),
+    enableModule: z
+        .nativeEnum(SCRIPT_MODULES)
+        .optional()
+        .describe(
+            'Send the module when the person pressed "Ligar Investimentos e ler" for this same file: the module is turned on and the file is read'
+        )
+});
+
+export class ConversationFileDto extends createZodDto(conversationFileBodySchema) {}
+
+export type ConversationFileBody = z.infer<typeof conversationFileBodySchema>;
 
 export class ConversationActionDto extends createZodDto(conversationActionBodySchema) {}
 

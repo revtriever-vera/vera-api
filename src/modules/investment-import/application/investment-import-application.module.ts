@@ -12,6 +12,7 @@ import { FixedIncomeProposalService } from '../services/fixed-income-proposal.se
 import { ImportLineEvaluatorService } from '../services/import-line-evaluator.service';
 import { InvestmentImportAssistantService } from '../services/investment-import-assistant.service';
 import { InvestmentImportExecutor } from '../services/investment-import-assistant.executor';
+import { InvestmentFileIntakeService } from '../services/investment-file-intake.service';
 import { InvestmentImportCommitService } from '../services/investment-import-commit.service';
 import { InvestmentImportPreviewService } from '../services/investment-import-preview.service';
 import { InvestmentImportLogService } from '../services/investment-import-log.service';
@@ -45,6 +46,7 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         InvestmentImportCommitService,
         InvestmentImportAssistantService,
         InvestmentImportExecutor,
+        InvestmentFileIntakeService,
         FixedIncomeProposalService,
         StatementReaderService,
         ModelReaderService,
@@ -58,7 +60,8 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         InvestmentImportCommitApplication,
         InvestmentImportListApplication,
         InvestmentImportAssistantService,
-        ModelDocumentService
+        ModelDocumentService,
+        InvestmentFileIntakeService
     ]
 })
 export class InvestmentImportApplicationModule {}

@@ -44,6 +44,10 @@ export function addPending(turn: ScriptTurn, item: PendingItem): ScriptTurn {
     return withState(turn, { pending: [...turn.state.pending, item] });
 }
 
+export function dropPending(turn: ScriptTurn, key: string): ScriptTurn {
+    return withState(turn, { pending: turn.state.pending.filter((pending: PendingItem): boolean => pending.key !== key) });
+}
+
 export function emit(turn: ScriptTurn, effect: ScriptEffect): ScriptTurn {
     return { ...turn, effects: [...turn.effects, effect] };
 }

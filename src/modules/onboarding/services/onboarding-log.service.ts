@@ -43,6 +43,11 @@ export class OnboardingLogService {
         this.metrics.count(SCRIPT_ACTION_METRIC, { action, outcome: to });
     }
 
+    public scriptFile(format: string, read: boolean, to: string): void {
+        this.logService.info({ message: 'onboarding conversation file', identifier: LOG_IDENTIFIER, meta: { format, read, to } });
+        this.metrics.count(SCRIPT_ACTION_METRIC, { action: 'FILE', outcome: to });
+    }
+
     public summaryAreaFailed(area: OnboardingArea, error: unknown): void {
         this.logService.warn({ message: 'onboarding summary area failed', identifier: LOG_IDENTIFIER, meta: { area }, error });
     }

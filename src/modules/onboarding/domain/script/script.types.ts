@@ -1,3 +1,5 @@
+import type { PortfolioAction, PortfolioEffect, PortfolioScriptState } from './portfolio/portfolio.types';
+
 export const SCRIPT_VERSION = 1;
 
 export const SCRIPT_STATUSES = { active: 'active', paused: 'paused', done: 'done' } as const;
@@ -62,12 +64,35 @@ export interface ScriptModules {
     readonly spending: boolean;
 }
 
-export const SIMPLE_ACTION_TYPES = ['EXPLAIN', 'SKIP', 'RESUME', 'FINISH_NOW', 'GO_DASHBOARD', ...STEP_ACTION_TYPES] as const;
+export const SIMPLE_ACTION_TYPES = [
+    'EXPLAIN',
+    'SKIP',
+    'RESUME',
+    'FINISH_NOW',
+    'GO_DASHBOARD',
+    'PICK_BANK',
+    'NO_FILE',
+    'FIX_IMPORT',
+    'CONFIRM_STATEMENT',
+    'SPEND_PATH',
+    'CREDENTIALS_SAVED',
+    'PLUGGY_CONNECTED',
+    'PLUGGY_RANGE',
+    'REVIEW_UNCATEGORIZED',
+    'GOAL'
+] as const;
 export type SimpleActionType = (typeof SIMPLE_ACTION_TYPES)[number];
+
+export type ModuleAction =
+    | { readonly type: 'ENABLE_MODULE'; readonly module: ScriptModule; readonly fromFile?: boolean; readonly typed?: boolean }
+    | { readonly type: 'CONFIGURE_MODULE'; readonly module: ScriptModule; readonly now: boolean };
 
 export type ScriptAction =
     | { readonly type: 'CHOOSE_MODULES'; readonly portfolio: boolean; readonly spending: boolean; readonly typed?: string }
     | { readonly type: 'TEXT'; readonly text: string }
+    | { readonly type: 'CONSENT'; readonly allow: boolean }
+    | ModuleAction
+    | PortfolioAction
     | { readonly type: SimpleActionType };
 
 export interface ScriptChip {
@@ -79,6 +104,7 @@ export interface ScriptChip {
 
 export interface ScriptCard {
     readonly type: ScriptCardType;
+    readonly [field: string]: unknown;
 }
 
 export interface ScriptPayload {
@@ -97,6 +123,12 @@ export interface PendingItem {
     readonly label: string;
 }
 
+export interface ModuleOffer {
+    readonly module: ScriptModule;
+    readonly sha256: string;
+    readonly offered: readonly ScriptChip[] | null;
+}
+
 export interface ScriptState {
     readonly version: typeof SCRIPT_VERSION;
     readonly status: ScriptStatus;
@@ -106,9 +138,11 @@ export interface ScriptState {
     readonly modules: ScriptModules;
     readonly pending: readonly PendingItem[];
     readonly offered: readonly ScriptChip[] | null;
+    readonly moduleOffer: ModuleOffer | null;
+    readonly portfolio: PortfolioScriptState;
 }
 
-export type ScriptEffect = { readonly type: 'modules'; readonly modules: ScriptModules };
+export type ScriptEffect = { readonly type: 'modules'; readonly modules: ScriptModules } | PortfolioEffect;
 
 export interface ScriptTurn {
     readonly state: ScriptState;
@@ -118,6 +152,9 @@ export interface ScriptTurn {
 
 export interface ScriptFlow {
     advance(turn: ScriptTurn): ScriptTurn;
+    enter(turn: ScriptTurn, step: string): ScriptTurn;
+    labelOf(step: string): string;
+    pendingOf(step: string): PendingItem;
 }
 
 export type ScriptActionHandler = (turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow) => ScriptTurn;
@@ -128,6 +165,8 @@ export interface ScriptStepDefinition {
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;
 }
+
+export type ScriptGlobalActions = Partial<Record<StepActionType, ScriptActionHandler>>;
 
 export interface ScriptView {
     readonly status: ScriptStatus;
