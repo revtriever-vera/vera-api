@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OnboardingActionOutOfStepError } from '../onboarding.errors';
 import { OnboardingScript } from './onboarding-script';
-import { ONBOARDING_SCRIPT } from './onboarding-steps';
 import { say } from './script-turn';
 import { ScriptAction, ScriptFlow, ScriptMessage, ScriptState, ScriptStepDefinition, ScriptTurn } from './script.types';
 
@@ -12,6 +11,8 @@ const OFF_SCRIPT_TEXT: string =
 const SUMMARY_TEXT: string = 'Pronto, sua conta está montada. Aqui está o que ficou:';
 const CLOSED_WITH_PENDING: string =
     'Fechado. Concluí com o que já temos; o que faltou fica como pendência no painel, e você pode me chamar para seguir quando quiser.';
+
+const SKELETON: OnboardingScript = new OnboardingScript([]);
 
 function run(script: OnboardingScript, actions: readonly ScriptAction[]): { state: ScriptState; log: ScriptMessage[] } {
     const first: ScriptTurn = script.initial('Marina');
@@ -34,21 +35,21 @@ function chipIds(message: ScriptMessage | undefined): string[] {
 
 describe('OnboardingScript (esqueleto do roteiro)', () => {
     it('abre com as boas-vindas e os 4 botões, ativo na escolha de módulos', () => {
-        const turn: ScriptTurn = ONBOARDING_SCRIPT.initial('Marina');
+        const turn: ScriptTurn = SKELETON.initial('Marina');
 
         expect(texts(turn.messages)).toEqual([`vera: ${WELCOME_TEXT}`]);
         expect(chipIds(turn.messages[0])).toEqual(['modules.portfolio', 'modules.spending', 'modules.both', 'modules.explain']);
         expect(turn.messages[0]?.payload.chips?.[3]).toMatchObject({ label: 'Ainda não sei', quiet: true, action: { type: 'EXPLAIN' } });
-        expect(ONBOARDING_SCRIPT.view(turn.state)).toEqual({ status: 'active', step: 'modules', remainingSteps: 1, pending: [] });
+        expect(SKELETON.view(turn.state)).toEqual({ status: 'active', step: 'modules', remainingSteps: 1, pending: [] });
     });
 
     it('sem nome, cumprimenta sem nome', () => {
-        expect(ONBOARDING_SCRIPT.initial(null).messages[0]?.text).toMatch(/^Oi! Eu sou a Vera\./);
+        expect(SKELETON.initial(null).messages[0]?.text).toMatch(/^Oi! Eu sou a Vera\./);
     });
 
     it('só investimentos: grava os módulos e termina com a pendência de configuração', () => {
-        const first: ScriptTurn = ONBOARDING_SCRIPT.initial('Marina');
-        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(first.state, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
+        const first: ScriptTurn = SKELETON.initial('Marina');
+        const turn: ScriptTurn = SKELETON.reduce(first.state, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
 
         expect(texts(turn.messages)).toEqual([
             'person: Meus investimentos',
@@ -60,7 +61,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
             card: { type: 'summary' },
             chips: [{ id: 'dashboard', label: 'Ir para o painel', action: { type: 'GO_DASHBOARD' } }]
         });
-        expect(ONBOARDING_SCRIPT.view(turn.state)).toEqual({
+        expect(SKELETON.view(turn.state)).toEqual({
             status: 'done',
             step: 'done',
             remainingSteps: 0,
@@ -69,7 +70,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
     });
 
     it('só gastos: Investimentos fica desligado e a pendência é de Gastos', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'CHOOSE_MODULES', portfolio: false, spending: true }]);
+        const { state, log } = run(SKELETON, [{ type: 'CHOOSE_MODULES', portfolio: false, spending: true }]);
 
         expect(texts(log).slice(1, 3)).toEqual([
             'person: Meus gastos',
@@ -80,7 +81,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
     });
 
     it('os dois: uma pendência por módulo, investimentos primeiro', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'CHOOSE_MODULES', portfolio: true, spending: true }]);
+        const { state, log } = run(SKELETON, [{ type: 'CHOOSE_MODULES', portfolio: true, spending: true }]);
 
         expect(texts(log).slice(1, 3)).toEqual(['person: Os dois', 'vera: Fechado, os dois ligados. Começo pelos investimentos.']);
         expect(state.pending.map((item: { label: string }): string => item.label)).toEqual([
@@ -91,7 +92,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
     });
 
     it('"Ainda não sei" explica os módulos e oferece só as 3 escolhas', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'EXPLAIN' }]);
+        const { state, log } = run(SKELETON, [{ type: 'EXPLAIN' }]);
 
         expect(log[1]).toEqual({ role: 'person', text: 'Ainda não sei', payload: {} });
         expect(log[2]?.text.split('\n\n')).toEqual([
@@ -101,13 +102,13 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
         ]);
         expect(chipIds(log[2])).toEqual(['modules.portfolio', 'modules.spending', 'modules.both']);
         expect(state.step).toBe('explain');
-        expect(
-            run(ONBOARDING_SCRIPT, [{ type: 'EXPLAIN' }, { type: 'CHOOSE_MODULES', portfolio: true, spending: false }]).state.status
-        ).toBe('done');
+        expect(run(SKELETON, [{ type: 'EXPLAIN' }, { type: 'CHOOSE_MODULES', portfolio: true, spending: false }]).state.status).toBe(
+            'done'
+        );
     });
 
     it('fora do roteiro: pergunta solta recebe a resposta curta e os botões de antes', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'TEXT', text: 'quanto rendeu minha carteira?' }]);
+        const { state, log } = run(SKELETON, [{ type: 'TEXT', text: 'quanto rendeu minha carteira?' }]);
 
         expect(texts(log.slice(1))).toEqual(['person: quanto rendeu minha carteira?', `vera: ${OFF_SCRIPT_TEXT}`]);
         expect(chipIds(log[2])).toEqual(['modules.portfolio', 'modules.spending', 'modules.both', 'modules.explain']);
@@ -120,7 +121,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
         ['os dois', { portfolio: true, spending: true }],
         ['investimentos e gastos', { portfolio: true, spending: true }]
     ])('palavras de módulo escolhem o módulo: "%s"', (text: string, modules: { portfolio: boolean; spending: boolean }) => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'TEXT', text }]);
+        const { state, log } = run(SKELETON, [{ type: 'TEXT', text }]);
 
         expect(log[1]).toEqual({ role: 'person', text, payload: {} });
         expect(state.modules).toEqual(modules);
@@ -128,14 +129,14 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
     });
 
     it('texto sem palavra de módulo nem pergunta recebe a resposta curta', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'TEXT', text: 'oi' }]);
+        const { state, log } = run(SKELETON, [{ type: 'TEXT', text: 'oi' }]);
 
         expect(log[2]?.text).toBe(OFF_SCRIPT_TEXT);
         expect(state.status).toBe('active');
     });
 
     it('"Continuar depois" pausa, "Retomar" volta à escolha e "Concluir agora" fecha com a pendência', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'SKIP' }, { type: 'RESUME' }, { type: 'FINISH_NOW' }]);
+        const { state, log } = run(SKELETON, [{ type: 'SKIP' }, { type: 'RESUME' }, { type: 'FINISH_NOW' }]);
 
         expect(texts(log.slice(1))).toEqual([
             'person: Continuar depois',
@@ -148,7 +149,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
             `vera: ${SUMMARY_TEXT}`
         ]);
         expect(chipIds(log[5])).toEqual(['modules.portfolio', 'modules.spending', 'modules.both', 'modules.explain']);
-        expect(ONBOARDING_SCRIPT.view(state)).toEqual({
+        expect(SKELETON.view(state)).toEqual({
             status: 'done',
             step: 'done',
             remainingSteps: 1,
@@ -157,20 +158,20 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
     });
 
     it('"Continuar depois" deixa paused', () => {
-        const { state } = run(ONBOARDING_SCRIPT, [{ type: 'SKIP' }]);
+        const { state } = run(SKELETON, [{ type: 'SKIP' }]);
 
-        expect(ONBOARDING_SCRIPT.view(state)).toMatchObject({ status: 'paused', step: 'modules', remainingSteps: 1 });
+        expect(SKELETON.view(state)).toMatchObject({ status: 'paused', step: 'modules', remainingSteps: 1 });
     });
 
     it('"Concluir agora" também fecha direto de uma pausa', () => {
-        const { state } = run(ONBOARDING_SCRIPT, [{ type: 'SKIP' }, { type: 'FINISH_NOW' }]);
+        const { state } = run(SKELETON, [{ type: 'SKIP' }, { type: 'FINISH_NOW' }]);
 
         expect(state.status).toBe('done');
         expect(state.pending).toEqual([{ key: 'setup.modules', label: 'Configuração: escolher o que acompanhar' }]);
     });
 
     it('"Retomar" depois de concluída avisa que a configuração já está concluída', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'CHOOSE_MODULES', portfolio: true, spending: false }, { type: 'RESUME' }]);
+        const { state, log } = run(SKELETON, [{ type: 'CHOOSE_MODULES', portfolio: true, spending: false }, { type: 'RESUME' }]);
 
         expect(log.at(-1)?.text).toBe(
             'Sua configuração já está concluída. Se quiser ligar outro módulo ou mandar mais arquivos, é só pedir aqui.'
@@ -179,7 +180,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
     });
 
     it('"Ir para o painel" só depois de concluir', () => {
-        const { log } = run(ONBOARDING_SCRIPT, [{ type: 'FINISH_NOW' }, { type: 'GO_DASHBOARD' }]);
+        const { log } = run(SKELETON, [{ type: 'FINISH_NOW' }, { type: 'GO_DASHBOARD' }]);
 
         expect(texts(log.slice(-2))).toEqual([
             'person: Ir para o painel',
@@ -191,14 +192,14 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
         ['quero concluir', 'done', 'person: Concluir agora'],
         ['vejo isso mais tarde', 'paused', 'person: Continuar depois']
     ])('texto "%s" vira o comando', (text: string, status: string, echo: string) => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'TEXT', text }]);
+        const { state, log } = run(SKELETON, [{ type: 'TEXT', text }]);
 
         expect(state.status).toBe(status);
         expect(texts(log)[1]).toBe(echo);
     });
 
     it('texto "depois" durante a pausa recebe a resposta curta', () => {
-        const { state, log } = run(ONBOARDING_SCRIPT, [{ type: 'SKIP' }, { type: 'TEXT', text: 'depois' }]);
+        const { state, log } = run(SKELETON, [{ type: 'SKIP' }, { type: 'TEXT', text: 'depois' }]);
 
         expect(log.at(-1)?.text).toBe(OFF_SCRIPT_TEXT);
         expect(state.status).toBe('paused');
@@ -206,7 +207,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
 
     it.each<[string, readonly ScriptAction[], ScriptAction]>([
         ['CONFIRM_IMPORT sem prévia aberta', [], { type: 'CONFIRM_IMPORT' }],
-        ['PICK_SOURCES antes de escolher', [], { type: 'PICK_SOURCES' }],
+        ['PICK_SOURCES antes de escolher', [], { type: 'PICK_SOURCES', sources: [] }],
         ['SKIP já pausado', [{ type: 'SKIP' }], { type: 'SKIP' }],
         ['RESUME sem pausa', [], { type: 'RESUME' }],
         ['FINISH_NOW já concluído', [{ type: 'FINISH_NOW' }], { type: 'FINISH_NOW' }],
@@ -220,17 +221,17 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
     ])(
         'ação fora de hora responde onboarding.action_out_of_step: %s',
         (_label: string, before: readonly ScriptAction[], action: ScriptAction) => {
-            const { state } = run(ONBOARDING_SCRIPT, before);
+            const { state } = run(SKELETON, before);
 
-            expect(() => ONBOARDING_SCRIPT.reduce(state, action)).toThrow(OnboardingActionOutOfStepError);
+            expect(() => SKELETON.reduce(state, action)).toThrow(OnboardingActionOutOfStepError);
         }
     );
 
     it('não muda o estado recebido', () => {
-        const first: ScriptTurn = ONBOARDING_SCRIPT.initial('Marina');
+        const first: ScriptTurn = SKELETON.initial('Marina');
         const frozen: ScriptState = Object.freeze({ ...first.state, plan: Object.freeze([]), pending: Object.freeze([]) });
 
-        ONBOARDING_SCRIPT.reduce(frozen, { type: 'CHOOSE_MODULES', portfolio: true, spending: true });
+        SKELETON.reduce(frozen, { type: 'CHOOSE_MODULES', portfolio: true, spending: true });
 
         expect(frozen.status).toBe('active');
         expect(frozen.pending).toEqual([]);
@@ -261,7 +262,10 @@ describe('OnboardingScript com uma etapa registrada (como farão o #396 e o #397
     });
 
     it('a ação da etapa segue o plano; a etapa sem registro vira pendência', () => {
-        const { state } = run(script, [{ type: 'CHOOSE_MODULES', portfolio: true, spending: true }, { type: 'PICK_SOURCES' }]);
+        const { state } = run(script, [
+            { type: 'CHOOSE_MODULES', portfolio: true, spending: true },
+            { type: 'PICK_SOURCES', sources: [] }
+        ]);
 
         expect(state.status).toBe('done');
         expect(state.pending).toEqual([{ key: 'setup.spendPath', label: 'Configuração: Gastos' }]);
@@ -291,6 +295,6 @@ describe('OnboardingScript com uma etapa registrada (como farão o #396 e o #397
     it('a ação da etapa fora dela responde fora de hora', () => {
         const { state } = run(script, [{ type: 'CHOOSE_MODULES', portfolio: true, spending: true }, { type: 'SKIP' }]);
 
-        expect(() => script.reduce(state, { type: 'PICK_SOURCES' })).toThrow(OnboardingActionOutOfStepError);
+        expect(() => script.reduce(state, { type: 'PICK_SOURCES', sources: [] })).toThrow(OnboardingActionOutOfStepError);
     });
 });

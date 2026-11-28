@@ -8,14 +8,22 @@ import {
 } from '../../assistant-chat/services/scripted-conversation.service';
 import { AccountModulesService } from '../../identity/services/account-modules.service';
 import { CurrentUserService } from '../../identity/services/current-user.service';
+import {
+    InvestmentFileFacts,
+    InvestmentFileIntakeService,
+    InvestmentFileOutcome,
+    UploadedReport
+} from '../../investment-import/services/investment-file-intake.service';
 import { OnboardingStateDomain } from '../domain/onboarding-state.domain';
 import { OnboardingState } from '../domain/onboarding.types';
-import { ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
+import { ONBOARDING_FILES, ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
+import { FileStep, ScriptFile, ScriptFileOutcome } from '../domain/script/script-files';
 import {
     SCRIPT_STATUSES,
     ScriptAction,
     ScriptEffect,
     ScriptMessage,
+    ScriptModule,
     ScriptModules,
     ScriptState,
     ScriptTurn
@@ -23,6 +31,13 @@ import {
 import { OnboardingLogService } from '../services/onboarding-log.service';
 import { OnboardingConversationView, storedScriptStateSchema } from '../validation/onboarding-conversation.schemas';
 import { conversationViewOf } from './onboarding-conversation.view';
+
+export interface ConversationFileOptions {
+    readonly modelConsent: boolean;
+    readonly enableModule: ScriptModule | null;
+}
+
+type FileRoute = { readonly view: OnboardingConversationView } | { readonly read: Extract<FileStep, { kind: 'read' }> };
 
 interface ScriptSession {
     readonly record: OnboardingState;
@@ -53,6 +68,7 @@ export class OnboardingConversationApplication {
         private readonly conversations: ScriptedConversationService,
         private readonly modules: AccountModulesService,
         private readonly currentUser: CurrentUserService,
+        private readonly investmentFiles: InvestmentFileIntakeService,
         private readonly log: OnboardingLogService
     ) {}
 
@@ -64,10 +80,61 @@ export class OnboardingConversationApplication {
     @UsingTransaction()
     public async act(action: ScriptAction): Promise<OnboardingConversationView> {
         const session: ScriptSession = await this.session();
-        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(session.script, action);
+        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(session.script, await this.prepared(session.script, action));
         const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn);
         this.log.scriptAction(action.type, session.script.status, saved.script.status);
         return this.viewOf(saved);
+    }
+
+    public async receive(upload: UploadedReport | undefined, options: ConversationFileOptions): Promise<OnboardingConversationView> {
+        const present: UploadedReport = this.investmentFiles.present(upload);
+        const facts: InvestmentFileFacts = await this.investmentFiles.describe(present);
+        const file: ScriptFile = { ...facts, modelConsent: options.modelConsent, enableModule: options.enableModule };
+        const route: FileRoute = await this.routeFile(file);
+        if ('view' in route) {
+            return route.view;
+        }
+        const result: InvestmentFileOutcome = await this.investmentFiles.read(present, route.read.consent);
+        return this.settleFile(file, { module: 'portfolio', result });
+    }
+
+    @UsingTransaction()
+    private async routeFile(file: ScriptFile): Promise<FileRoute> {
+        const session: ScriptSession = await this.session();
+        const step: FileStep = ONBOARDING_FILES.receive(session.script, file, null);
+        if (step.kind === 'read') {
+            return { read: step };
+        }
+        return { view: await this.saveFileTurn(session, file, step.turn, false) };
+    }
+
+    @UsingTransaction()
+    private async settleFile(file: ScriptFile, outcome: ScriptFileOutcome): Promise<OnboardingConversationView> {
+        const session: ScriptSession = await this.session();
+        const step: FileStep = ONBOARDING_FILES.receive(session.script, file, outcome);
+        if (step.kind === 'read') {
+            return this.viewOf(session);
+        }
+        return this.saveFileTurn(session, file, step.turn, true);
+    }
+
+    private async saveFileTurn(
+        session: ScriptSession,
+        file: ScriptFile,
+        turn: ScriptTurn,
+        read: boolean
+    ): Promise<OnboardingConversationView> {
+        const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn);
+        this.log.scriptFile(file.format, read, saved.script.status);
+        return this.viewOf(saved);
+    }
+
+    private async prepared(state: ScriptState, action: ScriptAction): Promise<ScriptAction> {
+        const review: ScriptState['portfolio']['review'] = state.portfolio.review;
+        if (action.type !== 'CONFIRM_IMPORT' || review === null) {
+            return action;
+        }
+        return { ...action, stale: !(await this.investmentFiles.isOpen(review.previewId)) };
     }
 
     private async session(): Promise<ScriptSession> {
@@ -93,6 +160,10 @@ export class OnboardingConversationApplication {
     }
 
     private async apply(effect: ScriptEffect): Promise<void> {
+        if (effect.type === 'portfolioImport') {
+            await this.investmentFiles.commit(effect.previewId);
+            return;
+        }
         await this.modules.change(effect.modules);
     }
 
