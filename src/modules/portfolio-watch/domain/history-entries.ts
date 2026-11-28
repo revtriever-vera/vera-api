@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { currencyExponent, DecimalUtil, mulDecimal, toMinor } from '../../../shared/utils/decimal.util';
 import { monthEndOf, monthOfDate, monthsFromTo, shiftMonth } from '../../../shared/utils/month.util';
 import { assetQuantityOn } from './history-quantities';
@@ -5,10 +6,13 @@ import {
     AssetHistory,
     DatedPrice,
     DatedQuantity,
+    HISTORY_OPERATION_KINDS,
     HISTORY_UNPRICED_MARKETS,
     HistoryInput,
     HistoryPriceBook,
+    HolderLine,
     OwnTrade,
+    QuantityOperation,
     TitleHistoryInput,
     TitleValuationPoint
 } from './history-rebuild.types';
@@ -17,6 +21,8 @@ import { MonthlySnapshotEntry, PRICE_QUALITIES, PriceQuality, SNAPSHOT_SOURCES, 
 const POSITION_KIND: string = 'position';
 const FIXED_INCOME_KIND: string = 'fixed_income';
 const BRL: string = 'BRL';
+const PRICE_SCALE: number = 8;
+const PRICE_EVENT_KINDS: ReadonlySet<string> = new Set<string>([HISTORY_OPERATION_KINDS.split, HISTORY_OPERATION_KINDS.reverseSplit]);
 
 interface Priced {
     readonly price: DatedPrice | null;
@@ -65,10 +71,43 @@ export function lastOwnPrice(trades: readonly OwnTrade[], date: string): DatedPr
     return found;
 }
 
+function eventsOf(asset: AssetHistory): QuantityOperation[] {
+    const events: Map<string, QuantityOperation> = new Map<string, QuantityOperation>();
+    for (const operation of asset.lines.flatMap((line: HolderLine): readonly QuantityOperation[] => line.operations)) {
+        const key: string = `${operation.tradeDate}|${operation.kind}`;
+        if (PRICE_EVENT_KINDS.has(operation.kind) && !events.has(key)) {
+            events.set(key, operation);
+        }
+    }
+    return [...events.values()];
+}
+
+function adjustedForEvent(price: Decimal, event: QuantityOperation): Decimal {
+    const factor: Decimal = DecimalUtil.of(event.quantity);
+    if (factor.isZero()) {
+        return price;
+    }
+    return event.kind === HISTORY_OPERATION_KINDS.split ? price.div(factor) : price.mul(factor);
+}
+
+function eventAdjustedPrice(asset: AssetHistory, own: DatedPrice, date: string): DatedPrice {
+    const between: QuantityOperation[] = eventsOf(asset).filter(
+        (event: QuantityOperation): boolean => event.tradeDate > own.priceDate && event.tradeDate <= date
+    );
+    if (between.length === 0) {
+        return own;
+    }
+    const price: Decimal = between.reduce(
+        (current: Decimal, event: QuantityOperation): Decimal => adjustedForEvent(current, event),
+        DecimalUtil.of(own.price)
+    );
+    return { price: price.toDecimalPlaces(PRICE_SCALE, Decimal.ROUND_HALF_UP).toFixed(), priceDate: own.priceDate };
+}
+
 function estimateOf(asset: AssetHistory, date: string): Priced {
     const own: DatedPrice | null = lastOwnPrice(asset.trades, date);
     if (own !== null) {
-        return { price: own, quality: PRICE_QUALITIES.estimated, source: SNAPSHOT_SOURCES.rebuilt };
+        return { price: eventAdjustedPrice(asset, own, date), quality: PRICE_QUALITIES.estimated, source: SNAPSHOT_SOURCES.rebuilt };
     }
     if (asset.averagePrice !== null) {
         return {
