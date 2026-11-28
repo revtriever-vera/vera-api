@@ -53,6 +53,13 @@ function inputOf(message: ScriptMessage): ScriptedMessageInput {
     return { role: message.role, text: message.text, payload: message.payload };
 }
 
+function withAccountModules(script: ScriptState, modules: ScriptModules): ScriptState {
+    if (!script.chosen) {
+        return script;
+    }
+    return { ...script, modules: { portfolio: modules.portfolio, spending: modules.spending } };
+}
+
 function firstNameOf(name: string): string | null {
     const first: string | undefined = name.trim().split(/\s+/)[0];
     return first === undefined || first === '' ? null : first;
@@ -157,7 +164,7 @@ export class OnboardingConversationApplication {
         const conversation: ScriptedConversation = await this.conversations.openOnboarding(user.id, new Date());
         const stored: ScriptState | null = storedScriptOf(record);
         if (stored !== null) {
-            return { record, conversationId: conversation.id, script: stored };
+            return { record, conversationId: conversation.id, script: withAccountModules(stored, await this.modules.current()) };
         }
         this.log.scriptStarted();
         return this.persist(record, conversation.id, ONBOARDING_SCRIPT.initial(firstNameOf(user.name)));

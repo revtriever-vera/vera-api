@@ -282,6 +282,20 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(me.body.modules.spending).toBe(true);
     });
 
+    it('Gastos desligado em Configurações com o roteiro em andamento: "quero ligar gastos também" liga o módulo e oferece configurar', async () => {
+        const owner: Account = await harness.signUp('spending_switched_off');
+        await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: true });
+        const switched = await harness.call(owner.token, 'PATCH', '/account/modules', { spending: false });
+        expect(switched.status).toBe(200);
+
+        const asked: Conversation = await act(owner, { type: 'TEXT', text: 'quero ligar gastos também' });
+
+        expect(last(asked)?.text).toBe('Gastos ligado. Quer configurar agora? Leva uns dois minutos.');
+        expect(asked.modules).toEqual({ portfolio: true, spending: true });
+        const me = await harness.call<{ modules: { spending: boolean } }>(owner.token, 'GET', '/auth/me');
+        expect(me.body.modules.spending).toBe(true);
+    });
+
     it('"Sem meta" não grava nada, e CREDENTIALS_SAVED sem credencial salva pede o cartão de novo', async () => {
         const owner: Account = await harness.signUp('spending_nogoal');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
