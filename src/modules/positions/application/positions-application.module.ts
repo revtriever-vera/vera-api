@@ -1,3 +1,4 @@
+import { PositionsAssetsFact } from '../services/positions-assets.fact';
 import { Module } from '@nestjs/common';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
@@ -20,6 +21,7 @@ import { PositionApplication } from './position.application';
 @Module({
     imports: [PositionsDomainModule, CatalogApplicationModule, AllocationApplicationModule, IdentityApplicationModule, ObservabilityModule],
     providers: [
+        PositionsAssetsFact,
         PositionApplication,
         PositionsLogService,
         PositionsMetricsService,

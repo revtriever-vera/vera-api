@@ -8,7 +8,10 @@ import { SampleFailedError } from '../domain/onboarding.errors';
 import { OnboardingState } from '../domain/onboarding.types';
 import { OnboardingSampleLogService } from '../services/onboarding-sample-log.service';
 import { SampleDataRegistry } from '../services/sample-data.registry';
+import type { PendingFact } from '../services/onboarding-pending-fact.port';
+import { OnboardingStateViewService } from '../services/onboarding-state-view.service';
 import { OnboardingSampleApplication } from './onboarding-sample.application';
+import { OnboardingStateView, viewOf } from './onboarding-state.view';
 
 const T0: Date = new Date('2026-10-11T10:00:00.000Z');
 
@@ -61,7 +64,11 @@ function build(options: { available?: boolean; state?: OnboardingState } = {}): 
         { require: vi.fn().mockResolvedValue({ companyId: 'company-1' }) } as unknown as CurrentUserService,
         domain as unknown as OnboardingStateDomain,
         registry as unknown as SampleDataRegistry,
-        log as unknown as OnboardingSampleLogService
+        log as unknown as OnboardingSampleLogService,
+        {
+            viewOf: async (current: OnboardingState): Promise<OnboardingStateView> =>
+                Promise.resolve(viewOf(current, registry.available() as boolean, new Map<PendingFact, number | null>()))
+        } as unknown as OnboardingStateViewService
     );
     return { application, assertAllowed, domain, registry, log };
 }

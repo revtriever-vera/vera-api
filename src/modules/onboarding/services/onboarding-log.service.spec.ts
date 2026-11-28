@@ -53,4 +53,16 @@ describe('OnboardingLogService', () => {
         service.summaryAreaFailed('banks', new Error('x'));
         expect(warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'onboarding summary area failed', meta: { area: 'banks' } }));
     });
+
+    it('avisa falha de um fato das pendências e registra o "Já resolvi" só com a chave', () => {
+        const { service, warn, info } = build();
+        service.pendingFactFailed('targets', new Error('x'));
+        service.pendingResolved('portfolio.c6');
+        expect(warn).toHaveBeenCalledWith(
+            expect.objectContaining({ message: 'onboarding pending fact failed', meta: { fact: 'targets' } })
+        );
+        expect(info).toHaveBeenCalledWith(
+            expect.objectContaining({ message: 'onboarding pending resolved by hand', meta: { key: 'portfolio.c6' } })
+        );
+    });
 });
