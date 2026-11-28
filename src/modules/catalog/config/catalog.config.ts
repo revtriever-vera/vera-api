@@ -7,7 +7,7 @@ const optionalText = z
     .optional()
     .transform((value: string | undefined): string | undefined => {
         const trimmed: string | undefined = value?.trim();
-        return trimmed === undefined || trimmed === '' ? undefined : trimmed;
+        return trimmed === undefined || trimmed === '' || trimmed.toLowerCase() === 'unset' ? undefined : trimmed;
     });
 
 function withDefault(fallback: string): z.ZodType<string, z.ZodTypeDef, string | undefined> {

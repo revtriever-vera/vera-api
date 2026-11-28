@@ -53,6 +53,19 @@ O `typeGroup` (card de tipo no modal de cadastro) segue a exposição: `acoes_eu
 
 Símbolos dos EUA (ações de REIT e ETFs imobiliários) que ficam no grupo `reits` com classe `reits`. Mesmo formato do mapa de ETFs; `classKey` é sempre `reits` e `dollarExposure` é `true`.
 
+## Ativos dos EUA e cripto sem fornecedor (`us-curated-assets.json`, `crypto-curated-assets.json`)
+
+Sem chave da Finnhub (`FINNHUB_API_KEY`) a fonte `us` lê `us-curated-assets.json`; sem chave da CoinGecko (`COINGECKO_API_KEY`) a fonte `crypto` lê `crypto-curated-assets.json` (`CuratedAssetSourceDriver`). Chave vazia ou `unset`, em qualquer caixa, conta como ausente. Com a chave presente, a fonte viva volta a valer. A sincronização é a mesma de sempre: a semanal do catálogo, pelo comando que já existe (`npm run tick -- catalog` local).
+
+- **De onde veio:** as duas listas foram escritas à mão pela Vera. Ticker, código e nome de um ativo são fatos públicos; nenhum arquivo de fornecedor, bolsa ou corretora foi copiado.
+- **EUA:** as ações mais negociadas (o S&P 100 como base, mais as grandes empresas e ADRs que quem investe do Brasil costuma ter), os ETFs mais comuns (VOO, SPY, IVV, QQQ, VTI, VT, SCHD, BND, TLT...) e todo REIT de `us-reit-map.json`. O `externalId` é o ticker, o mesmo esquema da Finnhub. Uma ação de classe usa o ponto (`BRK.B`).
+- **Cripto:** as principais moedas por capitalização. O `externalId` é o id que a CoinGecko usa (`bitcoin`, `ethereum`), o `symbol` é o código (`BTC`) e o `rank` é a ordem por capitalização, que desempata a busca e a importação. A moeda do ativo é `USD`, como na fonte viva.
+- **Formato:** o mesmo de `seed-assets.json`, validado no carregamento por `usCuratedAssetsSchema` e `cryptoCuratedAssetsSchema`. Cada lista fica ordenada por `symbol`, sem `symbol` nem `externalId` repetido. A classificação (`typeGroup`, classe sugerida, exposição ao dólar) é a mesma da fonte viva: um REIT do mapa vira `reits` mesmo escrito como `stock` ou `etf`.
+- **A lista curada nunca descadastra.** Ela só acrescenta ativos e atualiza nomes. Um ativo que já esteja no banco vindo da fonte viva e que não esteja na lista continua ativo, para que nenhuma posição perca o ativo. Pela mesma razão, a trava de queda suspeita (`SUSPICIOUS_DROP_RATIO`) não vale para ela.
+- **Por que não a Nasdaq Trader nem a SEC:** o Symbol Directory da Nasdaq Trader é "for personal and non-commercial use only" e pede consentimento por escrito para outro uso. O `company_tickers_exchange.json` da SEC é público, mas não tem a maioria dos ETFs (VOO, QQQ, IVV) e exige um User-Agent com contato; ficou como próximo passo (decisão A6 do épico de cotações, revtriever-vera/vera#410).
+
+Para incluir um ativo: confira o ticker e o nome na página de relações com investidores (ação), no site do emissor (ETF) ou no site do projeto (cripto); o id de cripto é o que aparece na URL da moeda na CoinGecko. Edite o JSON mantendo a ordem por `symbol`, rode o spec do domínio (abaixo) e abra o PR citando a fonte.
+
 ## `popular-assets.json`
 
 Lista por `typeGroup` dos ativos mostrados quando a busca vem sem texto, na ordem de popularidade. Cada item é `{ "market", "externalId" }`. O índice na lista vira `popularRank`. Todo item precisa existir em `seed-assets.json`.

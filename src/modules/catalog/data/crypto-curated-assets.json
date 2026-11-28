@@ -1,0 +1,1271 @@
+[
+  {
+    "market": "CRYPTO",
+    "externalId": "1inch",
+    "symbol": "1INCH",
+    "name": "1inch",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 107
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "aave",
+    "symbol": "AAVE",
+    "name": "Aave",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 31
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "cardano",
+    "symbol": "ADA",
+    "name": "Cardano",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 10
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "akash-network",
+    "symbol": "AKT",
+    "name": "Akash Network",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 128
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "algorand",
+    "symbol": "ALGO",
+    "name": "Algorand",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 47
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ankr",
+    "symbol": "ANKR",
+    "name": "Ankr",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 114
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "apecoin",
+    "symbol": "APE",
+    "name": "ApeCoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 82
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "api3",
+    "symbol": "API3",
+    "name": "API3",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 141
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "aptos",
+    "symbol": "APT",
+    "name": "Aptos",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 37
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "arweave",
+    "symbol": "AR",
+    "name": "Arweave",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 129
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "arbitrum",
+    "symbol": "ARB",
+    "name": "Arbitrum",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 48
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "cosmos",
+    "symbol": "ATOM",
+    "name": "Cosmos Hub",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 46
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "audius",
+    "symbol": "AUDIO",
+    "name": "Audius",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 121
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "avalanche-2",
+    "symbol": "AVAX",
+    "name": "Avalanche",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 18
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "axie-infinity",
+    "symbol": "AXS",
+    "name": "Axie Infinity",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 81
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "balancer",
+    "symbol": "BAL",
+    "name": "Balancer",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 120
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "band-protocol",
+    "symbol": "BAND",
+    "name": "Band Protocol",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 118
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "basic-attention-token",
+    "symbol": "BAT",
+    "name": "Basic Attention Token",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 108
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "bitcoin-cash",
+    "symbol": "BCH",
+    "name": "Bitcoin Cash",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 16
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "bitget-token",
+    "symbol": "BGB",
+    "name": "Bitget Token",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 29
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "blur",
+    "symbol": "BLUR",
+    "name": "Blur",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 123
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "binancecoin",
+    "symbol": "BNB",
+    "name": "BNB",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 5
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "bonk",
+    "symbol": "BONK",
+    "name": "Bonk",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 56
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "brz",
+    "symbol": "BRZ",
+    "name": "Brazilian Digital Token",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 102
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "bitcoin",
+    "symbol": "BTC",
+    "name": "Bitcoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 1
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "pancakeswap-token",
+    "symbol": "CAKE",
+    "name": "PancakeSwap",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 97
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "celo",
+    "symbol": "CELO",
+    "name": "Celo",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 124
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "conflux-token",
+    "symbol": "CFX",
+    "name": "Conflux",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 136
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "chiliz",
+    "symbol": "CHZ",
+    "name": "Chiliz",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 84
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "compound-governance-token",
+    "symbol": "COMP",
+    "name": "Compound",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 105
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "crypto-com-chain",
+    "symbol": "CRO",
+    "name": "Cronos",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 24
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "curve-dao-token",
+    "symbol": "CRV",
+    "name": "Curve DAO",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 83
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "convex-finance",
+    "symbol": "CVX",
+    "name": "Convex Finance",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 131
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "dai",
+    "symbol": "DAI",
+    "name": "Dai",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 26
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "dash",
+    "symbol": "DASH",
+    "name": "Dash",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 90
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "dogecoin",
+    "symbol": "DOGE",
+    "name": "Dogecoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 8
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "polkadot",
+    "symbol": "DOT",
+    "name": "Polkadot",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 25
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "elrond-erd-2",
+    "symbol": "EGLD",
+    "name": "MultiversX",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 103
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "eigenlayer",
+    "symbol": "EIGEN",
+    "name": "EigenLayer",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 93
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ethena",
+    "symbol": "ENA",
+    "name": "Ethena",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 30
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "enjincoin",
+    "symbol": "ENJ",
+    "name": "Enjin Coin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 109
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ethereum-name-service",
+    "symbol": "ENS",
+    "name": "Ethereum Name Service",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 99
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ethereum-classic",
+    "symbol": "ETC",
+    "name": "Ethereum Classic",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 36
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ethereum",
+    "symbol": "ETH",
+    "name": "Ethereum",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 2
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "euro-coin",
+    "symbol": "EURC",
+    "name": "EURC",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 101
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "first-digital-usd",
+    "symbol": "FDUSD",
+    "name": "First Digital USD",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 51
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "fetch-ai",
+    "symbol": "FET",
+    "name": "Artificial Superintelligence Alliance",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 58
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "filecoin",
+    "symbol": "FIL",
+    "name": "Filecoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 53
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "floki",
+    "symbol": "FLOKI",
+    "name": "FLOKI",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 67
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "flow",
+    "symbol": "FLOW",
+    "name": "Flow",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 87
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "gala",
+    "symbol": "GALA",
+    "name": "GALA",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 88
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "golem",
+    "symbol": "GLM",
+    "name": "Golem",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 137
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "gmx",
+    "symbol": "GMX",
+    "name": "GMX",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 127
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "gnosis",
+    "symbol": "GNO",
+    "name": "Gnosis",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 140
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "the-graph",
+    "symbol": "GRT",
+    "name": "The Graph",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 69
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "gatechain-token",
+    "symbol": "GT",
+    "name": "Gate",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 62
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "hedera-hashgraph",
+    "symbol": "HBAR",
+    "name": "Hedera",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 17
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "helium",
+    "symbol": "HNT",
+    "name": "Helium",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 96
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "hyperliquid",
+    "symbol": "HYPE",
+    "name": "Hyperliquid",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 11
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "internet-computer",
+    "symbol": "ICP",
+    "name": "Internet Computer",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 38
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "immutable-x",
+    "symbol": "IMX",
+    "name": "Immutable",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 70
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "injective-protocol",
+    "symbol": "INJ",
+    "name": "Injective",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 63
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "iota",
+    "symbol": "IOTA",
+    "name": "IOTA",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 86
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "jasmycoin",
+    "symbol": "JASMY",
+    "name": "JasmyCoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 113
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "jupiter-exchange-solana",
+    "symbol": "JUP",
+    "name": "Jupiter",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 57
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "kaspa",
+    "symbol": "KAS",
+    "name": "Kaspa",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 45
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "kava",
+    "symbol": "KAVA",
+    "name": "Kava",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 104
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "kucoin-shares",
+    "symbol": "KCS",
+    "name": "KuCoin Token",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 61
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "kusama",
+    "symbol": "KSM",
+    "name": "Kusama",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 125
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "lido-dao",
+    "symbol": "LDO",
+    "name": "Lido DAO",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 71
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "leo-token",
+    "symbol": "LEO",
+    "name": "LEO Token",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 19
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "chainlink",
+    "symbol": "LINK",
+    "name": "Chainlink",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 12
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "livepeer",
+    "symbol": "LPT",
+    "name": "Livepeer",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 117
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "loopring",
+    "symbol": "LRC",
+    "name": "Loopring",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 115
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "litecoin",
+    "symbol": "LTC",
+    "name": "Litecoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 20
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "decentraland",
+    "symbol": "MANA",
+    "name": "Decentraland",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 80
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "mask-network",
+    "symbol": "MASK",
+    "name": "Mask Network",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 122
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "mina-protocol",
+    "symbol": "MINA",
+    "name": "Mina",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 134
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "maker",
+    "symbol": "MKR",
+    "name": "Maker",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 92
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "mantle",
+    "symbol": "MNT",
+    "name": "Mantle",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 27
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "near",
+    "symbol": "NEAR",
+    "name": "NEAR Protocol",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 34
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "neo",
+    "symbol": "NEO",
+    "name": "NEO",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 91
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "nexo",
+    "symbol": "NEXO",
+    "name": "NEXO",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 138
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "okb",
+    "symbol": "OKB",
+    "name": "OKB",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 33
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ondo-finance",
+    "symbol": "ONDO",
+    "name": "Ondo",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 39
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "harmony",
+    "symbol": "ONE",
+    "name": "Harmony",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 133
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "optimism",
+    "symbol": "OP",
+    "name": "Optimism",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 60
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "pax-gold",
+    "symbol": "PAXG",
+    "name": "PAX Gold",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 43
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "pendle",
+    "symbol": "PENDLE",
+    "name": "Pendle",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 72
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "pudgy-penguins",
+    "symbol": "PENGU",
+    "name": "Pudgy Penguins",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 68
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "pepe",
+    "symbol": "PEPE",
+    "name": "Pepe",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 32
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "polygon-ecosystem-token",
+    "symbol": "POL",
+    "name": "POL (ex-MATIC)",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 40
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "pyth-network",
+    "symbol": "PYTH",
+    "name": "Pyth Network",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 78
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "paypal-usd",
+    "symbol": "PYUSD",
+    "name": "PayPal USD",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 54
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "quant-network",
+    "symbol": "QNT",
+    "name": "Quant",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 65
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "raydium",
+    "symbol": "RAY",
+    "name": "Raydium",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 98
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "render-token",
+    "symbol": "RENDER",
+    "name": "Render",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 50
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ronin",
+    "symbol": "RON",
+    "name": "Ronin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 126
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "oasis-network",
+    "symbol": "ROSE",
+    "name": "Oasis",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 135
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "rocket-pool",
+    "symbol": "RPL",
+    "name": "Rocket Pool",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 130
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "the-sandbox",
+    "symbol": "SAND",
+    "name": "The Sandbox",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 79
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "sei-network",
+    "symbol": "SEI",
+    "name": "Sei",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 55
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "shiba-inu",
+    "symbol": "SHIB",
+    "name": "Shiba Inu",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 22
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "havven",
+    "symbol": "SNX",
+    "name": "Synthetix",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 106
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "solana",
+    "symbol": "SOL",
+    "name": "Solana",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 6
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "storj",
+    "symbol": "STORJ",
+    "name": "Storj",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 116
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "starknet",
+    "symbol": "STRK",
+    "name": "Starknet",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 76
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "blockstack",
+    "symbol": "STX",
+    "name": "Stacks",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 66
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "sui",
+    "symbol": "SUI",
+    "name": "Sui",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 15
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "sushi",
+    "symbol": "SUSHI",
+    "name": "Sushi",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 112
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "bittensor",
+    "symbol": "TAO",
+    "name": "Bittensor",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 35
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "theta-token",
+    "symbol": "THETA",
+    "name": "Theta Network",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 77
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "celestia",
+    "symbol": "TIA",
+    "name": "Celestia",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 59
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "the-open-network",
+    "symbol": "TON",
+    "name": "Toncoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 21
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "official-trump",
+    "symbol": "TRUMP",
+    "name": "Official Trump",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 52
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "tron",
+    "symbol": "TRX",
+    "name": "TRON",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 9
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "true-usd",
+    "symbol": "TUSD",
+    "name": "TrueUSD",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 100
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "trust-wallet-token",
+    "symbol": "TWT",
+    "name": "Trust Wallet",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 139
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "uma",
+    "symbol": "UMA",
+    "name": "UMA",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 119
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "uniswap",
+    "symbol": "UNI",
+    "name": "Uniswap",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 28
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "usd-coin",
+    "symbol": "USDC",
+    "name": "USDC",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 7
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ethena-usde",
+    "symbol": "USDE",
+    "name": "Ethena USDe",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 13
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "usds",
+    "symbol": "USDS",
+    "name": "USDS",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 41
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "tether",
+    "symbol": "USDT",
+    "name": "Tether",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 3
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "vechain",
+    "symbol": "VET",
+    "name": "VeChain",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 49
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "virtual-protocol",
+    "symbol": "VIRTUAL",
+    "name": "Virtuals Protocol",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 74
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "wrapped-bitcoin",
+    "symbol": "WBTC",
+    "name": "Wrapped Bitcoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 73
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "dogwifcoin",
+    "symbol": "WIF",
+    "name": "dogwifhat",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 75
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "worldcoin-wld",
+    "symbol": "WLD",
+    "name": "Worldcoin",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 42
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "tether-gold",
+    "symbol": "XAUT",
+    "name": "Tether Gold",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 44
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "xdce-crowd-sale",
+    "symbol": "XDC",
+    "name": "XDC Network",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 64
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "stellar",
+    "symbol": "XLM",
+    "name": "Stellar",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 14
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "monero",
+    "symbol": "XMR",
+    "name": "Monero",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 23
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "ripple",
+    "symbol": "XRP",
+    "name": "XRP",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 4
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "tezos",
+    "symbol": "XTZ",
+    "name": "Tezos",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 85
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "yearn-finance",
+    "symbol": "YFI",
+    "name": "yearn.finance",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 111
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "zcash",
+    "symbol": "ZEC",
+    "name": "Zcash",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 89
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "zilliqa",
+    "symbol": "ZIL",
+    "name": "Zilliqa",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 132
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "zksync",
+    "symbol": "ZK",
+    "name": "ZKsync",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 95
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "layerzero",
+    "symbol": "ZRO",
+    "name": "LayerZero",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 94
+  },
+  {
+    "market": "CRYPTO",
+    "externalId": "0x",
+    "symbol": "ZRX",
+    "name": "0x Protocol",
+    "kind": "crypto",
+    "currency": "USD",
+    "rank": 110
+  }
+]
