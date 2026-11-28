@@ -43,13 +43,21 @@ export class AssetDomain {
         return this.assets.countByStatus(market);
     }
 
-    public async applySnapshot(market: CatalogMarket, writes: readonly AssetWrite[], seenAt: Date): Promise<SnapshotResult> {
+    public async applySnapshot(
+        market: CatalogMarket,
+        writes: readonly AssetWrite[],
+        seenAt: Date,
+        delistUnseen: boolean
+    ): Promise<SnapshotResult> {
         const states: StoredAssetState[] = await this.assets.loadStates(market);
         const known: ReadonlyMap<string, StoredAssetState> = new Map<string, StoredAssetState>(
             states.map((state: StoredAssetState): [string, StoredAssetState] => [state.externalId, state])
         );
         const upserted: number = writes.filter((write: AssetWrite) => this.hasChanged(known.get(write.externalId), write)).length;
         await this.assets.upsertAll(writes, seenAt);
+        if (!delistUnseen) {
+            return { upserted, delisted: 0 };
+        }
         const delisted: number = await this.assets.delistUnseen(market, seenAt);
         return { upserted, delisted };
     }

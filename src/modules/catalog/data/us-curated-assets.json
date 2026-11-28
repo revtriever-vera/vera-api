@@ -1,0 +1,2794 @@
+[
+  {
+    "market": "US",
+    "externalId": "AAL",
+    "symbol": "AAL",
+    "name": "American Airlines Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AAPL",
+    "symbol": "AAPL",
+    "name": "Apple Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ABBV",
+    "symbol": "ABBV",
+    "name": "AbbVie Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ABEV",
+    "symbol": "ABEV",
+    "name": "Ambev SA ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ABNB",
+    "symbol": "ABNB",
+    "name": "Airbnb Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ABT",
+    "symbol": "ABT",
+    "name": "Abbott Laboratories",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ACN",
+    "symbol": "ACN",
+    "name": "Accenture plc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ACWI",
+    "symbol": "ACWI",
+    "name": "iShares MSCI ACWI ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ADBE",
+    "symbol": "ADBE",
+    "name": "Adobe Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ADI",
+    "symbol": "ADI",
+    "name": "Analog Devices Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ADP",
+    "symbol": "ADP",
+    "name": "Automatic Data Processing Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ADSK",
+    "symbol": "ADSK",
+    "name": "Autodesk Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AEP",
+    "symbol": "AEP",
+    "name": "American Electric Power Co Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AFL",
+    "symbol": "AFL",
+    "name": "Aflac Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AFRM",
+    "symbol": "AFRM",
+    "name": "Affirm Holdings Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AGG",
+    "symbol": "AGG",
+    "name": "iShares Core US Aggregate Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AIG",
+    "symbol": "AIG",
+    "name": "American International Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ALL",
+    "symbol": "ALL",
+    "name": "Allstate Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AMAT",
+    "symbol": "AMAT",
+    "name": "Applied Materials Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AMD",
+    "symbol": "AMD",
+    "name": "Advanced Micro Devices Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AMGN",
+    "symbol": "AMGN",
+    "name": "Amgen Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AMT",
+    "symbol": "AMT",
+    "name": "American Tower Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AMZN",
+    "symbol": "AMZN",
+    "name": "Amazon.com Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ANET",
+    "symbol": "ANET",
+    "name": "Arista Networks Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AON",
+    "symbol": "AON",
+    "name": "Aon plc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "APD",
+    "symbol": "APD",
+    "name": "Air Products and Chemicals Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "APH",
+    "symbol": "APH",
+    "name": "Amphenol Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "APP",
+    "symbol": "APP",
+    "name": "AppLovin Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ARE",
+    "symbol": "ARE",
+    "name": "Alexandria Real Estate Equities Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ARKK",
+    "symbol": "ARKK",
+    "name": "ARK Innovation ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ARM",
+    "symbol": "ARM",
+    "name": "Arm Holdings plc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ASML",
+    "symbol": "ASML",
+    "name": "ASML Holding NV",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AVB",
+    "symbol": "AVB",
+    "name": "AvalonBay Communities Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AVGO",
+    "symbol": "AVGO",
+    "name": "Broadcom Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AXON",
+    "symbol": "AXON",
+    "name": "Axon Enterprise Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AXP",
+    "symbol": "AXP",
+    "name": "American Express Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AZN",
+    "symbol": "AZN",
+    "name": "AstraZeneca plc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "AZO",
+    "symbol": "AZO",
+    "name": "AutoZone Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BA",
+    "symbol": "BA",
+    "name": "Boeing Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BABA",
+    "symbol": "BABA",
+    "name": "Alibaba Group Holding Ltd ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BAC",
+    "symbol": "BAC",
+    "name": "Bank of America Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BBD",
+    "symbol": "BBD",
+    "name": "Banco Bradesco SA ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BHP",
+    "symbol": "BHP",
+    "name": "BHP Group Ltd ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BIDU",
+    "symbol": "BIDU",
+    "name": "Baidu Inc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BIIB",
+    "symbol": "BIIB",
+    "name": "Biogen Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BIL",
+    "symbol": "BIL",
+    "name": "SPDR Bloomberg 1-3 Month T-Bill ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BK",
+    "symbol": "BK",
+    "name": "Bank of New York Mellon Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BKNG",
+    "symbol": "BKNG",
+    "name": "Booking Holdings Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BLK",
+    "symbol": "BLK",
+    "name": "BlackRock Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BMY",
+    "symbol": "BMY",
+    "name": "Bristol-Myers Squibb Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BND",
+    "symbol": "BND",
+    "name": "Vanguard Total Bond Market ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BNDX",
+    "symbol": "BNDX",
+    "name": "Vanguard Total International Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BP",
+    "symbol": "BP",
+    "name": "BP plc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BRK.B",
+    "symbol": "BRK.B",
+    "name": "Berkshire Hathaway Inc Class B",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BSX",
+    "symbol": "BSX",
+    "name": "Boston Scientific Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BUD",
+    "symbol": "BUD",
+    "name": "Anheuser-Busch InBev SA ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "BX",
+    "symbol": "BX",
+    "name": "Blackstone Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "C",
+    "symbol": "C",
+    "name": "Citigroup Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CAT",
+    "symbol": "CAT",
+    "name": "Caterpillar Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CB",
+    "symbol": "CB",
+    "name": "Chubb Ltd",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CCI",
+    "symbol": "CCI",
+    "name": "Crown Castle Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CCL",
+    "symbol": "CCL",
+    "name": "Carnival Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CDNS",
+    "symbol": "CDNS",
+    "name": "Cadence Design Systems Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CEG",
+    "symbol": "CEG",
+    "name": "Constellation Energy Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CHTR",
+    "symbol": "CHTR",
+    "name": "Charter Communications Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CI",
+    "symbol": "CI",
+    "name": "Cigna Group",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CL",
+    "symbol": "CL",
+    "name": "Colgate-Palmolive Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CMCSA",
+    "symbol": "CMCSA",
+    "name": "Comcast Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CME",
+    "symbol": "CME",
+    "name": "CME Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CMG",
+    "symbol": "CMG",
+    "name": "Chipotle Mexican Grill Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "COF",
+    "symbol": "COF",
+    "name": "Capital One Financial Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "COIN",
+    "symbol": "COIN",
+    "name": "Coinbase Global Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "COP",
+    "symbol": "COP",
+    "name": "ConocoPhillips",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "COST",
+    "symbol": "COST",
+    "name": "Costco Wholesale Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CRM",
+    "symbol": "CRM",
+    "name": "Salesforce Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CRWD",
+    "symbol": "CRWD",
+    "name": "CrowdStrike Holdings Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CSCO",
+    "symbol": "CSCO",
+    "name": "Cisco Systems Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CSX",
+    "symbol": "CSX",
+    "name": "CSX Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CVS",
+    "symbol": "CVS",
+    "name": "CVS Health Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "CVX",
+    "symbol": "CVX",
+    "name": "Chevron Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "D",
+    "symbol": "D",
+    "name": "Dominion Energy Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DAL",
+    "symbol": "DAL",
+    "name": "Delta Air Lines Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DASH",
+    "symbol": "DASH",
+    "name": "DoorDash Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DDOG",
+    "symbol": "DDOG",
+    "name": "Datadog Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DE",
+    "symbol": "DE",
+    "name": "Deere & Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DELL",
+    "symbol": "DELL",
+    "name": "Dell Technologies Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DGRO",
+    "symbol": "DGRO",
+    "name": "iShares Core Dividend Growth ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DHR",
+    "symbol": "DHR",
+    "name": "Danaher Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DIA",
+    "symbol": "DIA",
+    "name": "SPDR Dow Jones Industrial Average ETF Trust",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DIS",
+    "symbol": "DIS",
+    "name": "Walt Disney Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DLR",
+    "symbol": "DLR",
+    "name": "Digital Realty Trust Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DUK",
+    "symbol": "DUK",
+    "name": "Duke Energy Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "DVN",
+    "symbol": "DVN",
+    "name": "Devon Energy Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EA",
+    "symbol": "EA",
+    "name": "Electronic Arts Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EBAY",
+    "symbol": "EBAY",
+    "name": "eBay Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ECL",
+    "symbol": "ECL",
+    "name": "Ecolab Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EEM",
+    "symbol": "EEM",
+    "name": "iShares MSCI Emerging Markets ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EFA",
+    "symbol": "EFA",
+    "name": "iShares MSCI EAFE ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ELV",
+    "symbol": "ELV",
+    "name": "Elevance Health Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EMR",
+    "symbol": "EMR",
+    "name": "Emerson Electric Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EOG",
+    "symbol": "EOG",
+    "name": "EOG Resources Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EQIX",
+    "symbol": "EQIX",
+    "name": "Equinix Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EQR",
+    "symbol": "EQR",
+    "name": "Equity Residential",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ETHA",
+    "symbol": "ETHA",
+    "name": "iShares Ethereum Trust ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ETN",
+    "symbol": "ETN",
+    "name": "Eaton Corp plc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EWJ",
+    "symbol": "EWJ",
+    "name": "iShares MSCI Japan ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EWZ",
+    "symbol": "EWZ",
+    "name": "iShares MSCI Brazil ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EXC",
+    "symbol": "EXC",
+    "name": "Exelon Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "EXR",
+    "symbol": "EXR",
+    "name": "Extra Space Storage Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "F",
+    "symbol": "F",
+    "name": "Ford Motor Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "FBTC",
+    "symbol": "FBTC",
+    "name": "Fidelity Wise Origin Bitcoin Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "FCX",
+    "symbol": "FCX",
+    "name": "Freeport-McMoRan Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "FDX",
+    "symbol": "FDX",
+    "name": "FedEx Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "FREL",
+    "symbol": "FREL",
+    "name": "Fidelity MSCI Real Estate Index ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "FTNT",
+    "symbol": "FTNT",
+    "name": "Fortinet Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "FXI",
+    "symbol": "FXI",
+    "name": "iShares China Large-Cap ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GD",
+    "symbol": "GD",
+    "name": "General Dynamics Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GDX",
+    "symbol": "GDX",
+    "name": "VanEck Gold Miners ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GE",
+    "symbol": "GE",
+    "name": "GE Aerospace",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GEV",
+    "symbol": "GEV",
+    "name": "GE Vernova Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GGB",
+    "symbol": "GGB",
+    "name": "Gerdau SA ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GILD",
+    "symbol": "GILD",
+    "name": "Gilead Sciences Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GIS",
+    "symbol": "GIS",
+    "name": "General Mills Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GLD",
+    "symbol": "GLD",
+    "name": "SPDR Gold Shares",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GM",
+    "symbol": "GM",
+    "name": "General Motors Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GME",
+    "symbol": "GME",
+    "name": "GameStop Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GOOG",
+    "symbol": "GOOG",
+    "name": "Alphabet Inc Class C",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GOOGL",
+    "symbol": "GOOGL",
+    "name": "Alphabet Inc Class A",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "GS",
+    "symbol": "GS",
+    "name": "Goldman Sachs Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HCA",
+    "symbol": "HCA",
+    "name": "HCA Healthcare Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HD",
+    "symbol": "HD",
+    "name": "Home Depot Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HON",
+    "symbol": "HON",
+    "name": "Honeywell International Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HOOD",
+    "symbol": "HOOD",
+    "name": "Robinhood Markets Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HPQ",
+    "symbol": "HPQ",
+    "name": "HP Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HSBC",
+    "symbol": "HSBC",
+    "name": "HSBC Holdings plc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HSY",
+    "symbol": "HSY",
+    "name": "Hershey Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "HYG",
+    "symbol": "HYG",
+    "name": "iShares iBoxx High Yield Corporate Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IAU",
+    "symbol": "IAU",
+    "name": "iShares Gold Trust",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IBIT",
+    "symbol": "IBIT",
+    "name": "iShares Bitcoin Trust ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IBM",
+    "symbol": "IBM",
+    "name": "International Business Machines Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ICE",
+    "symbol": "ICE",
+    "name": "Intercontinental Exchange Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ICF",
+    "symbol": "ICF",
+    "name": "iShares Select US REIT ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IEF",
+    "symbol": "IEF",
+    "name": "iShares 7-10 Year Treasury Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IEFA",
+    "symbol": "IEFA",
+    "name": "iShares Core MSCI EAFE ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IEMG",
+    "symbol": "IEMG",
+    "name": "iShares Core MSCI Emerging Markets ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IJH",
+    "symbol": "IJH",
+    "name": "iShares Core S&P Mid-Cap ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IJR",
+    "symbol": "IJR",
+    "name": "iShares Core S&P Small-Cap ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "INDA",
+    "symbol": "INDA",
+    "name": "iShares MSCI India ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "INTC",
+    "symbol": "INTC",
+    "name": "Intel Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "INTU",
+    "symbol": "INTU",
+    "name": "Intuit Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "INVH",
+    "symbol": "INVH",
+    "name": "Invitation Homes Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IRM",
+    "symbol": "IRM",
+    "name": "Iron Mountain Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ISRG",
+    "symbol": "ISRG",
+    "name": "Intuitive Surgical Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ITUB",
+    "symbol": "ITUB",
+    "name": "Itau Unibanco Holding SA ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ITW",
+    "symbol": "ITW",
+    "name": "Illinois Tool Works Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IVV",
+    "symbol": "IVV",
+    "name": "iShares Core S&P 500 ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IWD",
+    "symbol": "IWD",
+    "name": "iShares Russell 1000 Value ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IWF",
+    "symbol": "IWF",
+    "name": "iShares Russell 1000 Growth ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IWM",
+    "symbol": "IWM",
+    "name": "iShares Russell 2000 ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "IYR",
+    "symbol": "IYR",
+    "name": "iShares US Real Estate ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "JD",
+    "symbol": "JD",
+    "name": "JD.com Inc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "JEPI",
+    "symbol": "JEPI",
+    "name": "JPMorgan Equity Premium Income ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "JEPQ",
+    "symbol": "JEPQ",
+    "name": "JPMorgan Nasdaq Equity Premium Income ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "JNJ",
+    "symbol": "JNJ",
+    "name": "Johnson & Johnson",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "JPM",
+    "symbol": "JPM",
+    "name": "JPMorgan Chase & Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "KHC",
+    "symbol": "KHC",
+    "name": "Kraft Heinz Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "KKR",
+    "symbol": "KKR",
+    "name": "KKR & Co Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "KLAC",
+    "symbol": "KLAC",
+    "name": "KLA Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "KMB",
+    "symbol": "KMB",
+    "name": "Kimberly-Clark Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "KMI",
+    "symbol": "KMI",
+    "name": "Kinder Morgan Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "KO",
+    "symbol": "KO",
+    "name": "Coca-Cola Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "KR",
+    "symbol": "KR",
+    "name": "Kroger Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LIN",
+    "symbol": "LIN",
+    "name": "Linde plc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LLY",
+    "symbol": "LLY",
+    "name": "Eli Lilly and Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LMT",
+    "symbol": "LMT",
+    "name": "Lockheed Martin Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LOW",
+    "symbol": "LOW",
+    "name": "Lowe's Companies Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LQD",
+    "symbol": "LQD",
+    "name": "iShares iBoxx Investment Grade Corporate Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LRCX",
+    "symbol": "LRCX",
+    "name": "Lam Research Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LULU",
+    "symbol": "LULU",
+    "name": "Lululemon Athletica Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "LUV",
+    "symbol": "LUV",
+    "name": "Southwest Airlines Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MA",
+    "symbol": "MA",
+    "name": "Mastercard Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MAA",
+    "symbol": "MAA",
+    "name": "Mid-America Apartment Communities Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MAR",
+    "symbol": "MAR",
+    "name": "Marriott International Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MCD",
+    "symbol": "MCD",
+    "name": "McDonald's Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MCHI",
+    "symbol": "MCHI",
+    "name": "iShares MSCI China ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MCK",
+    "symbol": "MCK",
+    "name": "McKesson Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MCO",
+    "symbol": "MCO",
+    "name": "Moody's Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MDLZ",
+    "symbol": "MDLZ",
+    "name": "Mondelez International Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MDT",
+    "symbol": "MDT",
+    "name": "Medtronic plc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MDY",
+    "symbol": "MDY",
+    "name": "SPDR S&P MidCap 400 ETF Trust",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MELI",
+    "symbol": "MELI",
+    "name": "MercadoLibre Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MET",
+    "symbol": "MET",
+    "name": "MetLife Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "META",
+    "symbol": "META",
+    "name": "Meta Platforms Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MMM",
+    "symbol": "MMM",
+    "name": "3M Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MNST",
+    "symbol": "MNST",
+    "name": "Monster Beverage Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MO",
+    "symbol": "MO",
+    "name": "Altria Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MPC",
+    "symbol": "MPC",
+    "name": "Marathon Petroleum Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MRK",
+    "symbol": "MRK",
+    "name": "Merck & Co Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MRNA",
+    "symbol": "MRNA",
+    "name": "Moderna Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MRVL",
+    "symbol": "MRVL",
+    "name": "Marvell Technology Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MS",
+    "symbol": "MS",
+    "name": "Morgan Stanley",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MSFT",
+    "symbol": "MSFT",
+    "name": "Microsoft Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MSTR",
+    "symbol": "MSTR",
+    "name": "Strategy Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "MU",
+    "symbol": "MU",
+    "name": "Micron Technology Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NEE",
+    "symbol": "NEE",
+    "name": "NextEra Energy Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NEM",
+    "symbol": "NEM",
+    "name": "Newmont Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NET",
+    "symbol": "NET",
+    "name": "Cloudflare Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NFLX",
+    "symbol": "NFLX",
+    "name": "Netflix Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NIO",
+    "symbol": "NIO",
+    "name": "NIO Inc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NKE",
+    "symbol": "NKE",
+    "name": "Nike Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NOC",
+    "symbol": "NOC",
+    "name": "Northrop Grumman Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NOW",
+    "symbol": "NOW",
+    "name": "ServiceNow Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NU",
+    "symbol": "NU",
+    "name": "Nu Holdings Ltd",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NUE",
+    "symbol": "NUE",
+    "name": "Nucor Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NVDA",
+    "symbol": "NVDA",
+    "name": "NVIDIA Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NVO",
+    "symbol": "NVO",
+    "name": "Novo Nordisk A/S ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NVS",
+    "symbol": "NVS",
+    "name": "Novartis AG ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "NXPI",
+    "symbol": "NXPI",
+    "name": "NXP Semiconductors NV",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "O",
+    "symbol": "O",
+    "name": "Realty Income Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ORCL",
+    "symbol": "ORCL",
+    "name": "Oracle Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ORLY",
+    "symbol": "ORLY",
+    "name": "O'Reilly Automotive Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "OXY",
+    "symbol": "OXY",
+    "name": "Occidental Petroleum Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PAGS",
+    "symbol": "PAGS",
+    "name": "PagSeguro Digital Ltd",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PANW",
+    "symbol": "PANW",
+    "name": "Palo Alto Networks Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PBR",
+    "symbol": "PBR",
+    "name": "Petroleo Brasileiro SA Petrobras ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PDD",
+    "symbol": "PDD",
+    "name": "PDD Holdings Inc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PEP",
+    "symbol": "PEP",
+    "name": "PepsiCo Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PFE",
+    "symbol": "PFE",
+    "name": "Pfizer Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PG",
+    "symbol": "PG",
+    "name": "Procter & Gamble Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PGR",
+    "symbol": "PGR",
+    "name": "Progressive Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PH",
+    "symbol": "PH",
+    "name": "Parker-Hannifin Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PINS",
+    "symbol": "PINS",
+    "name": "Pinterest Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PLD",
+    "symbol": "PLD",
+    "name": "Prologis Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PLTR",
+    "symbol": "PLTR",
+    "name": "Palantir Technologies Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PM",
+    "symbol": "PM",
+    "name": "Philip Morris International Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PNC",
+    "symbol": "PNC",
+    "name": "PNC Financial Services Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PSA",
+    "symbol": "PSA",
+    "name": "Public Storage",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PSX",
+    "symbol": "PSX",
+    "name": "Phillips 66",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "PYPL",
+    "symbol": "PYPL",
+    "name": "PayPal Holdings Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "QCOM",
+    "symbol": "QCOM",
+    "name": "Qualcomm Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "QQQ",
+    "symbol": "QQQ",
+    "name": "Invesco QQQ Trust",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "QQQM",
+    "symbol": "QQQM",
+    "name": "Invesco NASDAQ 100 ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "RBLX",
+    "symbol": "RBLX",
+    "name": "Roblox Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "RCL",
+    "symbol": "RCL",
+    "name": "Royal Caribbean Cruises Ltd",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "REGN",
+    "symbol": "REGN",
+    "name": "Regeneron Pharmaceuticals Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "REM",
+    "symbol": "REM",
+    "name": "iShares Mortgage Real Estate ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "RIO",
+    "symbol": "RIO",
+    "name": "Rio Tinto plc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "RIVN",
+    "symbol": "RIVN",
+    "name": "Rivian Automotive Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ROKU",
+    "symbol": "ROKU",
+    "name": "Roku Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ROP",
+    "symbol": "ROP",
+    "name": "Roper Technologies Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ROST",
+    "symbol": "ROST",
+    "name": "Ross Stores Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "RSP",
+    "symbol": "RSP",
+    "name": "Invesco S&P 500 Equal Weight ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "RTX",
+    "symbol": "RTX",
+    "name": "RTX Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "RWR",
+    "symbol": "RWR",
+    "name": "SPDR Dow Jones REIT ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SAP",
+    "symbol": "SAP",
+    "name": "SAP SE ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SBS",
+    "symbol": "SBS",
+    "name": "Companhia de Saneamento Basico do Estado de Sao Paulo ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SBUX",
+    "symbol": "SBUX",
+    "name": "Starbucks Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SCHB",
+    "symbol": "SCHB",
+    "name": "Schwab US Broad Market ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SCHD",
+    "symbol": "SCHD",
+    "name": "Schwab US Dividend Equity ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SCHF",
+    "symbol": "SCHF",
+    "name": "Schwab International Equity ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SCHG",
+    "symbol": "SCHG",
+    "name": "Schwab US Large-Cap Growth ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SCHH",
+    "symbol": "SCHH",
+    "name": "Schwab US REIT ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SCHW",
+    "symbol": "SCHW",
+    "name": "Charles Schwab Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SCHX",
+    "symbol": "SCHX",
+    "name": "Schwab US Large-Cap ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SGOV",
+    "symbol": "SGOV",
+    "name": "iShares 0-3 Month Treasury Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SHEL",
+    "symbol": "SHEL",
+    "name": "Shell plc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SHOP",
+    "symbol": "SHOP",
+    "name": "Shopify Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SHW",
+    "symbol": "SHW",
+    "name": "Sherwin-Williams Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SHY",
+    "symbol": "SHY",
+    "name": "iShares 1-3 Year Treasury Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SLB",
+    "symbol": "SLB",
+    "name": "SLB NV",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SLV",
+    "symbol": "SLV",
+    "name": "iShares Silver Trust",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SMCI",
+    "symbol": "SMCI",
+    "name": "Super Micro Computer Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SMH",
+    "symbol": "SMH",
+    "name": "VanEck Semiconductor ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SNAP",
+    "symbol": "SNAP",
+    "name": "Snap Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SNOW",
+    "symbol": "SNOW",
+    "name": "Snowflake Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SNPS",
+    "symbol": "SNPS",
+    "name": "Synopsys Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SO",
+    "symbol": "SO",
+    "name": "Southern Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SOFI",
+    "symbol": "SOFI",
+    "name": "SoFi Technologies Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SONY",
+    "symbol": "SONY",
+    "name": "Sony Group Corp ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SOXX",
+    "symbol": "SOXX",
+    "name": "iShares Semiconductor ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SPG",
+    "symbol": "SPG",
+    "name": "Simon Property Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SPGI",
+    "symbol": "SPGI",
+    "name": "S&P Global Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SPOT",
+    "symbol": "SPOT",
+    "name": "Spotify Technology SA",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SPY",
+    "symbol": "SPY",
+    "name": "SPDR S&P 500 ETF Trust",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "STNE",
+    "symbol": "STNE",
+    "name": "StoneCo Ltd",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "SYK",
+    "symbol": "SYK",
+    "name": "Stryker Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "T",
+    "symbol": "T",
+    "name": "AT&T Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TGT",
+    "symbol": "TGT",
+    "name": "Target Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TIP",
+    "symbol": "TIP",
+    "name": "iShares TIPS Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TJX",
+    "symbol": "TJX",
+    "name": "TJX Companies Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TLT",
+    "symbol": "TLT",
+    "name": "iShares 20+ Year Treasury Bond ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TM",
+    "symbol": "TM",
+    "name": "Toyota Motor Corp ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TMO",
+    "symbol": "TMO",
+    "name": "Thermo Fisher Scientific Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TMUS",
+    "symbol": "TMUS",
+    "name": "T-Mobile US Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TSLA",
+    "symbol": "TSLA",
+    "name": "Tesla Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TSM",
+    "symbol": "TSM",
+    "name": "Taiwan Semiconductor Manufacturing Co Ltd ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TTD",
+    "symbol": "TTD",
+    "name": "Trade Desk Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TTE",
+    "symbol": "TTE",
+    "name": "TotalEnergies SE ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "TXN",
+    "symbol": "TXN",
+    "name": "Texas Instruments Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "UAL",
+    "symbol": "UAL",
+    "name": "United Airlines Holdings Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "UBER",
+    "symbol": "UBER",
+    "name": "Uber Technologies Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "UL",
+    "symbol": "UL",
+    "name": "Unilever plc ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "UNH",
+    "symbol": "UNH",
+    "name": "UnitedHealth Group Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "UNP",
+    "symbol": "UNP",
+    "name": "Union Pacific Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "UPS",
+    "symbol": "UPS",
+    "name": "United Parcel Service Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "URTH",
+    "symbol": "URTH",
+    "name": "iShares MSCI World ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "USB",
+    "symbol": "USB",
+    "name": "US Bancorp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "USRT",
+    "symbol": "USRT",
+    "name": "iShares Core US REIT ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "V",
+    "symbol": "V",
+    "name": "Visa Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VALE",
+    "symbol": "VALE",
+    "name": "Vale SA ADR",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VB",
+    "symbol": "VB",
+    "name": "Vanguard Small-Cap ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VEA",
+    "symbol": "VEA",
+    "name": "Vanguard FTSE Developed Markets ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VGT",
+    "symbol": "VGT",
+    "name": "Vanguard Information Technology ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VICI",
+    "symbol": "VICI",
+    "name": "VICI Properties Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VIG",
+    "symbol": "VIG",
+    "name": "Vanguard Dividend Appreciation ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VNQ",
+    "symbol": "VNQ",
+    "name": "Vanguard Real Estate ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VO",
+    "symbol": "VO",
+    "name": "Vanguard Mid-Cap ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VOO",
+    "symbol": "VOO",
+    "name": "Vanguard S&P 500 ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VRTX",
+    "symbol": "VRTX",
+    "name": "Vertex Pharmaceuticals Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VST",
+    "symbol": "VST",
+    "name": "Vistra Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VT",
+    "symbol": "VT",
+    "name": "Vanguard Total World Stock ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VTI",
+    "symbol": "VTI",
+    "name": "Vanguard Total Stock Market ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VTR",
+    "symbol": "VTR",
+    "name": "Ventas Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VTV",
+    "symbol": "VTV",
+    "name": "Vanguard Value ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VUG",
+    "symbol": "VUG",
+    "name": "Vanguard Growth ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VWO",
+    "symbol": "VWO",
+    "name": "Vanguard FTSE Emerging Markets ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VXUS",
+    "symbol": "VXUS",
+    "name": "Vanguard Total International Stock ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VYM",
+    "symbol": "VYM",
+    "name": "Vanguard High Dividend Yield ETF",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "VZ",
+    "symbol": "VZ",
+    "name": "Verizon Communications Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "WELL",
+    "symbol": "WELL",
+    "name": "Welltower Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "WFC",
+    "symbol": "WFC",
+    "name": "Wells Fargo & Co",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "WM",
+    "symbol": "WM",
+    "name": "Waste Management Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "WMT",
+    "symbol": "WMT",
+    "name": "Walmart Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "WPC",
+    "symbol": "WPC",
+    "name": "W P Carey Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLB",
+    "symbol": "XLB",
+    "name": "Materials Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLC",
+    "symbol": "XLC",
+    "name": "Communication Services Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLE",
+    "symbol": "XLE",
+    "name": "Energy Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLF",
+    "symbol": "XLF",
+    "name": "Financial Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLI",
+    "symbol": "XLI",
+    "name": "Industrial Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLK",
+    "symbol": "XLK",
+    "name": "Technology Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLP",
+    "symbol": "XLP",
+    "name": "Consumer Staples Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLRE",
+    "symbol": "XLRE",
+    "name": "Real Estate Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLU",
+    "symbol": "XLU",
+    "name": "Utilities Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLV",
+    "symbol": "XLV",
+    "name": "Health Care Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XLY",
+    "symbol": "XLY",
+    "name": "Consumer Discretionary Select Sector SPDR Fund",
+    "kind": "etf",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XOM",
+    "symbol": "XOM",
+    "name": "Exxon Mobil Corp",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XP",
+    "symbol": "XP",
+    "name": "XP Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "XYZ",
+    "symbol": "XYZ",
+    "name": "Block Inc",
+    "kind": "stock",
+    "currency": "USD"
+  },
+  {
+    "market": "US",
+    "externalId": "ZTS",
+    "symbol": "ZTS",
+    "name": "Zoetis Inc",
+    "kind": "stock",
+    "currency": "USD"
+  }
+]
