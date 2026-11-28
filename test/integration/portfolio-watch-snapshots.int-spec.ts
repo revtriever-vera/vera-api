@@ -7,7 +7,8 @@ import { PortfolioIncomeLedgerService } from '../../src/modules/portfolio-watch/
 import { PortfolioWatchExport } from '../../src/modules/portfolio-watch/services/portfolio-watch-account.exporter';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { Account, AllocationHarness } from './support/allocation-harness';
-import { addPrototypePositions, seedPrototypeAssets, seedUsdRate } from './support/portfolio-seed';
+import { POSITION_SEEDS, PositionSeed } from '../support/portfolio-fixtures';
+import { addPrototypePositions, seedAsset, seedPrototypeAssets, seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher } from './support/queue';
 
 process.env['FIXED_INCOME_INDEX_DRIVER'] = 'mock';
@@ -157,24 +158,70 @@ describe('foto mensal da carteira e livro de proventos', () => {
         expect(asked.some((jobId: string) => jobId.includes(nobody.company.id))).toBe(false);
     });
 
-    it('guarda 36 meses de fotos: a mais antiga sai quando o mês novo entra', async () => {
+    it('guarda 36 meses de fotos ao vivo: a mais antiga sai quando o mês novo entra, e as reconstruídas e de relatório ficam em qualquer idade', async () => {
         const account: Account = await harness.signUp('snap-retention');
         await addPosition(account, 'ITUB4', '10');
-        const old: { readonly month: string }[] = [{ month: '2020-01' }, { month: '2024-01' }];
+        const old: { readonly month: string; readonly source: string }[] = [
+            { month: '2019-11', source: 'rebuilt' },
+            { month: '2020-01', source: 'live' },
+            { month: '2020-02', source: 'report' },
+            { month: '2024-01', source: 'live' }
+        ];
         for (const item of old) {
             await harness.pg.query(
-                `INSERT INTO "PortfolioMonthlySnapshots" ("id","companyId","month","assetId","holdingKind","valueMinor","currency") VALUES ($1,$2,$3,$4,'position',1,'BRL')`,
-                [crypto.randomUUID(), account.company.id, item.month, assetIds['ITUB4']]
+                `INSERT INTO "PortfolioMonthlySnapshots" ("id","companyId","month","assetId","holdingKind","valueMinor","currency","source") VALUES ($1,$2,$3,$4,'position',1,'BRL',$5)`,
+                [crypto.randomUUID(), account.company.id, item.month, assetIds['ITUB4'], item.source]
             );
         }
 
         await snapshot(account);
 
-        const months = await harness.pg.query<{ month: string }>(
-            `SELECT "month" FROM "PortfolioMonthlySnapshots" WHERE "companyId" = $1 ORDER BY "month"`,
+        const months = await harness.pg.query<{ month: string; source: string }>(
+            `SELECT "month", "source" FROM "PortfolioMonthlySnapshots" WHERE "companyId" = $1 ORDER BY "month"`,
             [account.company.id]
         );
-        expect(months.rows.map((row) => row.month)).toEqual(['2024-01', MONTH]);
+        expect(months.rows).toEqual([
+            { month: '2019-11', source: 'rebuilt' },
+            { month: '2020-02', source: 'report' },
+            { month: '2024-01', source: 'live' },
+            { month: MONTH, source: 'live' }
+        ]);
+    });
+
+    it('conta com uma ação cotada e uma cripto sem cotação grava as duas linhas, a cripto com missing e valor 0', async () => {
+        const account: Account = await harness.signUp('snap-missing');
+        const btc: PositionSeed = POSITION_SEEDS.find((seed: PositionSeed) => seed.symbol === 'BTC') as PositionSeed;
+        const unquoted: string = await seedAsset(harness, { ...btc, symbol: 'SNAPNOQUOTE' }, true);
+        await addPosition(account, 'ITUB4', '10');
+        const response = await harness.call(account.token, 'POST', '/positions', { assetId: unquoted, quantity: '0.5' });
+        expect(response.status).toBe(201);
+
+        const written: number = await snapshot(account);
+
+        expect(written).toBe(2);
+        const rows = await harness.pg.query<{
+            assetId: string;
+            valueMinor: string;
+            source: string;
+            priceQuality: string;
+            notClosing: boolean;
+        }>(
+            `SELECT "assetId", "valueMinor", "source", "priceQuality", "notClosing" FROM "PortfolioMonthlySnapshots" WHERE "companyId" = $1 AND "month" = $2`,
+            [account.company.id, MONTH]
+        );
+        expect(rows.rows).toHaveLength(2);
+        expect(rows.rows.find((row) => row.assetId === assetIds['ITUB4'])).toMatchObject({
+            valueMinor: '37800',
+            source: 'live',
+            priceQuality: 'exact',
+            notClosing: false
+        });
+        expect(rows.rows.find((row) => row.assetId === unquoted)).toMatchObject({
+            valueMinor: '0',
+            source: 'live',
+            priceQuality: 'missing',
+            notClosing: false
+        });
     });
 
     it('o livro grava o direito da conta na data-com, uma vez por evento, e ignora quem não tem o ativo', async () => {
@@ -217,7 +264,14 @@ describe('foto mensal da carteira e livro de proventos', () => {
         await harness.inCompany(account.company.id, async () => registry.eraseAll(account.company.id));
 
         expect(exported.monthlySnapshots).toHaveLength(1);
-        expect(exported.monthlySnapshots[0]).toMatchObject({ month: MONTH, assetId: assetIds['ITUB4'], valueMinor: 378_000 });
+        expect(exported.monthlySnapshots[0]).toMatchObject({
+            month: MONTH,
+            assetId: assetIds['ITUB4'],
+            valueMinor: 378_000,
+            source: 'live',
+            priceQuality: 'exact',
+            notClosing: false
+        });
         expect(exported.incomeLedger).toHaveLength(1);
         const left = await harness.pg.query<{ total: string }>(
             `SELECT (SELECT count(*) FROM "PortfolioMonthlySnapshots" WHERE "companyId" = $1) + (SELECT count(*) FROM "PortfolioIncomeLedger" WHERE "companyId" = $1) AS total`,

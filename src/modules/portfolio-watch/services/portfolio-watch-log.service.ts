@@ -11,15 +11,11 @@ export class PortfolioWatchLogService {
         this.logService.info({ message: 'portfolio monthly snapshot fan-out queued', identifier: LOG_IDENTIFIER, meta: { companies } });
     }
 
-    public snapshotSaved(month: string, assets: number): void {
-        this.logService.info({ message: 'portfolio monthly snapshot saved', identifier: LOG_IDENTIFIER, meta: { month, assets } });
-    }
-
-    public snapshotSkippedMissingQuotes(month: string, missingQuotes: number): void {
-        this.logService.warn({
-            message: 'portfolio monthly snapshot skipped: holdings without quote',
+    public snapshotSaved(month: string, assets: number, missingQuotes: number): void {
+        this.logService.info({
+            message: 'portfolio monthly snapshot saved',
             identifier: LOG_IDENTIFIER,
-            meta: { month, missingQuotes }
+            meta: { month, assets, missingQuotes }
         });
     }
 

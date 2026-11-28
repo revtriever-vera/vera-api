@@ -17,7 +17,7 @@ function build(holdings: unknown[]) {
         run: (_context: unknown, fn: () => Promise<unknown>) => fn()
     } as unknown as AppContext);
     const requestMonthlySnapshot = vi.fn().mockResolvedValue(undefined);
-    const snapshotSkippedMissingQuotes = vi.fn();
+    const snapshotSaved = vi.fn();
     const saveMonth = vi.fn().mockResolvedValue(undefined);
     const application = new PortfolioWatchSnapshotApplication(
         { companyIdsWithRealPositions: vi.fn().mockResolvedValue(['c1', 'c2']) } as unknown as PositionReaderService,
@@ -25,9 +25,9 @@ function build(holdings: unknown[]) {
         { build: vi.fn().mockResolvedValue({ baseCurrency: 'BRL', holdings }) } as unknown as PortfolioSnapshotService,
         { saveMonth } as unknown as PortfolioMonthlySnapshotDomain,
         { requestMonthlySnapshot } as unknown as PortfolioWatchPublisherService,
-        { snapshotFanOut: vi.fn(), snapshotSaved: vi.fn(), snapshotSkippedMissingQuotes } as unknown as PortfolioWatchLogService
+        { snapshotFanOut: vi.fn(), snapshotSaved } as unknown as PortfolioWatchLogService
     );
-    return { application, requestMonthlySnapshot, saveMonth, snapshotSkippedMissingQuotes };
+    return { application, requestMonthlySnapshot, saveMonth, snapshotSaved };
 }
 
 describe('PortfolioWatchSnapshotApplication', () => {
@@ -71,7 +71,7 @@ describe('PortfolioWatchSnapshotApplication', () => {
         expect(saveMonth).not.toHaveBeenCalled();
     });
 
-    it('não grava a foto quando algum ativo está sem cotação', async () => {
+    it('grava a foto com o ativo sem cotação como missing e valor 0, e o log conta quantos ficaram sem preço', async () => {
         const holding = (id: string, missingQuote: boolean) => ({
             kind: 'position',
             id,
@@ -80,15 +80,18 @@ describe('PortfolioWatchSnapshotApplication', () => {
             quantity: '1',
             unitPrice: missingQuote ? null : '2',
             priceDate: null,
-            valueMinor: missingQuote ? 0 : 200,
+            valueMinor: 200,
             missingQuote,
             isSample: false,
             isZeroQuantity: false
         });
-        const { application, saveMonth, snapshotSkippedMissingQuotes } = build([holding('a1', false), holding('a2', true)]);
+        const { application, saveMonth, snapshotSaved } = build([holding('a1', false), holding('a2', true)]);
 
-        expect(await application.snapshotCompany('c1', NOW)).toBe(0);
-        expect(saveMonth).not.toHaveBeenCalled();
-        expect(snapshotSkippedMissingQuotes).toHaveBeenCalledWith('2026-12', 1);
+        expect(await application.snapshotCompany('c1', NOW)).toBe(2);
+        expect(saveMonth).toHaveBeenCalledWith('2026-12', [
+            expect.objectContaining({ assetId: 'a1', valueMinor: 200, source: 'live', priceQuality: 'exact', notClosing: false }),
+            expect.objectContaining({ assetId: 'a2', valueMinor: 0, source: 'live', priceQuality: 'missing', notClosing: false })
+        ]);
+        expect(snapshotSaved).toHaveBeenCalledWith('2026-12', 2, 1);
     });
 });

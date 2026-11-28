@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
-import { monthOf, monthlySnapshotEntriesOf, monthsBefore } from './monthly-snapshot-entries';
+import {
+    isCompleteLiveMonth,
+    missingPriceCountOf,
+    monthOf,
+    monthlySnapshotEntriesOf,
+    monthsBefore,
+    priceQualityOf,
+    snapshotSourceOf
+} from './monthly-snapshot-entries';
+import { MonthlySnapshotEntry } from './portfolio-watch.types';
 
 function holding(overrides: Partial<Holding>): Holding {
     return {
@@ -35,7 +44,10 @@ describe('monthlySnapshotEntriesOf', () => {
                 price: '2.5',
                 priceDate: '2026-12-01',
                 valueMinor: 2500,
-                currency: 'BRL'
+                currency: 'BRL',
+                source: 'live',
+                priceQuality: 'exact',
+                notClosing: false
             }
         ]);
     });
@@ -75,7 +87,10 @@ describe('monthlySnapshotEntriesOf', () => {
                 price: null,
                 priceDate: null,
                 valueMinor: 10_500_000,
-                currency: 'BRL'
+                currency: 'BRL',
+                source: 'live',
+                priceQuality: 'exact',
+                notClosing: false
             }
         ]);
     });
@@ -90,5 +105,61 @@ describe('meses', () => {
         expect(monthsBefore('2026-12', 36)).toBe('2023-12');
         expect(monthsBefore('2026-02', 3)).toBe('2025-11');
         expect(monthsBefore('2026-01', 1)).toBe('2025-12');
+    });
+});
+
+describe('qualidade do preço na foto ao vivo', () => {
+    it('ativo sem cotação vai como missing e valor 0; renda fixa estimada vai como estimated', () => {
+        const entries = monthlySnapshotEntriesOf(
+            snapshotOf([
+                holding({ assetId: 'btc', missingQuote: true, unitPrice: null, valueMinor: 999 }),
+                holding({ kind: 'fixed_income', id: 't1', assetId: null, quantity: null, estimated: true, valueMinor: 500 })
+            ])
+        );
+
+        expect(entries.map((entry) => [entry.assetId, entry.priceQuality, entry.valueMinor, entry.source])).toEqual([
+            ['btc', 'missing', 0, 'live'],
+            ['t1', 'estimated', 500, 'live']
+        ]);
+        expect(missingPriceCountOf(entries)).toBe(1);
+    });
+
+    it('o mesmo ativo de donos diferentes fica com a pior qualidade', () => {
+        const entries = monthlySnapshotEntriesOf(snapshotOf([holding({ id: 'p1' }), holding({ id: 'p2', missingQuote: true })]));
+
+        expect(entries[0]?.priceQuality).toBe('missing');
+    });
+});
+
+describe('isCompleteLiveMonth', () => {
+    function entry(overrides: Partial<MonthlySnapshotEntry>): MonthlySnapshotEntry {
+        return {
+            assetId: 'a1',
+            holdingKind: 'position',
+            classId: 'c1',
+            quantity: '1',
+            price: '1',
+            priceDate: null,
+            valueMinor: 100,
+            currency: 'BRL',
+            source: 'live',
+            priceQuality: 'exact',
+            notClosing: false,
+            ...overrides
+        };
+    }
+
+    it('só o mês todo ao vivo e sem linha missing é completo; estimated não tira a completude', () => {
+        expect(isCompleteLiveMonth([entry({}), entry({ priceQuality: 'estimated' })])).toBe(true);
+        expect(isCompleteLiveMonth([entry({}), entry({ priceQuality: 'missing' })])).toBe(false);
+        expect(isCompleteLiveMonth([entry({}), entry({ source: 'rebuilt' })])).toBe(false);
+        expect(isCompleteLiveMonth([entry({ source: 'report' })])).toBe(false);
+    });
+
+    it('valor desconhecido lido do banco cai no lado conservador', () => {
+        expect(snapshotSourceOf('live')).toBe('live');
+        expect(snapshotSourceOf('other')).toBe('rebuilt');
+        expect(priceQualityOf('estimated')).toBe('estimated');
+        expect(priceQualityOf('other')).toBe('missing');
     });
 });
