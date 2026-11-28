@@ -44,12 +44,12 @@ export class AssistantConversationsRepository extends BareTenantRepository<'Assi
     }
 
     public async findOfUser(id: string, userId: string): Promise<AssistantConversation | null> {
-        return this.findOne({ id, userId, kind: CONVERSATION_KINDS.chat });
+        return this.findOne({ id, userId });
     }
 
     public async latestOfUser(userId: string): Promise<AssistantConversation | null> {
         const rows: AssistantConversation[] = await this.findMany(
-            { userId, kind: CONVERSATION_KINDS.chat },
+            { userId },
             { limit: 1, orderBy: [{ property: 'lastMessageAt', direction: 'desc' }] }
         );
         return rows[0] ?? null;

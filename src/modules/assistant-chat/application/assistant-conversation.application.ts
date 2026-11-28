@@ -8,6 +8,7 @@ import {
     AssistantConversation,
     AssistantMessage,
     AssistantPendingAction,
+    CONVERSATION_KINDS,
     CURRENT_MESSAGES_LIMIT,
     MESSAGE_STATUSES,
     RETENTION_DAYS,
@@ -16,7 +17,7 @@ import {
 import { actionSummaryOf } from '../domain/action-view';
 import { AssistantConversationDomain } from '../domain/assistant-conversation.domain';
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
-import { accessOf, retentionCutoffOf, sentAvailableOf, splitNotice, toolsOf } from '../domain/turn-view';
+import { accessOf, lastScriptedIdOf, payloadOf, retentionCutoffOf, sentAvailableOf, splitNotice, toolsOf } from '../domain/turn-view';
 import { AssistantActionService } from '../services/assistant-action.service';
 import { AssistantAccessService } from '../services/assistant-access.service';
 import { AssistantChatLogService } from '../services/assistant-chat-log.service';
@@ -50,9 +51,10 @@ export class AssistantConversationApplication {
         const settled: AssistantMessage[] = await Promise.all(rows.map(async (row: AssistantMessage) => this.expiry.settled(row)));
         const lock: AccessState = await this.lockFor(settled);
         const pending: Map<string, AssistantPendingAction> = await this.pendingOf(settled);
+        const lastScripted: string | null = lastScriptedIdOf(settled);
         return {
             conversationId: conversation.id,
-            messages: settled.map((row: AssistantMessage): MessageView => this.viewOf(row, lock, pending.get(row.id))),
+            messages: settled.map((row: AssistantMessage): MessageView => this.viewOf(row, lock, pending.get(row.id), lastScripted)),
             usage,
             enabled
         };
@@ -89,6 +91,10 @@ export class AssistantConversationApplication {
         if (owned === null) {
             throw new TurnNotFoundError();
         }
+        if (owned.kind === CONVERSATION_KINDS.onboarding) {
+            await this.messages.eraseUnscriptedOf(owned.id);
+            return;
+        }
         await this.conversations.erase(owned.id);
     }
 
@@ -100,7 +106,12 @@ export class AssistantConversationApplication {
         return conversations + messages;
     }
 
-    private viewOf(row: AssistantMessage, lock: AccessState, action: AssistantPendingAction | undefined): MessageView {
+    private viewOf(
+        row: AssistantMessage,
+        lock: AccessState,
+        action: AssistantPendingAction | undefined,
+        lastScripted: string | null
+    ): MessageView {
         const split: { text: string; notice: string | null } = splitNotice(row.text);
         const done: boolean = row.status === MESSAGE_STATUSES.done;
         return {
@@ -113,6 +124,7 @@ export class AssistantConversationApplication {
             sentAvailable: sentAvailableOf(row),
             notice: done ? split.notice : null,
             action: action === undefined ? null : actionSummaryOf(action, new Date()),
+            payload: payloadOf(row, row.id === lastScripted),
             createdAt: row.createdAt.toISOString()
         };
     }

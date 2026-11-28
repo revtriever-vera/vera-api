@@ -156,12 +156,20 @@ export const sentResponseSchema = z.object({
 });
 
 export const conversationResponseSchema = z.object({
-    conversationId: z.string().uuid().nullable().describe('Current conversation, null when there is none'),
+    conversationId: z
+        .string()
+        .uuid()
+        .nullable()
+        .describe(
+            'Current conversation, null when there is none. For the person who started the onboarding, it is the onboarding conversation while no chat conversation is more recent'
+        ),
     messages: z
         .array(
             z.object({
                 id: z.string().uuid().describe('Message id; for a vera message it is also the turn id'),
-                role: z.enum(['person', 'vera']).describe('Who wrote it'),
+                role: z
+                    .enum(['person', 'vera', 'system'])
+                    .describe('Who wrote it; system lines come only from the onboarding script, in the onboarding conversation'),
                 text: z.string().describe('The text'),
                 status: z.enum(['pending', 'done', 'failed']).describe('Status of the message'),
                 toolsUsed: z.array(z.string()).describe('Tools the answer used'),
@@ -169,6 +177,12 @@ export const conversationResponseSchema = z.object({
                 sentAvailable: z.boolean().describe('The figures sent to the language model are still stored'),
                 notice: z.string().nullable().describe('Investment notice line, when the answer needs one'),
                 action: actionSummarySchema.nullable().describe('Pending action the message proposes'),
+                payload: z
+                    .record(z.string(), z.unknown())
+                    .nullable()
+                    .describe(
+                        'Onboarding script messages only: the `payload` of GET /onboarding/conversation (`chips`, `card`, `open`); `open` is true only on the last script message, when it has buttons or a card. Null for free questions and answers'
+                    ),
                 createdAt: z.string().describe('ISO 8601')
             })
         )

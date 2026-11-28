@@ -97,6 +97,7 @@ const CONVERSATION_EXAMPLE: ConversationView = {
             sentAvailable: false,
             notice: null,
             action: null,
+            payload: null,
             createdAt: '2026-11-25T12:00:00.000Z'
         },
         {
@@ -109,6 +110,7 @@ const CONVERSATION_EXAMPLE: ConversationView = {
             sentAvailable: false,
             notice: null,
             action: null,
+            payload: null,
             createdAt: '2026-11-25T12:00:00.001Z'
         }
     ],
@@ -376,7 +378,7 @@ export class AssistantChatController {
     @ApiOperation({
         summary: 'The current conversation of the person',
         description:
-            'The last 20 messages of the most recent conversation, oldest first. The conversation is private to the person and is kept for 30 days.'
+            'The last 20 messages of the most recent conversation of the person, oldest first. For the person who started the onboarding, the onboarding conversation counts as one of theirs: free questions continue in it, and its script messages carry their `payload`. Free questions and answers are private to the person and are kept for 30 days; the script part is permanent.'
     })
     @ApiZodResponse({ status: 200, description: 'The conversation', schema: conversationResponseSchema, example: CONVERSATION_EXAMPLE })
     @problems(UNAUTHORIZED)
@@ -387,7 +389,11 @@ export class AssistantChatController {
     @Delete('conversations/:id')
     @RequiresRole('viewer')
     @HttpCode(HttpStatus.NO_CONTENT)
-    @ApiOperation({ summary: 'Delete a conversation', description: 'Removes the conversation and every message in it, for good.' })
+    @ApiOperation({
+        summary: 'Delete a conversation',
+        description:
+            'Removes the conversation and every message in it, for good. On the onboarding conversation, removes only the free questions and answers: the conversation and the script part stay.'
+    })
     @ApiParam({ name: 'id', description: 'Conversation id' })
     @ApiNoContentResponse({ description: 'Conversation deleted' })
     @problems(INVALID, UNAUTHORIZED, NOT_FOUND)

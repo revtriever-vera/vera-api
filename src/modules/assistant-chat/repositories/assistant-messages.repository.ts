@@ -16,6 +16,7 @@ import {
 const PURGE_BATCH: number = 500;
 const EXPORT_LIMIT: number = 2000;
 const UNSCRIPTED: { readonly payload: null } = { payload: null };
+const CONVERSATION_ROLES: string[] = [MESSAGE_ROLES.person, MESSAGE_ROLES.vera];
 
 @Injectable()
 export class AssistantMessagesRepository extends BareTenantRepository<'AssistantMessages'> {
@@ -65,7 +66,7 @@ export class AssistantMessagesRepository extends BareTenantRepository<'Assistant
 
     public async answeredBefore(conversationId: string, before: Date, limit: number): Promise<AssistantMessage[]> {
         const rows: AssistantMessage[] = await this.findMany(
-            { conversationId, status: MESSAGE_STATUSES.done, createdAt: { '<': before } },
+            { conversationId, status: MESSAGE_STATUSES.done, role: CONVERSATION_ROLES, createdAt: { '<': before } },
             {
                 limit,
                 orderBy: [
@@ -152,16 +153,18 @@ export class AssistantMessagesRepository extends BareTenantRepository<'Assistant
     }
 
     public async historyOf(conversationId: string): Promise<AssistantMessage[]> {
-        return this.findMany(
-            { conversationId },
-            {
-                limit: EXPORT_LIMIT,
-                orderBy: [
-                    { property: 'createdAt', direction: 'asc' },
-                    { property: 'id', direction: 'asc' }
-                ]
-            }
-        );
+        return this.selectScoped()
+            .selectAll()
+            .where('conversationId', '=', conversationId)
+            .where('payload', 'is not', null)
+            .orderBy('createdAt', 'asc')
+            .orderBy('id', 'asc')
+            .limit(EXPORT_LIMIT)
+            .execute();
+    }
+
+    public async eraseUnscriptedOf(conversationId: string): Promise<number> {
+        return this.hardDeleteWhere({ conversationId, ...UNSCRIPTED }, PURGE_BATCH);
     }
 
     private rowOf(
