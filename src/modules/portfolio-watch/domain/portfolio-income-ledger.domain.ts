@@ -20,6 +20,10 @@ export class PortfolioIncomeLedgerDomain {
         }));
     }
 
+    public async firstPaymentDate(): Promise<string | null> {
+        return this.ledger.firstPaymentDate();
+    }
+
     public async listPage(offset: number, limit: number): Promise<IncomeLedgerRow[]> {
         return this.ledger.listPage(offset, limit);
     }

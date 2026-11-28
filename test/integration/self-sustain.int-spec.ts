@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MonthlyReviewService } from '../../src/modules/portfolio-watch/services/monthly-review.service';
 import { IncomingTransaction } from '../../src/modules/transactions/domain/transactions.types';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { SpendingDataset, SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
@@ -23,6 +24,41 @@ interface SustainBody {
     } | null;
     readonly coverage: { totalBps: number; fixedBps: number | null } | null;
     readonly target: { totalMinor: number; remainingMinor: number | null } | null;
+    readonly income: IncomeBody | null;
+}
+
+interface IncomeBody {
+    readonly state: string;
+    readonly months: number;
+    readonly fromMonth: string | null;
+    readonly toMonth: string | null;
+    readonly totalMinor: number | null;
+    readonly monthlyAverageMinor: number | null;
+    readonly fixedCoverageBps: number | null;
+    readonly groceriesAverageMinor: number | null;
+    readonly groceriesMonths: number | null;
+    readonly excludedCount: number;
+    readonly sources: { operations: number; ledger: number };
+}
+
+interface IncomeOperation {
+    readonly kind: string;
+    readonly tradeDate: string;
+    readonly grossMinor: number;
+    readonly withheldTaxMinor?: number | null;
+    readonly currency?: string;
+    readonly grossBrlMinor?: number | null;
+}
+
+const CURRENT_MONTH: string = DateUtil.todayInBrazil().slice(0, 7);
+
+function monthsAgo(count: number): string {
+    const index: number = Number(CURRENT_MONTH.slice(0, 4)) * 12 + Number(CURRENT_MONTH.slice(5, 7)) - 1 - count;
+    return `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+function dayOf(monthsBack: number, day: number = 15): string {
+    return `${monthsAgo(monthsBack)}-${String(day).padStart(2, '0')}`;
 }
 
 function floorDiv(numerator: bigint, denominator: bigint): number {
@@ -122,6 +158,154 @@ describe('self-sustain', () => {
         const response = await harness.call(owner.token, 'PATCH', '/account/modules', change);
         expect(response.status).toBe(200);
     }
+
+    async function importOperations(owner: Account, items: readonly IncomeOperation[]): Promise<string> {
+        const importId: string = crypto.randomUUID();
+        await harness.pg.query(
+            `INSERT INTO "InvestmentImports" ("id","companyId","source","fileSha256","fileName") VALUES ($1,$2,'model',$3,'ops.csv')`,
+            [importId, owner.company.id, importId]
+        );
+        for (const [index, item] of items.entries()) {
+            await harness.pg.query(
+                `INSERT INTO "InvestmentOperations" ("id","companyId","importId","assetId","kind","tradeDate","quantity","unitPrice","grossMinor","withheldTaxMinor","currency","grossBrlMinor","appliedToPosition","fingerprint") VALUES ($1,$2,$3,$4,$5,$6,100,1,$7,$8,$9,$10,false,$11)`,
+                [
+                    crypto.randomUUID(),
+                    owner.company.id,
+                    importId,
+                    assetIds['ITUB4'],
+                    item.kind,
+                    item.tradeDate,
+                    item.grossMinor,
+                    item.withheldTaxMinor ?? null,
+                    item.currency ?? 'BRL',
+                    item.grossBrlMinor ?? null,
+                    `${importId}-${String(index)}`
+                ]
+            );
+        }
+        return importId;
+    }
+
+    async function recordLedger(owner: Account, paymentDate: string, amountMinor: number): Promise<void> {
+        await harness.pg.query(
+            `INSERT INTO "PortfolioIncomeLedger" ("id","companyId","eventId","assetId","quantityAtExDate","amountMinor","currency","paymentDate") VALUES ($1,$2,$3,$4,'100',$5,'BRL',$6)`,
+            [crypto.randomUUID(), owner.company.id, crypto.randomUUID(), assetIds['ITUB4'], amountMinor, paymentDate]
+        );
+    }
+
+    async function monthlyReviewIncome(owner: Account, month: string): Promise<{ amountMinor: number; source: string }> {
+        await harness.pg.query(
+            `INSERT INTO "PortfolioMonthlySnapshots" ("id","companyId","month","assetId","holdingKind","classId","quantity","price","valueMinor","currency") VALUES ($1,$2,$3,$4,'position',NULL,'100','30',300000,'BRL')`,
+            [crypto.randomUUID(), owner.company.id, CURRENT_MONTH, assetIds['ITUB4']]
+        );
+        const reviews: MonthlyReviewService = harness.app.get(MonthlyReviewService, { strict: false });
+        const review = await harness.inCompany(owner.company.id, async () => reviews.build(owner.company.id, month));
+        return review?.income ?? { amountMinor: -1, source: 'none' };
+    }
+
+    it('proventos: importado nos meses que têm, estimado nos outros, e o mês bate com o Raio-X', async () => {
+        const owner: Account = await harness.signUp('income-mixed');
+        await loadSpending(owner);
+        await addPosition(owner, 'ITUB4', '1000');
+        await importOperations(owner, [
+            { kind: 'buy', tradeDate: dayOf(14), grossMinor: 1_000_000 },
+            { kind: 'income', tradeDate: dayOf(1), grossMinor: 50_000, withheldTaxMinor: 7_500 },
+            { kind: 'income', tradeDate: dayOf(3), grossMinor: 20_000 },
+            { kind: 'income', tradeDate: dayOf(13), grossMinor: 99_999 },
+            { kind: 'income', tradeDate: dayOf(0), grossMinor: 99_999 }
+        ]);
+        await recordLedger(owner, dayOf(1, 20), 88_888);
+        await recordLedger(owner, dayOf(2, 20), 30_000);
+        await recordLedger(owner, dayOf(5, 20), 12_500);
+
+        const body: SustainBody = await sustain(owner);
+        const raioX = await monthlyReviewIncome(owner, monthsAgo(1));
+        const income: IncomeBody | null = body.income;
+
+        expect(raioX).toEqual({ amountMinor: 42_500, source: 'operations' });
+        expect(income).toMatchObject({
+            state: 'ready',
+            months: 12,
+            fromMonth: monthsAgo(12),
+            toMonth: monthsAgo(1),
+            totalMinor: 42_500 + 30_000 + 20_000 + 12_500,
+            monthlyAverageMinor: Math.floor(105_000 / 12),
+            excludedCount: 0,
+            sources: { operations: 2, ledger: 2 }
+        });
+        expect(income?.groceriesAverageMinor).toBeGreaterThan(0);
+        expect(income?.fixedCoverageBps).toBe(
+            Math.floor(((income?.monthlyAverageMinor ?? 0) * 10_000) / (body.spending?.fixedAverageMinor ?? 1))
+        );
+        expect(income?.groceriesMonths).toBe(Math.floor(105_000 / (income?.groceriesAverageMinor ?? 1)));
+    });
+
+    it('proventos: mais de 5.000 operações nos 12 meses não cortam o total', async () => {
+        const owner: Account = await harness.signUp('income-many');
+        const importId: string = await importOperations(owner, [{ kind: 'income', tradeDate: dayOf(2, 28), grossMinor: 1_000 }]);
+        await harness.pg.query(
+            `INSERT INTO "InvestmentOperations" ("id","companyId","importId","assetId","kind","tradeDate","quantity","unitPrice","grossMinor","currency","appliedToPosition","fingerprint")
+             SELECT gen_random_uuid(),$1,$2::uuid,$3,CASE WHEN n % 10 = 0 THEN 'income' ELSE 'buy' END,$4::date,1,1,100,'BRL',false,$2::text || '-bulk-' || n
+             FROM generate_series(1, 5200) AS n`,
+            [owner.company.id, importId, assetIds['ITUB4'], dayOf(2, 1)]
+        );
+
+        const body: SustainBody = await sustain(owner);
+
+        expect(body.income).toMatchObject({ state: 'short_history', months: 2, totalMinor: 1_000 + 520 * 100 });
+    });
+
+    it('proventos: história curta só com o total, sem história e outra moeda', async () => {
+        const short: Account = await harness.signUp('income-short');
+        await loadSpending(short);
+        await importOperations(short, [
+            { kind: 'buy', tradeDate: dayOf(3), grossMinor: 500_000 },
+            { kind: 'income', tradeDate: dayOf(2), grossMinor: 4_000 },
+            { kind: 'income', tradeDate: dayOf(1), currency: 'USD', grossMinor: 1_000, grossBrlMinor: 5_500 },
+            { kind: 'income', tradeDate: dayOf(1), currency: 'USD', grossMinor: 2_000 }
+        ]);
+        const manual: Account = await harness.signUp('income-manual');
+        await addPosition(manual, 'ITUB4', '1000');
+
+        const shortBody: SustainBody = await sustain(short);
+        const manualBody: SustainBody = await sustain(manual);
+
+        expect(shortBody.income).toMatchObject({
+            state: 'short_history',
+            months: 3,
+            totalMinor: 9_500,
+            monthlyAverageMinor: null,
+            fixedCoverageBps: null,
+            groceriesMonths: null,
+            excludedCount: 1,
+            sources: { operations: 2, ledger: 0 }
+        });
+        expect(manualBody.income).toMatchObject({ state: 'no_history', months: 0, totalMinor: null });
+    });
+
+    it('proventos: Investimentos desligado tira o bloco; Gastos desligado tira só o que depende dos gastos', async () => {
+        const owner: Account = await harness.signUp('income-modules');
+        await loadSpending(owner);
+        await importOperations(owner, [
+            { kind: 'buy', tradeDate: dayOf(12), grossMinor: 500_000 },
+            { kind: 'income', tradeDate: dayOf(2), grossMinor: 60_000 }
+        ]);
+
+        await modules(owner, { spending: false });
+        const investmentsOnly: SustainBody = await sustain(owner);
+        await modules(owner, { spending: true, portfolio: false });
+        const spendingOnly: SustainBody = await sustain(owner);
+
+        expect(investmentsOnly.income).toMatchObject({
+            state: 'ready',
+            totalMinor: 60_000,
+            monthlyAverageMinor: 5_000,
+            fixedCoverageBps: null,
+            groceriesAverageMinor: null,
+            groceriesMonths: null
+        });
+        expect(spendingOnly.income).toBeNull();
+    });
 
     it('com carteira e gastos: a renda pelo total da Visão geral, a média da reserva de Objetivos e os fixos do Resumo do mês', async () => {
         const owner: Account = await harness.signUp('ready');
@@ -242,6 +426,7 @@ describe('self-sustain', () => {
             spending: null,
             coverage: null,
             target: null,
+            income: null,
             projection: expect.objectContaining({ state: 'unavailable', year: null, contribution: null })
         });
     });

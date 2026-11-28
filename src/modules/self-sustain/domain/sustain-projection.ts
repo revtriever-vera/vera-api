@@ -15,10 +15,7 @@ const ALREADY: ProjectionResult = { state: PROJECTION_STATES.already, months: 0,
 const UNAVAILABLE: ProjectionResult = { state: PROJECTION_STATES.unavailable, months: null, year: null };
 
 export function monthlyRateOf(rateBps: number): Decimal {
-    return DecimalUtil.of(1)
-        .add(DecimalUtil.of(rateBps).div(BPS_BASE))
-        .pow(DecimalUtil.of(1).div(MONTHS_PER_YEAR))
-        .sub(1);
+    return DecimalUtil.of(1).add(DecimalUtil.of(rateBps).div(BPS_BASE)).pow(DecimalUtil.of(1).div(MONTHS_PER_YEAR)).sub(1);
 }
 
 export function yearOfMonthOffset(startMonth: string, months: number): number {

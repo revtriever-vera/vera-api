@@ -41,10 +41,7 @@ const detectedSchema = z
         monthlyMinor: z.number().int().describe('Detected monthly contribution, in BRL minor units (0 with source none)'),
         source: detectedSourceSchema,
         months: z.number().int().nullable().describe('Months averaged; null with source none'),
-        excludedCount: z
-            .number()
-            .int()
-            .describe('Operations in another currency without the BRL value, left out of the operations average')
+        excludedCount: z.number().int().describe('Operations in another currency without the BRL value, left out of the operations average')
     })
     .nullable()
     .describe('What the contribution would be without a simulated or informed value ("back to detected"); null when unavailable');

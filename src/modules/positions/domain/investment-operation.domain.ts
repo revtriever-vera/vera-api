@@ -27,12 +27,16 @@ export class InvestmentOperationDomain {
         return this.operations.listTradedBetween(from, to);
     }
 
-    public async hasAny(): Promise<boolean> {
-        return this.operations.hasAny();
+    public async listKindTradedBetween(kind: string, from: string, to: string): Promise<InvestmentOperation[]> {
+        return this.operations.listKindTradedBetween(kind, from, to);
     }
 
-    public async earliestTraded(): Promise<InvestmentOperation | null> {
-        return this.operations.findEarliestTraded();
+    public async firstTradeDate(): Promise<string | null> {
+        return this.operations.firstTradeDate();
+    }
+
+    public async hasAny(): Promise<boolean> {
+        return this.operations.hasAny();
     }
 
     public async listCreatedAfter(assetIds: readonly string[], after: Date): Promise<InvestmentOperation[]> {

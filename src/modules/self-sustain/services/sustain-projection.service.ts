@@ -69,8 +69,8 @@ export class SustainProjectionService {
             return null;
         }
         const perMonth: OperationRecord[][] = await Promise.all(
-            operationsWindow(currentMonth).map(
-                (month: string): Promise<OperationRecord[]> => this.operations.tradedBetween(firstDayOf(month), lastDayOf(month))
+            operationsWindow(currentMonth).map((month: string): Promise<OperationRecord[]> =>
+                this.operations.tradedBetween(firstDayOf(month), lastDayOf(month))
             )
         );
         return operationsCandidate(perMonth.flat(), firstTradeDate.slice(0, 7), currentMonth);

@@ -25,9 +25,7 @@ export const CONTRIBUTION_SOURCES = {
 export type ContributionSource = (typeof CONTRIBUTION_SOURCES)[keyof typeof CONTRIBUTION_SOURCES];
 
 export type DetectedSource =
-    | typeof CONTRIBUTION_SOURCES.operations
-    | typeof CONTRIBUTION_SOURCES.spendingTransfers
-    | typeof CONTRIBUTION_SOURCES.none;
+    typeof CONTRIBUTION_SOURCES.operations | typeof CONTRIBUTION_SOURCES.spendingTransfers | typeof CONTRIBUTION_SOURCES.none;
 
 export interface Contribution {
     readonly monthlyMinor: number;

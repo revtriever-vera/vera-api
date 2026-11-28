@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { InvestmentOperationDomain } from '../domain/investment-operation.domain';
-import { InvestmentOperation } from '../domain/investment-operations.types';
+import { InvestmentOperation, OPERATION_KINDS } from '../domain/investment-operations.types';
 import { normalizeDecimal } from '../domain/quantity';
 
 export interface OperationRecord {
@@ -43,12 +43,16 @@ export class InvestmentOperationsReaderService {
         return rows.map(recordOf);
     }
 
-    public async hasHistory(): Promise<boolean> {
-        return this.operations.hasAny();
+    public async incomeTradedBetween(from: string, to: string): Promise<OperationRecord[]> {
+        const rows: InvestmentOperation[] = await this.operations.listKindTradedBetween(OPERATION_KINDS.income, from, to);
+        return rows.map(recordOf);
     }
 
     public async firstTradeDate(): Promise<string | null> {
-        const earliest: InvestmentOperation | null = await this.operations.earliestTraded();
-        return earliest === null ? null : DateUtil.onlyLocalDateString(earliest.tradeDate);
+        return this.operations.firstTradeDate();
+    }
+
+    public async hasHistory(): Promise<boolean> {
+        return this.operations.hasAny();
     }
 }

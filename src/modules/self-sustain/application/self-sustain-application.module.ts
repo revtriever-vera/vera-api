@@ -5,6 +5,7 @@ import { IdentityApplicationModule } from '../../identity/application/identity-a
 import { PortfolioApplicationModule } from '../../portfolio/application/portfolio-application.module';
 import { PositionsApplicationModule } from '../../positions/application/positions-application.module';
 import { SpendingCategoriesApplicationModule } from '../../spending-categories/application/spending-categories-application.module';
+import { PortfolioWatchApplicationModule } from '../../portfolio-watch/application/portfolio-watch-application.module';
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { SustainLogService } from '../services/sustain-log.service';
@@ -21,6 +22,7 @@ import { SustainApplication } from './sustain.application';
         PortfolioApplicationModule,
         PositionsApplicationModule,
         SpendingCategoriesApplicationModule,
+        PortfolioWatchApplicationModule,
         SpendingSummaryApplicationModule,
         TransactionsApplicationModule
     ],

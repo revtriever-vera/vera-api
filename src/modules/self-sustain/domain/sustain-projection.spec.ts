@@ -34,11 +34,13 @@ function sustainOf(totalMinor: number, averageMinor: number = 690_000): Sustain 
             months: ['2026-08', '2026-09', '2026-10'],
             averageMinor,
             fixedAverageMinor: 400_000,
+            groceriesAverageMinor: null,
             currentMonth: '2026-11',
             latestMonthWithData: '2026-11',
             hasSample: false
         },
-        rateBps: SUSTAIN_RATE_BPS
+        rateBps: SUSTAIN_RATE_BPS,
+        income: null
     });
 }
 
