@@ -56,7 +56,6 @@ export interface StatementTarget {
     readonly accountName: string | null;
 }
 
-const DEFAULT_ACCOUNT_NAME: string = 'Conta do extrato';
 const DEFAULT_CURRENCY: string = 'BRL';
 
 const UNREADABLE_CODES: ReadonlySet<string> = new Set([
@@ -103,7 +102,7 @@ function choiceOf(target: StatementTarget, institution: string | null, kind: New
         return { accountId: target.accountId };
     }
     return {
-        newAccountName: target.accountName ?? institution ?? DEFAULT_ACCOUNT_NAME,
+        newAccountName: target.accountName ?? institution ?? undefined,
         newAccountKind: kind,
         newAccountInstitution: institution ?? target.accountName ?? undefined
     };

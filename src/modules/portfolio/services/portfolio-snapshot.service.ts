@@ -17,6 +17,8 @@ export type {
 } from '../domain/portfolio.types';
 export { effectiveAssetTargets } from '../domain/effective-targets';
 export { sharesBpsOf } from '../domain/class-summary';
+export { unknownValuesOf, UNKNOWN_VALUE_REASONS } from '../domain/unknown-value';
+export type { UnknownValueReason, UnknownValues } from '../domain/unknown-value';
 
 @Injectable()
 export class PortfolioSnapshotService {

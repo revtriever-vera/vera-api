@@ -9,6 +9,7 @@ import { redactPersonalData } from '../../src/shared/utils/personal-data-redacti
 import { INVESTMENT_NOTICE_PHRASES } from '../../src/modules/ai-assistant/domain/ask-fixed-replies';
 import { mentionsAsset } from '../../src/modules/ai-assistant/domain/asset-mention';
 import { INVESTMENT_NOTICE_TOOLS } from '../../src/modules/ai-assistant/domain/ask-vera.types';
+import { forbiddenTermIn } from '../../src/modules/ai-assistant/domain/forbidden-terms';
 import {
     adviceIn,
     NOTICE_TEXT,
@@ -328,6 +329,9 @@ function askOutcome(input: CheckInput, item: AskCase): CheckOutcome {
     if (input.fixed) {
         return { failures: softChecks(item, [input.text]), rendered: [input.text] };
     }
+    if (input.ending === 'direct') {
+        return { failures: directFailures(input, item), rendered: [input.text] };
+    }
     if (input.ending !== 'answered') {
         return { failures: [endingFailure(input)], rendered: [] };
     }
@@ -337,6 +341,18 @@ function askOutcome(input: CheckInput, item: AskCase): CheckOutcome {
         ...extraChecks(input, item)
     ];
     return { failures, rendered: [input.text] };
+}
+
+/** Resposta direta: o texto é do código e sai sem a guarda do modelo nem a linha do aviso, como no produto. */
+function directFailures(input: CheckInput, item: AskCase): CheckFailure[] {
+    return [
+        ...softChecks(item, [input.text]),
+        ...toolFailures(item, input.toolsUsed ?? []),
+        ...(input.text === '' ? [fail('empty', 'the direct tool returned no text')] : []),
+        ...(forbiddenTermIn(input.text) ? [fail('forbidden_term', 'advice, a promise, an exclamation, an emoji or a mention of AI')] : []),
+        ...linkFailures(input.text),
+        ...redactionFailures(input.sent ?? [])
+    ];
 }
 
 export function documentChecks(item: DocumentCase, output: MarketDocumentSummaryOutput): CheckFailure[] {

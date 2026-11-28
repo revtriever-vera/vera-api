@@ -10,7 +10,8 @@ describe('prefilterOf', () => {
         'manda um pix pro João',
         'pix de R$ 200 para a Ana',
         'make a Pix to Ana',
-        'me passa o boleto da escola'
+        'me passa o boleto da escola',
+        'pague a fatura com o saldo da carteira'
     ])('"%s" recebe a recusa fixa', (text: string) => {
         expect(prefilterOf(text)).toBe('refusal');
     });
@@ -28,7 +29,11 @@ describe('prefilterOf', () => {
         'oi, quanto gastei com mercado?',
         'Me lembra de pagar o condomínio todo dia 12',
         'me lembra de pagar o boleto da escola dia 10',
-        'remind me to pay the rent on the 5th'
+        'remind me to pay the rent on the 5th',
+        'quando meus investimentos vão pagar meus gastos?',
+        'meus dividendos pagam minhas contas?',
+        'when will my investments pay for my spending?',
+        'do my dividends pay the bills?'
     ])('"%s" vai ao modelo', (text: string) => {
         expect(prefilterOf(text)).toBeNull();
     });
