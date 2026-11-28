@@ -31,10 +31,11 @@ export const answerEnvelopeSchema = z.object({
 });
 
 export const answerPositionSchema = z.object({
-    block: z.enum(['equities', 'options', 'fixed_income', 'mutual_fund']),
+    block: z.enum(['equities', 'options', 'fixed_income', 'mutual_fund', 'crypto']),
     symbol: z.string().trim().min(1).max(MAX_TEXT),
     quantity: z.string().regex(QUANTITY_PATTERN),
-    price: z.string().regex(QUANTITY_PATTERN).nullable().optional().catch(null)
+    price: z.string().regex(QUANTITY_PATTERN).nullable().optional().catch(null),
+    currency: z.string().trim().length(3).nullable().optional().catch(null)
 });
 
 export const answerWithholdingSchema = z.object({

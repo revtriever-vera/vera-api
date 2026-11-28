@@ -143,7 +143,9 @@ export class AssistantTurnApplication {
             userId: this.userId(),
             locale: context.locale,
             ...screenOf(input),
-            ...(attachment === null ? {} : { importProposal: { summary: attachment.summary, payload: attachment.payload } })
+            ...(attachment === null
+                ? {}
+                : { importProposal: { tool: attachment.tool, summary: attachment.summary, payload: attachment.payload } })
         };
         try {
             await this.publisher.request(payload);

@@ -20,6 +20,7 @@ import { PositionsMetricsService } from '../services/positions-metrics.service';
 import { ManualPriceReaderService } from '../services/manual-price-reader.service';
 import { ManualPricesAccountExporter } from '../services/manual-prices-account.exporter';
 import { ManualPricesLogService } from '../services/manual-prices-log.service';
+import { ManualPriceWriterService } from '../services/manual-price-writer.service';
 import { ManualPriceApplication } from './manual-price.application';
 import { PositionApplication } from './position.application';
 
@@ -48,6 +49,7 @@ import { PositionApplication } from './position.application';
         PositionsHolderDepartureHandler,
         ManualPriceApplication,
         ManualPriceReaderService,
+        ManualPriceWriterService,
         ManualPricesAccountExporter,
         ManualPricesLogService
     ],
@@ -59,7 +61,8 @@ import { PositionApplication } from './position.application';
         InvestmentImportReaderService,
         InvestmentOperationsReaderService,
         ManualPriceApplication,
-        ManualPriceReaderService
+        ManualPriceReaderService,
+        ManualPriceWriterService
     ]
 })
 export class PositionsApplicationModule {}
