@@ -8,6 +8,7 @@ import {
     OperationDirection
 } from './investment-statement.types';
 import { B3_MARKET, CRYPTO_MARKET, US_MARKET, IgnoredLineView, NOTE_CODES, NoteView, StoredLine } from './investment-import.types';
+import { looksLikeB3Ticker } from './ticker-shape';
 
 const EVENT_KINDS: ReadonlySet<string> = new Set(['split', 'reverse_split']);
 
@@ -22,8 +23,16 @@ function referenceKeyOf(operation: ParsedOperation): string {
     return createHash('sha256').update(operation.externalRef).digest('hex');
 }
 
-function marketOf(statement: ParsedInvestmentStatement): string {
-    if (statement.source === PARSED_SOURCES.cryptoCsv) {
+function isCryptoInPrint(statement: ParsedInvestmentStatement, operation: ParsedOperation): boolean {
+    return (
+        statement.source === PARSED_SOURCES.model &&
+        statement.documentType === DOCUMENT_TYPES.screenshot &&
+        !looksLikeB3Ticker(operation.ticker)
+    );
+}
+
+function marketOf(statement: ParsedInvestmentStatement, operation: ParsedOperation): string {
+    if (statement.source === PARSED_SOURCES.cryptoCsv || isCryptoInPrint(statement, operation)) {
         return CRYPTO_MARKET;
     }
     return statement.documentType === DOCUMENT_TYPES.foreignStatement ? US_MARKET : B3_MARKET;
@@ -47,7 +56,7 @@ function lineOf(statement: ParsedInvestmentStatement, operation: ParsedOperation
         grossMinor: operation.grossMinor,
         feesMinor: operation.feesMinor,
         currency: operation.currency,
-        market: marketOf(statement),
+        market: marketOf(statement, operation),
         sourceRef: `${statement.source}:${reference}`,
         check: operation.check ?? null,
         ...(operation.dollar === undefined ? {} : { dollar: operation.dollar })

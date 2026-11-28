@@ -161,6 +161,7 @@ export interface AssistantConversations {
     companyId: string;
     createdAt: Generated<Timestamp>;
     id: string;
+    kind: Generated<string>;
     lastMessageAt: Generated<Timestamp>;
     updatedAt: Generated<Timestamp>;
     userId: string;
@@ -172,6 +173,7 @@ export interface AssistantMessages {
     createdAt: Generated<Timestamp>;
     id: string;
     mode: string | null;
+    payload: Json | null;
     role: string;
     sent: Json | null;
     status: string;
@@ -416,6 +418,8 @@ export interface Companies {
     isPlatform: Generated<boolean>;
     locale: Generated<string>;
     name: string;
+    portfolioModuleEnabled: Generated<boolean>;
+    spendingModuleEnabled: Generated<boolean>;
     timezone: Generated<string>;
     trialStartedAt: Timestamp | null;
     updatedAt: Generated<Timestamp>;
@@ -556,6 +560,7 @@ export interface GlobalPlans {
 export interface GlobalProductLimits {
     endsAt: Timestamp | null;
     id: Generated<string>;
+    planId: string;
     policy: string;
     productId: string;
     quantity: Int8;
@@ -806,6 +811,7 @@ export interface OnboardingStates {
     dismissedAt: Timestamp | null;
     id: string;
     sampleLoadedAt: Timestamp | null;
+    script: Json | null;
     startedAt: Timestamp | null;
     updatedAt: Generated<Timestamp>;
 }
@@ -1183,6 +1189,18 @@ export interface SpendingSettings {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface StatementImportPreviews {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    createdBy: string | null;
+    expiresAt: Timestamp;
+    fileName: string;
+    fileSha256: string;
+    id: string;
+    payload: Json;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface Throttles {
     count: Generated<number>;
     createdAt: Generated<Timestamp>;
@@ -1469,6 +1487,7 @@ export interface DB {
     SignupRedemptions: SignupRedemptions;
     SpendingCategories: SpendingCategories;
     SpendingSettings: SpendingSettings;
+    StatementImportPreviews: StatementImportPreviews;
     Throttles: Throttles;
     TransactionImports: TransactionImports;
     Transactions: Transactions;

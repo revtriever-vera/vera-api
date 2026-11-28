@@ -51,6 +51,28 @@ describe('preview lines', () => {
         expect(lines[1]?.sourceRef.endsWith(':2')).toBe(true);
     });
 
+    it('sends a code that is not a B3 ticker in a print read by the model to the crypto catalog', () => {
+        const print: ParsedInvestmentStatement = {
+            ...statement([
+                parsed({ ticker: 'BTC' }),
+                parsed({ ticker: 'PETR4' }),
+                parsed({ ticker: 'AAPL34' }),
+                parsed({ ticker: 'ITSA4F' })
+            ]),
+            source: 'model',
+            documentType: 'screenshot'
+        };
+
+        expect(storedLinesOf(print).map((line) => `${line.ticker} ${line.market}`)).toEqual([
+            'BTC CRYPTO',
+            'PETR4 B3',
+            'AAPL34 B3',
+            'ITSA4F B3'
+        ]);
+        expect(storedLinesOf({ ...print, documentType: 'b3_report' }).map((line) => line.market)).toEqual(['B3', 'B3', 'B3', 'B3']);
+        expect(storedLinesOf(statement([parsed({ ticker: 'BTC' })])).map((line) => line.market)).toEqual(['B3']);
+    });
+
     it('keeps the direction only for split and reverse split', () => {
         const lines = storedLinesOf(
             statement([parsed({ kind: 'split', direction: 'debit' }), parsed({ kind: 'buy', direction: 'debit' })])

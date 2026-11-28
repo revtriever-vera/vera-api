@@ -20,12 +20,12 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'settings-plan',
         pt: {
             title: 'Plano e uso',
-            body: 'Mostra o seu plano, a cota do mês, a assinatura e a forma de pagamento, em Pix ou cartão. Só o Dono da conta muda o plano. Um Premium por conta vale para todas as pessoas. Cancele quando quiser, sem multa.',
+            body: 'Mostra o seu plano, a cota de uso do mês, a assinatura e a forma de pagamento, em Pix ou cartão. Só o Dono da conta muda o plano. Um Premium por conta vale para todas as pessoas. Cancele quando quiser, sem multa.',
             steps: ['Abra Configurações.', 'Escolha a aba Plano e uso.']
         },
         en: {
             title: 'Plan and usage',
-            body: 'Shows your plan, the quota for the month, the subscription and the payment method, Pix or card. Only the account Owner changes the plan. One Premium per account covers every person. Cancel any time, with no fee.',
+            body: 'Shows your plan, the usage quota for the month, the subscription and the payment method, Pix or card. Only the account Owner changes the plan. One Premium per account covers every person. Cancel any time, with no fee.',
             steps: ['Open Settings.', 'Choose the Plan and usage tab.']
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },
@@ -130,16 +130,15 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'settings-calendar',
         pt: {
             title: 'Google Agenda',
-            body: 'Conecta o Google Agenda para marcar reuniões e receber lembretes pelo WhatsApp. A permissão é pedida só ao conectar, nunca no login. É do Premium.',
+            body: 'Conecta o Google Agenda para marcar reuniões pela Vera, em qualquer plano. A permissão é pedida só ao conectar, nunca no login. Os lembretes pelo WhatsApp são do Premium.',
             steps: ['Abra Google Agenda, em Configurações.', 'Escolha Conectar.', 'Autorize o acesso na tela do Google.']
         },
         en: {
             title: 'Google Calendar',
-            body: 'Connects Google Calendar to schedule meetings and get reminders on WhatsApp. The permission is asked only when you connect, never at sign-in. It is a Premium feature.',
+            body: 'Connects Google Calendar to schedule meetings through Vera, on every plan. The permission is asked only when you connect, never at sign-in. Reminders on WhatsApp are Premium.',
             steps: ['Open Google Calendar, in Settings.', 'Choose Connect.', 'Allow access on the Google screen.']
         },
         screen: { path: '/settings/calendar', pt: 'Google Agenda', en: 'Google Calendar' },
-        plans: 'premium',
         keywords: ['google agenda', 'google calendar', 'agenda', 'calendar', 'reuniões', 'meetings', 'calendário'],
         synonyms: ['conectar agenda', 'connect calendar', 'marcar reunião', 'schedule meeting', 'permissão do google']
     }),

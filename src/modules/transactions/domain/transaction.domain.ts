@@ -107,6 +107,10 @@ export class TransactionDomain {
         return this.transactions.countUncategorizedOutgoing();
     }
 
+    public async countUncategorizedOutgoingOfImport(importId: string): Promise<number> {
+        return this.transactions.countUncategorizedOutgoingOfImport(importId);
+    }
+
     public async statsByAccount(accountIds: readonly string[]): Promise<AccountStats[]> {
         return this.transactions.statsByAccount(accountIds);
     }

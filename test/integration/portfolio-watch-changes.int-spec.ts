@@ -24,11 +24,6 @@ interface ChangesBody {
     readonly items: readonly ChangeBody[];
 }
 
-interface ProblemBody {
-    readonly type: string;
-    readonly meta?: { readonly documentCount?: number };
-}
-
 interface ClassesBody {
     readonly data: readonly { readonly id: string; readonly systemKey: string | null }[];
 }
@@ -129,19 +124,17 @@ describe('feed "O que mudou" por conta', () => {
         return body.items.map((item: ChangeBody): string => item.id);
     }
 
-    it('conta Free recebe plan.feature_locked com a contagem e nenhum conteúdo, e não consome o modelo', async () => {
+    it('conta Free recebe o feed com os resumos já feitos por documento, e não consome o modelo', async () => {
         const free: Account = await harness.signUp('changes-free');
         await hold(free, stocks, '10');
         await document('d1', [stocks], daysAgo(1), { summary: { relevance: 2 } });
         await document('d2', [stocks], daysAgo(2));
         await document('d3', [outsider], daysAgo(2), { summary: { relevance: 3 } });
 
-        const response = await harness.call<ProblemBody>(free.token, 'GET', '/portfolio-watch/changes');
+        const response = await harness.call<{ items: unknown[] }>(free.token, 'GET', '/portfolio-watch/changes');
 
-        expect(response.status).toBe(402);
-        expect(response.body.type).toBe('plan.feature_locked');
-        expect(response.body.meta?.documentCount).toBe(2);
-        expect(JSON.stringify(response.body)).not.toContain('Resumo');
+        expect(response.status).toBe(200);
+        expect(response.body.items).toHaveLength(2);
         const calls = await harness.pg.query('SELECT count(*)::int AS total FROM "LlmCalls"');
         expect(calls.rows[0]).toEqual({ total: 0 });
     });

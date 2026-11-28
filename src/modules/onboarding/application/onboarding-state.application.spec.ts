@@ -19,6 +19,7 @@ function stateOf(patch: Partial<OnboardingState> = {}): OnboardingState {
         completedAt: null,
         dismissedAt: null,
         sampleLoadedAt: null,
+        script: null,
         createdAt: T0,
         updatedAt: T0,
         deletedAt: null,
@@ -58,7 +59,32 @@ describe('OnboardingStateApplication', () => {
             },
             completedAt: null,
             dismissedAt: null,
-            sample: { active: true, available: true }
+            sample: { active: true, available: true },
+            script: null
+        });
+    });
+
+    it('expõe onde a conversa do roteiro está, sem as falas', async () => {
+        const script: OnboardingState['script'] = {
+            version: 1,
+            status: 'done',
+            step: 'summary',
+            plan: [],
+            chosen: true,
+            modules: { portfolio: true, spending: false },
+            pending: [{ key: 'setup.sources', label: 'Trazer os investimentos' }],
+            offered: null
+        };
+        const { application } = build({ current: vi.fn().mockResolvedValue(stateOf({ completedAt: T0, script })) });
+
+        await expect(application.current()).resolves.toMatchObject({
+            status: 'closed',
+            script: {
+                status: 'done',
+                step: 'done',
+                remainingSteps: 0,
+                pending: [{ key: 'setup.sources', label: 'Trazer os investimentos' }]
+            }
         });
     });
 

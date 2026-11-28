@@ -12,10 +12,12 @@ import { FixedIncomeProposalService } from '../services/fixed-income-proposal.se
 import { ImportLineEvaluatorService } from '../services/import-line-evaluator.service';
 import { InvestmentImportAssistantService } from '../services/investment-import-assistant.service';
 import { InvestmentImportExecutor } from '../services/investment-import-assistant.executor';
+import { InvestmentFileIntakeService } from '../services/investment-file-intake.service';
 import { InvestmentImportCommitService } from '../services/investment-import-commit.service';
 import { InvestmentImportPreviewService } from '../services/investment-import-preview.service';
 import { InvestmentImportLogService } from '../services/investment-import-log.service';
 import { InvestmentImportMetricsService } from '../services/investment-import-metrics.service';
+import { ModelDocumentService } from '../services/model-document.service';
 import { ModelReaderService } from '../services/model-reader.service';
 import { NoteAssetResolverService } from '../services/note-asset-resolver.service';
 import { StatementReaderService } from '../services/statement-reader.service';
@@ -44,9 +46,11 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         InvestmentImportCommitService,
         InvestmentImportAssistantService,
         InvestmentImportExecutor,
+        InvestmentFileIntakeService,
         FixedIncomeProposalService,
         StatementReaderService,
         ModelReaderService,
+        ModelDocumentService,
         NoteAssetResolverService,
         InvestmentImportLogService,
         InvestmentImportMetricsService
@@ -55,7 +59,9 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         InvestmentImportPreviewApplication,
         InvestmentImportCommitApplication,
         InvestmentImportListApplication,
-        InvestmentImportAssistantService
+        InvestmentImportAssistantService,
+        ModelDocumentService,
+        InvestmentFileIntakeService
     ]
 })
 export class InvestmentImportApplicationModule {}

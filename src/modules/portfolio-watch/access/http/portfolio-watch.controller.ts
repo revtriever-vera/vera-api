@@ -173,7 +173,7 @@ export class PortfolioWatchController {
             'in the portfolio (written by the code, no model per account), the link and the source. The most relevant for the ' +
             'portfolio come first, then the newest. A document without summary (over the daily budget, scanned, too large) shows ' +
             'only its title link and "Resumo indisponível". With `classId` only assets of that class; with `holder` only what is ' +
-            'theirs. Premium: other plans get `plan.feature_locked` with the count of documents and no content.'
+            'theirs. Available on every plan.'
     })
     @ApiZodQuery(changesQuerySchema)
     @ApiZodResponse({ status: 200, description: 'Documents of the window', schema: changesResponseSchema, example: CHANGES_EXAMPLE })
@@ -186,16 +186,6 @@ export class PortfolioWatchController {
         status: 401,
         description: 'Missing or invalid access token (identity.unauthorized)',
         example: { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 }
-    })
-    @ApiProblemResponse({
-        status: 402,
-        description: 'The account is not on Premium; meta.documentCount is how many documents the window has',
-        example: {
-            type: 'plan.feature_locked',
-            title: 'FeatureLockedError',
-            status: 402,
-            meta: { feature: 'portfolio_changes', documentCount: 4 }
-        }
     })
     public async changesOf(@Query() query: ChangesQueryDto): Promise<ChangesResponse> {
         return this.changes.list({ days: query.days, classId: query.classId ?? null, holder: holderFilterOf(query.holder) });
@@ -225,8 +215,8 @@ export class PortfolioWatchController {
             'The numbers of one month, all written by the code: return of the portfolio and of each class (only where the imported ' +
             'operations explain the change in quantities), CDI, IPCA and Ibovespa for the month, assets that rose and fell the most, ' +
             'income, concentration by issuer and sector and the exposure above the FGC limit. Built once at the start of the next ' +
-            'month. The numbers are on every plan; `summary`, the paragraph written over them, comes only on Premium and only when it ' +
-            'was written (it needs the permission to send the numbers).'
+            'month. The numbers are on every plan; `summary`, the paragraph written over them, comes on every plan when it ' +
+            'was written (it needs the permission to send the numbers and room in the monthly AI cap of the plan).'
     })
     @ApiParam({ name: 'month', description: 'Month of the review, YYYY-MM', example: '2026-11' })
     @ApiZodResponse({

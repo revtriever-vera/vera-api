@@ -4,12 +4,10 @@ import { AsCompany } from '../../../core/context/as-company.decorator';
 import { ANY_HOLDER } from '../../../shared/holder/holder-filter';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { NoticeService } from '../../notices/services/notice.service';
-import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { PositionReaderService } from '../../positions/services/position-reader.service';
 import { portfolioWatchConfig } from '../config/portfolio-watch.config';
 import { limitedChanges } from '../domain/portfolio-changes';
-import { CHANGES_FEATURE, ChangeItem, ChangesFeed, ChangesQuery } from '../domain/portfolio-changes.types';
-import { FeatureLockedError } from '../domain/portfolio-watch.errors';
+import { ChangeItem, ChangesFeed, ChangesQuery } from '../domain/portfolio-changes.types';
 import {
     WEEKLY_CHANGES_DAYS,
     WEEKLY_CHANGES_NOTICE_TYPE,
@@ -28,7 +26,6 @@ type NoticeOutcome = Awaited<ReturnType<NoticeService['notify']>>;
 export class PortfolioChangesApplication {
     public constructor(
         private readonly reader: PortfolioChangesReaderService,
-        private readonly gate: PlanGateService,
         private readonly positions: PositionReaderService,
         private readonly notices: NoticeService,
         private readonly publisher: PortfolioWatchPublisherService,
@@ -38,9 +35,6 @@ export class PortfolioChangesApplication {
 
     public async list(query: ChangesQuery): Promise<ChangesFeed> {
         const feed: ChangesFeed = await this.reader.read(query);
-        if ((await this.gate.planOf()) === 'free') {
-            throw new FeatureLockedError(CHANGES_FEATURE, feed.items.length);
-        }
         return { ...feed, items: limitedChanges(feed.items) };
     }
 
@@ -56,9 +50,6 @@ export class PortfolioChangesApplication {
 
     @AsCompany()
     public async evaluateWeekly(companyId: string, now: Date = new Date()): Promise<number> {
-        if ((await this.gate.planOf()) === 'free') {
-            return 0;
-        }
         const feed: ChangesFeed = await this.reader.read({ days: WEEKLY_CHANGES_DAYS, classId: null, holder: ANY_HOLDER }, now);
         const items: ChangeItem[] = weeklyItemsOf(feed.items);
         if (items.length === 0) {

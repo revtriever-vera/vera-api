@@ -5,8 +5,6 @@ export const CHANGES_WINDOWS = [7, 30] as const;
 export type ChangesWindow = (typeof CHANGES_WINDOWS)[number];
 export const DEFAULT_CHANGES_WINDOW: ChangesWindow = 7;
 export const MAX_CHANGES_ITEMS: number = 100;
-export const FEATURE_LOCKED_CODE: string = 'plan.feature_locked';
-export const CHANGES_FEATURE: string = 'portfolio_changes';
 
 export interface ChangesQuery {
     readonly days: ChangesWindow;

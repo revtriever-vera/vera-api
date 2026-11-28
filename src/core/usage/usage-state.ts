@@ -35,14 +35,17 @@ function activeCapOf(capMicros: number | null): number | null {
     return capMicros === null || capMicros === 0 ? null : capMicros;
 }
 
-function mainUsedOf(byFeatureMicros: FeatureMicros, separateHelp: boolean): number {
-    return USAGE_FEATURES.filter((feature: UsageFeature): boolean => !separateHelp || feature !== 'help').reduce(
-        (sum: number, feature: UsageFeature): number => sum + byFeatureMicros[feature],
-        0
-    );
+const STATE_RANK: Readonly<Record<UsageStateKey, number>> = { ok: 0, warning: 1, paused: 2 };
+
+function mainUsedOf(byFeatureMicros: FeatureMicros): number {
+    return USAGE_FEATURES.reduce((sum: number, feature: UsageFeature): number => sum + byFeatureMicros[feature], 0);
 }
 
-function separateHelpOf(input: UsageStateInput, mainCap: number | null): HelpUsage {
+function worseOf(first: UsageStateKey, second: UsageStateKey): UsageStateKey {
+    return STATE_RANK[first] >= STATE_RANK[second] ? first : second;
+}
+
+function separateHelpOf(input: UsageStateInput, mainCap: number | null, main: Pick<HelpUsage, 'usedBps' | 'state'>): HelpUsage {
     const cap: number | null = activeCapOf(input.helpCapMicros);
     const used: number = input.byFeatureMicros.help;
     if (cap === null) {
@@ -52,17 +55,17 @@ function separateHelpOf(input: UsageStateInput, mainCap: number | null): HelpUsa
         separate: true,
         capMicros: cap,
         usedMicros: used,
-        usedBps: bpsOf(used, cap),
-        state: keyOf(used, cap, input.warningBps, input.minRoomMicros)
+        usedBps: Math.max(bpsOf(used, cap), main.usedBps),
+        state: worseOf(keyOf(used, cap, input.warningBps, input.minRoomMicros), main.state)
     };
 }
 
 export function usageStateOf(input: UsageStateInput): UsageState {
     const cap: number | null = activeCapOf(input.capMicros);
-    const help: HelpUsage = separateHelpOf(input, cap);
-    const used: number = mainUsedOf(input.byFeatureMicros, help.separate);
+    const used: number = mainUsedOf(input.byFeatureMicros);
     const usedBps: number = cap === null ? 0 : bpsOf(used, cap);
     const state: UsageStateKey = cap === null ? USAGE_STATES.ok : keyOf(used, cap, input.warningBps, input.minRoomMicros);
+    const help: HelpUsage = separateHelpOf(input, cap, { usedBps, state });
     return {
         period: input.period,
         capMicros: cap,

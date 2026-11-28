@@ -6,11 +6,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'plan-free',
         pt: {
             title: 'O que o Free inclui',
-            body: 'O Free tem a carteira e os gastos completos, sem custo e sem prazo: ativos, carteira-alvo, Onde aportar, objetivos, renda fixa, Open Finance, importação de extrato, categorias e regras, Onde cortar, assinaturas, pessoas na conta e exportação em planilha. O que usa modelo de linguagem ou WhatsApp é do Premium.'
+            body: 'O Free tem a carteira e os gastos completos, sem custo e sem prazo: ativos, carteira-alvo, Onde aportar, objetivos, renda fixa, Open Finance, importação de extrato, categorias e regras, Onde cortar, assinaturas, pessoas na conta e exportação em planilha. Também tem Perguntar à Vera, os resumos em texto, o Raio-X do mês, O que mudou na carteira e o Google Agenda, com uma cota de uso de R$ 5 por mês por conta. Só a Vera no WhatsApp é do Premium.'
         },
         en: {
             title: 'What Free includes',
-            body: 'Free has the full portfolio and spending, at no cost and with no time limit: assets, target portfolio, Where to contribute, goals, fixed income, Open Finance, statement import, categories and rules, Where to cut, subscriptions, people on the account and spreadsheet export. Whatever uses a language model or WhatsApp is Premium.'
+            body: 'Free has the full portfolio and spending, at no cost and with no time limit: assets, target portfolio, Where to contribute, goals, fixed income, Open Finance, statement import, categories and rules, Where to cut, subscriptions, people on the account and spreadsheet export. It also has Ask Vera, text summaries, the Monthly X-ray, What changed in the portfolio and Google Calendar, with a usage quota of R$ 5 per month per account. Only Vera on WhatsApp is Premium.'
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },
         minRole: 'owner',
@@ -21,11 +21,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'plan-premium',
         pt: {
             title: 'O que o Premium inclui',
-            body: 'O Premium custa R$ 14,90 por mês, em Pix ou cartão, e vale para todas as pessoas da conta. Inclui resumos em texto, a Vera no WhatsApp, o Google Agenda com lembretes e as respostas sobre os seus números em Perguntar à Vera. Nada do que é grátis passa a ser pago. Cancele quando quiser, sem multa.'
+            body: 'O Premium custa R$ 14,90 por mês, em Pix ou cartão, e vale para todas as pessoas da conta. Ele dobra a cota de uso para R$ 10 por mês por conta e traz a Vera no WhatsApp, com os lembretes da agenda por mensagem. O WhatsApp é a única função só do Premium: o resto já está no Free. Cancele quando quiser, sem multa.'
         },
         en: {
             title: 'What Premium includes',
-            body: 'Premium costs R$ 14.90 per month, by Pix or card, and covers every person on the account. It includes text summaries, Vera on WhatsApp, Google Calendar with reminders and answers about your numbers in Ask Vera. Nothing that is free becomes paid. Cancel any time, with no fee.'
+            body: 'Premium costs R$ 14.90 per month, by Pix or card, and covers every person on the account. It doubles the usage quota to R$ 10 per month per account and adds Vera on WhatsApp, with calendar reminders by message. WhatsApp is the only Premium-only feature: everything else is already on Free. Cancel any time, with no fee.'
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },
         minRole: 'owner',
@@ -54,17 +54,28 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
     helpEntry({
         id: 'premium-quota',
         pt: {
-            title: 'Cota de uso do Premium',
-            body: 'Resumos e WhatsApp dividem uma cota mensal de uso por conta, mostrada em porcentagem. Há aviso perto do teto. Em 100%, essas funções pausam até o mês virar, sem cobrança extra, e o resto da Vera segue normal. A cota cobre o uso normal de um mês.'
+            title: 'Cota de uso do mês',
+            body: 'Perguntar à Vera, os resumos, o Raio-X do mês e, no Premium, o WhatsApp dividem uma cota mensal de uso por conta: R$ 5 no Free e R$ 10 no Premium, mostrado em porcentagem. Há aviso perto do teto. Em 100%, essas funções pausam até o mês virar, sem cobrança extra, e o resto da Vera segue normal. No Free, o Premium dobra a cota.'
         },
         en: {
-            title: 'Premium usage quota',
-            body: 'Summaries and WhatsApp share a monthly usage quota per account, shown as a percentage. There is a warning near the limit. At 100%, those features pause until the month turns, with no extra charge, and the rest of Vera keeps working. The quota covers normal use for a month.'
+            title: 'Monthly usage quota',
+            body: 'Ask Vera, summaries, the Monthly X-ray and, on Premium, WhatsApp share a monthly usage quota per account: R$ 5 on Free and R$ 10 on Premium, shown as a percentage. There is a warning near the limit. At 100%, those features pause until the month turns, with no extra charge, and the rest of Vera keeps working. On Free, Premium doubles the quota.'
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },
         minRole: 'owner',
-        plans: 'premium',
-        keywords: ['cota', 'quota', 'limite de uso', 'usage limit', 'pausado', 'paused', 'cota esgotada', 'quota used up', 'teto'],
+        keywords: [
+            'cota',
+            'quota',
+            'limite de ia',
+            'ai limit',
+            'limite de uso',
+            'usage limit',
+            'pausado',
+            'paused',
+            'cota esgotada',
+            'quota used up',
+            'teto'
+        ],
         synonyms: [
             'por que pausou',
             'why did it pause',
@@ -79,14 +90,13 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'summaries',
         pt: {
             title: 'Resumos em texto',
-            body: 'No Premium, a Vera escreve em 3 ou 4 frases o que mudou no mês, como chegar à meta de economia e o que está fora da meta na carteira. Os resumos aparecem nas telas Resumo do mês, Onde cortar e Visão geral. Antes do primeiro, você precisa permitir o envio de totais agregados.'
+            body: 'Em qualquer plano, a Vera escreve em 3 ou 4 frases o que mudou no mês, como chegar à meta de economia e o que está fora da meta na carteira, e um parágrafo no Raio-X do mês. Os resumos aparecem nas telas Resumo do mês, Onde cortar e Visão geral. Antes do primeiro, você precisa permitir o envio de totais agregados. Eles usam a cota de uso do mês.'
         },
         en: {
             title: 'Text summaries',
-            body: 'On Premium, Vera writes in 3 or 4 sentences what changed in the month, how to reach the savings goal and what is off target in the portfolio. Summaries appear on the Month summary, Where to cut and Overview screens. Before the first one, you must allow sending aggregated totals.'
+            body: 'On every plan, Vera writes in 3 or 4 sentences what changed in the month, how to reach the savings goal and what is off target in the portfolio, and a paragraph in the Monthly X-ray. Summaries appear on the Month summary, Where to cut and Overview screens. Before the first one, you must allow sending aggregated totals. They use the monthly usage quota.'
         },
         screen: { path: '/spending', pt: 'Resumo do mês', en: 'Month summary' },
-        plans: 'premium',
         keywords: ['resumos', 'summaries', 'resumo em texto', 'text summary', 'explicação', 'explanation'],
         synonyms: [
             'por que gastei mais',
@@ -136,11 +146,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'ask-vera',
         pt: {
             title: 'Perguntar à Vera',
-            body: 'Painel de perguntas aberto de qualquer tela. No Free, responde como usar a Vera, sem olhar os seus dados. No Premium, com a permissão de envio ligada, responde também sobre os seus gastos e a sua carteira. Só a sua pergunta, sem CPF, e-mail ou telefone, vai a um modelo de linguagem. A ajuda do Free pausa em R$ 0,50 por mês por conta. A conversa fica guardada por 30 dias.'
+            body: 'Painel de perguntas aberto de qualquer tela, em qualquer plano. Sem a permissão de envio, responde como usar a Vera, sem olhar os seus dados. Com ela ligada, responde também sobre os seus gastos e a sua carteira. Só a sua pergunta, sem CPF, e-mail ou telefone, vai a um modelo de linguagem. Usa a cota de uso do mês: R$ 5 no Free e R$ 10 no Premium. A conversa fica guardada por 30 dias.'
         },
         en: {
             title: 'Ask Vera',
-            body: 'A question panel you can open from any screen. On Free, it answers how to use Vera, without looking at your data. On Premium, with the sending permission on, it also answers about your spending and portfolio. Only your question, without ID numbers, email or phone, goes to a language model. Free help pauses at R$ 0.50 per month per account. The conversation is kept for 30 days.'
+            body: 'A question panel you can open from any screen, on every plan. Without the sending permission, it answers how to use Vera, without looking at your data. With it on, it also answers about your spending and portfolio. Only your question, without ID numbers, email or phone, goes to a language model. It uses the monthly usage quota: R$ 5 on Free and R$ 10 on Premium. The conversation is kept for 30 days.'
         },
         keywords: ['perguntar à vera', 'ask vera', 'painel', 'panel', 'chat', 'conversa', 'conversation', 'pergunta', 'question'],
         synonyms: [

@@ -63,7 +63,7 @@ describe('usageStateOf', () => {
         expect(stateOf(10_000, 8_000, 0, 8000, 20_000).state).toBe('paused');
     });
 
-    it('com teto separado da ajuda, a ajuda sai do total e tem o próprio estado', () => {
+    it('com teto separado da ajuda, a ajuda conta dentro do total e tem a própria faixa', () => {
         const state = usageStateOf({
             period: '2026-10',
             resetsAt: RESETS_AT,
@@ -74,8 +74,23 @@ describe('usageStateOf', () => {
             minRoomMicros: 0
         });
 
-        expect(state).toMatchObject({ usedMicros: 1_000_000, usedBps: 2500, state: 'ok' });
+        expect(state).toMatchObject({ usedMicros: 1_450_000, usedBps: 3625, state: 'ok' });
         expect(state.help).toEqual({ separate: true, capMicros: 500_000, usedMicros: 450_000, usedBps: 9000, state: 'warning' });
+    });
+
+    it('com o total pausado, a faixa da ajuda pausa junto, mesmo com folga própria', () => {
+        const state = usageStateOf({
+            period: '2026-10',
+            resetsAt: RESETS_AT,
+            capMicros: 5_000_000,
+            helpCapMicros: 500_000,
+            byFeatureMicros: { ai: 4_900_000, whatsapp: 0, help: 100_000 },
+            warningBps: 8000,
+            minRoomMicros: 0
+        });
+
+        expect(state).toMatchObject({ usedMicros: 5_000_000, usedBps: 10_000, state: 'paused' });
+        expect(state.help).toEqual({ separate: true, capMicros: 500_000, usedMicros: 100_000, usedBps: 10_000, state: 'paused' });
     });
 
     it('sem teto separado, a ajuda soma no total e herda o estado dele', () => {

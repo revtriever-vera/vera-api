@@ -34,6 +34,7 @@ interface StateBody {
     readonly completedAt: string | null;
     readonly dismissedAt: string | null;
     readonly sample: { readonly active: boolean; readonly available: boolean };
+    readonly script: unknown;
 }
 
 interface ProblemBody {
@@ -164,7 +165,8 @@ describe('onboarding flow', () => {
             steps: { assets: { doneAt: null, skippedAt: null }, banks: { doneAt: null, skippedAt: null } },
             completedAt: null,
             dismissedAt: null,
-            sample: { active: false, available: false }
+            sample: { active: false, available: false },
+            script: null
         });
         expect(await rowsOf(account.company.id)).toBe(1);
     });

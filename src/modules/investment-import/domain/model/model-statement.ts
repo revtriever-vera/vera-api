@@ -1,5 +1,4 @@
 import { SafeParseReturnType } from 'zod';
-import { BRL } from '../foreign/foreign-statement';
 import { snapshotOperationsOf } from '../foreign/foreign-summary';
 import { ModelUnreadableError } from '../investment-import.errors';
 import { LINE_REASONS, NOTE_CODES } from '../investment-import.types';
@@ -161,7 +160,7 @@ function notesOf(readings: readonly PageReading[]): StatementNote[] {
 }
 
 function snapshotOf(first: PageReading, foreign: ForeignExtras, operations: readonly ParsedOperation[], today: string): ParsedOperation[] {
-    const isSnapshot: boolean = SNAPSHOT_TYPES.has(first.documentType) && first.currency === BRL && operations.length === 0;
+    const isSnapshot: boolean = SNAPSHOT_TYPES.has(first.documentType) && operations.length === 0;
     return isSnapshot ? snapshotOperationsOf(foreign.positions, first.currency, today) : [];
 }
 
