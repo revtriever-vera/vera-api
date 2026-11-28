@@ -1,3 +1,4 @@
+import { AllocationTargetsFact } from '../services/allocation-targets.fact';
 import { Module } from '@nestjs/common';
 import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
@@ -20,6 +21,7 @@ import { PortfolioSettingsApplication } from './portfolio-settings.application';
 @Module({
     imports: [AllocationDomainModule, ContextModule, ObservabilityModule],
     providers: [
+        AllocationTargetsFact,
         AssetClassApplication,
         ClassAssignmentApplication,
         ClassTargetsApplication,

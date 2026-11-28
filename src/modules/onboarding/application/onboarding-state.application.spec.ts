@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { OnboardingStateDomain } from '../domain/onboarding-state.domain';
 import { OnboardingState } from '../domain/onboarding.types';
 import { OnboardingLogService } from '../services/onboarding-log.service';
-import { SampleDataRegistry } from '../services/sample-data.registry';
+import type { PendingFact } from '../services/onboarding-pending-fact.port';
+import { OnboardingStateViewService } from '../services/onboarding-state-view.service';
 import { OnboardingStateApplication } from './onboarding-state.application';
+import { OnboardingStateView, viewOf } from './onboarding-state.view';
 
 const T0: Date = new Date('2026-10-11T10:00:00.000Z');
 
@@ -29,9 +31,10 @@ function stateOf(patch: Partial<OnboardingState> = {}): OnboardingState {
 
 function build(domain: Partial<Record<keyof OnboardingStateDomain, unknown>>): {
     application: OnboardingStateApplication;
-    log: Record<'started' | 'stepSettled' | 'closed', ReturnType<typeof vi.fn>>;
+    log: Record<'started' | 'stepSettled' | 'closed' | 'pendingResolved', ReturnType<typeof vi.fn>>;
 } {
-    const log: Record<'started' | 'stepSettled' | 'closed', ReturnType<typeof vi.fn>> = {
+    const log: Record<'started' | 'stepSettled' | 'closed' | 'pendingResolved', ReturnType<typeof vi.fn>> = {
+        pendingResolved: vi.fn(),
         started: vi.fn(),
         stepSettled: vi.fn(),
         closed: vi.fn()
@@ -39,7 +42,10 @@ function build(domain: Partial<Record<keyof OnboardingStateDomain, unknown>>): {
     const application: OnboardingStateApplication = new OnboardingStateApplication(
         domain as unknown as OnboardingStateDomain,
         log as unknown as OnboardingLogService,
-        { available: () => true } as unknown as SampleDataRegistry
+        {
+            viewOf: async (current: OnboardingState): Promise<OnboardingStateView> =>
+                Promise.resolve(viewOf(current, true, new Map<PendingFact, number | null>()))
+        } as unknown as OnboardingStateViewService
     );
     return { application, log };
 }
@@ -83,9 +89,19 @@ describe('OnboardingStateApplication', () => {
                 status: 'done',
                 step: 'done',
                 remainingSteps: 0,
-                pending: [{ key: 'setup.sources', label: 'Trazer os investimentos' }]
+                pending: [{ key: 'setup.sources', label: 'Investimentos: trazer os investimentos', automatic: true }]
             }
         });
+    });
+
+    it('"Já resolvi" loga só quando a pendência saiu da lista', async () => {
+        const removed = build({ resolvePending: vi.fn().mockResolvedValue({ state: stateOf(), removed: true }) });
+        await removed.application.resolvePending('portfolio.c6');
+        expect(removed.log.pendingResolved).toHaveBeenCalledWith('portfolio.c6');
+
+        const unchanged = build({ resolvePending: vi.fn().mockResolvedValue({ state: stateOf(), removed: false }) });
+        await unchanged.application.resolvePending('portfolio.c6');
+        expect(unchanged.log.pendingResolved).not.toHaveBeenCalled();
     });
 
     it('start loga só na primeira vez', async () => {

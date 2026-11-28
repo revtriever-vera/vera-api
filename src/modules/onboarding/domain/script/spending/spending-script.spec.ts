@@ -671,7 +671,7 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
     it('"Concluir agora" no meio dos gastos deixa uma pendência por etapa que faltou', () => {
         const run: Run = play([{ action: ONLY_SPENDING }, { action: BY_STATEMENT }, { action: { type: 'FINISH_NOW' } }]);
 
-        expect(run.state.pending).toEqual([{ key: 'setup.statementBank', label: 'Configuração: Banco do extrato' }]);
+        expect(run.state.pending).toEqual([{ key: 'setup.statementBank', label: 'Gastos: escolher o banco do extrato' }]);
         expect(run.state.status).toBe('done');
     });
 });

@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { OnboardingStateDomain } from '../domain/onboarding-state.domain';
-import { OnboardingCloseOutcome, OnboardingState, OnboardingStep } from '../domain/onboarding.types';
+import { OnboardingCloseOutcome, OnboardingResolveOutcome, OnboardingState, OnboardingStep } from '../domain/onboarding.types';
 import { OnboardingLogService } from '../services/onboarding-log.service';
-import { SampleDataRegistry } from '../services/sample-data.registry';
-import { OnboardingStateView, viewOf } from './onboarding-state.view';
+import { OnboardingStateViewService } from '../services/onboarding-state-view.service';
+import { OnboardingStateView } from './onboarding-state.view';
 
 const MILLISECONDS_PER_SECOND: number = 1000;
 
@@ -12,7 +12,7 @@ export class OnboardingStateApplication {
     public constructor(
         private readonly onboarding: OnboardingStateDomain,
         private readonly log: OnboardingLogService,
-        private readonly sampleRegistry: SampleDataRegistry
+        private readonly views: OnboardingStateViewService
     ) {}
 
     public async current(): Promise<OnboardingStateView> {
@@ -48,8 +48,16 @@ export class OnboardingStateApplication {
         return this.close('dismissed');
     }
 
-    private view(state: OnboardingState): OnboardingStateView {
-        return viewOf(state, this.sampleRegistry.available());
+    public async resolvePending(key: string): Promise<OnboardingStateView> {
+        const resolved: OnboardingResolveOutcome = await this.onboarding.resolvePending(key);
+        if (resolved.removed) {
+            this.log.pendingResolved(key);
+        }
+        return this.view(resolved.state);
+    }
+
+    private async view(state: OnboardingState): Promise<OnboardingStateView> {
+        return this.views.viewOf(state);
     }
 
     private async close(outcome: OnboardingCloseOutcome): Promise<OnboardingStateView> {

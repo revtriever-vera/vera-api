@@ -1,3 +1,4 @@
+import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { SCRIPT_STATUSES } from '../domain/script/script.types';
 
@@ -19,10 +20,24 @@ export const onboardingScriptStateSchema = z
             .array(
                 z.object({
                     key: z.string().describe('Stable id of the pending item, such as `setup.sources`'),
-                    label: z.string().describe('Name of the pending item, as shown on the dashboard card')
+                    label: z
+                        .string()
+                        .describe(
+                            'Name of the pending item in the "Module: action" form, as shown on the notices bell. ' +
+                                'For `spending.uncategorized` the count is the current one'
+                        ),
+                    automatic: z
+                        .boolean()
+                        .describe(
+                            'True when the API checks the item against the account data and drops it by itself once done; ' +
+                                'false when only POST /onboarding/pending/resolve ("Já resolvi") drops it'
+                        )
                 })
             )
-            .describe('What was left for later, one item per step that was not done')
+            .describe(
+                'What is still left, one item per step that was not done. Read against the account data on every call: an item ' +
+                    'the account already settled (a target set, transactions brought, every transaction categorized) is not listed'
+            )
     })
     .nullable()
     .describe(
@@ -47,6 +62,18 @@ export const onboardingStateSchema = z.object({
     }),
     script: onboardingScriptStateSchema
 });
+
+export const PENDING_KEY_PATTERN: RegExp = /^[a-z]+\.[A-Za-z0-9]+$/;
+
+export const resolvePendingBodySchema = z.object({
+    key: z
+        .string()
+        .max(64)
+        .regex(PENDING_KEY_PATTERN)
+        .describe('Key of the pending item the person settled by hand, as listed in `script.pending`, such as `portfolio.c6`')
+});
+
+export class ResolvePendingDto extends createZodDto(resolvePendingBodySchema) {}
 
 export type OnboardingStateResponse = z.infer<typeof onboardingStateSchema>;
 

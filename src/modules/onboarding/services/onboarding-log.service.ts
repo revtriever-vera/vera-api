@@ -3,6 +3,7 @@ import { LogService } from '../../../core/observability/log.service';
 import { MetricsService } from '../../../core/observability/metrics.service';
 import { OnboardingCloseOutcome, OnboardingStep, OnboardingStepOutcome } from '../domain/onboarding.types';
 import { OnboardingArea } from './onboarding-area-summary.port';
+import { PendingFact } from './onboarding-pending-fact.port';
 
 const LOG_IDENTIFIER: string = 'onboarding-wizard';
 const STEP_METRIC: string = 'vera_onboarding_step_total';
@@ -50,5 +51,13 @@ export class OnboardingLogService {
 
     public summaryAreaFailed(area: OnboardingArea, error: unknown): void {
         this.logService.warn({ message: 'onboarding summary area failed', identifier: LOG_IDENTIFIER, meta: { area }, error });
+    }
+
+    public pendingFactFailed(fact: PendingFact, error: unknown): void {
+        this.logService.warn({ message: 'onboarding pending fact failed', identifier: LOG_IDENTIFIER, meta: { fact }, error });
+    }
+
+    public pendingResolved(key: string): void {
+        this.logService.info({ message: 'onboarding pending resolved by hand', identifier: LOG_IDENTIFIER, meta: { key } });
     }
 }

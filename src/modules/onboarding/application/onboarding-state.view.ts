@@ -8,7 +8,8 @@ import {
     skippedAtOf
 } from '../domain/onboarding.types';
 import { ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
-import { PendingItem, ScriptState, ScriptStatus, ScriptView } from '../domain/script/script.types';
+import { PendingCounts, ResolvedPendingItem, resolvePending } from '../domain/script/pending-resolution';
+import { ScriptState, ScriptStatus, ScriptView } from '../domain/script/script.types';
 import { storedScriptStateSchema } from '../validation/onboarding-conversation.schemas';
 
 export interface OnboardingStepView {
@@ -20,7 +21,7 @@ export interface OnboardingScriptView {
     readonly status: ScriptStatus;
     readonly step: string;
     readonly remainingSteps: number;
-    readonly pending: readonly PendingItem[];
+    readonly pending: readonly ResolvedPendingItem[];
 }
 
 export interface OnboardingStateView {
@@ -50,7 +51,7 @@ export function storedScriptOf(state: OnboardingState): ScriptState | null {
     return storedScriptStateSchema.parse(state.script);
 }
 
-function scriptViewOf(state: OnboardingState): OnboardingScriptView | null {
+function scriptViewOf(state: OnboardingState, counts: PendingCounts): OnboardingScriptView | null {
     const stored: ScriptState | null = storedScriptOf(state);
     if (stored === null) {
         return null;
@@ -60,7 +61,7 @@ function scriptViewOf(state: OnboardingState): OnboardingScriptView | null {
         status: view.status,
         step: view.step,
         remainingSteps: view.remainingSteps,
-        pending: view.pending.map((item: PendingItem): PendingItem => ({ key: item.key, label: item.label }))
+        pending: resolvePending(view.pending, counts)
     };
 }
 
@@ -68,7 +69,7 @@ function stepViewOf(state: OnboardingState, step: OnboardingStep): OnboardingSte
     return { doneAt: isoOf(doneAtOf(state, step)), skippedAt: isoOf(skippedAtOf(state, step)) };
 }
 
-export function viewOf(state: OnboardingState, available: boolean): OnboardingStateView {
+export function viewOf(state: OnboardingState, available: boolean, counts: PendingCounts): OnboardingStateView {
     return {
         status: onboardingStatusOf(state),
         startedAt: isoOf(state.startedAt),
@@ -79,6 +80,6 @@ export function viewOf(state: OnboardingState, available: boolean): OnboardingSt
         completedAt: isoOf(state.completedAt),
         dismissedAt: isoOf(state.dismissedAt),
         sample: { active: state.sampleLoadedAt !== null, available },
-        script: scriptViewOf(state)
+        script: scriptViewOf(state, counts)
     };
 }

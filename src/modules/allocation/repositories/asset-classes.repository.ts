@@ -58,6 +58,14 @@ export class AssetClassesRepository extends TenantRepository<'AssetClasses'> {
         }
     }
 
+    public async countEdited(): Promise<number> {
+        const row: { total: unknown } | undefined = await this.selectScoped()
+            .select((builder) => builder.fn.countAll().as('total'))
+            .whereRef('updatedAt', '>', 'createdAt')
+            .executeTakeFirst();
+        return Number(row?.total ?? 0);
+    }
+
     public async softDelete(id: string): Promise<void> {
         await this.softDeleteRow(id);
     }
