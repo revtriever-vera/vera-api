@@ -55,7 +55,8 @@ describe('AiContextBuilderService', () => {
             totalMinor: 0,
             toleranceBps: 500,
             dollarExposure: { shareBps: 0 },
-            classes: []
+            classes: [],
+            holdings: []
         } as unknown as PortfolioSnapshot;
 
         expect(builder('pt-BR').cuts(cuts)?.payload.status).toBe('meta_batida');

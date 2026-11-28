@@ -50,12 +50,20 @@ export interface AiCutsContext {
 
 export type AiClassStatus = 'abaixo' | 'dentro' | 'acima';
 
+export type AiUnknownValueReason = 'sem_cambio' | 'sem_cotacao';
+
+export interface AiUnknownValue {
+    readonly ativos: number;
+    readonly motivos: readonly AiUnknownValueReason[];
+}
+
 export interface AiClassEntry {
     readonly chave: string;
     readonly rotulo_padrao?: string;
-    readonly atual: string;
+    readonly atual: string | null;
     readonly meta: string;
-    readonly situacao: AiClassStatus;
+    readonly situacao: AiClassStatus | null;
+    readonly sem_valor?: AiUnknownValue;
 }
 
 export interface AiPlannedContribution {
@@ -70,6 +78,7 @@ export interface AiPortfolioContext {
     readonly tolerancia_pp: string;
     readonly carteira_pct: readonly AiClassEntry[];
     readonly aporte_planejado?: AiPlannedContribution;
+    readonly sem_valor?: AiUnknownValue;
 }
 
 export interface AiIssuerEntry {
@@ -91,6 +100,7 @@ export interface AiConcentrationContext {
     readonly por_emissor: readonly AiIssuerEntry[];
     readonly outros_emissores?: { readonly pct: string; readonly grupos: number };
     readonly por_setor: readonly AiSectorEntry[];
+    readonly sem_valor?: AiUnknownValue;
 }
 
 export interface AiMaturityEntry {
