@@ -1,5 +1,5 @@
 import { Insertable, Selectable } from 'kysely';
-import { InboxAddresses, InboxAttachments, InboxItems, InboxSenders } from '../../../core/database/generated/database.types';
+import { InboxAddresses, InboxAttachments, InboxItems, InboxSenders, InboxSettings } from '../../../core/database/generated/database.types';
 
 export type InboxAddress = Selectable<InboxAddresses>;
 export type NewInboxAddress = Insertable<InboxAddresses>;
@@ -10,6 +10,8 @@ export type NewInboxItem = Insertable<InboxItems>;
 export type InboxAttachment = Selectable<InboxAttachments>;
 export type NewInboxAttachment = Insertable<InboxAttachments>;
 export type InboxAttachmentSummary = Omit<InboxAttachment, 'sealed'>;
+
+export type InboxSettingsRow = Selectable<InboxSettings>;
 
 export const INBOX_LOCAL_PART: string = 'extrato';
 
@@ -29,15 +31,60 @@ export const SENDER_STATUSES = { known: 'known', new: 'new' } as const;
 
 export type SenderStatus = (typeof SENDER_STATUSES)[keyof typeof SENDER_STATUSES];
 
-export const ITEM_STATUSES = { received: 'received' } as const;
+export const ITEM_STATUSES = {
+    received: 'received',
+    ready: 'ready',
+    needsPermission: 'needs_permission',
+    capReached: 'cap_reached',
+    unreadable: 'unreadable'
+} as const;
 
 export type ItemStatus = (typeof ITEM_STATUSES)[keyof typeof ITEM_STATUSES];
 
-export const UNCONFIRMED_STATUSES: readonly ItemStatus[] = [ITEM_STATUSES.received];
+export const UNCONFIRMED_STATUSES: readonly ItemStatus[] = [
+    ITEM_STATUSES.received,
+    ITEM_STATUSES.ready,
+    ITEM_STATUSES.needsPermission,
+    ITEM_STATUSES.capReached,
+    ITEM_STATUSES.unreadable
+];
+
+export const PERMISSION_REASONS = {
+    attachmentsPermissionOff: 'attachments_permission_off',
+    aiConsentMissing: 'ai_consent_missing'
+} as const;
+
+export type PermissionReason = (typeof PERMISSION_REASONS)[keyof typeof PERMISSION_REASONS];
+
+export const LIMIT_REASONS = { monthlyCap: 'monthly_cap', hourlyLimit: 'hourly_limit' } as const;
+
+export type LimitReason = (typeof LIMIT_REASONS)[keyof typeof LIMIT_REASONS];
+
+export const UNREADABLE_REASONS = {
+    noTransactions: 'no_transactions',
+    unreadable: 'unreadable',
+    tooManyPages: 'too_many_pages',
+    invalidFile: 'invalid_file',
+    modelUnavailable: 'model_unavailable'
+} as const;
+
+export type UnreadableReason = (typeof UNREADABLE_REASONS)[keyof typeof UNREADABLE_REASONS];
+
+export type ItemStatusReason = PermissionReason | LimitReason | UnreadableReason;
+
+export const READ_STATUSES = { ready: 'ready', unreadable: 'unreadable' } as const;
+
+export type ReadStatus = (typeof READ_STATUSES)[keyof typeof READ_STATUSES];
+
+export const READ_TRIGGERS = { arrival: 'arrival', person: 'person' } as const;
+
+export type ReadTrigger = (typeof READ_TRIGGERS)[keyof typeof READ_TRIGGERS];
 
 export const ATTACHMENT_KINDS = { ofx: 'ofx', csv: 'csv', pdf: 'pdf', image: 'image' } as const;
 
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[keyof typeof ATTACHMENT_KINDS];
+
+export const MODEL_KINDS: ReadonlySet<string> = new Set<string>([ATTACHMENT_KINDS.pdf, ATTACHMENT_KINDS.image]);
 
 export const ATTACHMENT_SEAL_PURPOSE: string = 'spending-inbox-attachment';
 
@@ -94,6 +141,34 @@ export interface DailyQuota {
 export interface StoredItem {
     readonly item: InboxItem;
     readonly duplicate: boolean;
+}
+
+export interface AttachmentReading {
+    readonly transactions: number;
+    readonly periodStart: string | null;
+    readonly periodEnd: string | null;
+    readonly currency: string;
+    readonly inflowMinor: number;
+    readonly outflowMinor: number;
+    readonly pagesNotRead: number;
+    readonly institution: string | null;
+    readonly suggestedAccountId: string | null;
+    readonly alreadyImportedAt: string | null;
+}
+
+export type AttachmentReadResult =
+    | { readonly status: 'ready'; readonly previewId: string; readonly reading: AttachmentReading }
+    | { readonly status: 'unreadable'; readonly reason: UnreadableReason };
+
+export interface SettingsChange {
+    readonly readAttachmentsWithModel: boolean;
+    readonly updatedByUserId: string | null;
+    readonly now: Date;
+}
+
+export interface ItemStatusChange {
+    readonly status: ItemStatus;
+    readonly reason: ItemStatusReason | null;
 }
 
 export interface ItemWithAttachments {

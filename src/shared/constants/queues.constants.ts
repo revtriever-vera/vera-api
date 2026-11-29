@@ -48,6 +48,7 @@ export const MESSAGE_TYPES = {
     investmentImportPreviewsPurgeRequested: 'investment-import.previews.purge.requested',
     statementImportPreviewExpired: 'statement-import.preview.expired',
     spendingInboxItemExpired: 'spending-inbox.item.expired',
+    spendingInboxItemReceived: 'spending-inbox.item.received',
     aiSummariesRetentionRequested: 'ai-assistant.summaries.retention.requested',
     assistantTurnRequested: 'assistant-chat.turn.requested',
     assistantRetentionRequested: 'assistant-chat.retention.requested',

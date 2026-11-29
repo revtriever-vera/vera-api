@@ -2,9 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { InboxItemsRepository } from '../repositories/inbox-items.repository';
 import { InboxAttachmentDomain } from './inbox-attachment.domain';
 import {
+    AttachmentReadResult,
     DailyQuota,
+    InboxAttachment,
     InboxAttachmentSummary,
     InboxItem,
+    ItemStatus,
+    ItemStatusChange,
     ITEM_STATUSES,
     ItemWithAttachments,
     NewItemInput,
@@ -73,6 +77,26 @@ export class InboxItemDomain {
             await this.attachments.summariesOf(items.map((item: InboxItem): string => item.id))
         );
         return items.map((item: InboxItem): ItemWithAttachments => ({ item, attachments: grouped.get(item.id) ?? [] }));
+    }
+
+    public async findById(id: string): Promise<InboxItem | null> {
+        return this.items.findById(id);
+    }
+
+    public async withAttachments(item: InboxItem): Promise<ItemWithAttachments> {
+        return { item, attachments: await this.attachments.summariesOf([item.id]) };
+    }
+
+    public async modelReadableAttachmentsOf(itemId: string): Promise<InboxAttachment[]> {
+        return this.attachments.modelReadableOf(itemId);
+    }
+
+    public async recordAttachmentRead(attachmentId: string, result: AttachmentReadResult, now: Date): Promise<void> {
+        await this.attachments.recordRead(attachmentId, result, now);
+    }
+
+    public async changeStatus(id: string, change: ItemStatusChange, from: readonly ItemStatus[], now: Date): Promise<InboxItem | null> {
+        return this.items.changeStatus(id, { status: change.status, statusReason: change.reason, updatedAt: now }, from);
     }
 
     public async removeExpiredUnconfirmed(id: string, now: Date): Promise<number> {

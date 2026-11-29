@@ -640,10 +640,16 @@ export interface InboxAttachments {
     id: string;
     itemId: string;
     kind: string;
+    modelPreviewId: string | null;
     position: number;
+    readAt: Timestamp | null;
+    reading: Json | null;
+    readReason: string | null;
+    readStatus: string | null;
     sealed: string;
     sha256: string;
     sizeBytes: number;
+    updatedAt: Generated<Timestamp>;
 }
 
 export interface InboxItems {
@@ -658,6 +664,7 @@ export interface InboxItems {
     sentAt: Timestamp | null;
     sizeBytes: number;
     status: string;
+    statusReason: string | null;
     subject: string | null;
     updatedAt: Generated<Timestamp>;
 }
@@ -669,6 +676,15 @@ export interface InboxSenders {
     email: string;
     id: string;
     updatedAt: Generated<Timestamp>;
+}
+
+export interface InboxSettings {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    id: string;
+    readAttachmentsWithModel: Generated<boolean>;
+    updatedAt: Generated<Timestamp>;
+    updatedByUserId: string | null;
 }
 
 export interface IndexSeriesPoints {
@@ -1515,6 +1531,7 @@ export interface DB {
     InboxAttachments: InboxAttachments;
     InboxItems: InboxItems;
     InboxSenders: InboxSenders;
+    InboxSettings: InboxSettings;
     IndexSeriesPoints: IndexSeriesPoints;
     IntegrationCredentials: IntegrationCredentials;
     InvestmentImportPreviews: InvestmentImportPreviews;

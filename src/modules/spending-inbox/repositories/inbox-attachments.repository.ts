@@ -2,9 +2,30 @@ import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { BareTenantRepository } from '../../../core/database/repositories/bare-tenant.repository';
-import { InboxAttachmentSummary, NewInboxAttachment } from '../domain/spending-inbox.types';
+import { InboxAttachment, InboxAttachmentSummary, NewInboxAttachment } from '../domain/spending-inbox.types';
 
-type CreateAttachmentData = Omit<NewInboxAttachment, 'companyId' | 'createdAt'>;
+type CreateAttachmentData = Omit<NewInboxAttachment, 'companyId' | 'createdAt' | 'updatedAt'>;
+
+const SUMMARY_COLUMNS: readonly (keyof InboxAttachmentSummary)[] = [
+    'id',
+    'companyId',
+    'itemId',
+    'position',
+    'fileName',
+    'contentType',
+    'kind',
+    'sizeBytes',
+    'sha256',
+    'readStatus',
+    'readReason',
+    'modelPreviewId',
+    'reading',
+    'readAt',
+    'createdAt',
+    'updatedAt'
+];
+
+export type RecordReadData = Pick<NewInboxAttachment, 'readStatus' | 'readReason' | 'modelPreviewId' | 'reading' | 'readAt'>;
 
 @Injectable()
 export class InboxAttachmentsRepository extends BareTenantRepository<'InboxAttachments'> {
@@ -24,9 +45,17 @@ export class InboxAttachmentsRepository extends BareTenantRepository<'InboxAttac
             return [];
         }
         return this.selectScoped()
-            .select(['id', 'companyId', 'itemId', 'position', 'fileName', 'contentType', 'kind', 'sizeBytes', 'sha256', 'createdAt'])
+            .select(SUMMARY_COLUMNS)
             .where('itemId', 'in', [...itemIds])
             .orderBy('position', 'asc')
             .execute();
+    }
+
+    public async listOfItem(itemId: string, kinds: readonly string[]): Promise<InboxAttachment[]> {
+        return this.findMany({ itemId, kind: [...kinds] }, { orderBy: [{ property: 'position', direction: 'asc' }] });
+    }
+
+    public async recordRead(id: string, data: RecordReadData): Promise<void> {
+        await this.updateManyRows({ id }, data);
     }
 }

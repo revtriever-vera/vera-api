@@ -66,3 +66,29 @@ export class InboxReceivingFailedError extends AppError {
         });
     }
 }
+
+export class InboxItemNotFoundError extends AppError {
+    public constructor() {
+        super({ code: 'inbox.item_not_found', status: 404, detail: 'No open item with this id in the account.' });
+    }
+}
+
+export class InboxSenderNotAcceptedError extends AppError {
+    public constructor() {
+        super({
+            code: 'inbox.sender_not_accepted',
+            status: 409,
+            detail: 'The item came from a new sender: nothing of it is read until the sender is accepted.'
+        });
+    }
+}
+
+export class InboxNothingToReadError extends AppError {
+    public constructor() {
+        super({
+            code: 'inbox.nothing_to_read',
+            status: 422,
+            detail: 'The item has no PDF or image attachment for the language model to read.'
+        });
+    }
+}

@@ -40,11 +40,37 @@ export const updateAddressBodySchema = z
     .object({ enabled: z.boolean().describe('True to receive messages sent to the address, false to refuse them') })
     .strict();
 
+export const attachmentPreviewSchema = z.object({
+    origin: z.enum(['model']).describe('How the attachment was read: model means read by the language model (PDF or image)'),
+    transactions: z.number().int().describe('Transactions read from the attachment'),
+    periodStart: z.string().nullable().describe('First transaction date (YYYY-MM-DD), null when unknown'),
+    periodEnd: z.string().nullable().describe('Last transaction date (YYYY-MM-DD), null when unknown'),
+    currency: z.string().describe('ISO 4217 currency of the amounts'),
+    inflowMinor: z.number().int().describe('Sum of the incoming amounts, in the minor unit of the currency'),
+    outflowMinor: z.number().int().describe('Sum of the outgoing amounts, in the minor unit of the currency (positive)'),
+    pagesNotRead: z.number().int().describe('Pages left out because the reading reached its cost ceiling'),
+    institution: z.string().nullable().describe('Bank or card issuer the model found in the document, null when none'),
+    suggestedAccountId: z.string().uuid().nullable().describe('Financial account of the account that matches the document, null when none'),
+    alreadyImportedAt: z.string().nullable().describe('When the same file was already imported, null when never')
+});
+
+export const storedAttachmentReadingSchema = attachmentPreviewSchema.omit({ origin: true });
+
+export const attachmentReadingSchema = z.object({
+    status: z.enum(['ready', 'unreadable']).describe('ready: read, with the preview; unreadable: could not be read, see reason'),
+    reason: z
+        .enum(['no_transactions', 'unreadable', 'too_many_pages', 'invalid_file', 'model_unavailable'])
+        .nullable()
+        .describe('Why the attachment could not be read; null when ready'),
+    preview: attachmentPreviewSchema.nullable().describe('What was read, null when unreadable')
+});
+
 export const itemAttachmentSchema = z.object({
     id: z.string().uuid().describe('Attachment id'),
     fileName: z.string().describe('File name as sent, sanitized'),
     kind: z.enum(['ofx', 'csv', 'pdf', 'image']).describe('Kind detected from the content'),
-    sizeBytes: z.number().int().describe('Size of the attachment in bytes')
+    sizeBytes: z.number().int().describe('Size of the attachment in bytes'),
+    reading: attachmentReadingSchema.nullable().describe('Result of reading the attachment, null while it was not read')
 });
 
 export const inboxItemSchema = z.object({
@@ -54,7 +80,31 @@ export const inboxItemSchema = z.object({
     sentAt: z.string().datetime().nullable().describe('Date header of the message, null when missing or invalid'),
     receivedAt: z.string().datetime().describe('When the Vera received the message'),
     senderStatus: z.enum(['known', 'new']).describe('known: login e-mail of a member or an accepted sender; new: anyone else'),
-    status: z.enum(['received']).describe('Situation of the item'),
+    status: z
+        .enum(['received', 'ready', 'needs_permission', 'cap_reached', 'unreadable'])
+        .describe(
+            'received: stored, not read yet; ready: read, waiting for the person to check it; needs_permission: a PDF or image waits ' +
+                'for the permission to be read by the model; cap_reached: the AI limit stopped the reading, read again with POST ' +
+                '/spending/inbox/items/:id/read; unreadable: nothing could be read, see statusReason'
+        ),
+    statusReason: z
+        .enum([
+            'attachments_permission_off',
+            'ai_consent_missing',
+            'monthly_cap',
+            'hourly_limit',
+            'no_transactions',
+            'unreadable',
+            'too_many_pages',
+            'invalid_file',
+            'model_unavailable'
+        ])
+        .nullable()
+        .describe(
+            'Why the item is in its status. needs_permission: attachments_permission_off (the account setting is off) or ' +
+                'ai_consent_missing (the account did not accept sending data to the model); cap_reached: monthly_cap or ' +
+                'hourly_limit; unreadable: the reason of the first attachment; null otherwise'
+        ),
     expiresAt: z.string().datetime().describe('When the item and its attachments are deleted if nobody confirms it'),
     attachments: z.array(itemAttachmentSchema).describe('Kept attachments, without their content'),
     attachmentsDiscarded: z.number().int().describe('Attachments that were not kept (other kinds, too large or above the limit)')
@@ -64,12 +114,40 @@ export const inboxItemListSchema = z.object({ items: z.array(inboxItemSchema).de
 
 export const itemExpiredPayloadSchema = z.object({ itemId: z.string().uuid() });
 
+export const itemReceivedPayloadSchema = z.object({ itemId: z.string().uuid() });
+
+export const itemIdParamSchema = z.object({ id: z.string().uuid().describe('Item id') }).strict();
+
+export const inboxSettingsSchema = z.object({
+    readAttachmentsWithModel: z
+        .boolean()
+        .describe('Whether PDFs and images that arrive by e-mail are read by the language model as soon as they arrive (default false)'),
+    updatedAt: z.string().datetime().nullable().describe('When the setting last changed, null when never')
+});
+
+export const updateSettingsBodySchema = z
+    .object({
+        readAttachmentsWithModel: z
+            .boolean()
+            .describe(
+                'True to let the language model read the PDFs and images that arrive by e-mail; their transaction descriptions go to the model'
+            )
+    })
+    .strict();
+
 export type CheckBody = z.infer<typeof checkBodySchema>;
 export type CheckResult = z.infer<typeof checkResultSchema>;
 export type ReceiveResult = z.infer<typeof receiveResultSchema>;
 export type AddressView = z.infer<typeof addressViewSchema>;
 export type InboxItemView = z.infer<typeof inboxItemSchema>;
 export type InboxItemList = z.infer<typeof inboxItemListSchema>;
+export type StoredAttachmentReading = z.infer<typeof storedAttachmentReadingSchema>;
+export type ItemAttachmentView = z.infer<typeof itemAttachmentSchema>;
+export type AttachmentReadingView = z.infer<typeof attachmentReadingSchema>;
+export type InboxSettingsView = z.infer<typeof inboxSettingsSchema>;
+export type ItemIdParam = z.infer<typeof itemIdParamSchema>;
 
 export class CheckBodyDto extends createZodDto(checkBodySchema) {}
 export class UpdateAddressBodyDto extends createZodDto(updateAddressBodySchema) {}
+export class UpdateSettingsBodyDto extends createZodDto(updateSettingsBodySchema) {}
+export class ItemIdParamDto extends createZodDto(itemIdParamSchema) {}

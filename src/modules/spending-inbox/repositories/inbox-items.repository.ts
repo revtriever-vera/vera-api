@@ -6,6 +6,8 @@ import { InboxItem, ItemStatus, NewInboxItem } from '../domain/spending-inbox.ty
 
 type CreateItemData = Omit<NewInboxItem, 'companyId' | 'createdAt' | 'updatedAt'>;
 
+export type StatusPatch = Pick<NewInboxItem, 'status' | 'statusReason' | 'updatedAt'>;
+
 @Injectable()
 export class InboxItemsRepository extends BareTenantRepository<'InboxItems'> {
     public constructor(database: DatabaseClient, context: AppContext) {
@@ -40,6 +42,11 @@ export class InboxItemsRepository extends BareTenantRepository<'InboxItems'> {
 
     public async listOpen(now: Date, limit: number): Promise<InboxItem[]> {
         return this.findMany({ expiresAt: { '>': now } }, { limit, orderBy: [{ property: 'createdAt', direction: 'desc' }] });
+    }
+
+    public async changeStatus(id: string, patch: StatusPatch, from: readonly ItemStatus[]): Promise<InboxItem | null> {
+        const rows: InboxItem[] = await this.updateManyRows({ id, status: [...from] }, patch);
+        return rows[0] ?? null;
     }
 
     public async removeExpired(id: string, statuses: readonly ItemStatus[], now: Date): Promise<number> {
