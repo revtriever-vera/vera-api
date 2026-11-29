@@ -11,6 +11,7 @@ import { TaxReportQueryDto, taxReportQuerySchema, TaxReportResponse, taxReportRe
 const REPORT_EXAMPLE: TaxReportResponse = {
     year: 2025,
     partial: false,
+    codesFrom: { exercise: 2026, checkedOn: '2026-11-28', declarationExercise: 2026 },
     holders: [
         {
             holderUserId: null,
@@ -27,9 +28,14 @@ const REPORT_EXAMPLE: TaxReportResponse = {
                     reason: null,
                     operationsCount: 3,
                     firstTradeDate: '2024-03-10',
-                    lastTradeDate: '2025-08-05'
+                    lastTradeDate: '2025-08-05',
+                    group: '03',
+                    code: '01',
+                    issuerCnpj: '33000167000101',
+                    description: '150 ações de Petrobras PN (PETR4), CNPJ 33.000.167/0001-01, custo médio de R$ 35,00 por unidade.'
                 }
-            ]
+            ],
+            fromStatements: [{ label: 'CDB Banco Exemplo 2027', institution: 'Banco Exemplo', reason: 'fixed_income' }]
         }
     ]
 };
@@ -48,7 +54,9 @@ export class TaxReportController {
             'For one calendar year, grouped by holder: every stock, FII, ETF and BDR of B3 in BRL with the quantity and the acquisition ' +
             'cost (quantity x average price) at 31/12 of the year before and at 31/12 of the year (today for the current year). ' +
             'The numbers are rebuilt from every stored operation, including the ones imported as history only; the rebuild up to today ' +
-            'is compared with the current position and the status says whether the numbers could be verified. Read only: nothing is ' +
+            'is compared with the current position and the status says whether the numbers could be verified. Each asset carries the ' +
+            'group, code, issuer CNPJ and description of the Bens e Direitos sheet, and each holder lists what to fetch from the ' +
+            'statements (fixed income, Tesouro, funds, crypto, foreign). Read only: nothing is ' +
             'stored and no tax is computed. Example data is never included.'
     })
     @ApiZodQuery(taxReportQuerySchema)

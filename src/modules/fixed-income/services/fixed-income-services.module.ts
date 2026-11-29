@@ -6,6 +6,7 @@ import { FixedIncomeHolderDepartureHandler } from './holder-departure.handler';
 import { FixedIncomeCompaniesService } from './fixed-income-companies.service';
 import { FixedIncomeLogService } from './fixed-income-log.service';
 import { FixedIncomeMetricsService } from './fixed-income-metrics.service';
+import { FixedIncomeTitleReaderService } from './fixed-income-title-reader.service';
 import { IndexSeriesReaderService } from './index-series-reader.service';
 import { FixedIncomeValuationService } from './fixed-income-valuation.service';
 
@@ -17,6 +18,7 @@ import { FixedIncomeValuationService } from './fixed-income-valuation.service';
         FixedIncomeHolderDepartureHandler,
         FixedIncomeLogService,
         FixedIncomeMetricsService,
+        FixedIncomeTitleReaderService,
         FixedIncomeValuationService,
         IndexSeriesReaderService
     ],
@@ -24,6 +26,7 @@ import { FixedIncomeValuationService } from './fixed-income-valuation.service';
         FixedIncomeCompaniesService,
         FixedIncomeLogService,
         FixedIncomeMetricsService,
+        FixedIncomeTitleReaderService,
         FixedIncomeValuationService,
         IndexSeriesReaderService
     ]

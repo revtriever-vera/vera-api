@@ -1,7 +1,19 @@
 import type { LedgerOperation } from '../../positions/services/investment-operations-reader.service';
 import type { BalanceState } from '../../positions/services/position-history.service';
+import { descriptionOf } from './asset-description';
+import { declarationCodeOf } from './declaration-codes';
 import { holdingReportOf, PositionHistory } from './holding-report';
-import { ReportedAsset, ReportWindow, TaxReportAsset, TaxReportHolder } from './tax-report.types';
+import {
+    DeclarationCode,
+    DeclarationCodesTable,
+    FromStatementItem,
+    HeldElsewhere,
+    HoldingReport,
+    ReportedAsset,
+    ReportWindow,
+    TaxReportAsset,
+    TaxReportHolder
+} from './tax-report.types';
 
 export interface HeldPosition {
     readonly assetId: string;
@@ -15,6 +27,8 @@ export interface ReportInput {
     readonly assets: ReadonlyMap<string, ReportedAsset>;
     readonly operations: readonly LedgerOperation[];
     readonly positions: readonly HeldPosition[];
+    readonly codes: DeclarationCodesTable;
+    readonly elsewhere: readonly HeldElsewhere[];
 }
 
 interface Subject {
@@ -66,17 +80,45 @@ function compareAssets(left: TaxReportAsset, right: TaxReportAsset): number {
     return left.symbol.localeCompare(right.symbol) || left.assetId.localeCompare(right.assetId);
 }
 
-function grouped(entries: readonly Entry[]): TaxReportHolder[] {
-    const byHolder: Map<string | null, TaxReportAsset[]> = new Map();
+function compareItems(left: FromStatementItem, right: FromStatementItem): number {
+    return left.reason.localeCompare(right.reason) || left.label.localeCompare(right.label);
+}
+
+function itemOf(held: HeldElsewhere): FromStatementItem {
+    return { label: held.label, institution: held.institution, reason: held.reason };
+}
+
+function grouped(entries: readonly Entry[], elsewhere: readonly HeldElsewhere[]): TaxReportHolder[] {
+    const byHolder: Map<string | null, TaxReportHolder> = new Map();
+    const holderOf = (holderUserId: string | null): TaxReportHolder => {
+        const known: TaxReportHolder = byHolder.get(holderUserId) ?? { holderUserId, assets: [], fromStatements: [] };
+        byHolder.set(holderUserId, known);
+        return known;
+    };
     for (const entry of entries) {
-        byHolder.set(entry.holderUserId, [...(byHolder.get(entry.holderUserId) ?? []), entry.asset]);
+        holderOf(entry.holderUserId).assets.push(entry.asset);
     }
-    return [...byHolder.entries()]
-        .map(([holderUserId, assets]: [string | null, TaxReportAsset[]]): TaxReportHolder => ({
-            holderUserId,
-            assets: assets.toSorted(compareAssets)
+    for (const held of elsewhere) {
+        holderOf(held.holderUserId).fromStatements.push(itemOf(held));
+    }
+    return [...byHolder.values()]
+        .map((holder: TaxReportHolder): TaxReportHolder => ({
+            holderUserId: holder.holderUserId,
+            assets: holder.assets.toSorted(compareAssets),
+            fromStatements: holder.fromStatements.toSorted(compareItems)
         }))
         .toSorted(compareHolders);
+}
+
+function declaredOf(asset: ReportedAsset, report: HoldingReport, input: ReportInput): TaxReportAsset {
+    const code: DeclarationCode | null = declarationCodeOf(asset, input.codes);
+    return {
+        ...report,
+        group: code?.group ?? null,
+        code: code?.code ?? null,
+        issuerCnpj: asset.issuerCnpj,
+        description: descriptionOf(asset, report.current, input.window.year)
+    };
 }
 
 function positionsBySubject(positions: readonly HeldPosition[]): Map<string, BalanceState> {
@@ -94,7 +136,7 @@ export function holdersOf(history: PositionHistory, input: ReportInput): TaxRepo
     const entries: Entry[] = [];
     for (const [key, subject] of subjectsOf(input)) {
         const asset: ReportedAsset | undefined = input.assets.get(subject.assetId);
-        const report: TaxReportAsset | null =
+        const report: HoldingReport | null =
             asset === undefined
                 ? null
                 : holdingReportOf(history, {
@@ -103,9 +145,9 @@ export function holdersOf(history: PositionHistory, input: ReportInput): TaxRepo
                       current: positions.get(key) ?? null,
                       window: input.window
                   });
-        if (report !== null) {
-            entries.push({ holderUserId: subject.holderUserId, asset: report });
+        if (asset !== undefined && report !== null) {
+            entries.push({ holderUserId: subject.holderUserId, asset: declaredOf(asset, report, input) });
         }
     }
-    return grouped(entries);
+    return grouped(entries, input.elsewhere);
 }

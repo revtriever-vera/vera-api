@@ -62,18 +62,73 @@ const taxReportAssetSchema = z.object({
         ),
     operationsCount: z.number().int().describe('Position operations (buy, sell, split, reverse split, bonus) traded up to current.date'),
     firstTradeDate: z.string().nullable().describe('Trade date of the first of those operations, YYYY-MM-DD; null without operations'),
-    lastTradeDate: z.string().nullable().describe('Trade date of the last of those operations, YYYY-MM-DD; null without operations')
+    lastTradeDate: z.string().nullable().describe('Trade date of the last of those operations, YYYY-MM-DD; null without operations'),
+    group: z
+        .string()
+        .nullable()
+        .describe(
+            'Group of the asset in the Bens e Direitos sheet, two digits: 03 stock, 07 FII and ETF, 04 BDR. ' +
+                'null for an ETF whose class Vera does not know'
+        ),
+    code: z
+        .string()
+        .nullable()
+        .describe(
+            'Code of the asset in the Bens e Direitos sheet, two digits: 01 stock, 03 FII, 04 BDR, 06 variable income ETF, ' +
+                '08 fixed income ETF. null when group is null'
+        ),
+    issuerCnpj: z
+        .string()
+        .regex(/^\d{14}$/)
+        .nullable()
+        .describe(
+            'CNPJ of the issuer (company, FII or ETF), 14 digits without punctuation; null when Vera does not know it (always for BDR)'
+        ),
+    description: z
+        .string()
+        .nullable()
+        .describe(
+            'Text for the Discriminação field of the return, in Portuguese as the Receita program expects, built from the holding at ' +
+                'current.date: quantity, name, symbol, CNPJ when known and average cost per unit when known; "Posição encerrada em <year>." ' +
+                'when the quantity is zero. null when current is null'
+        )
+});
+
+const fromStatementSchema = z.object({
+    label: z.string().describe('Name of the holding as stored in Vera'),
+    institution: z.string().nullable().describe('Name of the issuer of a fixed income title, when Vera knows it; null otherwise'),
+    reason: z
+        .enum(['fixed_income', 'treasury', 'fund', 'crypto', 'foreign'])
+        .describe('Why this report gives no number for it: fixed income title, Tesouro Direto, investment fund, crypto or foreign asset')
 });
 
 const taxReportHolderSchema = z.object({
     holderUserId: z.string().uuid().nullable().describe('Person who holds the assets; null for the whole account ("Conta toda")'),
-    assets: z.array(taxReportAssetSchema).describe('Stocks, FIIs, ETFs and BDRs of B3 in BRL, ordered by symbol')
+    assets: z.array(taxReportAssetSchema).describe('Stocks, FIIs, ETFs and BDRs of B3 in BRL, ordered by symbol'),
+    fromStatements: z
+        .array(fromStatementSchema)
+        .describe(
+            'What the holder has today and this report does not inform, to fetch from the statements of the bank or broker: ' +
+                'fixed income titles, Tesouro, funds, crypto and foreign assets, without any amount. Example data is never included'
+        )
+});
+
+const codesFromSchema = z.object({
+    exercise: z.number().int().describe('Exercise (year of the return) in which the group and code table was checked'),
+    checkedOn: isoDate('Date the table was checked, YYYY-MM-DD'),
+    declarationExercise: z
+        .number()
+        .int()
+        .describe('Exercise of the return for the year asked (year + 1); when it differs from exercise, the codes were not checked for it')
 });
 
 export const taxReportResponseSchema = z.object({
     year: z.number().int().describe('Calendar year of the report'),
     partial: z.boolean().describe('True when the year is the current one and is not over yet'),
-    holders: z.array(taxReportHolderSchema).describe('One entry per holder with assets, the whole account first')
+    codesFrom: codesFromSchema.describe('Where the group and code of each asset come from'),
+    holders: z
+        .array(taxReportHolderSchema)
+        .describe('One entry per holder with assets or items to fetch from statements, the whole account first')
 });
 
 export type TaxReportResponse = z.infer<typeof taxReportResponseSchema>;

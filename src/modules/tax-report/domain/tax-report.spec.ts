@@ -1,13 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { LedgerOperation } from '../../positions/services/investment-operations-reader.service';
 import { PositionHistoryService } from '../../positions/services/position-history.service';
+import { codesTableFor } from './declaration-codes';
 import { HeldPosition, holdersOf, ReportInput } from './tax-report';
 import { windowOf } from './report-window';
-import { ReportedAsset, TaxReportAsset, TaxReportHolder } from './tax-report.types';
+import { HeldElsewhere, ReportedAsset, TaxReportAsset, TaxReportHolder } from './tax-report.types';
 
 const history: PositionHistoryService = new PositionHistoryService();
-const PETR4: ReportedAsset = { id: 'asset-petr4', symbol: 'PETR4', name: 'Petrobras PN', kind: 'stock', currency: 'BRL' };
-const HGLG11: ReportedAsset = { id: 'asset-hglg11', symbol: 'HGLG11', name: 'CSHG Logistica', kind: 'fii', currency: 'BRL' };
+const PETR4: ReportedAsset = {
+    id: 'asset-petr4',
+    symbol: 'PETR4',
+    name: 'Petrobras PN',
+    kind: 'stock',
+    currency: 'BRL',
+    issuerCnpj: '33000167000101',
+    etfClass: null
+};
+const HGLG11: ReportedAsset = {
+    id: 'asset-hglg11',
+    symbol: 'HGLG11',
+    name: 'CSHG Logistica',
+    kind: 'fii',
+    currency: 'BRL',
+    issuerCnpj: null,
+    etfClass: null
+};
 const ASSETS: ReadonlyMap<string, ReportedAsset> = new Map([
     [PETR4.id, PETR4],
     [HGLG11.id, HGLG11]
@@ -53,9 +70,17 @@ function report(
     operations: LedgerOperation[],
     positions: HeldPosition[],
     year: number = 2025,
-    today: string = '2026-11-28'
+    today: string = '2026-11-28',
+    elsewhere: HeldElsewhere[] = []
 ): TaxReportHolder[] {
-    const input: ReportInput = { window: windowOf(year, today), assets: ASSETS, operations, positions };
+    const input: ReportInput = {
+        window: windowOf(year, today),
+        assets: ASSETS,
+        operations,
+        positions,
+        codes: codesTableFor(year),
+        elsewhere
+    };
     return holdersOf(history, input);
 }
 
@@ -87,8 +112,55 @@ describe('holdersOf', () => {
             reason: null,
             operationsCount: 3,
             firstTradeDate: '2024-03-10',
-            lastTradeDate: '2025-08-05'
+            lastTradeDate: '2025-08-05',
+            group: '03',
+            code: '01',
+            issuerCnpj: '33000167000101',
+            description: '150 ações de Petrobras PN (PETR4), CNPJ 33.000.167/0001-01, custo médio de R$ 35,00 por unidade.'
         });
+    });
+
+    it('describes a FII without a known CNPJ, and a position closed in the year', () => {
+        const fii: TaxReportAsset = only(
+            report([op('buy', '5', '100', '2025-01-02', { assetId: HGLG11.id })], [position('5', '100', { assetId: HGLG11.id })])
+        );
+        const closed: TaxReportAsset = only(report([op('buy', '10', '20', '2024-01-02'), op('sell', '10', '25', '2025-03-02')], []));
+
+        expect([fii.group, fii.code, fii.issuerCnpj, fii.description]).toEqual([
+            '07',
+            '03',
+            null,
+            '5 cotas de CSHG Logistica (HGLG11), custo médio de R$ 100,00 por unidade.'
+        ]);
+        expect(closed.description).toBe('Posição encerrada em 2025.');
+    });
+
+    it('lists what to fetch from the statements under its holder, even a holder without B3 assets', () => {
+        const elsewhere: HeldElsewhere[] = [
+            { holderUserId: PERSON, label: 'CDB Banco X', institution: 'Banco X', reason: 'fixed_income' },
+            { holderUserId: null, label: 'Bitcoin', institution: null, reason: 'crypto' },
+            { holderUserId: null, label: 'Apple', institution: null, reason: 'foreign' }
+        ];
+
+        const holders: TaxReportHolder[] = report(
+            [op('buy', '7', '10', '2025-01-02')],
+            [position('7', '10')],
+            2025,
+            '2026-11-28',
+            elsewhere
+        );
+
+        expect(holders.map((holder: TaxReportHolder) => [holder.holderUserId, holder.assets.length, holder.fromStatements])).toEqual([
+            [
+                null,
+                1,
+                [
+                    { label: 'Bitcoin', institution: null, reason: 'crypto' },
+                    { label: 'Apple', institution: null, reason: 'foreign' }
+                ]
+            ],
+            [PERSON, 0, [{ label: 'CDB Banco X', institution: 'Banco X', reason: 'fixed_income' }]]
+        ]);
     });
 
     it('counts only the operations up to the current date', () => {
