@@ -25,6 +25,34 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         ]
     }),
     helpEntry({
+        id: 'portfolio-evolution',
+        pt: {
+            title: 'Evolução do patrimônio',
+            body: 'Mostra o patrimônio mês a mês desde a primeira operação, a evolução por classe, quanto veio de aporte e quanto veio de valorização, e as classes que mais e menos cresceram. O histórico é montado a partir da Negociação e da Movimentação da B3. Meses com preço estimado aparecem marcados; exterior e cripto ainda não entram no histórico.',
+            steps: ['Abra Carteira e escolha a aba Evolução.', 'Escolha o período.', 'Toque num mês para ver valor, aporte e valorização.']
+        },
+        en: {
+            title: 'Net worth evolution',
+            body: 'Shows your net worth month by month since the first trade, the evolution by class, how much came from contributions and how much from appreciation, and the classes that grew the most and the least. The history is built from the B3 trading and movement statements. Months with an estimated price are marked; foreign assets and crypto are not in the history yet.',
+            steps: [
+                'Open Portfolio and choose the Evolution tab.',
+                'Pick the period.',
+                'Tap a month to see value, contributions and appreciation.'
+            ]
+        },
+        screen: { path: '/portfolio/evolution', pt: 'Evolução', en: 'Evolution' },
+        keywords: ['evolução', 'evolution', 'histórico', 'history', 'mês a mês', 'aportes', 'contributions', 'valorização', 'appreciation'],
+        synonyms: [
+            'quanto cresceu',
+            'how much did it grow',
+            'quanto aportei',
+            'how much did i invest',
+            'patrimônio no tempo',
+            'gráfico do patrimônio',
+            'net worth chart'
+        ]
+    }),
+    helpEntry({
         id: 'portfolio-assets',
         pt: {
             title: 'Meus ativos',

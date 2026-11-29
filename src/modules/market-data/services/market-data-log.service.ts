@@ -9,6 +9,7 @@ const FX: string = 'market-data-fx';
 const BUDGET: string = 'market-data-budget';
 const INDEX: string = 'market-data-index';
 const FUND_HISTORY: string = 'market-data-fund-history';
+const PRICE_HISTORY: string = 'market-data-price-history';
 
 @Injectable()
 export class MarketDataLogService {
@@ -64,6 +65,14 @@ export class MarketDataLogService {
 
     public fundHistoryFailed(month: string, error: unknown): void {
         this.logService.error({ message: 'fund history month failed', identifier: FUND_HISTORY, meta: { month }, error });
+    }
+
+    public historyFailed(group: string, error: unknown): void {
+        this.logService.warn({ message: 'historical price source failed', identifier: PRICE_HISTORY, meta: { group }, error });
+    }
+
+    public historyRead(group: string, assets: number, dates: number, closes: number): void {
+        this.logService.info({ message: 'historical prices read', identifier: PRICE_HISTORY, meta: { group, assets, dates, closes } });
     }
 
     public fundHistoryPruned(points: number, funds: number): void {

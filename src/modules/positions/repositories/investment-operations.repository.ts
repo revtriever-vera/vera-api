@@ -44,6 +44,10 @@ export class InvestmentOperationsRepository extends TenantRepository<'Investment
         return this.findMany({}, { limit: MAX_OPERATIONS_PER_IMPORT, orderBy: ORDER_BY_DAY });
     }
 
+    public async listPage(offset: number, limit: number): Promise<InvestmentOperation[]> {
+        return this.findMany({}, { limit, offset, orderBy: [...ORDER_BY_DAY, { property: 'id', direction: 'asc' }] });
+    }
+
     public async listTradedBetween(from: string, to: string): Promise<InvestmentOperation[]> {
         return this.selectScoped()
             .selectAll()
@@ -58,6 +62,20 @@ export class InvestmentOperationsRepository extends TenantRepository<'Investment
 
     public async hasAny(): Promise<boolean> {
         return (await this.findMany({}, { limit: 1 })).length > 0;
+    }
+
+    public async listMovesTradedAfter(assetId: string, holderUserId: string | null, after: string): Promise<InvestmentOperation[]> {
+        return this.selectScoped()
+            .selectAll()
+            .where('deletedAt', 'is', null)
+            .where('assetId', '=', assetId)
+            .where('holderUserId', holderUserId === null ? 'is' : '=', holderUserId)
+            .where('appliedToPosition', '=', true)
+            .where('tradeDate', '>', this.rawSql<Date>`${after}::date`)
+            .orderBy('tradeDate', 'asc')
+            .orderBy('lineNumber', 'asc')
+            .limit(MAX_OPERATIONS_PER_IMPORT)
+            .execute();
     }
 
     public async listCreatedAfter(assetIds: readonly string[], after: Date): Promise<InvestmentOperation[]> {

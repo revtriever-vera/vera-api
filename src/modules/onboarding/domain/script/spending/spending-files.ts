@@ -2,7 +2,7 @@ import type { StatementReading } from '../../../../statement-import/services/sta
 import { moduleChips, NO_FILE_CHIP } from '../script-chips';
 import { FileStep, replied, SCRIPT_FILE_FORMATS, ScriptFile, ScriptFileIntake, ScriptFileOutcome } from '../script-files';
 import { switchOn } from '../script-modules';
-import { isWelcomeStep, me, plural, say, sys, withState } from '../script-turn';
+import { isWelcomeStep, me, moneyText, plural, say, sys, withState } from '../script-turn';
 import { DONE_STEP, SCRIPT_MODULES, SCRIPT_STATUSES, ScriptCard, ScriptChip, ScriptFlow, ScriptState, ScriptTurn } from '../script.types';
 import { narrateImport, periodText, withoutSpendingHolds, withSpending } from './spending-turn';
 import { SPENDING_STEPS, SpendingConsent } from './spending.types';
@@ -28,17 +28,9 @@ const ENABLED_CONSENT_TEXT: string =
 
 const DIRECT_FORMATS: ReadonlySet<string> = new Set([SCRIPT_FILE_FORMATS.ofx, SCRIPT_FILE_FORMATS.bankCsv]);
 const READ_FORMATS: ReadonlySet<string> = new Set([...DIRECT_FORMATS, SCRIPT_FILE_FORMATS.model]);
-const MINOR_UNIT_BASE: number = 10;
-const DEFAULT_FRACTION_DIGITS: number = 2;
 
 function consentText(name: string): string {
     return `Esse arquivo (${name}) não é OFX nem CSV, que eu leio direto. Consigo ler mesmo assim com um modelo de linguagem, por um serviço da Vercel. As descrições das transações vão junto, então podem aparecer nomes de lojas e de pessoas. Te mostro o que eu vi e só salvo se você confirmar.`;
-}
-
-function moneyText(minor: number, currency: string): string {
-    const format: Intl.NumberFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency });
-    const digits: number = format.resolvedOptions().maximumFractionDigits ?? DEFAULT_FRACTION_DIGITS;
-    return format.format(minor / MINOR_UNIT_BASE ** digits);
 }
 
 function consentHeld(state: ScriptState, file: ScriptFile): SpendingConsent | null {

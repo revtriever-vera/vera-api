@@ -38,6 +38,16 @@ import { MonthlyReviewService } from '../services/monthly-review.service';
 import { ConcentrationApplicationModule } from '../../concentration/application/concentration-application.module';
 import { FixedIncomeCoverageApplicationModule } from '../../fixed-income-coverage/application/fixed-income-coverage-application.module';
 import { MarketBenchmarksApplicationModule } from '../../market-benchmarks/application/market-benchmarks-application.module';
+import { MarketDataApplicationModule } from '../../market-data/application/market-data-application.module';
+import { PortfolioHistoryStatusService } from '../services/portfolio-history-status.service';
+import { PortfolioWatchMetricsService } from '../services/portfolio-watch-metrics.service';
+import { ModulesHistorySourceDriver } from '../drivers/modules-history-source.driver';
+import { HistorySourcePort } from '../ports/history-source.port';
+import { ModulesEvolutionSourceDriver } from '../drivers/modules-evolution-source.driver';
+import { EvolutionSourcePort } from '../ports/evolution-source.port';
+import { PortfolioEvolutionReaderService } from '../services/portfolio-evolution-reader.service';
+import { PortfolioEvolutionApplication } from './portfolio-evolution.application';
+import { PortfolioHistoryRebuildApplication } from './portfolio-history-rebuild.application';
 import { PortfolioMonthlyReviewApplication } from './portfolio-monthly-review.application';
 import { PortfolioAgendaApplication } from './portfolio-agenda.application';
 import { PortfolioChangesApplication } from './portfolio-changes.application';
@@ -64,6 +74,7 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         ConcentrationApplicationModule,
         FixedIncomeCoverageApplicationModule,
         MarketBenchmarksApplicationModule,
+        MarketDataApplicationModule,
         AiAssistantApplicationModule,
         AllocationApplicationModule
     ],
@@ -90,7 +101,14 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioWatchAccountEraser,
         PortfolioWatchAccountExporter,
         PortfolioWatchLogService,
-        PortfolioWatchPublisherService
+        PortfolioWatchPublisherService,
+        PortfolioWatchMetricsService,
+        PortfolioHistoryRebuildApplication,
+        PortfolioHistoryStatusService,
+        { provide: HistorySourcePort, useClass: ModulesHistorySourceDriver },
+        PortfolioEvolutionApplication,
+        PortfolioEvolutionReaderService,
+        { provide: EvolutionSourcePort, useClass: ModulesEvolutionSourceDriver }
     ],
     exports: [
         PortfolioWatchSnapshotApplication,
@@ -99,7 +117,11 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioAgendaApplication,
         PortfolioChangesApplication,
         PortfolioChangesReaderService,
-        PortfolioIncomeLedgerService
+        PortfolioIncomeLedgerService,
+        PortfolioHistoryRebuildApplication,
+        PortfolioHistoryStatusService,
+        PortfolioEvolutionApplication,
+        PortfolioEvolutionReaderService
     ]
 })
 export class PortfolioWatchApplicationModule {}

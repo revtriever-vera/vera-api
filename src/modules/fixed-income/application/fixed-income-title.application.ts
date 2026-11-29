@@ -20,6 +20,7 @@ import {
 } from '../domain/fixed-income.types';
 import { assertValidTerms } from '../domain/terms-validation';
 import { FixedIncomeLogService } from '../services/fixed-income-log.service';
+import { FixedIncomeHoldingsEventsService } from '../services/fixed-income-holdings-events.service';
 import { FixedIncomeValuationService } from '../services/fixed-income-valuation.service';
 import { CreateFixedIncomeTitleDto, UpdateFixedIncomeTitleDto } from '../validation/fixed-income.schemas';
 
@@ -34,7 +35,8 @@ export class FixedIncomeTitleApplication {
         private readonly assignments: ClassAssignmentService,
         private readonly logs: FixedIncomeLogService,
         private readonly issuers: IssuerDirectoryService,
-        private readonly members: MemberDirectoryService
+        private readonly members: MemberDirectoryService,
+        private readonly events: FixedIncomeHoldingsEventsService
     ) {}
 
     public async create(input: CreateFixedIncomeTitleDto): Promise<FixedIncomeTitleView> {
@@ -78,6 +80,7 @@ export class FixedIncomeTitleApplication {
             throw new TitleNotFoundError(id);
         }
         this.logs.titleChanged(TITLE_ACTIONS.updated, updated.id, updated.kind, updated.indexer);
+        await this.events.changed();
         return this.view(updated);
     }
 
@@ -89,6 +92,7 @@ export class FixedIncomeTitleApplication {
         }
         await this.assignments.release(SUBJECT_TYPE, id);
         this.logs.titleChanged(TITLE_ACTIONS.deleted, id, title.kind, title.indexer);
+        await this.events.changed();
     }
 
     @UsingTransaction()
@@ -101,6 +105,7 @@ export class FixedIncomeTitleApplication {
         const created: FixedIncomeTitle = await this.titles.create(draft);
         await this.assignments.assign(SUBJECT_TYPE, created.id, targetClassId);
         this.logs.titleChanged(TITLE_ACTIONS.created, created.id, created.kind, created.indexer);
+        await this.events.changed();
         return created;
     }
 
