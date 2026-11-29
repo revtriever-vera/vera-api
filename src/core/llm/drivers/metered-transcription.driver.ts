@@ -14,7 +14,8 @@ import {
     LlmDriverName,
     LlmOutcome,
     LlmTranscriptionRequest,
-    LlmTranscriptionResponse
+    LlmTranscriptionResponse,
+    TranscriptionAvailability
 } from '../llm.types';
 import { LlmCredentialsPort } from '../ports/llm-credentials.port';
 import { LlmLedgerEntry, LlmLedgerService } from '../services/llm-ledger.service';
@@ -62,6 +63,21 @@ export class MeteredTranscriptionDriver extends LlmTranscriptionPort {
         await this.assertRoom(call);
         const result: TranscriptionDriverResult = await this.run(call);
         return this.finish(call, result);
+    }
+
+    public async availability(): Promise<TranscriptionAvailability> {
+        try {
+            await this.routeOf();
+            return 'available';
+        } catch (error: unknown) {
+            if (error instanceof LlmTranscriptionUnavailableError) {
+                return error.meta?.['reason'] === 'unpriced' ? 'unavailable' : 'unsupported';
+            }
+            if (error instanceof LlmProviderDisabledError) {
+                return 'unavailable';
+            }
+            throw error;
+        }
     }
 
     private async routeOf(): Promise<Route> {

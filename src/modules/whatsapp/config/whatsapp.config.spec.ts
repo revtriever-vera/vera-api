@@ -45,4 +45,16 @@ describe('parseWhatsAppConfig', () => {
     it('digitsOf tira tudo que não é dígito', () => {
         expect(digitsOf('+55 (11) 9')).toBe('5511' + '9');
     });
+    it('o áudio fica ligado por padrão só no local, com 1 MB e 2 minutos', () => {
+        expect(parseWhatsAppConfig({ IS_LOCAL: 'true' })).toMatchObject({
+            WHATSAPP_AUDIO_ENABLED: true,
+            WHATSAPP_AUDIO_MAX_BYTES: 1_048_576,
+            WHATSAPP_AUDIO_MAX_SECONDS: 120
+        });
+        expect(parseWhatsAppConfig({}).WHATSAPP_AUDIO_ENABLED).toBe(false);
+        expect(parseWhatsAppConfig({ WHATSAPP_AUDIO_ENABLED: 'true' }).WHATSAPP_AUDIO_ENABLED).toBe(true);
+        expect(parseWhatsAppConfig({ IS_LOCAL: 'true', WHATSAPP_AUDIO_ENABLED: 'false' }).WHATSAPP_AUDIO_ENABLED).toBe(false);
+        expect(() => parseWhatsAppConfig({ WHATSAPP_AUDIO_ENABLED: 'sim' })).toThrow();
+        expect(() => parseWhatsAppConfig({ WHATSAPP_AUDIO_MAX_SECONDS: '0' })).toThrow();
+    });
 });

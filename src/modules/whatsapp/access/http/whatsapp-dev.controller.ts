@@ -27,7 +27,8 @@ export class WhatsAppDevController {
     @HttpCode(HttpStatus.ACCEPTED)
     public async inbound(@Body() body: DevInboundBodyDto): Promise<void> {
         this.assertEnabled();
-        await this.webhook.simulateInbound(body);
+        const mediaId: string | null = body.audio === undefined ? null : this.send.devVoiceNote(body.audio);
+        await this.webhook.simulateInbound(body, mediaId);
     }
 
     private assertEnabled(): void {

@@ -15,6 +15,7 @@ import { SpendingCategoriesApplicationModule } from '../../spending-categories/a
 import { SpendingCutsApplicationModule } from '../../spending-cuts/application/spending-cuts-application.module';
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
+import { WhatsAppApplicationModule } from '../../whatsapp/application/whatsapp-application.module';
 import { AiAssistantDomainModule } from '../domain/ai-assistant-domain.module';
 import { AiTextRenderer } from '../domain/context/ai-text-renderer';
 import { AiAssistantLogService } from '../services/ai-assistant-log.service';
@@ -74,7 +75,8 @@ import { SummariesApplication } from './summaries.application';
         FixedIncomeScheduleApplicationModule,
         MarketBenchmarksApplicationModule,
         SpendingCategoriesApplicationModule,
-        TransactionsApplicationModule
+        TransactionsApplicationModule,
+        WhatsAppApplicationModule
     ],
     providers: [
         AiConsentApplication,

@@ -6,6 +6,7 @@ import { statusesBefore } from '../domain/message-status';
 import { MESSAGE_STATUSES, MessageStatus, NewWhatsAppMessage, StatusUpdate, WhatsAppMessage } from '../domain/whatsapp.types';
 
 const EXPORT_PAGE: number = 500;
+const READABLE_KINDS: readonly string[] = ['text', 'audio'];
 
 @Injectable()
 export class WhatsAppMessagesRepository extends BareTenantRepository<'WhatsAppMessages'> {
@@ -28,6 +29,14 @@ export class WhatsAppMessagesRepository extends BareTenantRepository<'WhatsAppMe
 
     public async discardInbound(wamid: string): Promise<void> {
         await this.hardDeleteWhere({ externalId: wamid, direction: 'in' }, 1);
+    }
+
+    public async setTranscript(wamid: string, text: string): Promise<boolean> {
+        const rows: WhatsAppMessage[] = await this.updateManyRows(
+            { externalId: wamid, direction: 'in', kind: 'audio', body: null },
+            { body: text, updatedAt: new Date() }
+        );
+        return rows.length > 0;
     }
 
     public async claimSending(id: string): Promise<boolean> {
@@ -85,7 +94,7 @@ export class WhatsAppMessagesRepository extends BareTenantRepository<'WhatsAppMe
         const rows: WhatsAppMessage[] = await this.selectScoped()
             .selectAll()
             .where('peer', '=', peer)
-            .where('kind', '=', 'text')
+            .where('kind', 'in', READABLE_KINDS)
             .where('body', 'is not', null)
             .where('createdAt', '>=', window.since)
             .where('createdAt', '<', window.before)
@@ -100,7 +109,8 @@ export class WhatsAppMessagesRepository extends BareTenantRepository<'WhatsAppMe
             .selectAll()
             .where('peer', '=', peer)
             .where('direction', '=', 'in')
-            .where('kind', '=', 'text')
+            .where('kind', 'in', READABLE_KINDS)
+            .where('body', 'is not', null)
             .where('externalId', 'is not', null)
             .where('createdAt', '>=', since)
             .orderBy('createdAt', 'asc')

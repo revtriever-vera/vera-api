@@ -1,5 +1,6 @@
 import {
     InteractiveChoices,
+    MediaDownload,
     PhoneHealth,
     RemoteTemplate,
     SentMessage,
@@ -30,4 +31,5 @@ export abstract class WhatsAppCloudPort {
     public abstract phoneHealth(channel: WhatsAppChannel): Promise<PhoneHealth>;
     public abstract displayNumber(channel: WhatsAppChannel): Promise<string | null>;
     public abstract markRead(channel: WhatsAppChannel, wamid: string): Promise<void>;
+    public abstract downloadMedia(channel: WhatsAppChannel, mediaId: string, maxBytes: number): Promise<MediaDownload>;
 }

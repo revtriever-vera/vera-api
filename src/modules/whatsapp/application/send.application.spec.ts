@@ -4,7 +4,11 @@ import { ChannelHealthDomain } from '../domain/channel-health.domain';
 import { WhatsAppMessageDomain } from '../domain/whatsapp-message.domain';
 import { WhatsAppMessage, WhatsAppChannel } from '../domain/whatsapp.types';
 import { WhatsAppCloudPort, WhatsAppGraphError } from '../ports/whatsapp-cloud.port';
+import { MockTranscriptionDriver } from '../../../core/llm/drivers/mock-transcription.driver';
+import { oggDurationSeconds } from '../domain/ogg';
+import { MockMediaStore } from '../services/mock-media.service';
 import { MockOutbox } from '../services/mock-outbox.service';
+import { WhatsAppDevSandbox } from '../services/whatsapp-dev-sandbox.service';
 import { OutboundFailureRegistry } from '../services/outbound-failure.registry';
 import { WhatsAppChannelService } from '../services/whatsapp-channel.service';
 import { WhatsAppMetricsService } from '../services/whatsapp-metrics.service';
@@ -54,6 +58,8 @@ function build(options: {
     windowOpen?: boolean;
     claimed?: boolean;
     port?: Partial<WhatsAppCloudPort>;
+    media?: MockMediaStore;
+    transcription?: MockTranscriptionDriver;
 }) {
     const messages = {
         find: vi.fn().mockResolvedValue(options.message === undefined ? messageOf() : options.message),
@@ -79,7 +85,11 @@ function build(options: {
         } as unknown as WhatsAppChannelService,
         { isOpen: vi.fn().mockResolvedValue(options.windowOpen ?? true) } as unknown as WhatsAppWindowService,
         port as unknown as WhatsAppCloudPort,
-        new MockOutbox(),
+        new WhatsAppDevSandbox(
+            new MockOutbox(),
+            options.media ?? new MockMediaStore(),
+            options.transcription ?? new MockTranscriptionDriver()
+        ),
         { message: vi.fn() } as unknown as WhatsAppMetricsService,
         { notify: vi.fn().mockResolvedValue(undefined) } as unknown as OutboundFailureRegistry
     );
@@ -203,5 +213,32 @@ describe('SendApplication.process', () => {
 
         expect(health.markTokenInvalid).toHaveBeenCalledWith('phone-1');
         expect(messages.markEnded).toHaveBeenCalledWith('m1', 'failed', '190');
+    });
+});
+
+describe('SendApplication.devVoiceNote', () => {
+    it('guarda uma nota de voz sintética e ensina ao mock da transcrição o texto dela', async () => {
+        const media: MockMediaStore = new MockMediaStore();
+        const transcription: MockTranscriptionDriver = new MockTranscriptionDriver();
+        const { application } = build({ media, transcription });
+
+        const id: string = application.devVoiceNote({ transcript: 'quanto gastei?', seconds: 5 });
+        const other: string = application.devVoiceNote({ seconds: 5 });
+
+        const stored = media.get(id);
+        expect(stored?.mimeType).toBe('audio/ogg; codecs=opus');
+        expect(oggDurationSeconds(stored?.bytes ?? new Uint8Array())).toBe(5);
+        expect(other).not.toBe(id);
+        const heard = await transcription.transcribe({ audio: stored?.bytes ?? new Uint8Array() } as never);
+        expect(heard.text).toBe('quanto gastei?');
+    });
+
+    it('aceita um .ogg real em base64', () => {
+        const media: MockMediaStore = new MockMediaStore();
+        const { application } = build({ media });
+
+        const id: string = application.devVoiceNote({ oggBase64: Buffer.from([1, 2, 3]).toString('base64') });
+
+        expect(media.get(id)?.bytes).toEqual(new Uint8Array([1, 2, 3]));
     });
 });

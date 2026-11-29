@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WhatsAppChannel } from '../domain/whatsapp.types';
+import { MockMediaStore } from '../services/mock-media.service';
 import { MockOutbox } from '../services/mock-outbox.service';
 import { MockWhatsAppDriver } from './mock-whatsapp.driver';
 
@@ -16,7 +17,7 @@ const CHANNEL: WhatsAppChannel = {
 describe('MockWhatsAppDriver', () => {
     it('guarda o que enviou em memória com wamid.mock.*', async () => {
         const outbox: MockOutbox = new MockOutbox();
-        const driver: MockWhatsAppDriver = new MockWhatsAppDriver(outbox);
+        const driver: MockWhatsAppDriver = new MockWhatsAppDriver(outbox, new MockMediaStore());
 
         const text = await driver.sendText(CHANNEL, '1', 'oi');
         const template = await driver.sendTemplate(CHANNEL, '1', { name: 'vera_lembrete', language: 'en', variables: ['a'] });
@@ -34,7 +35,7 @@ describe('MockWhatsAppDriver', () => {
     });
 
     it('aprova o template na hora e recusa os de promoção', async () => {
-        const driver: MockWhatsAppDriver = new MockWhatsAppDriver(new MockOutbox());
+        const driver: MockWhatsAppDriver = new MockWhatsAppDriver(new MockOutbox(), new MockMediaStore());
 
         await driver.submitTemplate(CHANNEL, {
             name: 'ok',
@@ -62,8 +63,21 @@ describe('MockWhatsAppDriver', () => {
     });
 
     it('responde um número de exibição fixo', async () => {
-        const driver: MockWhatsAppDriver = new MockWhatsAppDriver(new MockOutbox());
+        const driver: MockWhatsAppDriver = new MockWhatsAppDriver(new MockOutbox(), new MockMediaStore());
 
         expect(await driver.displayNumber()).toBe('+55 11 4000-0000');
+    });
+    it('baixa a mídia guardada no MockMediaStore e respeita o limite de bytes', async () => {
+        const store: MockMediaStore = new MockMediaStore();
+        const driver: MockWhatsAppDriver = new MockWhatsAppDriver(new MockOutbox(), store);
+        const id: string = store.put(new Uint8Array([7, 8, 9]), 'audio/ogg');
+
+        expect(await driver.downloadMedia(CHANNEL, id, 10)).toEqual({
+            state: 'downloaded',
+            bytes: new Uint8Array([7, 8, 9]),
+            mimeType: 'audio/ogg'
+        });
+        expect(await driver.downloadMedia(CHANNEL, id, 2)).toEqual({ state: 'too_large' });
+        await expect(driver.downloadMedia(CHANNEL, 'nope', 10)).rejects.toMatchObject({ kind: 'rejected' });
     });
 });

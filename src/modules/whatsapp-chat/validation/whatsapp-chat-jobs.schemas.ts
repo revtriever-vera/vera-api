@@ -17,5 +17,14 @@ export const turnAnsweredSchema = z.object({
     proposals: z.array(z.object({ id: z.string().uuid(), summary: z.string() }))
 });
 
+export const transcriptionRequestedSchema = z.object({
+    wamid: z.string().min(1),
+    linkId: z.string().uuid(),
+    channelKey: z.string().min(1),
+    mediaId: z.string().min(1),
+    contextWamid: z.string().min(1).optional()
+});
+
+export type TranscriptionRequestedPayload = z.infer<typeof transcriptionRequestedSchema>;
 export type TurnRequestedPayload = z.infer<typeof turnRequestedSchema>;
 export type TurnAnsweredPayload = z.infer<typeof turnAnsweredSchema>;

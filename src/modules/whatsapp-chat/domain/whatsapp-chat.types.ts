@@ -34,7 +34,12 @@ export const CHAT_ROUTES = {
     ask: 'ask',
     button: 'button',
     typedConfirmation: 'typed_confirmation',
-    disabled: 'disabled'
+    disabled: 'disabled',
+    audio: 'audio',
+    audioUntranscribable: 'audio_untranscribable',
+    audioUnavailable: 'audio_unavailable',
+    audioUnclear: 'audio_unclear',
+    audioTooLong: 'audio_too_long'
 } as const;
 
 export type ChatRouteName = (typeof CHAT_ROUTES)[keyof typeof CHAT_ROUTES];
@@ -49,4 +54,6 @@ export const LIMITED_NOTICE_SECONDS: number = 600;
 export const ROOM_ESTIMATE_MICROS: number = 10_000;
 export const TURN_ATTEMPTS: number = 3;
 export const TURN_BACKOFF_MS: number = 5000;
+export const TRANSCRIBE_ATTEMPTS: number = 3;
+export const TRANSCRIBE_BACKOFF_MS: number = 3000;
 export const MAX_REPLY_SENTENCES: number = 3;
