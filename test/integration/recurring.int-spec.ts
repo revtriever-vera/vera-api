@@ -449,7 +449,7 @@ describe('recurring', () => {
         const accountId: string = await cardOf(owner);
         const imports: TransactionImportService = harness.app.get(TransactionImportService, { strict: false });
         const record = await harness.inCompany(owner.company.id, async () =>
-            imports.record({ accountId, format: 'ofx', fileName: 'x.ofx', fileSha256: 'a'.repeat(64), rows: 4 })
+            imports.record({ accountId, format: 'ofx', channel: 'upload', fileName: 'x.ofx', fileSha256: 'a'.repeat(64), rows: 4 })
         );
         await harness.inCompany(owner.company.id, async () =>
             ingestion.ingest({ accountId, source: 'ofx', importId: record.id, items: monthly('imp', 'CLUBE DO LIVRO', -4990, RECENT_AGES) })

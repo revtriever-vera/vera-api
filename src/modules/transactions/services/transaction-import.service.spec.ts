@@ -48,7 +48,14 @@ describe('TransactionImportService', () => {
     it('registra o lote antes da ingestão e grava o resultado depois', async () => {
         const { service, imports } = build();
 
-        const recorded = await service.record({ accountId: 'a', format: 'ofx', fileName: 'x.ofx', fileSha256: 'a'.repeat(64), rows: 3 });
+        const recorded = await service.record({
+            accountId: 'a',
+            format: 'ofx',
+            channel: 'upload',
+            fileName: 'x.ofx',
+            fileSha256: 'a'.repeat(64),
+            rows: 3
+        });
         const finished = await service.finish('i1', { inserted: 2, duplicates: 1, rejected: 0 });
 
         expect(recorded).toMatchObject({ id: 'i1', status: 'processing' });

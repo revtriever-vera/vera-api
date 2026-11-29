@@ -21,8 +21,14 @@ import { InboxAttachmentSealer } from './inbox-attachment-sealer.service';
 const UNREADABLE_BY_CODE: ReadonlyMap<string, UnreadableReason> = new Map<string, UnreadableReason>([
     ['imports.model_unreadable', UNREADABLE_REASONS.unreadable],
     ['file.unreadable', UNREADABLE_REASONS.unreadable],
-    ['file.too_many_pages', UNREADABLE_REASONS.tooManyPages]
+    ['file.too_many_pages', UNREADABLE_REASONS.tooManyPages],
+    ['imports.unsupported_format', UNREADABLE_REASONS.unsupported],
+    ['imports.mapping_required', UNREADABLE_REASONS.unsupported],
+    ['imports.too_many_rows', UNREADABLE_REASONS.unsupported],
+    ['imports.file_too_large', UNREADABLE_REASONS.unsupported]
 ]);
+
+const EMPTY_DETAILS: ReadonlySet<string> = new Set<string>(['no_valid_rows']);
 
 const MODEL_UNAVAILABLE: ItemStatusChange = { status: ITEM_STATUSES.unreadable, reason: UNREADABLE_REASONS.modelUnavailable };
 
@@ -37,7 +43,8 @@ function readingOf(reading: StatementReading): AttachmentReading {
         pagesNotRead: reading.pagesNotRead,
         institution: reading.institution,
         suggestedAccountId: reading.suggestedAccountId,
-        alreadyImportedAt: reading.alreadyImportedAt
+        alreadyImportedAt: reading.alreadyImportedAt,
+        uncategorized: reading.uncategorized
     };
 }
 
@@ -47,19 +54,14 @@ export function unreadableReasonOf(code: string, detail: string | null): Unreada
     if (detail === NO_TRANSACTIONS_DETAIL) {
         return UNREADABLE_REASONS.noTransactions;
     }
+    if (detail !== null && EMPTY_DETAILS.has(detail)) {
+        return UNREADABLE_REASONS.empty;
+    }
     return UNREADABLE_BY_CODE.get(code) ?? UNREADABLE_REASONS.invalidFile;
 }
 
-export function statusOf(attachments: readonly InboxAttachment[]): ItemStatusChange {
-    if (attachments.some((attachment: InboxAttachment): boolean => attachment.readStatus === READ_STATUSES.ready)) {
-        return { status: ITEM_STATUSES.ready, reason: null };
-    }
-    const reason: string | null =
-        attachments.find((attachment: InboxAttachment): boolean => attachment.readReason !== null)?.readReason ?? null;
-    const known: UnreadableReason | undefined = Object.values(UNREADABLE_REASONS).find(
-        (value: UnreadableReason): boolean => value === reason
-    );
-    return { status: ITEM_STATUSES.unreadable, reason: known ?? UNREADABLE_REASONS.unreadable };
+function pendingForModel(attachment: InboxAttachment): boolean {
+    return attachment.readStatus !== READ_STATUSES.ready && attachment.readReason !== UNREADABLE_REASONS.passwordProtected;
 }
 
 @Injectable()
@@ -70,14 +72,12 @@ export class InboxModelReader {
         private readonly statements: StatementFileIntakeService
     ) {}
 
-    public async hasModelAttachments(itemId: string): Promise<boolean> {
-        return (await this.items.modelReadableAttachmentsOf(itemId)).length > 0;
+    public async hasPending(itemId: string): Promise<boolean> {
+        return (await this.items.modelReadableAttachmentsOf(itemId)).some(pendingForModel);
     }
 
-    public async read(item: InboxItem, now: Date): Promise<ItemStatusChange> {
-        const pending: InboxAttachment[] = (await this.items.modelReadableAttachmentsOf(item.id)).filter(
-            (attachment: InboxAttachment): boolean => attachment.readStatus !== READ_STATUSES.ready
-        );
+    public async read(item: InboxItem, now: Date): Promise<ItemStatusChange | null> {
+        const pending: InboxAttachment[] = (await this.items.modelReadableAttachmentsOf(item.id)).filter(pendingForModel);
         for (const attachment of pending) {
             const result: AttachmentReadResult | null = await this.readOne(item, attachment);
             if (result === null) {
@@ -85,7 +85,7 @@ export class InboxModelReader {
             }
             await this.items.recordAttachmentRead(attachment.id, result, now);
         }
-        return statusOf(await this.items.modelReadableAttachmentsOf(item.id));
+        return null;
     }
 
     private async readOne(item: InboxItem, attachment: InboxAttachment): Promise<AttachmentReadResult | null> {

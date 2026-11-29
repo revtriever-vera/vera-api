@@ -1,38 +1,46 @@
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
-import { TooManyAttemptsError } from '../../../core/throttle/throttle.service';
-import { CapReachedError } from '../../../core/usage/usage.errors';
 import { InboxItemDomain } from '../domain/inbox-item.domain';
+import { InboxSenderDomain } from '../domain/inbox-sender.domain';
 import { InboxSettingsDomain } from '../domain/inbox-settings.domain';
-import { InboxItemNotFoundError, InboxNothingToReadError, InboxSenderNotAcceptedError } from '../domain/spending-inbox.errors';
 import {
+    InboxItemAlreadyConfirmedError,
+    InboxItemNotFoundError,
+    InboxItemNotReadyError,
+    InboxNothingToReadError,
+    InboxSenderNotAcceptableError,
+    InboxSenderNotAcceptedError,
+    InboxSenderNotFoundError
+} from '../domain/spending-inbox.errors';
+import {
+    AcceptedSender,
+    ConfirmedImport,
+    ConfirmedItem,
+    ConfirmTarget,
     InboxItem,
+    InboxSender,
     ITEM_STATUSES,
     ITEMS_LIST_LIMIT,
-    ItemStatusChange,
     ItemWithAttachments,
-    LIMIT_REASONS,
-    PermissionReason,
-    READ_TRIGGERS,
-    ReadTrigger,
-    SENDER_STATUSES,
-    UNCONFIRMED_STATUSES
+    SENDER_STATUSES
 } from '../domain/spending-inbox.types';
-import { InboxModelGate } from '../services/inbox-model-gate.service';
-import { InboxModelReader } from '../services/inbox-model-reader.service';
+import { InboxItemReading } from '../services/inbox-item-reading.service';
+import { InboxReview } from '../services/inbox-review.service';
 import { InboxViewMapper } from '../services/inbox-view.mapper';
 import { SpendingInboxLogService } from '../services/spending-inbox-log.service';
-import { SpendingInboxMetricsService } from '../services/spending-inbox-metrics.service';
-import { InboxItemList, InboxItemView, InboxSettingsView } from '../validation/spending-inbox.schemas';
+import {
+    ConfirmResult,
+    InboxItemList,
+    InboxItemView,
+    InboxSenderList,
+    InboxSettingsView,
+    PendingCount
+} from '../validation/spending-inbox.schemas';
 
-function limitOf(error: unknown): ItemStatusChange | null {
-    if (error instanceof CapReachedError) {
-        return { status: ITEM_STATUSES.capReached, reason: LIMIT_REASONS.monthlyCap };
-    }
-    if (error instanceof TooManyAttemptsError) {
-        return { status: ITEM_STATUSES.capReached, reason: LIMIT_REASONS.hourlyLimit };
-    }
-    return null;
+const SENDERS_LIST_LIMIT: number = 200;
+
+function insertedOf(imports: readonly ConfirmedImport[]): number {
+    return imports.reduce((total: number, entry: ConfirmedImport): number => total + entry.inserted, 0);
 }
 
 @Injectable()
@@ -40,12 +48,12 @@ export class InboxItemsApplication {
     public constructor(
         private readonly items: InboxItemDomain,
         private readonly settingsDomain: InboxSettingsDomain,
-        private readonly gate: InboxModelGate,
-        private readonly reader: InboxModelReader,
+        private readonly senders: InboxSenderDomain,
+        private readonly reading: InboxItemReading,
+        private readonly review: InboxReview,
         private readonly context: AppContext,
         private readonly mapper: InboxViewMapper,
-        private readonly logs: SpendingInboxLogService,
-        private readonly metrics: SpendingInboxMetricsService
+        private readonly logs: SpendingInboxLogService
     ) {}
 
     public async list(): Promise<InboxItemList> {
@@ -53,8 +61,12 @@ export class InboxItemsApplication {
         return { items: open.map((entry: ItemWithAttachments) => this.mapper.item(entry)) };
     }
 
+    public async pendingCount(): Promise<PendingCount> {
+        return { count: await this.items.countPending(new Date()) };
+    }
+
     public async expire(itemId: string): Promise<void> {
-        this.logs.expired(itemId, await this.items.removeExpiredUnconfirmed(itemId, new Date()));
+        this.logs.expired(itemId, await this.items.removeExpired(itemId, new Date()));
     }
 
     public async settings(): Promise<InboxSettingsView> {
@@ -76,17 +88,12 @@ export class InboxItemsApplication {
     public async readOnArrival(itemId: string): Promise<void> {
         const now: Date = new Date();
         const item: InboxItem | null = await this.items.findById(itemId);
-        const skip: string | null = await this.arrivalSkipOf(item, now);
+        const skip: string | null = arrivalSkipOf(item, now);
         if (item === null || skip !== null) {
             this.logs.readSkipped(itemId, skip ?? 'missing');
             return;
         }
-        const refusal: PermissionReason | null = await this.gate.refusalFor(READ_TRIGGERS.arrival);
-        if (refusal !== null) {
-            await this.settle(item, { status: ITEM_STATUSES.needsPermission, reason: refusal }, READ_TRIGGERS.arrival, now);
-            return;
-        }
-        await this.readWithLimits(item, READ_TRIGGERS.arrival, now);
+        await this.reading.onArrival(item, now);
     }
 
     public async read(itemId: string): Promise<InboxItemView> {
@@ -95,27 +102,69 @@ export class InboxItemsApplication {
         if (item.senderStatus !== SENDER_STATUSES.known) {
             throw new InboxSenderNotAcceptedError();
         }
-        if (!(await this.reader.hasModelAttachments(item.id))) {
-            throw new InboxNothingToReadError();
+        if (item.status !== ITEM_STATUSES.confirmed && (await this.reading.hasAnythingToRead(item.id))) {
+            return this.viewOf(await this.reading.byPerson(item, now));
         }
         if (item.status === ITEM_STATUSES.ready) {
-            return this.mapper.item(await this.items.withAttachments(item));
+            return this.viewOf(item);
         }
-        const settled: InboxItem = await this.readWithLimits(item, READ_TRIGGERS.person, now);
-        return this.mapper.item(await this.items.withAttachments(settled));
+        throw new InboxNothingToReadError();
     }
 
-    private async arrivalSkipOf(item: InboxItem | null, now: Date): Promise<string | null> {
-        if (item === null || item.expiresAt.getTime() <= now.getTime()) {
-            return 'missing';
+    public async confirm(itemId: string, target: ConfirmTarget): Promise<ConfirmResult> {
+        const now: Date = new Date();
+        const item: InboxItem = await this.openItem(itemId, now);
+        if (item.status === ITEM_STATUSES.confirmed) {
+            throw new InboxItemAlreadyConfirmedError();
         }
-        if (item.status !== ITEM_STATUSES.received) {
-            return 'already_handled';
+        if (item.status !== ITEM_STATUSES.ready) {
+            throw new InboxItemNotReadyError(item.status);
         }
+        const confirmed: ConfirmedItem = await this.review.confirm(item, target, now);
+        this.logs.reviewed({ itemId, action: 'confirmed', imports: confirmed.imports.length, inserted: insertedOf(confirmed.imports) });
+        return { item: await this.viewOf(confirmed.item), imports: [...confirmed.imports] };
+    }
+
+    public async discard(itemId: string): Promise<void> {
+        await this.openItem(itemId, new Date());
+        if (!(await this.items.discard(itemId))) {
+            throw new InboxItemNotFoundError();
+        }
+        this.logs.reviewed({ itemId, action: 'discarded', imports: 0, inserted: 0 });
+    }
+
+    public async acceptSender(itemId: string): Promise<InboxItemView> {
+        const now: Date = new Date();
+        const item: InboxItem = await this.openItem(itemId, now);
+        if (item.status !== ITEM_STATUSES.newSender) {
+            return this.acceptedAlready(item);
+        }
+        const accepted: AcceptedSender = await this.review.acceptSender(item, now);
+        this.logs.senderChanged('accepted', accepted.released.length);
+        return this.viewOf((await this.items.findById(item.id)) ?? item);
+    }
+
+    public async senderList(): Promise<InboxSenderList> {
+        const senders: InboxSender[] = await this.senders.listAll(0, SENDERS_LIST_LIMIT);
+        return { senders: senders.map((sender: InboxSender) => this.mapper.sender(sender)) };
+    }
+
+    public async removeSender(senderId: string): Promise<void> {
+        if (!(await this.senders.remove(senderId))) {
+            throw new InboxSenderNotFoundError();
+        }
+        this.logs.senderChanged('removed', 0);
+    }
+
+    private async acceptedAlready(item: InboxItem): Promise<InboxItemView> {
         if (item.senderStatus !== SENDER_STATUSES.known) {
-            return 'new_sender';
+            throw new InboxSenderNotAcceptableError();
         }
-        return (await this.reader.hasModelAttachments(item.id)) ? null : 'no_model_attachment';
+        return this.viewOf(item);
+    }
+
+    private async viewOf(item: InboxItem): Promise<InboxItemView> {
+        return this.mapper.item(await this.items.withAttachments(item));
     }
 
     private async openItem(itemId: string, now: Date): Promise<InboxItem> {
@@ -125,27 +174,14 @@ export class InboxItemsApplication {
         }
         return item;
     }
+}
 
-    private async readWithLimits(item: InboxItem, trigger: ReadTrigger, now: Date): Promise<InboxItem> {
-        try {
-            return await this.settle(item, await this.reader.read(item, now), trigger, now);
-        } catch (error: unknown) {
-            const limit: ItemStatusChange | null = limitOf(error);
-            if (limit === null) {
-                throw error;
-            }
-            await this.settle(item, limit, trigger, now);
-            if (trigger === READ_TRIGGERS.person) {
-                throw error;
-            }
-            return item;
-        }
+function arrivalSkipOf(item: InboxItem | null, now: Date): string | null {
+    if (item === null || item.expiresAt.getTime() <= now.getTime()) {
+        return 'missing';
     }
-
-    private async settle(item: InboxItem, change: ItemStatusChange, trigger: ReadTrigger, now: Date): Promise<InboxItem> {
-        const changed: InboxItem | null = await this.items.changeStatus(item.id, change, UNCONFIRMED_STATUSES, now);
-        this.logs.modelRead({ itemId: item.id, trigger, status: change.status, reason: change.reason });
-        this.metrics.modelRead(trigger, change.status, change.reason);
-        return changed ?? item;
+    if (item.status === ITEM_STATUSES.newSender) {
+        return 'new_sender';
     }
+    return item.status === ITEM_STATUSES.received ? null : 'already_handled';
 }

@@ -24,7 +24,14 @@ describe('TransactionImportDomain', () => {
     it('registra o lote em processamento e conclui por padrão', async () => {
         const { domain, repo } = build();
 
-        await domain.record({ accountId: 'a', format: 'csv_generic', fileName: 'x.csv', fileSha256: 'b'.repeat(64), rows: 9 });
+        await domain.record({
+            accountId: 'a',
+            format: 'csv_generic',
+            channel: 'upload',
+            fileName: 'x.csv',
+            fileSha256: 'b'.repeat(64),
+            rows: 9
+        });
         await domain.finish('i1', { inserted: 1, duplicates: 2, rejected: 3 });
         await domain.finish('i1', { inserted: 0, duplicates: 0, rejected: 9, status: 'failed' });
 

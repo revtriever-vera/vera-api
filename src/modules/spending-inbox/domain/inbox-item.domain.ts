@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InboxItemsRepository } from '../repositories/inbox-items.repository';
 import { InboxAttachmentDomain } from './inbox-attachment.domain';
+import { initialStatusOf } from './inbox-item-status';
 import {
+    ALL_ITEM_STATUSES,
     AttachmentReadResult,
     DailyQuota,
     InboxAttachment,
@@ -11,9 +13,11 @@ import {
     ItemStatusChange,
     ITEM_STATUSES,
     ItemWithAttachments,
+    LISTED_STATUSES,
     NewItemInput,
-    StoredItem,
-    UNCONFIRMED_STATUSES
+    PENDING_STATUSES,
+    SENDER_STATUSES,
+    StoredItem
 } from './spending-inbox.types';
 
 function groupByItem(attachments: readonly InboxAttachmentSummary[]): Map<string, InboxAttachmentSummary[]> {
@@ -55,7 +59,8 @@ export class InboxItemDomain {
             subject: input.message.subject,
             sentAt: input.message.sentAt,
             senderStatus: input.senderStatus,
-            status: ITEM_STATUSES.received,
+            status: initialStatusOf(input.senderStatus, input.message.forwardingCode),
+            forwardingCode: input.message.forwardingCode,
             sizeBytes: input.message.sizeBytes,
             attachmentsDiscarded: input.message.discarded,
             expiresAt: input.expiresAt
@@ -72,11 +77,44 @@ export class InboxItemDomain {
     }
 
     public async listOpen(now: Date, limit: number): Promise<ItemWithAttachments[]> {
-        const items: InboxItem[] = await this.items.listOpen(now, limit);
+        const items: InboxItem[] = await this.items.listOpen(now, limit, LISTED_STATUSES);
         const grouped: Map<string, InboxAttachmentSummary[]> = groupByItem(
             await this.attachments.summariesOf(items.map((item: InboxItem): string => item.id))
         );
         return items.map((item: InboxItem): ItemWithAttachments => ({ item, attachments: grouped.get(item.id) ?? [] }));
+    }
+
+    public async countPending(now: Date): Promise<number> {
+        return this.items.countOpen(now, PENDING_STATUSES);
+    }
+
+    public async attachmentsOf(itemId: string): Promise<InboxAttachment[]> {
+        return this.attachments.allOf(itemId);
+    }
+
+    public async releaseFrom(fromEmail: string, now: Date): Promise<InboxItem[]> {
+        return this.items.releaseFrom(
+            fromEmail,
+            { status: ITEM_STATUSES.received, senderStatus: SENDER_STATUSES.known, updatedAt: now },
+            ITEM_STATUSES.newSender,
+            now
+        );
+    }
+
+    public async markConfirmed(id: string, now: Date): Promise<InboxItem | null> {
+        return this.items.markConfirmed(
+            id,
+            { status: ITEM_STATUSES.confirmed, statusReason: null, confirmedAt: now, updatedAt: now },
+            ITEM_STATUSES.ready
+        );
+    }
+
+    public async dropAttachments(itemId: string): Promise<number> {
+        return this.attachments.removeOf(itemId);
+    }
+
+    public async discard(id: string): Promise<boolean> {
+        return (await this.items.removeById(id)) > 0;
     }
 
     public async findById(id: string): Promise<InboxItem | null> {
@@ -99,8 +137,8 @@ export class InboxItemDomain {
         return this.items.changeStatus(id, { status: change.status, statusReason: change.reason, updatedAt: now }, from);
     }
 
-    public async removeExpiredUnconfirmed(id: string, now: Date): Promise<number> {
-        return this.items.removeExpired(id, UNCONFIRMED_STATUSES, now);
+    public async removeExpired(id: string, now: Date): Promise<number> {
+        return this.items.removeExpired(id, ALL_ITEM_STATUSES, now);
     }
 
     private async requireByMessageId(messageId: string): Promise<InboxItem> {

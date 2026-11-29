@@ -6,6 +6,7 @@ import { IdentityApplicationModule } from '../../../identity/application/identit
 import { SpendingInboxApplicationModule } from '../../application/spending-inbox-application.module';
 import { spendingInboxConfig } from '../../config/spending-inbox.config';
 import { InboundEmailController } from './inbound-email.controller';
+import { InboxReviewController } from './inbox-review.controller';
 import { InboxController } from './inbox.controller';
 
 @Module({
@@ -16,6 +17,6 @@ import { InboxController } from './inbox.controller';
         ThrottleModule,
         ContextModule
     ],
-    controllers: [InboxController, InboundEmailController]
+    controllers: [InboxController, InboxReviewController, InboundEmailController]
 })
 export class SpendingInboxHttpModule {}

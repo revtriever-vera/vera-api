@@ -92,3 +92,40 @@ export class InboxNothingToReadError extends AppError {
         });
     }
 }
+
+export class InboxItemAlreadyConfirmedError extends AppError {
+    public constructor() {
+        super({
+            code: 'inbox.item_already_confirmed',
+            status: 409,
+            detail: 'The item was already saved as transactions; nothing was written again.'
+        });
+    }
+}
+
+export class InboxItemNotReadyError extends AppError {
+    public constructor(status: string) {
+        super({
+            code: 'inbox.item_not_ready',
+            status: 409,
+            detail: 'Only an item that is ready to check can be saved as transactions.',
+            meta: { status }
+        });
+    }
+}
+
+export class InboxSenderNotAcceptableError extends AppError {
+    public constructor() {
+        super({
+            code: 'inbox.sender_not_acceptable',
+            status: 409,
+            detail: 'Only the sender of an item waiting as a new sender can be accepted.'
+        });
+    }
+}
+
+export class InboxSenderNotFoundError extends AppError {
+    public constructor() {
+        super({ code: 'inbox.sender_not_found', status: 404, detail: 'No accepted sender with this id in the account.' });
+    }
+}

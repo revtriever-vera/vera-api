@@ -14,11 +14,14 @@ import { InboxAddressService } from '../services/inbox-address.service';
 import { InboxAttachmentSealer } from '../services/inbox-attachment-sealer.service';
 import { InboxAvailability } from '../services/inbox-availability.service';
 import { InboxCodeVault } from '../services/inbox-code-vault.service';
+import { InboxFileReader } from '../services/inbox-file-reader.service';
+import { InboxItemReading } from '../services/inbox-item-reading.service';
 import { InboxItemJobs } from '../services/inbox-item-jobs.service';
 import { InboxItemRecorder } from '../services/inbox-item-recorder.service';
 import { InboxModelGate } from '../services/inbox-model-gate.service';
 import { InboxModelReader } from '../services/inbox-model-reader.service';
 import { InboxMessageIntake } from '../services/inbox-message-intake.service';
+import { InboxReview } from '../services/inbox-review.service';
 import { InboxSenderClassifier } from '../services/inbox-sender-classifier.service';
 import { InboxVerdictService } from '../services/inbox-verdict.service';
 import { InboxViewMapper } from '../services/inbox-view.mapper';
@@ -51,11 +54,14 @@ import { InboxItemsApplication } from './inbox-items.application';
         InboxAttachmentSealer,
         InboxAvailability,
         InboxCodeVault,
+        InboxFileReader,
         InboxItemJobs,
+        InboxItemReading,
         InboxItemRecorder,
         InboxModelGate,
         InboxModelReader,
         InboxMessageIntake,
+        InboxReview,
         InboxSenderClassifier,
         InboxVerdictService,
         InboxViewMapper,

@@ -50,6 +50,20 @@ export const IMPORT_FORMATS = {
 
 export type ImportFormat = (typeof IMPORT_FORMATS)[keyof typeof IMPORT_FORMATS];
 
+export const IMPORT_CHANNELS = {
+    upload: 'upload',
+    email: 'email'
+} as const;
+
+export type ImportChannel = (typeof IMPORT_CHANNELS)[keyof typeof IMPORT_CHANNELS];
+
+export const INGESTION_CHANNELS = {
+    ...IMPORT_CHANNELS,
+    pluggy: 'pluggy'
+} as const;
+
+export type IngestionChannel = (typeof INGESTION_CHANNELS)[keyof typeof INGESTION_CHANNELS];
+
 export const IMPORT_STATUSES = {
     processing: 'processing',
     completed: 'completed',
@@ -116,6 +130,7 @@ export interface IngestionBatch {
     readonly accountId: string;
     readonly source: TransactionSource;
     readonly importId?: string | null;
+    readonly channel?: ImportChannel;
     readonly isSample?: boolean;
     readonly items: readonly IncomingTransaction[];
 }
@@ -292,6 +307,7 @@ export interface ImportView {
     readonly id: string;
     readonly accountId: string;
     readonly format: ImportFormat;
+    readonly channel: ImportChannel;
     readonly fileName: string;
     readonly rows: number;
     readonly inserted: number;
@@ -328,6 +344,7 @@ export interface CreateFileAccountInput {
 export interface RecordImportInput {
     readonly accountId: string;
     readonly format: ImportFormat;
+    readonly channel: ImportChannel;
     readonly fileName: string;
     readonly fileSha256: string;
     readonly rows: number;
