@@ -46,7 +46,8 @@ export const EXPORT_LABELS: Readonly<Record<AppLocale, LocaleLabels>> = {
             ofx: 'Arquivo OFX',
             csv: 'Arquivo CSV',
             model: 'Lido pelo modelo',
-            sample: 'Exemplo'
+            sample: 'Exemplo',
+            manual: 'Lançado à mão'
         },
         categories: {
             housing: 'Moradia',
@@ -84,7 +85,14 @@ export const EXPORT_LABELS: Readonly<Record<AppLocale, LocaleLabels>> = {
         },
         uncategorized: 'Uncategorized',
         origins: { user: 'Your correction', rule: 'Your rule', dictionary: 'Dictionary', provider: 'Pluggy', none: '—' },
-        sources: { pluggy: 'Open Finance (Meu Pluggy)', ofx: 'OFX file', csv: 'CSV file', model: 'Read by the model', sample: 'Example' },
+        sources: {
+            pluggy: 'Open Finance (Meu Pluggy)',
+            ofx: 'OFX file',
+            csv: 'CSV file',
+            model: 'Read by the model',
+            sample: 'Example',
+            manual: 'Logged by hand'
+        },
         categories: {
             housing: 'Housing',
             education: 'Education',

@@ -18,6 +18,14 @@ import { lastDayOfMonth, proposalSummary as goalSummary } from '../../src/module
 import { GoalCreateInput, goalCreateInputSchema } from '../../src/modules/goals/validation/goal-proposal.schemas';
 import { proposalSummary as transactionSummary } from '../../src/modules/transactions/domain/transaction-assistant-texts';
 import { transactionCategorizeInputSchema } from '../../src/modules/transactions/validation/transaction-proposal.schemas';
+import { ManualExpenseCheck, checkManualExpense, displayDescription } from '../../src/modules/transactions/domain/manual-expense';
+import {
+    ManualExpenseView,
+    manualProposalSummary,
+    readerRefusalText,
+    transactionCreateDescription
+} from '../../src/modules/transactions/domain/manual-expense-texts';
+import { TransactionCreateInput, transactionCreateInputSchema } from '../../src/modules/transactions/validation/manual-expense.schemas';
 import { buildBenchmarksContext } from '../../src/modules/ai-assistant/domain/context/benchmarks.context';
 import { buildConcentrationContext } from '../../src/modules/ai-assistant/domain/context/concentration.context';
 import { buildMaturitiesContext } from '../../src/modules/ai-assistant/domain/context/maturities.context';
@@ -164,6 +172,43 @@ export function fixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
         toolOf('portfolio_overview', noInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio))),
         toolOf('contribution_suggestion', contributionInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio)))
     ];
+}
+
+function manualExpenseOutput(input: TransactionCreateInput, locale: AppLocale): AskVeraToolOutput {
+    const check: ManualExpenseCheck = checkManualExpense(input.amount, input.date, ASK_TODAY);
+    if (!check.ok) {
+        return { payload: { ...check.refusal } };
+    }
+    const view: ManualExpenseView = {
+        amountMinor: check.amountMinor,
+        description: displayDescription(input.description),
+        categoryLabel: null,
+        date: check.date
+    };
+    return {
+        payload: { status: 'proposed' },
+        proposal: { summary: manualProposalSummary(view, ASK_TODAY, locale), payload: { ...view } }
+    };
+}
+
+/** transaction_create do canal WhatsApp: o papel Leitura recebe o status reader, os outros a proposta montada pelo texto do produto. */
+export function transactionCreateFixtureOf(locale: AppLocale, role: HelpRole): AskVeraTool {
+    return {
+        name: 'transaction_create',
+        kind: 'proposal',
+        inputSchema: transactionCreateInputSchema,
+        description: (): string => transactionCreateDescription(locale),
+        run: (input: unknown): Promise<AskVeraToolOutput> =>
+            Promise.resolve(
+                role === 'viewer'
+                    ? { payload: { status: 'reader', say: readerRefusalText(locale) } }
+                    : manualExpenseOutput(input as TransactionCreateInput, locale)
+            )
+    };
+}
+
+export function whatsappToolsOf(item: AskCase): readonly AskVeraTool[] {
+    return [...fixtureToolsOf(item.locale), transactionCreateFixtureOf(item.locale, item.role)];
 }
 
 const CONCENTRATION_FIXTURE: ConcentrationResponse = {

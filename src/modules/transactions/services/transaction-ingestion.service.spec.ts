@@ -108,6 +108,24 @@ describe('TransactionIngestionService', () => {
         expect(built.notify).toHaveBeenCalledTimes(1);
     });
 
+    it('lançamento à mão com categoria escolhida grava como escolha do usuário, sem passar pelo categorizador', async () => {
+        const built: Built = build(account);
+
+        await built.service.ingest({
+            accountId: 'acc',
+            source: 'manual',
+            items: [incoming('manual:1', { categoryId: 'cat-chosen' }), incoming('manual:2')]
+        });
+
+        expect(insertedRows(built)).toMatchObject([
+            { externalId: 'manual:1', source: 'manual', categoryId: 'cat-chosen', categorySource: 'user', ruleId: null },
+            { externalId: 'manual:2', source: 'manual', categoryId: 'cat-1', categorySource: 'dictionary' }
+        ]);
+        expect(built.categorize).toHaveBeenCalledWith([expect.objectContaining({ amountMinor: -5000 })]);
+        expect(built.domain['fileRows']).not.toHaveBeenCalled();
+        expect(built.domain['unabsorbedProviderRows']).not.toHaveBeenCalled();
+    });
+
     it('reingestão sem mudança dá unchanged e não escreve nada', async () => {
         const row: Transaction = makeTransaction({ externalId: 'pluggy:1', description: 'Compra', amountMinor: '-5000' });
         const built: Built = build(account, { existing: [row] });

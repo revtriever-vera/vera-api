@@ -13,7 +13,8 @@ export const ACCOUNT_KINDS = {
     checking: 'checking',
     savings: 'savings',
     creditCard: 'credit_card',
-    other: 'other'
+    other: 'other',
+    cash: 'cash'
 } as const;
 
 export type AccountKind = (typeof ACCOUNT_KINDS)[keyof typeof ACCOUNT_KINDS];
@@ -23,7 +24,8 @@ export const TRANSACTION_SOURCES = {
     ofx: 'ofx',
     csv: 'csv',
     model: 'model',
-    sample: 'sample'
+    sample: 'sample',
+    manual: 'manual'
 } as const;
 
 export type TransactionSource = (typeof TRANSACTION_SOURCES)[keyof typeof TRANSACTION_SOURCES];
@@ -109,6 +111,7 @@ export interface IncomingTransaction {
     readonly providerCategoryId?: string | null;
     readonly installmentNumber?: number | null;
     readonly installmentTotal?: number | null;
+    readonly categoryId?: string | null;
 }
 
 export interface IngestionBatch {
@@ -139,6 +142,7 @@ export interface PreparedTransaction {
     readonly providerCategoryId: string | null;
     readonly installmentNumber: number | null;
     readonly installmentTotal: number | null;
+    readonly chosenCategoryId: string | null;
 }
 
 export interface CategorizationOutcome {
@@ -282,6 +286,11 @@ export interface CreateFileAccountInput {
     readonly numberLast4?: string | null;
     readonly currency: string;
     readonly isSample?: boolean;
+}
+
+export interface CashAccountInput {
+    readonly name: string;
+    readonly currency: string;
 }
 
 export interface RecordImportInput {

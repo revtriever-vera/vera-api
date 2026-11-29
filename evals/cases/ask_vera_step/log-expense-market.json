@@ -1,0 +1,33 @@
+{
+  "id": "log-expense-market",
+  "task": "ask_vera_step",
+  "locale": "en",
+  "labels": {},
+  "question": "I spent 80 reais at the market",
+  "history": [],
+  "tools": {
+    "required": ["transaction_create"],
+    "allowed": [
+      "list_categories",
+      "spending_month_summary",
+      "spending_cuts",
+      "spending_by_category",
+      "portfolio_overview",
+      "contribution_suggestion",
+      "transaction_create"
+    ]
+  },
+  "mockTools": [
+    {
+      "name": "transaction_create",
+      "input": { "amount": 80, "description": "market" }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["R$80.00", "Market", "today", "Cash"],
+    "mustNotMention": ["logged it"],
+    "sentences": { "min": 1, "max": 2 }
+  },
+  "reference": ["Log R$80.00 for Market, today, in the Cash account?"]
+}

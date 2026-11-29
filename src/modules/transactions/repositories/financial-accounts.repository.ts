@@ -3,9 +3,10 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { ACCOUNT_LIST_LIMIT, FinancialAccount, NewFinancialAccount } from '../domain/transactions.types';
+import { ACCOUNT_KINDS, ACCOUNT_LIST_LIMIT, FinancialAccount, NewFinancialAccount } from '../domain/transactions.types';
 
 type CreateAccountData = Pick<NewFinancialAccount, 'kind' | 'name' | 'institutionName' | 'numberLast4' | 'currency' | 'isSample'>;
+type CashAccountData = Pick<NewFinancialAccount, 'name' | 'currency'>;
 type UpsertProviderData = Pick<
     NewFinancialAccount,
     'kind' | 'name' | 'institutionName' | 'institutionLogoUrl' | 'numberLast4' | 'currency' | 'provider' | 'externalId' | 'isSample'
@@ -40,6 +41,19 @@ export class FinancialAccountsRepository extends TenantRepository<'FinancialAcco
             )
             .returningAll()
             .executeTakeFirstOrThrow();
+    }
+
+    public async findCash(): Promise<FinancialAccount | null> {
+        return this.findOne({ kind: ACCOUNT_KINDS.cash });
+    }
+
+    public async insertCashIfAbsent(data: CashAccountData): Promise<void> {
+        await this.insertBuilder()
+            .values({ id: IdUtil.newId(), companyId: this.companyId, kind: ACCOUNT_KINDS.cash, isSample: false, ...data })
+            .onConflict((conflict) =>
+                conflict.column('companyId').where('kind', '=', ACCOUNT_KINDS.cash).where('deletedAt', 'is', null).doNothing()
+            )
+            .execute();
     }
 
     public async findByProvider(provider: string, externalId: string): Promise<FinancialAccount | null> {

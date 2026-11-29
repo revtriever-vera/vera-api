@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { FinancialAccountsRepository } from '../repositories/financial-accounts.repository';
 import { AccountNotFoundError, TransactionLimitReachedError } from './transactions.errors';
-import { CreateFileAccountInput, FinancialAccount, MAX_ACCOUNTS_PER_COMPANY, UpsertProviderAccountInput } from './transactions.types';
+import {
+    ACCOUNT_KINDS,
+    CashAccountInput,
+    CreateFileAccountInput,
+    FinancialAccount,
+    MAX_ACCOUNTS_PER_COMPANY,
+    UpsertProviderAccountInput
+} from './transactions.types';
 
 @Injectable()
 export class FinancialAccountDomain {
@@ -34,6 +41,20 @@ export class FinancialAccountDomain {
             externalId: input.externalId,
             isSample: input.isSample ?? false
         });
+    }
+
+    public async ensureCash(input: CashAccountInput): Promise<FinancialAccount> {
+        const existing: FinancialAccount | null = await this.accounts.findCash();
+        if (existing !== null) {
+            return existing;
+        }
+        await this.assertRoom();
+        await this.accounts.insertCashIfAbsent({ name: input.name, currency: input.currency });
+        const created: FinancialAccount | null = await this.accounts.findCash();
+        if (created === null) {
+            throw new AccountNotFoundError(ACCOUNT_KINDS.cash);
+        }
+        return created;
     }
 
     public async require(id: string): Promise<FinancialAccount> {

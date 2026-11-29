@@ -14,6 +14,9 @@ import { SpendingSampleDatasetService } from '../services/spending-sample-datase
 import { SpendingSampleDataService } from '../services/spending-sample-data.service';
 import { TransactionAssistantService } from '../services/transaction-assistant.service';
 import { TransactionCategorizeExecutor, TransactionCategorizeTool } from '../services/transaction-assistant.tools';
+import { ManualExpenseGateService } from '../services/manual-expense-gate.service';
+import { ManualExpenseService } from '../services/manual-expense.service';
+import { TransactionCreateExecutor, TransactionCreateTool } from '../services/manual-expense.tools';
 import { TransactionRecategorizeService } from '../services/transaction-recategorize.service';
 import { TransactionsAccountExporter } from '../services/transactions-account.exporter';
 import { TransactionAggregatesService } from '../services/transaction-aggregates.service';
@@ -50,6 +53,10 @@ import { TransactionRecategorizeApplication } from './transaction-recategorize.a
         TransactionAssistantService,
         TransactionCategorizeTool,
         TransactionCategorizeExecutor,
+        ManualExpenseGateService,
+        ManualExpenseService,
+        TransactionCreateTool,
+        TransactionCreateExecutor,
         AccountApplication,
         TransactionsLogService,
         TransactionsMetricsService,

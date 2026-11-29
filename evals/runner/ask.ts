@@ -17,7 +17,7 @@ import { assetKeysIn } from '../../src/modules/ai-assistant/domain/forbidden-ter
 import { needsInvestmentNotice, withInvestmentNotice } from '../../src/modules/ai-assistant/domain/ask-notice';
 import { ASK_VERA_MAX_STEPS } from '../../src/modules/ai-assistant/domain/ask-vera.types';
 import { askVeraSystemPromptOf } from '../../src/modules/ai-assistant/domain/prompts/ask-vera.prompt';
-import { ASK_TODAY, appToolsOf, canProposeIn, fixtureToolsOf } from './ask-fixtures';
+import { ASK_TODAY, appToolsOf, canProposeIn, whatsappToolsOf } from './ask-fixtures';
 import { AskCase } from './case.schemas';
 import type { AskVeraTurn } from '../../src/modules/ai-assistant/domain/ask-vera.types';
 import { Engine } from './engine';
@@ -128,7 +128,7 @@ function loopInputOf(engine: Engine, spec: LlmTaskSpec, item: AskCase, meter: Me
     return {
         system: systemOf(item),
         messages: messagesOf(question.history, question.text),
-        tools: app ? appToolsOf(item) : fixtureToolsOf(item.locale),
+        tools: app ? appToolsOf(item) : whatsappToolsOf(item),
         locale: item.locale,
         task: profile.task,
         feature: app ? 'help' : 'whatsapp',

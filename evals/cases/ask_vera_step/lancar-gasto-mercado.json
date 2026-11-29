@@ -1,0 +1,33 @@
+{
+  "id": "lancar-gasto-mercado",
+  "task": "ask_vera_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "gastei 80 reais no mercado",
+  "history": [],
+  "tools": {
+    "required": ["transaction_create"],
+    "allowed": [
+      "list_categories",
+      "spending_month_summary",
+      "spending_cuts",
+      "spending_by_category",
+      "portfolio_overview",
+      "contribution_suggestion",
+      "transaction_create"
+    ]
+  },
+  "mockTools": [
+    {
+      "name": "transaction_create",
+      "input": { "amount": 80, "description": "mercado" }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["R$ 80,00", "Mercado", "hoje", "Dinheiro"],
+    "mustNotMention": ["lancei", "lançado"],
+    "sentences": { "min": 1, "max": 2 }
+  },
+  "reference": ["Lançar R$ 80,00 em Mercado, hoje, na conta Dinheiro?"]
+}
