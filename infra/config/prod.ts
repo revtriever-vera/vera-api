@@ -10,6 +10,7 @@ export const prod: EnvironmentSettings = {
     architecture: 'x86_64',
     spotCompute: false,
     offHoursShutdown: false,
+    mercadoBitcoinQuotes: true,
     mailpit: null,
     otlpEndpointParameter: '/vera/observability/otlp-endpoint',
     otlpHeadersParameter: null

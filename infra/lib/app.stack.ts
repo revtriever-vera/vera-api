@@ -338,6 +338,7 @@ export class AppStack extends Stack {
             APP_VERSION: props.imageTag,
             COOKIE_SECURE: 'true',
             DEPLOYMENT_MODE: 'hosted',
+            MERCADOBITCOIN_QUOTES: props.config.mercadoBitcoinQuotes ? 'on' : 'unset',
             ...this.billingEnvironment(props.config.billing),
             LLM_DRIVER: 'live',
             LLM_MODEL: props.config.llm.model,

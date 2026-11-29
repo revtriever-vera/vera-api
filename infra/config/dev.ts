@@ -13,6 +13,7 @@ export const dev: EnvironmentSettings = {
     architecture: 'x86_64',
     spotCompute: true,
     offHoursShutdown: true,
+    mercadoBitcoinQuotes: false,
     mailpit: { hostPrefix: 'mail', uiAuthParameter: '/vera/mailpit-ui-auth' },
     otlpEndpointParameter: '/vera/observability/otlp-endpoint',
     otlpHeadersParameter: '/vera/otlp-headers'
