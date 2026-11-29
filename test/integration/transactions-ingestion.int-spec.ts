@@ -5,7 +5,7 @@ import { SpendingDatasetService } from '../../src/modules/transactions/services/
 import { TransactionAggregatesService } from '../../src/modules/transactions/services/transaction-aggregates.service';
 import { TransactionImportService } from '../../src/modules/transactions/services/transaction-import.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
-import { TransactionRecategorizeApplication } from '../../src/modules/transactions/application/transaction-recategorize.application';
+import { TransactionWriteApplication } from '../../src/modules/transactions/application/transaction-write.application';
 import { CategoryReaderService } from '../../src/modules/spending-categories/services/category-reader.service';
 import { IncomingTransaction, IngestionResult } from '../../src/modules/transactions/domain/transactions.types';
 import { Account, AllocationHarness } from './support/allocation-harness';
@@ -219,7 +219,7 @@ describe('transactions ingestion', () => {
             item('pluggy:y', '2026-09-01', -2000, 'OUTRA COMPRA')
         ]);
         const reader = harness.app.get(CategoryReaderService, { strict: false });
-        const recategorize = harness.app.get(TransactionRecategorizeApplication, { strict: false });
+        const recategorize = harness.app.get(TransactionWriteApplication, { strict: false });
         const categories = await harness.inCompany(owner.company.id, async () => reader.listForCompany());
         const leisure: string = categories.find((category) => category.systemKey === 'leisure')?.id as string;
         const id = await harness.pg.query<{ id: string }>('SELECT "id" FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = $2', [
@@ -286,7 +286,7 @@ describe('transactions ingestion', () => {
         const accountId: string = await providerAccount(owner, 'acc-5');
         await ingest(owner, accountId, 'ofx', [item('ofx:f1', '2026-09-05', -3000, 'PAGTO MISTERIOSO')]);
         const reader = harness.app.get(CategoryReaderService, { strict: false });
-        const recategorize = harness.app.get(TransactionRecategorizeApplication, { strict: false });
+        const recategorize = harness.app.get(TransactionWriteApplication, { strict: false });
         const categories = await harness.inCompany(owner.company.id, async () => reader.listForCompany());
         const groceries: string = categories.find((category) => category.systemKey === 'groceries')?.id as string;
         const fileRow = await harness.pg.query<{ id: string }>('SELECT "id" FROM "Transactions" WHERE "companyId" = $1', [

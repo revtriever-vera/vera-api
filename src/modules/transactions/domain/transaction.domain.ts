@@ -67,6 +67,13 @@ export class TransactionDomain {
         return patched;
     }
 
+    public async remove(id: string): Promise<void> {
+        const removed: Transaction | null = await this.transactions.softDelete(id);
+        if (removed === null) {
+            throw new TransactionNotFoundError(id);
+        }
+    }
+
     public async markSuperseded(id: string, supersededById: string): Promise<void> {
         await this.transactions.markSuperseded(id, supersededById);
     }

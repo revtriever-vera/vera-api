@@ -6,7 +6,8 @@ import {
     ImportNotFoundError,
     InvalidCorrectionRuleError,
     TransactionLimitReachedError,
-    TransactionNotFoundError
+    TransactionNotFoundError,
+    TransactionNotManualError
 } from './transactions.errors';
 
 describe('transactions errors', () => {
@@ -18,7 +19,8 @@ describe('transactions errors', () => {
             [new CategoryKindMismatchError('c', 't').code, new CategoryKindMismatchError('c', 't').status],
             [new AccountManagedByConnectionError('a').code, new AccountManagedByConnectionError('a').status],
             [new TransactionLimitReachedError(1).code, new TransactionLimitReachedError(1).status],
-            [new InvalidCorrectionRuleError('r').code, new InvalidCorrectionRuleError('r').status]
+            [new InvalidCorrectionRuleError('r').code, new InvalidCorrectionRuleError('r').status],
+            [new TransactionNotManualError('t', 'pluggy').code, new TransactionNotManualError('t', 'pluggy').status]
         ]).toEqual([
             ['transactions.transaction_not_found', 404],
             ['transactions.account_not_found', 404],
@@ -26,7 +28,8 @@ describe('transactions errors', () => {
             ['transactions.category_kind_mismatch', 422],
             ['transactions.account_managed_by_connection', 422],
             ['transactions.limit_reached', 422],
-            ['categories.invalid_rule', 422]
+            ['categories.invalid_rule', 422],
+            ['transactions.transaction_not_manual', 409]
         ]);
     });
 });
