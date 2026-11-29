@@ -64,6 +64,8 @@ interface SaleMonthBody {
 interface ReportBody {
     readonly year: number;
     readonly partial: boolean;
+    readonly minYear: number;
+    readonly maxYear: number;
     readonly codesFrom: { readonly exercise: number; readonly checkedOn: string; readonly declarationExercise: number };
     readonly holders: {
         readonly holderUserId: string | null;
@@ -203,6 +205,8 @@ describe('GET /tax-report', () => {
         expect(response.body).toEqual({
             year: 2025,
             partial: false,
+            minYear: 2024,
+            maxYear: 2026,
             codesFrom: CODES_2025,
             holders: [
                 {
@@ -354,7 +358,10 @@ describe('GET /tax-report', () => {
         const future: ApiResponse<ProblemBody> = await harness.call<ProblemBody>(withHistory.token, 'GET', '/tax-report?year=2027');
         const missing: ApiResponse<ProblemBody> = await harness.call<ProblemBody>(withHistory.token, 'GET', '/tax-report');
 
-        expect(current).toEqual({ status: 200, body: { year: 2026, partial: true, codesFrom: CODES_2026, holders: [] } });
+        expect(current).toEqual({
+            status: 200,
+            body: { year: 2026, partial: true, minYear: 2026, maxYear: 2026, codesFrom: CODES_2026, holders: [] }
+        });
         expect([past.status, past.body.type, past.body.meta]).toEqual([
             400,
             'tax_report.year_out_of_range',

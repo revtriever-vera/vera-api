@@ -11,6 +11,8 @@ import { TaxReportQueryDto, taxReportQuerySchema, TaxReportResponse, taxReportRe
 const REPORT_EXAMPLE: TaxReportResponse = {
     year: 2025,
     partial: false,
+    minYear: 2024,
+    maxYear: 2026,
     codesFrom: { exercise: 2026, checkedOn: '2026-11-28', declarationExercise: 2026 },
     holders: [
         {
