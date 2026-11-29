@@ -4,7 +4,7 @@ import { INITIAL_PORTFOLIO_STATE } from './portfolio/portfolio.types';
 import { INITIAL_SPENDING_STATE } from './spending/spending.types';
 import { setupPendingKeyOf, stepPendingLabelOf } from './script-pending';
 import { textIntentsOf } from './script-text';
-import { addPending, emit, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
+import { addPending, emit, isRunningStep, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
 import {
     DONE_STEP,
     MODULE_ENTRY_STEPS,
@@ -336,15 +336,20 @@ export class OnboardingScript implements ScriptFlow {
         if (intent !== undefined) {
             return this.runSkeleton(turn, intent);
         }
+        return this.offScript(me(turn, text));
+    }
+
+    private offScript(turn: ScriptTurn): ScriptTurn {
         const offered: ScriptTurn['state']['offered'] = turn.state.offered;
-        return say(
-            me(turn, text),
+        const said: ScriptTurn = say(
+            turn,
             [
                 'Aqui eu sigo um roteiro curto para montar a conta, então ainda não respondo perguntas soltas.',
                 'Escolhe uma das opções acima ou manda o arquivo. Sua pergunta eu respondo no Perguntar à Vera, depois da configuração.'
             ],
             offered === null ? {} : { chips: offered }
         );
+        return offered === null && isRunningStep(turn.state) ? this.enter(said, turn.state.step) : said;
     }
 
     private finish(turn: ScriptTurn): ScriptTurn {

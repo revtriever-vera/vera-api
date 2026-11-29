@@ -623,9 +623,24 @@ describe('arquivo fora da etapa e ações fora de hora', () => {
     it('arquivo na etapa das fontes recebe "estamos em outra etapa"', () => {
         const run: Run = play([{ action: ONLY_PORTFOLIO }, { file: NEGOTIATION }]);
 
-        expect(run.log.at(-1)?.text).toBe(
+        expect(run.log.at(-2)?.text).toBe(
             'Recebi negociacao-b3-2019-11-a-2026-11.xlsx, mas agora estamos em outra etapa (Onde estão os investimentos). Termina esta que eu te peço o arquivo na hora certa.'
         );
+    });
+
+    it('arquivo na etapa das fontes não devolve os botões da escolha de módulos (#518)', () => {
+        const run: Run = play([{ action: ONLY_PORTFOLIO }, { file: NEGOTIATION }]);
+
+        expect(chipIds(run.log.at(-1))).toEqual([]);
+        expect(run.log.at(-1)?.payload.card?.type).toBe('sources');
+        expect(run.state.offered).toBeNull();
+    });
+
+    it('pergunta solta na etapa das fontes mostra a lista de novo, aberta (#518)', () => {
+        const run: Run = play([{ action: ONLY_PORTFOLIO }, { action: { type: 'TEXT', text: 'quanto rende o CDI?' } }]);
+
+        expect(run.log.at(-1)?.payload.card?.type).toBe('sources');
+        expect(chipIds(run.log.at(-1))).toEqual([]);
     });
 
     it('arquivo durante a pausa oferece retomar a configuração', () => {
