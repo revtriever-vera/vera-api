@@ -27,6 +27,7 @@ const READ: StatementModelOutcome = {
         pagesNotRead: 0,
         suggestedAccountId: null,
         institution: 'Banco Exemplo',
+        numberLast4: null,
         alreadyImportedAt: null,
         uncategorized: 1,
         sample: []

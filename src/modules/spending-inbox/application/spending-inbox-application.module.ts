@@ -11,6 +11,7 @@ import { spendingInboxConfig } from '../config/spending-inbox.config';
 import { SpendingInboxDomainModule } from '../domain/spending-inbox-domain.module';
 import { InboundSignatureVerifier } from '../services/inbound-signature.service';
 import { InboxAddressService } from '../services/inbox-address.service';
+import { InboxAccountSuggestions } from '../services/inbox-account-suggestions.service';
 import { InboxAttachmentSealer } from '../services/inbox-attachment-sealer.service';
 import { InboxAvailability } from '../services/inbox-availability.service';
 import { InboxCodeVault } from '../services/inbox-code-vault.service';
@@ -50,6 +51,7 @@ import { InboxItemsApplication } from './inbox-items.application';
         InboundEmailApplication,
         InboxItemsApplication,
         InboundSignatureVerifier,
+        InboxAccountSuggestions,
         InboxAddressService,
         InboxAttachmentSealer,
         InboxAvailability,

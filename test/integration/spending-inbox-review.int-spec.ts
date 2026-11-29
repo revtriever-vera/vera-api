@@ -7,7 +7,7 @@ import { LogService } from '../../src/core/observability/log.service';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
 import { InboxItemReaderHandler } from '../../src/modules/spending-inbox/access/queue/inbox-item-reader.handler';
 import { LOCAL_INBOX_SIGNING_SECRET } from '../../src/modules/spending-inbox/config/spending-inbox.config';
-import { StatementFileIntakeService } from '../../src/modules/statement-import/services/statement-file-intake.service';
+import { StatementFileIntakeService, StatementImported } from '../../src/modules/statement-import/services/statement-file-intake.service';
 import { asRole } from '../support/as-role';
 import { Account, AllocationHarness, ApiResponse } from './support/allocation-harness';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -18,6 +18,7 @@ interface Preview {
     readonly outflowMinor: number;
     readonly uncategorized: number | null;
     readonly alreadyImportedAt: string | null;
+    readonly suggestedAccountId: string | null;
 }
 
 interface ItemBody {
@@ -193,7 +194,7 @@ describe('spending inbox review', () => {
         const owner: Account = await harness.signUp('inbox_review_duplicate');
         const intake: StatementFileIntakeService = harness.app.get(StatementFileIntakeService, { strict: false });
         const bytes: Buffer = ofx().bytes;
-        await harness.inCompany(owner.company.id, async () =>
+        const uploaded: StatementImported = await harness.inCompany(owner.company.id, async () =>
             intake.commitFile(
                 { buffer: bytes, originalname: 'extrato.ofx', size: bytes.length },
                 { accountId: null, accountName: 'Banco' },
@@ -207,6 +208,28 @@ describe('spending inbox review', () => {
         const ready: ItemBody | undefined = await itemOf(owner, itemId);
         expect(ready?.status).toBe('ready');
         expect(ready?.attachments[0]?.reading?.preview?.alreadyImportedAt).not.toBeNull();
+        expect(ready?.attachments[0]?.reading?.preview?.suggestedAccountId).toBe(uploaded.accountId);
+    });
+
+    it('o item lido antes de a conta existir passa a sugerir a conta criada depois', async () => {
+        const owner: Account = await harness.signUp('inbox_review_suggestion');
+        const earlier: string = await receive(owner);
+        await runReader(owner, earlier);
+        const before: ItemBody | undefined = await itemOf(owner, earlier);
+        expect(before?.attachments[0]?.reading?.preview?.suggestedAccountId).toBeNull();
+
+        const later: string = await receive(owner);
+        await runReader(owner, later);
+        const saved: ApiResponse<ConfirmBody> = await harness.call<ConfirmBody>(
+            owner.token,
+            'POST',
+            `/spending/inbox/items/${later}/confirm`,
+            { newAccountName: 'Nubank' }
+        );
+        await harness.call(owner.token, 'DELETE', `/spending/imports/${saved.body.imports[0]?.importId ?? ''}`);
+
+        const after: ItemBody | undefined = await itemOf(owner, earlier);
+        expect(after?.attachments[0]?.reading?.preview?.suggestedAccountId).toBe(saved.body.imports[0]?.accountId);
     });
 
     it('o remetente novo não é lido até ser aceito; aceitar lê o item e o próximo já chega pronto', async () => {

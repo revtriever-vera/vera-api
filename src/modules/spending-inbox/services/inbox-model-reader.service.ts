@@ -42,6 +42,7 @@ function readingOf(reading: StatementReading): AttachmentReading {
         outflowMinor: reading.outflowMinor,
         pagesNotRead: reading.pagesNotRead,
         institution: reading.institution,
+        numberLast4: reading.numberLast4,
         suggestedAccountId: reading.suggestedAccountId,
         alreadyImportedAt: reading.alreadyImportedAt,
         uncategorized: reading.uncategorized

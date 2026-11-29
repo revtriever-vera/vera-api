@@ -76,7 +76,7 @@ export const attachmentPreviewSchema = z.object({
 
 export const storedAttachmentReadingSchema = attachmentPreviewSchema
     .omit({ origin: true, uncategorized: true })
-    .extend({ uncategorized: z.number().int().nullable().default(null) });
+    .extend({ uncategorized: z.number().int().nullable().default(null), numberLast4: z.string().nullable().default(null) });
 
 export const attachmentReadingSchema = z.object({
     status: z.enum(['ready', 'unreadable']).describe('ready: read, with the preview; unreadable: could not be read, see reason'),
@@ -214,6 +214,7 @@ export type CheckResult = z.infer<typeof checkResultSchema>;
 export type ReceiveResult = z.infer<typeof receiveResultSchema>;
 export type AddressView = z.infer<typeof addressViewSchema>;
 export type InboxItemView = z.infer<typeof inboxItemSchema>;
+export type AttachmentPreviewView = z.infer<typeof attachmentPreviewSchema>;
 export type InboxItemList = z.infer<typeof inboxItemListSchema>;
 export type StoredAttachmentReading = z.infer<typeof storedAttachmentReadingSchema>;
 export type ItemAttachmentView = z.infer<typeof itemAttachmentSchema>;
