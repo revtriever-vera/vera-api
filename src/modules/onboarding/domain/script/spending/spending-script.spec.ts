@@ -650,6 +650,8 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
         expect(run.log.at(-2)?.text).toBe(
             'Recebi extrato-nubank-set-nov.ofx, mas agora estamos em outra etapa (Como trazer os gastos). Termina esta que eu te peço o arquivo na hora certa.'
         );
+        expect(run.log.at(-1)?.text).toBe(run.log.at(-4)?.text);
+        expect(run.log.at(-1)?.payload).toEqual(run.log.at(-4)?.payload);
         expect(run.reads).toEqual([]);
     });
 

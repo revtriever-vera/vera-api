@@ -1,5 +1,7 @@
 import {
+    DONE_STEP,
     PendingItem,
+    SCRIPT_STATUSES,
     SCRIPT_ROLES,
     ScriptEffect,
     ScriptMessage,
@@ -69,6 +71,10 @@ export function moneyText(minor: number, currency: string): string {
 
 export function isWelcomeStep(step: string): boolean {
     return step === WELCOME_STEPS.modules || step === WELCOME_STEPS.explain;
+}
+
+export function isRunningStep(state: ScriptState): boolean {
+    return state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP;
 }
 
 function push(turn: ScriptTurn, role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptTurn {

@@ -4,7 +4,7 @@ import { INITIAL_PORTFOLIO_STATE } from './portfolio/portfolio.types';
 import { INITIAL_SPENDING_STATE } from './spending/spending.types';
 import { setupPendingKeyOf, stepPendingLabelOf } from './script-pending';
 import { textIntentsOf } from './script-text';
-import { addPending, emit, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
+import { addPending, emit, isRunningStep, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
 import {
     DONE_STEP,
     MODULE_ENTRY_STEPS,
@@ -348,11 +348,7 @@ export class OnboardingScript implements ScriptFlow {
             ],
             offered === null ? {} : { chips: offered }
         );
-        return offered === null && this.isRunning(turn.state) ? this.enter(said, turn.state.step) : said;
-    }
-
-    private isRunning(state: ScriptState): boolean {
-        return state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP;
+        return offered === null && isRunningStep(turn.state) ? this.enter(said, turn.state.step) : said;
     }
 
     private finish(turn: ScriptTurn): ScriptTurn {
