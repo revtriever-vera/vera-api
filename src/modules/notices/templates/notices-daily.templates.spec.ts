@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MailContent } from '../../../core/mail/mail.types';
+import { NOTICES_SUMMARY_COPY } from '../domain/notices-daily-copy';
 import { NOTICES_DAILY_LINES_PROP, NOTICES_DAILY_STOPS_PROP, renderNoticesDaily } from './notices-daily.templates';
 
 function props(lines: { text: string; url: string }[]): Record<string, string> {
@@ -34,5 +35,22 @@ describe('notices daily e-mail', () => {
         expect(mail.html).toContain('One &lt;b&gt;');
         expect(mail.html).toContain('Stop these notices: Bills');
         expect(mail.text).toContain('Hi.');
+    });
+
+    it('o resumo da semana tem assunto fixo, o texto completo e o "Não avisar mais" do resumo', () => {
+        const mail: MailContent = renderNoticesDaily(
+            'pt-BR',
+            {
+                ...props([{ text: 'Proventos: R$ 212,40 recebidos na semana passada.', url: 'https://app.example.com/portfolio/agenda' }]),
+                [NOTICES_DAILY_STOPS_PROP]: JSON.stringify([
+                    { group: 'weekly_summary', url: 'https://api.example.com/notifications/unsubscribe/s' }
+                ])
+            },
+            NOTICES_SUMMARY_COPY
+        );
+        expect(mail.subject).toBe('Seu resumo da semana na Vera');
+        expect(mail.text).toContain('- Proventos: R$ 212,40 recebidos na semana passada. https://app.example.com/portfolio/agenda');
+        expect(mail.html).toContain('Não avisar mais: Resumo da semana');
+        expect(renderNoticesDaily('en', props([{ text: 'x', url: 'u' }]), NOTICES_SUMMARY_COPY).subject).toBe('Your week on Vera');
     });
 });

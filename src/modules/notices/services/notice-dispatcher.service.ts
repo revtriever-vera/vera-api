@@ -2,7 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { MailerPort } from '../../../core/mail/mailer.port';
 import { MemberRecipient } from '../../identity/services/member-recipients.service';
 import { ComposedLine } from '../domain/notice-message-compose';
-import { DispatchResult, EMAIL_DISPATCH, NOTICE_CHANNELS, NoticeChannel, NoticeGroup, NoticeMessageKind } from '../domain/notices.types';
+import {
+    DispatchResult,
+    EMAIL_DISPATCH,
+    MESSAGE_KINDS,
+    NOTICE_CHANNELS,
+    NoticeChannel,
+    NoticeGroup,
+    NoticeMessageKind
+} from '../domain/notices.types';
+import { WEEKLY_SUMMARY_TEMPLATE } from '../domain/weekly-summary';
 import { NOTICES_DAILY_LINES_PROP, NOTICES_DAILY_STOPS_PROP, NOTICES_DAILY_TEMPLATE } from '../templates/notices-daily.templates';
 import { NoticesDailyLines, NoticesDailyStops } from '../validation/notices.schemas';
 import { NoticeChannelService } from './notice-channel.service';
@@ -59,7 +68,7 @@ export class NoticeDispatcher {
         const { recipient } = message;
         const unsubscribeUrl: string = this.linkFor(message, [...new Set(message.lines.map((line: ComposedLine): string => line.type))]);
         await this.mailer.enqueue({
-            template: NOTICES_DAILY_TEMPLATE,
+            template: message.kind === MESSAGE_KINDS.summary ? WEEKLY_SUMMARY_TEMPLATE : NOTICES_DAILY_TEMPLATE,
             locale: recipient.locale,
             props: {
                 firstName: recipient.firstName,

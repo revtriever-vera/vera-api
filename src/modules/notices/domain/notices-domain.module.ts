@@ -6,6 +6,7 @@ import { NoticeMessageDomain } from './notice-message.domain';
 import { NoticePauseDomain } from './notice-pause.domain';
 import { NoticePreferenceDomain } from './notice-preference.domain';
 import { NoticeSendDomain } from './notice-send.domain';
+import { NoticeSummaryChainDomain } from './notice-summary-chain.domain';
 
 @Module({
     imports: [NoticesRepositoryModule],
@@ -15,8 +16,17 @@ import { NoticeSendDomain } from './notice-send.domain';
         NoticeItemDomain,
         NoticeMessageDomain,
         NoticePauseDomain,
-        NoticeChannelChoiceDomain
+        NoticeChannelChoiceDomain,
+        NoticeSummaryChainDomain
     ],
-    exports: [NoticePreferenceDomain, NoticeSendDomain, NoticeItemDomain, NoticeMessageDomain, NoticePauseDomain, NoticeChannelChoiceDomain]
+    exports: [
+        NoticePreferenceDomain,
+        NoticeSendDomain,
+        NoticeItemDomain,
+        NoticeMessageDomain,
+        NoticePauseDomain,
+        NoticeChannelChoiceDomain,
+        NoticeSummaryChainDomain
+    ]
 })
 export class NoticesDomainModule {}

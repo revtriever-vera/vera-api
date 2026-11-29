@@ -95,6 +95,10 @@ export class TransactionDomain {
         return this.transactions.countReal();
     }
 
+    public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
+        return this.transactions.companyIdsWithRealAcrossTenants();
+    }
+
     public async countSamples(): Promise<number> {
         return this.transactions.countSamples();
     }

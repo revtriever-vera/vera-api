@@ -54,6 +54,10 @@ export class NoticeItemDomain {
         return this.notices.feedOf(userId, since);
     }
 
+    public async countListOnlySince(userId: string, since: Date): Promise<number> {
+        return (await this.notices.listOnlySince(userId, since)).length;
+    }
+
     public async markSeen(userId: string, at: Date): Promise<number> {
         return this.notices.markSeen(userId, at);
     }

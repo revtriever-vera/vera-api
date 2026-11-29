@@ -6,6 +6,7 @@ import { NoticeMessagesRepository } from './notice-messages.repository';
 import { NoticePausesRepository } from './notice-pauses.repository';
 import { NoticePreferencesRepository } from './notice-preferences.repository';
 import { NoticeSendsRepository } from './notice-sends.repository';
+import { NoticeSummaryChainsRepository } from './notice-summary-chains.repository';
 import { NoticesRepository } from './notices.repository';
 
 @Module({
@@ -16,7 +17,8 @@ import { NoticesRepository } from './notices.repository';
         NoticesRepository,
         NoticeMessagesRepository,
         NoticePausesRepository,
-        NoticeChannelChoicesRepository
+        NoticeChannelChoicesRepository,
+        NoticeSummaryChainsRepository
     ],
     exports: [
         NoticePreferencesRepository,
@@ -24,7 +26,8 @@ import { NoticesRepository } from './notices.repository';
         NoticesRepository,
         NoticeMessagesRepository,
         NoticePausesRepository,
-        NoticeChannelChoicesRepository
+        NoticeChannelChoicesRepository,
+        NoticeSummaryChainsRepository
     ]
 })
 export class NoticesRepositoryModule {}

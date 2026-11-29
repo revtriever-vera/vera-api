@@ -17,6 +17,7 @@ import {
 } from '../domain/notices.types';
 import { NoticeAudienceService } from './notice-audience.service';
 import { NoticeMoment, NoticeScheduleService } from './notice-schedule.service';
+import { NoticeSummaryScheduleService } from './notice-summary-schedule.service';
 import { NoticesLogService } from './notices-log.service';
 import { NoticeTypeRegistry } from './notice-type.registry';
 
@@ -38,6 +39,7 @@ export class NoticeCenterService {
         private readonly items: NoticeItemDomain,
         private readonly recipients: MemberRecipientsService,
         private readonly schedule: NoticeScheduleService,
+        private readonly summaries: NoticeSummaryScheduleService,
         private readonly logs: NoticesLogService
     ) {}
 
@@ -63,6 +65,9 @@ export class NoticeCenterService {
             raised += (await this.raiseFor(companyId, recipient.userId, request, definition, moment)) ? 1 : 0;
         }
         this.logs.raised(request.type, raised, candidates.length - raised);
+        if (raised > 0) {
+            await this.summaries.ensure(companyId);
+        }
         return { raised, skipped: candidates.length - raised };
     }
 

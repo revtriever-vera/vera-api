@@ -3,7 +3,8 @@ import { MailContent } from '../../../core/mail/mail.types';
 import { TemplateProps, TemplateRegistry } from '../../../core/mail/template.registry';
 import { baseLayout, textFooter } from '../../../core/mail/templates/base-layout';
 import { AppLocale } from '../../../shared/i18n/locale';
-import { NOTICES_DAILY_COPY, NoticesDailyCopy } from '../domain/notices-daily-copy';
+import { NOTICES_DAILY_COPY, NOTICES_SUMMARY_COPY, NoticesDailyCopy } from '../domain/notices-daily-copy';
+import { WEEKLY_SUMMARY_TEMPLATE } from '../domain/weekly-summary';
 import { NoticesDailyLines, noticesDailyLinesSchema, NoticesDailyStops, noticesDailyStopsSchema } from '../validation/notices.schemas';
 
 export const NOTICES_DAILY_TEMPLATE: string = 'notices-daily';
@@ -35,6 +36,9 @@ function stopLabel(content: DailyContent, stop: NoticesDailyStops[number]): stri
 }
 
 function subjectOf(content: DailyContent): string {
+    if (content.copy.fixedSubject !== null) {
+        return content.copy.fixedSubject;
+    }
     const [first]: NoticesDailyLines = content.lines;
     return content.lines.length === 1 && first !== undefined ? first.text : content.copy.subjectMany(content.lines.length);
 }
@@ -67,9 +71,13 @@ function textOf(locale: AppLocale, content: DailyContent): string {
     );
 }
 
-export function renderNoticesDaily(locale: AppLocale, props: TemplateProps): MailContent {
+export function renderNoticesDaily(
+    locale: AppLocale,
+    props: TemplateProps,
+    copies: Readonly<Record<AppLocale, NoticesDailyCopy>> = NOTICES_DAILY_COPY
+): MailContent {
     const content: DailyContent = {
-        copy: NOTICES_DAILY_COPY[locale],
+        copy: copies[locale],
         lines: noticesDailyLinesSchema.parse(JSON.parse(props[NOTICES_DAILY_LINES_PROP] ?? '[]')),
         stops: noticesDailyStopsSchema.parse(JSON.parse(props[NOTICES_DAILY_STOPS_PROP] ?? '[]')),
         greeting: greetingOf(locale, props['firstName']),
@@ -85,5 +93,11 @@ export class NoticesDailyTemplates implements OnModuleInit {
     public onModuleInit(): void {
         this.registry.register(NOTICES_DAILY_TEMPLATE, 'pt-BR', (props: TemplateProps): MailContent => renderNoticesDaily('pt-BR', props));
         this.registry.register(NOTICES_DAILY_TEMPLATE, 'en', (props: TemplateProps): MailContent => renderNoticesDaily('en', props));
+        this.registry.register(WEEKLY_SUMMARY_TEMPLATE, 'pt-BR', (props: TemplateProps): MailContent =>
+            renderNoticesDaily('pt-BR', props, NOTICES_SUMMARY_COPY)
+        );
+        this.registry.register(WEEKLY_SUMMARY_TEMPLATE, 'en', (props: TemplateProps): MailContent =>
+            renderNoticesDaily('en', props, NOTICES_SUMMARY_COPY)
+        );
     }
 }

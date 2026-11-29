@@ -19,6 +19,10 @@ function startOfDate(timeZone: string, date: string): Date {
     return DateUtil.startOfDayIn(timeZone, anchor);
 }
 
+export function localTimeOn(timeZone: string, date: string, minutes: number): Date {
+    return DateUtil.addMinutes(startOfDate(timeZone, date), minutes);
+}
+
 export function openingOn(timeZone: string, date: string, settings: WindowSettings): DeliverySlot {
     return { date, at: DateUtil.addHours(startOfDate(timeZone, date), settings.windowStartHour) };
 }

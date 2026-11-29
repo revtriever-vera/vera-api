@@ -3,6 +3,7 @@ import { LogService } from '../../../core/observability/log.service';
 
 const LOG_IDENTIFIER: string = 'notices';
 const CENTER_IDENTIFIER: string = 'notices-center';
+const SUMMARY_IDENTIFIER: string = 'notices-summary';
 
 @Injectable()
 export class NoticesLogService {
@@ -86,5 +87,36 @@ export class NoticesLogService {
 
     public channelChosen(userId: string, channel: string): void {
         this.logService.info({ message: 'notice channel chosen', identifier: LOG_IDENTIFIER, meta: { userId, channel } });
+    }
+    public summaryScheduled(date: string, resetEmpty: boolean): void {
+        this.logService.debug({ message: 'weekly summary scheduled', identifier: SUMMARY_IDENTIFIER, meta: { date, resetEmpty } });
+    }
+
+    public summaryScheduleFailed(error: unknown): void {
+        this.logService.warn({ message: 'weekly summary could not be scheduled', identifier: SUMMARY_IDENTIFIER, error });
+    }
+
+    public summaryRan(date: string, outcome: Readonly<Record<string, number | string | null>>): void {
+        this.logService.info({ message: 'weekly summary ran', identifier: SUMMARY_IDENTIFIER, meta: { date, ...outcome } });
+    }
+
+    public summarySkipped(date: string, reason: string): void {
+        this.logService.info({ message: 'weekly summary skipped', identifier: SUMMARY_IDENTIFIER, meta: { date, reason } });
+    }
+
+    public summaryAbandoned(date: string, error: unknown): void {
+        this.logService.error({ message: 'weekly summary abandoned', identifier: SUMMARY_IDENTIFIER, meta: { date }, error });
+    }
+
+    public summarySourceFailed(module: string, order: number, error: unknown): void {
+        this.logService.warn({ message: 'weekly summary source failed', identifier: SUMMARY_IDENTIFIER, meta: { module, order }, error });
+    }
+
+    public summaryBackfilled(companies: number, scheduled: number): void {
+        this.logService.info({
+            message: 'weekly summary backfill finished',
+            identifier: SUMMARY_IDENTIFIER,
+            meta: { companies, scheduled }
+        });
     }
 }

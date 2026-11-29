@@ -7,6 +7,7 @@ import { QueueModule } from '../../../core/queue/queue.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
 import { NoticesApplicationModule } from '../../notices/application/notices-application.module';
 import { RecurringApplicationModule } from '../../recurring/application/recurring-application.module';
+import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { recurringNoticesConfig } from '../config/recurring-notices.config';
 import { RecurringNoticesDomainModule } from '../domain/recurring-notices-domain.module';
 import { RecurringNoticePublisherService } from '../services/recurring-notice-publisher.service';
@@ -18,6 +19,7 @@ import { RecurringNoticesLogService } from '../services/recurring-notices-log.se
 import { RecurringNoticesMemberLifecycle } from '../services/recurring-notices.member.lifecycle';
 import { RecurringNoticesRegistrar } from '../services/recurring-notices.registrar';
 import { RecurringNoticeTemplates } from '../templates/recurring-notice.templates';
+import { SpendingSummarySource } from '../services/spending-summary.source';
 import { RecurringNoticeDeliveryApplication } from './recurring-notice-delivery.application';
 import { RecurringNoticePrefsApplication } from './recurring-notice-prefs.application';
 
@@ -26,6 +28,7 @@ import { RecurringNoticePrefsApplication } from './recurring-notice-prefs.applic
         ConfigModule.forFeature(recurringNoticesConfig),
         RecurringNoticesDomainModule,
         RecurringApplicationModule,
+        TransactionsApplicationModule,
         NoticesApplicationModule,
         IdentityApplicationModule,
         MailModule,
@@ -44,7 +47,8 @@ import { RecurringNoticePrefsApplication } from './recurring-notice-prefs.applic
         RecurringNoticesLogService,
         RecurringNoticesMemberLifecycle,
         RecurringNoticesAccountExporter,
-        RecurringNoticesAccountEraser
+        RecurringNoticesAccountEraser,
+        SpendingSummarySource
     ],
     exports: [RecurringNoticeDeliveryApplication, RecurringNoticePrefsApplication]
 })

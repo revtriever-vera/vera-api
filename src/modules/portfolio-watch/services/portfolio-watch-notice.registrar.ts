@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { NoticeGroup } from '../../notices/services/notice-type.registry';
+import { NoticeCenterService } from '../../notices/services/notice-center.service';
 import { NoticeTypeRegistry } from '../../notices/services/notice-type.registry';
 import { WATCH_DIGEST_TEMPLATE, WATCH_NOTICE_TYPES } from '../domain/portfolio-agenda.types';
 import { MONTHLY_REVIEW_NOTICE_TYPE, MONTHLY_REVIEW_TEMPLATE } from '../domain/monthly-review-notice';
@@ -21,7 +22,10 @@ const WATCH_TYPE_ORDER: readonly WatchTypeOrder[] = [
 
 @Injectable()
 export class PortfolioWatchNoticeRegistrar implements OnModuleInit {
-    public constructor(private readonly registry: NoticeTypeRegistry) {}
+    public constructor(
+        private readonly registry: NoticeTypeRegistry,
+        private readonly center: NoticeCenterService
+    ) {}
 
     public onModuleInit(): void {
         for (const { type, group, priority } of WATCH_TYPE_ORDER) {
@@ -31,7 +35,8 @@ export class PortfolioWatchNoticeRegistrar implements OnModuleInit {
             type: WEEKLY_CHANGES_NOTICE_TYPE,
             template: WEEKLY_CHANGES_TEMPLATE,
             group: 'weekly_summary',
-            priority: 8
+            priority: 8,
+            listed: !this.center.delivers()
         });
         this.registry.register({
             type: MONTHLY_REVIEW_NOTICE_TYPE,

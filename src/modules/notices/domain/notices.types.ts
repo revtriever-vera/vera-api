@@ -5,7 +5,8 @@ import {
     NoticePauses,
     NoticePreferences,
     Notices,
-    NoticeSends
+    NoticeSends,
+    NoticeSummaryChains
 } from '../../../core/database/generated/database.types';
 import { AppLocale } from '../../../shared/i18n/locale';
 
@@ -16,6 +17,7 @@ export type NewNoticeRow = Insertable<Notices>;
 export type NoticeMessageRow = Selectable<NoticeMessages>;
 export type NoticePause = Selectable<NoticePauses>;
 export type NoticeChannelChoice = Selectable<NoticeChannelChoices>;
+export type NoticeSummaryChain = Selectable<NoticeSummaryChains>;
 
 export const NOTICE_PAUSE_DAYS: number = 7;
 
@@ -37,6 +39,8 @@ export interface NoticeTypeDefinition {
     readonly group: NoticeGroup;
     readonly priority: number;
     readonly line?: NoticeLineRenderer;
+    /** Falso tira o tipo da lista de preferências (tipo de teste ou aposentado); ele continua valendo no descadastro. */
+    readonly listed?: boolean;
 }
 
 export const NOTICE_STATUSES = {

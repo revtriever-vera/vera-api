@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
-import { MemberRecipient, MemberRecipientsService } from '../../identity/services/member-recipients.service';
+import { MemberRecipient } from '../../identity/services/member-recipients.service';
 import { NoticeItemDomain } from '../domain/notice-item.domain';
 import { NoticeMessageDomain, MessageCounts } from '../domain/notice-message.domain';
 import { ComposedLine, ComposedMessage, composeMessage, LineSource } from '../domain/notice-message-compose';
@@ -23,6 +23,7 @@ import {
 import { NoticeAudienceService } from '../services/notice-audience.service';
 import { NoticeDispatcher, OutgoingNoticeMessage } from '../services/notice-dispatcher.service';
 import { NoticeMoment, NoticeScheduleService } from '../services/notice-schedule.service';
+import { NoticeSummaryRunner, SummaryRunOutcome } from '../services/notice-summary-runner.service';
 import { NoticesLogService } from '../services/notices-log.service';
 import { NoticeTypeRegistry } from '../services/notice-type.registry';
 
@@ -56,18 +57,30 @@ export class NoticeDeliveryApplication {
         private readonly items: NoticeItemDomain,
         private readonly messages: NoticeMessageDomain,
         private readonly types: NoticeTypeRegistry,
-        private readonly recipients: MemberRecipientsService,
         private readonly dispatcher: NoticeDispatcher,
         private readonly schedule: NoticeScheduleService,
         private readonly audience: NoticeAudienceService,
+        private readonly summaries: NoticeSummaryRunner,
         private readonly logs: NoticesLogService
     ) {}
+
+    public async runSummary(companyId: string, date: string): Promise<SummaryRunOutcome> {
+        return this.summaries.run(companyId, date);
+    }
+
+    public async abandonSummary(companyId: string, date: string, error: unknown): Promise<void> {
+        await this.summaries.abandon(companyId, date, error);
+    }
+
+    public async backfillSummaries(): Promise<number> {
+        return this.summaries.backfill();
+    }
 
     @AsCompany()
     public async deliver(companyId: string, userId: string, date: string): Promise<DeliveryOutcome> {
         const run: DeliveryRun = await this.runOf(companyId, userId);
         await this.cleanup(run);
-        const recipient: MemberRecipient | null = await this.recipients.find(userId);
+        const recipient: MemberRecipient | null = await this.audience.recipient(userId);
         if (recipient === null) {
             this.logs.deferred(userId, date, 'member_gone');
             return { deferUntil: null };
@@ -81,8 +94,16 @@ export class NoticeDeliveryApplication {
             return { deferUntil: this.schedule.nextSlot(run).at };
         }
         await this.resumePrepared({ ...run, recipient });
-        await this.settle({ ...run, recipient });
+        await this.settleUnlessSummary({ ...run, recipient }, date);
         return { deferUntil: null };
+    }
+
+    private async settleUnlessSummary(run: RecipientRun, date: string): Promise<void> {
+        if (await this.audience.awaitsSummary(run.userId, run.today)) {
+            this.logs.deferred(run.userId, date, 'summary_pending');
+            return;
+        }
+        await this.settle(run);
     }
 
     private async holdForPause(run: DeliveryRun): Promise<void> {
@@ -147,7 +168,7 @@ export class NoticeDeliveryApplication {
         const plan: DeliveryPlan = planDelivery({
             today: run.today,
             pending: await this.composablePending(run.userId),
-            sentToday: counts.today.filter(notFailed).length,
+            sentToday: counts.today.filter(notFailed).length + (await this.messages.summariesToday(run.userId, run.today)),
             sentInWeek: counts.week,
             settings: this.schedule.settings
         });
@@ -231,11 +252,17 @@ export class NoticeDeliveryApplication {
     @AsCompany()
     public async onWhatsAppFailed(companyId: string, providerMessageId: string): Promise<void> {
         const message: NoticeMessageRow | null = await this.messages.ofProviderMessage(providerMessageId);
-        if (message?.kind !== MESSAGE_KINDS.notice || message.channel !== NOTICE_CHANNELS.whatsapp) {
+        if (message?.channel !== NOTICE_CHANNELS.whatsapp) {
             return;
         }
-        const recipient: MemberRecipient | null = await this.recipients.find(message.userId);
+        const recipient: MemberRecipient | null = await this.audience.recipient(message.userId);
         if (recipient === null) {
+            return;
+        }
+        if (message.kind === MESSAGE_KINDS.summary) {
+            if (await this.summaries.rerouteToEmail(companyId, message, recipient)) {
+                this.logs.whatsappFailed(message.userId, message.id);
+            }
             return;
         }
         const run: RecipientRun = { ...(await this.runOf(companyId, message.userId)), recipient };

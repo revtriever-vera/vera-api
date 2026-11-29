@@ -859,6 +859,17 @@ export interface NoticeSends {
     userId: string;
 }
 
+export interface NoticeSummaryChains {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    emptyWeeks: Generated<number>;
+    id: string;
+    lastRunOn: string | null;
+    scheduledFor: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface OnboardingStates {
     assetsDoneAt: Timestamp | null;
     assetsSkippedAt: Timestamp | null;
@@ -1538,6 +1549,7 @@ export interface DB {
     NoticePreferences: NoticePreferences;
     Notices: Notices;
     NoticeSends: NoticeSends;
+    NoticeSummaryChains: NoticeSummaryChains;
     OnboardingStates: OnboardingStates;
     PaidUsageEntries: PaidUsageEntries;
     PaidUsageNotices: PaidUsageNotices;

@@ -46,6 +46,14 @@ export class NoticeTypeRegistry {
         return this.types().filter((type: string): boolean => groups.has(this.require(type).group));
     }
 
+    public listedTypes(): string[] {
+        return this.types().filter((type: string): boolean => this.definitions.get(type)?.listed !== false);
+    }
+
+    public listedTypesOfGroup(group: NoticeGroup): string[] {
+        return this.typesOfGroup(group).filter((type: string): boolean => this.definitions.get(type)?.listed !== false);
+    }
+
     public types(): string[] {
         return [...this.definitions.keys()].sort(compareCodeUnits);
     }
