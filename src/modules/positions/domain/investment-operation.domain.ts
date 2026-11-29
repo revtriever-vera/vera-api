@@ -45,6 +45,10 @@ export class InvestmentOperationDomain {
         return this.operations.firstTradeDate();
     }
 
+    public async firstKindTradeDate(kind: string): Promise<string | null> {
+        return this.operations.firstKindTradeDate(kind);
+    }
+
     public async hasAny(): Promise<boolean> {
         return this.operations.hasAny();
     }

@@ -283,6 +283,31 @@ describe('self-sustain', () => {
         expect(manualBody.income).toMatchObject({ state: 'no_history', months: 0, totalMinor: null });
     });
 
+    it('proventos: só a Negociação não conta história; o registro da Vera conta desde que chegou (#517)', async () => {
+        const negotiation: Account = await harness.signUp('income-negotiation');
+        await loadSpending(negotiation);
+        await importOperations(negotiation, [
+            { kind: 'buy', tradeDate: dayOf(13), grossMinor: 500_000 },
+            { kind: 'buy', tradeDate: dayOf(6), grossMinor: 200_000 }
+        ]);
+        const recorded: Account = await harness.signUp('income-negotiation-ledger');
+        await importOperations(recorded, [{ kind: 'buy', tradeDate: dayOf(13), grossMinor: 500_000 }]);
+        await recordLedger(recorded, dayOf(2, 20), 30_000);
+
+        const negotiationBody: SustainBody = await sustain(negotiation);
+        const recordedBody: SustainBody = await sustain(recorded);
+
+        expect(negotiationBody.income).toMatchObject({ state: 'no_history', months: 0, totalMinor: null, fixedCoverageBps: null });
+        expect(recordedBody.income).toMatchObject({
+            state: 'short_history',
+            months: 2,
+            fromMonth: monthsAgo(2),
+            totalMinor: 30_000,
+            monthlyAverageMinor: null,
+            sources: { operations: 0, ledger: 1 }
+        });
+    });
+
     it('proventos: Investimentos desligado tira o bloco; Gastos desligado tira só o que depende dos gastos', async () => {
         const owner: Account = await harness.signUp('income-modules');
         await loadSpending(owner);
