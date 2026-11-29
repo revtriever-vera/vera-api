@@ -76,7 +76,8 @@ export const INVESTMENT_NOTICE_TOOLS: ReadonlySet<string> = new Set([
     'asset_lookup',
     'fund_performance',
     'fixed_income_vs_benchmark',
-    'portfolio_news'
+    'portfolio_news',
+    'study_for_me'
 ]);
 
 export interface AskVeraToolProposal {
@@ -92,10 +93,14 @@ export interface AskVeraToolOutput {
     readonly proposal?: AskVeraToolProposal;
 }
 
+export interface AskVeraToolCall {
+    readonly acceptsLink: boolean;
+}
+
 export interface AskVeraTool {
     readonly name: string;
     readonly kind: AskVeraToolKind;
     readonly inputSchema: ZodTypeAny;
     description(locale: AppLocale): string;
-    run(input: unknown): Promise<AskVeraToolOutput>;
+    run(input: unknown, call: AskVeraToolCall): Promise<AskVeraToolOutput>;
 }

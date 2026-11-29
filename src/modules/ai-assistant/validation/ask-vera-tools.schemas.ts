@@ -120,9 +120,20 @@ export const helpSearchInputSchema = z
     })
     .strict();
 
+export const studySearchInputSchema = z
+    .object({
+        query: z
+            .string()
+            .min(1)
+            .max(MAX_HELP_QUERY_CHARS)
+            .describe('The financial subject the person wants to understand, in their own words (FGC, marcação a mercado, FIIs)')
+    })
+    .strict();
+
 export const whereIsInputSchema = z
     .object({ topic: z.string().min(1).max(MAX_HELP_QUERY_CHARS).describe('The subject whose screen the person is looking for') })
     .strict();
 
 export type HelpSearchInput = z.infer<typeof helpSearchInputSchema>;
 export type WhereIsInput = z.infer<typeof whereIsInputSchema>;
+export type StudySearchInput = z.infer<typeof studySearchInputSchema>;

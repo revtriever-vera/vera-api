@@ -2,8 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { InstanceWrapper } from '@nestjs/core/injector/instance-wrapper';
 import { PlanGateService } from '../../plans/services/plan-gate.service';
+import { StudyLibraryService } from '../../study/services/study-library.service';
 import { AskRoute } from '../domain/ask-channel-profiles';
 import { ASK_VERA_FEATURE, ASK_VERA_HELP_FEATURE } from '../domain/ask-vera.types';
+import { HELP_ROUTES } from '../domain/help/help-catalog';
+import { learnRoutesOf } from '../domain/study/study-answers';
 import { AskVeraToolFeature, AskVeraToolPort } from './ask-vera-tool.port';
 
 function gateFeatureOf(feature: AskVeraToolFeature, route: AskRoute): AskVeraToolFeature {
@@ -12,10 +15,20 @@ function gateFeatureOf(feature: AskVeraToolFeature, route: AskRoute): AskVeraToo
 
 @Injectable()
 export class AskVeraToolRegistry {
+    private readonly routes: ReadonlySet<string>;
+
     public constructor(
         private readonly discovery: DiscoveryService,
-        private readonly gate: PlanGateService
-    ) {}
+        private readonly gate: PlanGateService,
+        library: StudyLibraryService
+    ) {
+        this.routes = new Set<string>([...HELP_ROUTES, ...learnRoutesOf(library.materialIds())]);
+    }
+
+    /** As rotas do app que uma ferramenta pode devolver como link: as telas do catálogo de ajuda e /learn/<id> de cada material. */
+    public linkRoutes(): ReadonlySet<string> {
+        return this.routes;
+    }
 
     public async available(allowed: ReadonlySet<string>, route: AskRoute): Promise<readonly AskVeraToolPort[]> {
         const offered: AskVeraToolPort[] = [];

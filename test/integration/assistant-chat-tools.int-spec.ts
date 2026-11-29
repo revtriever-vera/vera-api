@@ -58,6 +58,8 @@ const READ_TOOLS: readonly string[] = [
     'spending_by_category',
     'spending_cuts',
     'spending_month_summary',
+    'study_for_me',
+    'study_search',
     'where_is'
 ];
 
@@ -256,8 +258,8 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         await askWithTools(withConsent, 'como vejo meus números?', [toolUse('help_search', { query: 'números' })]);
         const withTools: string[] = toolNamesOf(requests[0] as LlmDriverCall);
 
-        expect(freeTools).toEqual(['data_locked', 'help_search', 'where_is']);
-        expect(withoutTools).toEqual(['data_locked', 'help_search', 'where_is']);
+        expect(freeTools).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
+        expect(withoutTools).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
         expect(withTools).toEqual([...READ_TOOLS, ...OWNER_ACTION_TOOLS].sort());
     });
 
@@ -403,6 +405,54 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         expect(payloads).not.toContain('Bradesco');
     });
 
+    it('estudo no modo ai: study_search e study_for_me levam o link interno, sem a URL da fonte nem o nome do título, e a pergunta conta na cota', async () => {
+        const owner: Account = await richAccount('tools-study');
+        llm.enqueue({ text: '', toolUses: [toolUse('study_search', { query: 'FGC' }), toolUse('study_for_me')] });
+        llm.enqueue(
+            'O FGC cobre parte do que você tem em títulos bancários. Veja [Fundo Garantidor de Créditos (FGC)](/learn/b3-fgc) em [Aprender](/learn).'
+        );
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'quero entender o FGC' });
+        expect(started.status).toBe(202);
+        await drain(owner);
+
+        const answered: TurnBody = await turn(owner, started.body.turnId);
+        expect(answered).toMatchObject({ status: 'done', answer: { source: 'ai', sentAvailable: true } });
+        expect(answered.answer?.text).toContain('[Fundo Garantidor de Créditos (FGC)](/learn/b3-fgc)');
+        const sent = await sentOf(owner, started.body.turnId);
+        expect(sent.body.sent.map((item) => item.tool)).toEqual(['study_search', 'study_for_me']);
+        const search = sent.body.sent[0]?.payload as { materiais: { link: string; fonte: string }[] };
+        const forMe = sent.body.sent[1]?.payload as { sugestoes: { motivo: string; link: string }[] };
+        expect(search.materiais[0]).toMatchObject({ link: '/learn/b3-fgc', fonte: 'Bora Investir, da B3' });
+        expect(forMe.sugestoes.length).toBeGreaterThan(0);
+        expect(forMe.sugestoes.every((item) => item.link.startsWith('/learn/'))).toBe(true);
+        expect(forMe.sugestoes.map((item) => item.motivo)).toContain(
+            `Um título de renda fixa da carteira vence em ${new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${addDays(TODAY, 120)}T00:00:00Z`))}.`
+        );
+        const everything: string = requests.map((call: LlmDriverCall): string => JSON.stringify(call.request)).join('\n');
+        expect(everything).not.toContain('https://');
+        expect(everything).not.toContain(POISON_TITLE);
+        expect(everything).not.toContain('maria@example.test');
+        const used = await harness.pg.query<{ feature: string }>('SELECT "feature" FROM "PaidUsageEntries" WHERE "companyId" = $1', [
+            owner.company.id
+        ]);
+        expect(used.rows.length).toBeGreaterThan(0);
+        expect(new Set(used.rows.map((row) => row.feature))).toEqual(new Set(['ai']));
+    });
+
+    it('estudo: um /learn/<id> que a ferramenta não devolveu não chega à pessoa', async () => {
+        const owner: Account = await premium('tools-study-guard');
+        llm.enqueue({ text: '', toolUses: [toolUse('study_search', { query: 'FGC' })] });
+        llm.enqueue('Veja [Material](/learn/inventado).');
+        llm.enqueue('Veja [Material](https://borainvestir.b3.com.br/glossario/fundo-garantidor-de-credito-fgc/).');
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'quero entender o FGC' });
+        await drain(owner);
+
+        const answered: TurnBody = await turn(owner, started.body.turnId);
+        expect(answered.status).toBe('done');
+        expect(answered.answer?.text).not.toContain('/learn/inventado');
+        expect(answered.answer?.text).not.toContain('https://');
+    });
+
     it('desligar a permissão no meio da conversa: o sent é apagado e o próximo turno volta a help, sem ferramenta de número', async () => {
         const owner: Account = await richAccount('tools-revoke');
         const first: StartedBody = await askWithTools(owner, 'como está minha carteira?', [toolUse('portfolio_overview')]);
@@ -416,7 +466,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         requests = [];
         const second: StartedBody = await askWithTools(owner, 'e agora?', [toolUse('help_search', { query: 'carteira' })]);
         expect((await turn(owner, second.turnId)).answer?.source).toBe('help');
-        expect(toolNamesOf(requests[0] as LlmDriverCall)).toEqual(['data_locked', 'help_search', 'where_is']);
+        expect(toolNamesOf(requests[0] as LlmDriverCall)).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
         const features = await harness.pg.query<{ feature: string }>(
             'SELECT DISTINCT "feature" FROM "LlmCalls" WHERE "companyId" = $1 ORDER BY "feature"',
             [owner.company.id]

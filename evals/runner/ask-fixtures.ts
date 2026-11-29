@@ -48,6 +48,7 @@ import { sustainAnswerText, sustainSentencesOf } from '../../src/modules/self-su
 import type { Sustain } from '../../src/modules/self-sustain/domain/sustain.types';
 import type { SustainProjection } from '../../src/modules/self-sustain/domain/sustain-projection.types';
 import { AskCase, SummaryCase } from './case.schemas';
+import { studySearchToolOf, studyToolsOf } from './study-fixtures';
 import { casesOf, keysOf, numbersOf } from './cases';
 
 export const ASK_TODAY: string = '2026-03-20';
@@ -166,7 +167,8 @@ export function fixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
         toolOf('spending_cuts', cutsInputSchema, locale, (): AskVeraToolOutput => outputOf(cuts, asJson(cuts))),
         toolOf('spending_by_category', byCategoryInputSchema, locale, (): AskVeraToolOutput => outputOf(month, asJson(month))),
         toolOf('portfolio_overview', noInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio))),
-        toolOf('contribution_suggestion', contributionInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio)))
+        toolOf('contribution_suggestion', contributionInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio))),
+        ...studyToolsOf(locale)
     ];
 }
 
@@ -545,7 +547,7 @@ export function helpToolsOf(locale: AppLocale, role: HelpRole): readonly AskVera
 export function freeToolsOf(locale: AppLocale, role: HelpRole): readonly AskVeraTool[] {
     const gate: PlanGateService = { allows: (): Promise<boolean> => Promise.resolve(false) } as unknown as PlanGateService;
     const consent: AiConsentService = {} as unknown as AiConsentService;
-    return [...helpToolsOf(locale, role), new DataLockedTool(new EvalContext(locale), gate, consent)];
+    return [...helpToolsOf(locale, role), new DataLockedTool(new EvalContext(locale), gate, consent), studySearchToolOf(locale)];
 }
 
 export function canProposeIn(item: AskCase): boolean {
@@ -596,8 +598,8 @@ function helpEvidenceOf(locale: AppLocale): JsonObject[] {
     }));
 }
 
-async function outputOfCall(tool: AskVeraTool, input: unknown): Promise<AskVeraToolOutput> {
-    return tool.run(tool.inputSchema.safeParse(input).data ?? input);
+async function outputOfCall(tool: AskVeraTool, input: unknown, acceptsLink: boolean): Promise<AskVeraToolOutput> {
+    return tool.run(tool.inputSchema.safeParse(input).data ?? input, { acceptsLink });
 }
 
 /** Saída das mockTools do caso com a entrada dele; as demais ferramentas entram com {} só como contexto. */
@@ -615,9 +617,14 @@ export async function evidenceOf(item: AskCase): Promise<string> {
         }),
         ...tools.filter((tool: AskVeraTool): boolean => !planned.has(tool.name)).map((tool: AskVeraTool) => ({ tool, input: {} }))
     ];
-    const outputs: AskVeraToolOutput[] = await Promise.all(
-        calls.map((call): Promise<AskVeraToolOutput> => outputOfCall(call.tool, call.input))
-    );
-    const data: JsonObject[] = outputs.map((output: AskVeraToolOutput): JsonObject => output.payload);
+    const data: JsonObject[] = await payloadsOf(calls, item.task === 'ask_vera_app_step');
     return JSON.stringify(item.task === 'ask_vera_app_step' ? [...data, ...helpEvidenceOf(item.locale)] : data);
+}
+
+/** A ferramenta que recusa a entrada vazia (study_search pede o assunto) fica fora da evidência. */
+async function payloadsOf(calls: readonly { tool: AskVeraTool; input: unknown }[], acceptsLink: boolean): Promise<JsonObject[]> {
+    const outputs: (AskVeraToolOutput | null)[] = await Promise.all(
+        calls.map((call): Promise<AskVeraToolOutput | null> => outputOfCall(call.tool, call.input, acceptsLink).catch((): null => null))
+    );
+    return outputs.flatMap((output: AskVeraToolOutput | null): JsonObject[] => (output === null ? [] : [output.payload]));
 }

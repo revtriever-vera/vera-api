@@ -26,6 +26,7 @@ import { SelfSustainModule } from './modules/self-sustain/self-sustain.module';
 import { ContributionModule } from './modules/contribution/contribution.module';
 import { FixedIncomeModule } from './modules/fixed-income/fixed-income.module';
 import { FixedIncomeCoverageModule } from './modules/fixed-income-coverage/fixed-income-coverage.module';
+import { StudyModule } from './modules/study/study.module';
 import { FixedIncomeScheduleModule } from './modules/fixed-income-schedule/fixed-income-schedule.module';
 import { HealthModule } from './modules/health/health.module';
 import { IntegrationCredentialsModule } from './modules/integration-credentials/integration-credentials.module';
@@ -137,7 +138,8 @@ const REDACTED_PATHS: string[] = [
         WhatsAppChatModule,
         GoogleCalendarModule,
         RemindersModule,
-        NoticesModule
+        NoticesModule,
+        StudyModule
     ],
     providers: [
         { provide: APP_PIPE, useClass: ZodValidationPipe },

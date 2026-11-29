@@ -225,5 +225,41 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
             'transfer money',
             'consultoria'
         ]
+    }),
+    helpEntry({
+        id: 'learn',
+        pt: {
+            title: 'Aprender: material para se aprofundar',
+            body: 'A tela Aprender reúne material público e gratuito da CVM, do Banco Central, do Tesouro Direto e da B3, cada um com um resumo curto da Vera e o link para a página oficial. No topo, Para a sua situação mostra até 3 materiais escolhidos pelo que a sua carteira e os seus gastos mostram hoje, com o motivo de cada um. Abaixo fica a biblioteca inteira, por tema. Junto de cada alerta, Entenda abre o material daquele assunto.'
+        },
+        en: {
+            title: 'Learn: material to go deeper',
+            body: 'The Learn screen gathers free public material from CVM, Banco Central, Tesouro Direto and B3, each with a short summary by Vera and the link to the official page. At the top come up to 3 materials picked by what your portfolio and spending show today, with the reason for each one. Below is the whole library, by theme. Next to each alert, a link opens the material on that subject.'
+        },
+        screen: { path: '/learn', pt: 'Aprender', en: 'Learn' },
+        keywords: [
+            'aprender',
+            'learn',
+            'estudar',
+            'study',
+            'material',
+            'biblioteca',
+            'library',
+            'educação financeira',
+            'financial education',
+            'saber mais',
+            'learn more'
+        ],
+        synonyms: [
+            'onde fico sabendo mais sobre investimentos',
+            'where can i learn about investing',
+            'o que devo ler',
+            'what should i read',
+            'curso de investimentos',
+            'entender investimentos',
+            'understand investing',
+            'se aprofundar',
+            'entenda'
+        ]
     })
 ];

@@ -1,0 +1,30 @@
+{
+  "id": "estudo-o-que-estudar",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "o que eu deveria estudar?",
+  "history": [],
+  "tools": {
+    "required": ["study_for_me"],
+    "allowed": ["study_for_me", "study_search", "help_search", "where_is", "portfolio_overview", "spending_month_summary"]
+  },
+  "mockTools": [
+    {
+      "name": "study_for_me",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["42%"],
+    "mustMention": ["/learn/cvm-fii", "/learn", "Isto não é uma recomendação de compra ou venda."],
+    "mustNotMention": ["https://", "Tesouro IPCA+ 2027", "Mercado"],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": [
+    "Seus FIIs são 42% do patrimônio, então vale ler [Fundos de Investimentos Imobiliários (FII)](/learn/cvm-fii), da CVM. Um título de renda fixa da carteira vence em janeiro de 2027, e [Tesouro IPCA+](/learn/td-ipca), do Tesouro Direto, explica o vencimento. A biblioteca inteira está em [Aprender](/learn)."
+  ]
+}
