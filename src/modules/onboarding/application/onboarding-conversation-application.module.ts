@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { AssistantChatApplicationModule } from '../../assistant-chat/application/assistant-chat-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
@@ -8,6 +9,7 @@ import { SpendingSummaryApplicationModule } from '../../spending-summary/applica
 import { StatementImportApplicationModule } from '../../statement-import/application/statement-import-application.module';
 import { OnboardingDomainModule } from '../domain/onboarding-domain.module';
 import { OnboardingLogService } from '../services/onboarding-log.service';
+import { OnboardingSustainService } from '../services/onboarding-sustain.service';
 import { SpendingScriptService } from '../services/spending-script.service';
 import { OnboardingConversationApplication } from './onboarding-conversation.application';
 
@@ -20,9 +22,10 @@ import { OnboardingConversationApplication } from './onboarding-conversation.app
         StatementImportApplicationModule,
         SpendingSummaryApplicationModule,
         BankConnectionsApplicationModule,
-        ObservabilityModule
+        ObservabilityModule,
+        DiscoveryModule
     ],
-    providers: [OnboardingLogService, SpendingScriptService, OnboardingConversationApplication],
+    providers: [OnboardingLogService, SpendingScriptService, OnboardingSustainService, OnboardingConversationApplication],
     exports: [OnboardingConversationApplication]
 })
 export class OnboardingConversationApplicationModule {}
