@@ -5,6 +5,7 @@ import { detectFormat } from '../domain/format-detector';
 import { statementOfReading } from '../domain/model-reading';
 import { OpenModelPreview, StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
 import {
+    AccountHint,
     IMPORT_FORMAT_VALUES,
     IMPORT_FORMATS,
     ImportCommitView,
@@ -20,7 +21,7 @@ import { AccountChoice, StatementCommitService } from './statement-commit.servic
 import { StatementModelPreviewService } from './statement-model-preview.service';
 import { ReviewPreview, StatementPreviewService } from './statement-preview.service';
 
-export type { ImportChannel, UploadedStatement };
+export type { AccountHint, ImportChannel, UploadedStatement };
 export { IMPORT_CHANNELS };
 
 export type StatementFileFormat = 'ofx' | 'bank_csv';
@@ -48,6 +49,7 @@ export interface StatementReading {
     readonly pagesNotRead: number;
     readonly suggestedAccountId: string | null;
     readonly institution: string | null;
+    readonly numberLast4: string | null;
     readonly alreadyImportedAt: string | null;
     readonly uncategorized: number | null;
     readonly sample: readonly SampleRow[];
@@ -62,6 +64,7 @@ export interface StatementFileReview {
     readonly outflowMinor: number;
     readonly suggestedAccountId: string | null;
     readonly institution: string | null;
+    readonly numberLast4: string | null;
     readonly alreadyImportedAt: string | null;
     readonly uncategorized: number;
 }
@@ -127,6 +130,7 @@ function reviewOf(review: ReviewPreview): StatementFileReview {
         outflowMinor: preview.totals.outflowMinor,
         suggestedAccountId: preview.suggestedAccountId,
         institution: preview.accountHint?.institution ?? null,
+        numberLast4: preview.accountHint?.numberLast4 ?? null,
         alreadyImportedAt: preview.alreadyImportedAt,
         uncategorized: review.uncategorized
     };
@@ -145,6 +149,7 @@ function readingOf(preview: ImportPreview, previewId: string, expiresAt: string,
         pagesNotRead,
         suggestedAccountId: preview.suggestedAccountId,
         institution: preview.accountHint?.institution ?? null,
+        numberLast4: preview.accountHint?.numberLast4 ?? null,
         alreadyImportedAt: preview.alreadyImportedAt,
         uncategorized: null,
         sample: preview.sample
@@ -224,6 +229,10 @@ export class StatementFileIntakeService {
             }
             throw error;
         }
+    }
+
+    public async suggestAccounts(hints: readonly AccountHint[]): Promise<(string | null)[]> {
+        return this.previews.suggestAccounts(hints);
     }
 
     public async isOpen(previewId: string): Promise<boolean> {

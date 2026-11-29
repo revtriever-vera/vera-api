@@ -3,7 +3,15 @@ import { suggestAccount } from '../domain/account-suggestion';
 import { sanitizeFileName } from '../domain/file-name';
 import { buildPreview } from '../domain/preview-builder';
 import { MappingRequiredError } from '../domain/statement-import.errors';
-import { CsvMapping, DEFAULT_CURRENCY, ImportFormat, ImportPreview, ParsedRow, UploadedStatement } from '../domain/statement-import.types';
+import {
+    AccountHint,
+    CsvMapping,
+    DEFAULT_CURRENCY,
+    ImportFormat,
+    ImportPreview,
+    ParsedRow,
+    UploadedStatement
+} from '../domain/statement-import.types';
 import { TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
 import { FinancialAccountService, FinancialAccount } from '../../transactions/services/financial-account.service';
 import { ImportView, TransactionImportService } from '../../transactions/services/transaction-import.service';
@@ -62,6 +70,14 @@ export class StatementPreviewService {
         return { preview: parsed.preview, uncategorized: await this.uncategorizedOf(parsed.file.statement.rows, currency) };
     }
 
+    public async suggestAccounts(hints: readonly AccountHint[]): Promise<(string | null)[]> {
+        if (hints.length === 0) {
+            return [];
+        }
+        const accounts: FinancialAccount[] = await this.accounts.list();
+        return hints.map((hint: AccountHint): string | null => suggestAccount(hint, accounts));
+    }
+
     public async uncategorizedOf(rows: readonly ParsedRow[], currency: string): Promise<number> {
         return this.ingestion.countUncategorizedOutgoing(this.parser.toIncoming(rows, PREVIEW_ACCOUNT_ID, currency));
     }
@@ -96,7 +112,6 @@ export class StatementPreviewService {
         if (file.statement.accountHint === null) {
             return null;
         }
-        const accounts: FinancialAccount[] = await this.accounts.list();
-        return suggestAccount(file.statement.accountHint, accounts);
+        return (await this.suggestAccounts([file.statement.accountHint]))[0] ?? null;
     }
 }

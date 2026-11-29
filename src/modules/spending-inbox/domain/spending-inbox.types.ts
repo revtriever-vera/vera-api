@@ -169,6 +169,7 @@ export interface AttachmentReading {
     readonly outflowMinor: number;
     readonly pagesNotRead: number;
     readonly institution: string | null;
+    readonly numberLast4: string | null;
     readonly suggestedAccountId: string | null;
     readonly alreadyImportedAt: string | null;
     readonly uncategorized: number | null;
@@ -188,6 +189,8 @@ export interface ItemStatusChange {
     readonly status: ItemStatus;
     readonly reason: ItemStatusReason | null;
 }
+
+export type AttachmentSuggestions = ReadonlyMap<string, string | null>;
 
 export interface ItemWithAttachments {
     readonly item: InboxItem;

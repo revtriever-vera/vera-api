@@ -58,7 +58,7 @@ export class InboxItemsApplication {
 
     public async list(): Promise<InboxItemList> {
         const open: ItemWithAttachments[] = await this.items.listOpen(new Date(), ITEMS_LIST_LIMIT);
-        return { items: open.map((entry: ItemWithAttachments) => this.mapper.item(entry)) };
+        return { items: await this.mapper.items(open) };
     }
 
     public async pendingCount(): Promise<PendingCount> {

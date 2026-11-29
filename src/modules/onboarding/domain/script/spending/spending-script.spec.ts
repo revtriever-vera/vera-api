@@ -70,6 +70,7 @@ function readingOf(overrides: Partial<StatementReading> = {}): ScriptFileOutcome
                 pagesNotRead: 0,
                 suggestedAccountId: null,
                 institution: null,
+                numberLast4: null,
                 alreadyImportedAt: null,
                 sample: [],
                 ...overrides
