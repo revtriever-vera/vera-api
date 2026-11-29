@@ -16,6 +16,7 @@ import {
 } from '../domain/statement-import.types';
 import { decodeStatement } from '../domain/text-decoding';
 import { AccountChoice, StatementCommitService } from './statement-commit.service';
+import { StatementModelPreviewService } from './statement-model-preview.service';
 import { StatementPreviewService } from './statement-preview.service';
 
 export type { UploadedStatement };
@@ -43,6 +44,8 @@ export interface StatementReading {
     readonly outflowMinor: number;
     readonly pagesNotRead: number;
     readonly suggestedAccountId: string | null;
+    readonly institution: string | null;
+    readonly alreadyImportedAt: string | null;
     readonly sample: readonly SampleRow[];
 }
 
@@ -51,12 +54,18 @@ export type StatementFileOutcome =
     | { readonly kind: 'read'; readonly reading: StatementReading }
     | { readonly kind: 'unreadable'; readonly reason: string };
 
+export type StatementModelOutcome =
+    | { readonly kind: 'read'; readonly reading: StatementReading }
+    | { readonly kind: 'unreadable'; readonly reason: string; readonly detail: string | null }
+    | { readonly kind: 'unavailable' };
+
 export interface StatementTarget {
     readonly accountId: string | null;
     readonly accountName: string | null;
 }
 
 const DEFAULT_CURRENCY: string = 'BRL';
+const MODEL_UNAVAILABLE_CODE: string = 'imports.model_unavailable';
 
 const UNREADABLE_CODES: ReadonlySet<string> = new Set([
     'imports.unsupported_format',
@@ -71,6 +80,11 @@ const UNREADABLE_CODES: ReadonlySet<string> = new Set([
 
 function isUnreadable(error: unknown): error is AppError {
     return error instanceof AppError && UNREADABLE_CODES.has(error.code);
+}
+
+function detailOf(error: AppError): string | null {
+    const reason: unknown = error.meta?.['reason'];
+    return typeof reason === 'string' ? reason : null;
 }
 
 function isImportFormat(format: StoredImportFormat): format is ImportFormat {
@@ -93,6 +107,8 @@ function readingOf(preview: ImportPreview, previewId: string, expiresAt: string,
         outflowMinor: preview.totals.outflowMinor,
         pagesNotRead,
         suggestedAccountId: preview.suggestedAccountId,
+        institution: preview.accountHint?.institution ?? null,
+        alreadyImportedAt: preview.alreadyImportedAt,
         sample: preview.sample
     };
 }
@@ -112,6 +128,7 @@ function choiceOf(target: StatementTarget, institution: string | null, kind: New
 export class StatementFileIntakeService {
     public constructor(
         private readonly previews: StatementPreviewService,
+        private readonly models: StatementModelPreviewService,
         private readonly commits: StatementCommitService,
         private readonly previewDomain: StatementImportPreviewDomain,
         private readonly imports: TransactionImportService
@@ -136,6 +153,25 @@ export class StatementFileIntakeService {
         }
     }
 
+    public acceptsForModel(bytes: Buffer): boolean {
+        return this.models.accepts(bytes);
+    }
+
+    public async readWithModel(upload: UploadedStatement, keepUntil: Date): Promise<StatementModelOutcome> {
+        try {
+            const preview: ImportPreview = await this.models.preview(upload, true, keepUntil);
+            return { kind: 'read', reading: this.modelReadingOf(preview) };
+        } catch (error: unknown) {
+            if (error instanceof AppError && error.code === MODEL_UNAVAILABLE_CODE) {
+                return { kind: 'unavailable' };
+            }
+            if (isUnreadable(error)) {
+                return { kind: 'unreadable', reason: error.code, detail: detailOf(error) };
+            }
+            throw error;
+        }
+    }
+
     public async isOpen(previewId: string): Promise<boolean> {
         return (await this.previewDomain.findOpen(previewId)) !== null;
     }
@@ -146,6 +182,13 @@ export class StatementFileIntakeService {
             ...choiceOf(target, null, 'other')
         });
         return this.importedOf(view);
+    }
+
+    private modelReadingOf(preview: ImportPreview): StatementReading {
+        if (preview.model === null) {
+            throw new Error('a model preview came back without its model reading');
+        }
+        return readingOf(preview, preview.model.previewId, preview.model.expiresAt, preview.model.pagesNotRead.length);
     }
 
     private async readOrImport(

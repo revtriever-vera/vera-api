@@ -29,7 +29,7 @@ export class StatementPreviewService {
 
     public async preview(upload: UploadedStatement, input: PreviewInput): Promise<ImportPreview> {
         if (this.models.accepts(upload.buffer)) {
-            return this.models.preview(upload, input.modelConsent === true);
+            return this.models.preview(upload, input.modelConsent === true, null);
         }
         return this.previewText(upload, input);
     }

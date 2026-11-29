@@ -67,6 +67,8 @@ function readingOf(overrides: Partial<StatementReading> = {}): ScriptFileOutcome
                 outflowMinor: 941237,
                 pagesNotRead: 0,
                 suggestedAccountId: null,
+                institution: null,
+                alreadyImportedAt: null,
                 sample: [],
                 ...overrides
             }

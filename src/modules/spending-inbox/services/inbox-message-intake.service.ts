@@ -6,7 +6,7 @@ import { InboxMessageRefusedError } from '../domain/spending-inbox.errors';
 import { CHECK_REJECTIONS, InboxItem, ReceivedMessage, SealedAttachment, SenderStatus, StoredItem } from '../domain/spending-inbox.types';
 import { ReceiveResult } from '../validation/spending-inbox.schemas';
 import { InboxAttachmentSealer } from './inbox-attachment-sealer.service';
-import { InboxExpiryScheduler } from './inbox-expiry-scheduler.service';
+import { InboxItemJobs } from './inbox-item-jobs.service';
 import { InboxItemRecorder } from './inbox-item-recorder.service';
 import { InboxSenderClassifier } from './inbox-sender-classifier.service';
 import { MimeMessageReader } from './mime-message-reader.service';
@@ -21,7 +21,7 @@ export class InboxMessageIntake {
         private readonly classifier: InboxSenderClassifier,
         private readonly sealer: InboxAttachmentSealer,
         private readonly recorder: InboxItemRecorder,
-        private readonly expiry: InboxExpiryScheduler,
+        private readonly jobs: InboxItemJobs,
         private readonly logs: SpendingInboxLogService,
         private readonly metrics: SpendingInboxMetricsService
     ) {}
@@ -37,7 +37,7 @@ export class InboxMessageIntake {
         const attachments: SealedAttachment[] = await this.sealer.sealAll(message.attachments);
         const id: string = IdUtil.newId();
         const expiresAt: Date = this.recorder.expiryOf(now);
-        await this.expiry.schedule(id, expiresAt, now);
+        await this.jobs.scheduleExpiry(id, expiresAt, now);
         const stored: StoredItem | null = await this.recorder.record({ id, message, senderStatus, attachments, expiresAt }, now);
         if (stored === null) {
             return this.overQuota();
@@ -46,6 +46,7 @@ export class InboxMessageIntake {
             return this.duplicateOf(stored.item, now);
         }
         this.recordStored(stored.item, message, attachments.length);
+        await this.jobs.announceArrival(stored.item.id);
         return { itemId: stored.item.id, duplicate: false };
     }
 
@@ -76,7 +77,8 @@ export class InboxMessageIntake {
     }
 
     private async duplicateOf(item: InboxItem, now: Date): Promise<ReceiveResult> {
-        await this.expiry.schedule(item.id, item.expiresAt, now);
+        await this.jobs.scheduleExpiry(item.id, item.expiresAt, now);
+        await this.jobs.announceArrival(item.id);
         this.logs.duplicate(item.id);
         this.metrics.message('duplicate');
         return { itemId: item.id, duplicate: true };

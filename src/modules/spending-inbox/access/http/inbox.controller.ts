@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
@@ -13,8 +13,15 @@ import {
     addressViewSchema,
     InboxItemList,
     inboxItemListSchema,
+    inboxItemSchema,
+    InboxItemView,
+    InboxSettingsView,
+    inboxSettingsSchema,
+    ItemIdParamDto,
     UpdateAddressBodyDto,
-    updateAddressBodySchema
+    updateAddressBodySchema,
+    UpdateSettingsBodyDto,
+    updateSettingsBodySchema
 } from '../../validation/spending-inbox.schemas';
 
 const NO_STORE: string = 'no-store';
@@ -38,12 +45,55 @@ const ITEMS_EXAMPLE: InboxItemList = {
             receivedAt: '2026-11-28T12:00:00.000Z',
             senderStatus: 'new',
             status: 'received',
+            statusReason: null,
             expiresAt: '2026-12-05T12:00:00.000Z',
-            attachments: [{ id: '0199c3a0-8888-7c52-9d0e-3f6a1b2c4d5e', fileName: 'fatura.pdf', kind: 'pdf', sizeBytes: 182044 }],
+            attachments: [
+                { id: '0199c3a0-8888-7c52-9d0e-3f6a1b2c4d5e', fileName: 'fatura.pdf', kind: 'pdf', sizeBytes: 182044, reading: null }
+            ],
             attachmentsDiscarded: 1
         }
     ]
 };
+
+const READ_EXAMPLE: InboxItemView = {
+    id: '0199c3a0-7777-7c52-9d0e-3f6a1b2c4d5e',
+    from: 'faturas@banco-exemplo.com.br',
+    subject: 'Sua fatura chegou',
+    sentAt: '2026-11-28T11:58:00.000Z',
+    receivedAt: '2026-11-28T12:00:00.000Z',
+    senderStatus: 'known',
+    status: 'ready',
+    statusReason: null,
+    expiresAt: '2026-12-05T12:00:00.000Z',
+    attachments: [
+        {
+            id: '0199c3a0-8888-7c52-9d0e-3f6a1b2c4d5e',
+            fileName: 'fatura.pdf',
+            kind: 'pdf',
+            sizeBytes: 182044,
+            reading: {
+                status: 'ready',
+                reason: null,
+                preview: {
+                    origin: 'model',
+                    transactions: 42,
+                    periodStart: '2026-10-28',
+                    periodEnd: '2026-11-27',
+                    currency: 'BRL',
+                    inflowMinor: 0,
+                    outflowMinor: 318790,
+                    pagesNotRead: 0,
+                    institution: 'Banco Exemplo',
+                    suggestedAccountId: null,
+                    alreadyImportedAt: null
+                }
+            }
+        }
+    ],
+    attachmentsDiscarded: 0
+};
+
+const SETTINGS_EXAMPLE: InboxSettingsView = { readAttachmentsWithModel: true, updatedAt: '2026-11-28T12:00:00.000Z' };
 
 const UNAUTHORIZED: Record<string, unknown> = { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 };
 const FORBIDDEN: Record<string, unknown> = { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 };
@@ -143,5 +193,77 @@ export class InboxController {
     @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token (identity.unauthorized)', example: UNAUTHORIZED })
     public async list(): Promise<InboxItemList> {
         return this.items.list();
+    }
+
+    @Get('settings')
+    @RequiresRole('viewer')
+    @ApiOperation({
+        summary: 'How the account handles what arrives by e-mail',
+        description: 'Returns whether the PDFs and images that arrive by e-mail are read by the language model on arrival. Off by default.'
+    })
+    @ApiZodResponse({ status: 200, description: 'The settings', schema: inboxSettingsSchema, example: SETTINGS_EXAMPLE })
+    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token (identity.unauthorized)', example: UNAUTHORIZED })
+    public async settings(): Promise<InboxSettingsView> {
+        return this.items.settings();
+    }
+
+    @Patch('settings')
+    @RequiresRole('editor')
+    @ApiOperation({
+        summary: 'Let the language model read the PDFs and images that arrive by e-mail',
+        description:
+            'Turns the permanent permission of the account on or off. While on, a PDF or image from a known sender is read by the ' +
+            'model when it arrives, if the account also accepted sending data to the model and has room in its monthly AI limit; ' +
+            'the cost enters that limit. Transaction descriptions, which may hold names of shops and people, go to the model. ' +
+            'Turning it on does not read items that are already waiting: those are read with POST /spending/inbox/items/:id/read.'
+    })
+    @ApiZodBody(updateSettingsBodySchema)
+    @ApiZodResponse({ status: 200, description: 'The settings with the new state', schema: inboxSettingsSchema, example: SETTINGS_EXAMPLE })
+    @ApiProblemResponse({ status: 400, description: 'Invalid body (zod validation details in meta.errors)' })
+    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token (identity.unauthorized)', example: UNAUTHORIZED })
+    @ApiProblemResponse({ status: 403, description: 'The Viewer role cannot change the permission', example: FORBIDDEN })
+    public async updateSettings(@Body() body: UpdateSettingsBodyDto): Promise<InboxSettingsView> {
+        return this.items.updateSettings(body.readAttachmentsWithModel);
+    }
+
+    @Post('items/:id/read')
+    @RequiresRole('editor')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Read the PDFs and images of one item with the language model',
+        description:
+            'The tap on "read this file": the person agrees to send this item to the model, so the account permission is not needed. ' +
+            'Reads the PDF and image attachments not read yet, shares the hourly limit of 30 model readings of the account with the ' +
+            'statement upload and enters the monthly AI limit. An item already ready comes back as it is, without a new reading. ' +
+            'Nothing is saved as transactions: the person confirms the item afterwards.'
+    })
+    @ApiZodResponse({ status: 200, description: 'The item after the reading', schema: inboxItemSchema, example: READ_EXAMPLE })
+    @ApiProblemResponse({ status: 400, description: 'The id is not a uuid (zod validation details in meta.errors)' })
+    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token (identity.unauthorized)', example: UNAUTHORIZED })
+    @ApiProblemResponse({ status: 403, description: 'The Viewer role cannot read an item', example: FORBIDDEN })
+    @ApiProblemResponse({
+        status: 404,
+        description: 'No open item with this id in the account (inbox.item_not_found)',
+        example: { type: 'inbox.item_not_found', title: 'InboxItemNotFoundError', status: 404 }
+    })
+    @ApiProblemResponse({
+        status: 409,
+        description: 'The item came from a new sender, which must be accepted first (inbox.sender_not_accepted)',
+        example: { type: 'inbox.sender_not_accepted', title: 'InboxSenderNotAcceptedError', status: 409 }
+    })
+    @ApiProblemResponse({
+        status: 422,
+        description: 'The item has no PDF or image attachment (inbox.nothing_to_read)',
+        example: { type: 'inbox.nothing_to_read', title: 'InboxNothingToReadError', status: 422 }
+    })
+    @ApiProblemResponse({
+        status: 429,
+        description:
+            'The monthly AI limit of the account is reached (usage.cap_reached, with meta.plan) or the account read 30 files with ' +
+            'the model in the last hour (core.too_many_attempts); the item stays cap_reached and nothing went to the model',
+        example: { type: 'usage.cap_reached', title: 'CapReachedError', status: 429, meta: { feature: 'ai', plan: 'free' } }
+    })
+    public async read(@Param() params: ItemIdParamDto): Promise<InboxItemView> {
+        return this.items.read(params.id);
     }
 }

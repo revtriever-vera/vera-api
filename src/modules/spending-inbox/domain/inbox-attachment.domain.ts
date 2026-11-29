@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InboxAttachmentsRepository } from '../repositories/inbox-attachments.repository';
-import { InboxAttachmentSummary, SealedAttachment } from './spending-inbox.types';
+import { AttachmentReadResult, InboxAttachment, InboxAttachmentSummary, MODEL_KINDS, SealedAttachment } from './spending-inbox.types';
 import { IdUtil } from '../../../shared/utils/id.util';
 
 @Injectable()
@@ -15,5 +15,29 @@ export class InboxAttachmentDomain {
 
     public async summariesOf(itemIds: readonly string[]): Promise<InboxAttachmentSummary[]> {
         return this.attachments.listSummariesOfItems(itemIds);
+    }
+
+    public async modelReadableOf(itemId: string): Promise<InboxAttachment[]> {
+        return this.attachments.listOfItem(itemId, [...MODEL_KINDS]);
+    }
+
+    public async recordRead(id: string, result: AttachmentReadResult, now: Date): Promise<void> {
+        if (result.status === 'ready') {
+            await this.attachments.recordRead(id, {
+                readStatus: result.status,
+                readReason: null,
+                modelPreviewId: result.previewId,
+                reading: JSON.stringify(result.reading),
+                readAt: now
+            });
+            return;
+        }
+        await this.attachments.recordRead(id, {
+            readStatus: result.status,
+            readReason: result.reason,
+            modelPreviewId: null,
+            reading: null,
+            readAt: now
+        });
     }
 }

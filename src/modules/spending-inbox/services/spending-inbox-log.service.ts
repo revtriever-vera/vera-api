@@ -4,6 +4,13 @@ import { CheckRejection } from '../domain/spending-inbox.types';
 
 const LOG_IDENTIFIER: string = 'spending-inbox';
 
+export interface ModelReadFacts {
+    readonly itemId: string;
+    readonly trigger: string;
+    readonly status: string;
+    readonly reason: string | null;
+}
+
 export interface StoredCounts {
     readonly itemId: string;
     readonly senderStatus: string;
@@ -42,5 +49,21 @@ export class SpendingInboxLogService {
 
     public expired(itemId: string, removed: number): void {
         this.logService.info({ message: 'inbox item expiry ran', identifier: LOG_IDENTIFIER, meta: { itemId, removed } });
+    }
+
+    public arrivalNotPublished(itemId: string, errorName: string): void {
+        this.logService.warn({ message: 'inbox item arrival not published', identifier: LOG_IDENTIFIER, meta: { itemId, errorName } });
+    }
+
+    public modelRead(facts: ModelReadFacts): void {
+        this.logService.info({ message: 'inbox item read by the model', identifier: LOG_IDENTIFIER, meta: { ...facts } });
+    }
+
+    public readSkipped(itemId: string, reason: string): void {
+        this.logService.info({ message: 'inbox item reading skipped', identifier: LOG_IDENTIFIER, meta: { itemId, reason } });
+    }
+
+    public settingsChanged(readAttachmentsWithModel: boolean): void {
+        this.logService.info({ message: 'inbox settings changed', identifier: LOG_IDENTIFIER, meta: { readAttachmentsWithModel } });
     }
 }

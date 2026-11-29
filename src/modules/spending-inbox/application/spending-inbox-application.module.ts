@@ -4,7 +4,9 @@ import { ContextModule } from '../../../core/context/context.module';
 import { CryptoModule } from '../../../core/crypto/crypto.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
+import { AiAssistantApplicationModule } from '../../ai-assistant/application/ai-assistant-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
+import { StatementImportApplicationModule } from '../../statement-import/application/statement-import-application.module';
 import { spendingInboxConfig } from '../config/spending-inbox.config';
 import { SpendingInboxDomainModule } from '../domain/spending-inbox-domain.module';
 import { InboundSignatureVerifier } from '../services/inbound-signature.service';
@@ -12,8 +14,10 @@ import { InboxAddressService } from '../services/inbox-address.service';
 import { InboxAttachmentSealer } from '../services/inbox-attachment-sealer.service';
 import { InboxAvailability } from '../services/inbox-availability.service';
 import { InboxCodeVault } from '../services/inbox-code-vault.service';
-import { InboxExpiryScheduler } from '../services/inbox-expiry-scheduler.service';
+import { InboxItemJobs } from '../services/inbox-item-jobs.service';
 import { InboxItemRecorder } from '../services/inbox-item-recorder.service';
+import { InboxModelGate } from '../services/inbox-model-gate.service';
+import { InboxModelReader } from '../services/inbox-model-reader.service';
 import { InboxMessageIntake } from '../services/inbox-message-intake.service';
 import { InboxSenderClassifier } from '../services/inbox-sender-classifier.service';
 import { InboxVerdictService } from '../services/inbox-verdict.service';
@@ -31,6 +35,8 @@ import { InboxItemsApplication } from './inbox-items.application';
         ConfigModule.forFeature(spendingInboxConfig),
         SpendingInboxDomainModule,
         IdentityApplicationModule,
+        StatementImportApplicationModule,
+        AiAssistantApplicationModule,
         CryptoModule,
         QueueModule,
         ContextModule,
@@ -45,8 +51,10 @@ import { InboxItemsApplication } from './inbox-items.application';
         InboxAttachmentSealer,
         InboxAvailability,
         InboxCodeVault,
-        InboxExpiryScheduler,
+        InboxItemJobs,
         InboxItemRecorder,
+        InboxModelGate,
+        InboxModelReader,
         InboxMessageIntake,
         InboxSenderClassifier,
         InboxVerdictService,
