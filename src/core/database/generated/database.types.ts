@@ -777,16 +777,28 @@ export interface MonthlyReviews {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface NoticeChannelChoices {
+    channel: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
 export interface NoticeMessages {
     body: string;
     channel: string;
     companyId: string;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
+    format: string | null;
     id: string;
     kind: string;
     localDate: string;
     noticeIds: Generated<Json>;
+    providerMessageId: string | null;
     slot: Generated<number>;
     status: string;
     title: string;
@@ -1439,6 +1451,7 @@ export interface WhatsAppPendingActions {
 }
 
 export interface WhatsAppTemplateRegistrations {
+    category: string | null;
     channelKey: string;
     createdAt: Generated<Timestamp>;
     id: string;
@@ -1519,6 +1532,7 @@ export interface DB {
     MarketDocumentSummaries: MarketDocumentSummaries;
     MarketIndexPoints: MarketIndexPoints;
     MonthlyReviews: MonthlyReviews;
+    NoticeChannelChoices: NoticeChannelChoices;
     NoticeMessages: NoticeMessages;
     NoticePauses: NoticePauses;
     NoticePreferences: NoticePreferences;

@@ -2,15 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { MailerPort } from '../../../core/mail/mailer.port';
 import { MemberRecipient } from '../../identity/services/member-recipients.service';
 import { ComposedLine } from '../domain/notice-message-compose';
-import { NOTICE_CHANNELS, NoticeChannel, NoticeGroup, NoticeMessageKind } from '../domain/notices.types';
+import { DispatchResult, EMAIL_DISPATCH, NOTICE_CHANNELS, NoticeChannel, NoticeGroup, NoticeMessageKind } from '../domain/notices.types';
 import { NOTICES_DAILY_LINES_PROP, NOTICES_DAILY_STOPS_PROP, NOTICES_DAILY_TEMPLATE } from '../templates/notices-daily.templates';
 import { NoticesDailyLines, NoticesDailyStops } from '../validation/notices.schemas';
+import { NoticeChannelService } from './notice-channel.service';
+import { NoticeWhatsAppSender, WhatsAppAttempt } from './notice-whatsapp.sender';
+import { NoticesLogService } from './notices-log.service';
 import { UnsubscribeLinkService } from './unsubscribe-link.service';
 
 export interface OutgoingNoticeMessage {
     readonly messageId: string;
     readonly companyId: string;
     readonly kind: NoticeMessageKind;
+    readonly localDate: string;
     readonly recipient: MemberRecipient;
     readonly title: string;
     readonly body: string;
@@ -29,18 +33,29 @@ function typesByGroup(lines: readonly ComposedLine[]): Map<NoticeGroup, Set<stri
 export class NoticeDispatcher {
     public constructor(
         private readonly mailer: MailerPort,
-        private readonly links: UnsubscribeLinkService
+        private readonly links: UnsubscribeLinkService,
+        private readonly channels: NoticeChannelService,
+        private readonly whatsapp: NoticeWhatsAppSender,
+        private readonly logs: NoticesLogService
     ) {}
 
-    public channelFor(_recipient: MemberRecipient): Promise<NoticeChannel> {
-        return Promise.resolve(NOTICE_CHANNELS.email);
+    public async channelFor(recipient: MemberRecipient): Promise<NoticeChannel> {
+        return this.channels.channelFor(recipient.userId);
     }
 
-    public async send(_channel: NoticeChannel, message: OutgoingNoticeMessage): Promise<void> {
+    public async send(channel: NoticeChannel, message: OutgoingNoticeMessage): Promise<DispatchResult> {
+        if (channel === NOTICE_CHANNELS.whatsapp) {
+            const attempt: WhatsAppAttempt = await this.whatsapp.send(message);
+            if (attempt.kind === 'sent') {
+                return attempt.result;
+            }
+            this.logs.whatsappFallback(message.recipient.userId, message.messageId, attempt.reason);
+        }
         await this.sendEmail(message);
+        return EMAIL_DISPATCH;
     }
 
-    private async sendEmail(message: OutgoingNoticeMessage): Promise<void> {
+    public async sendEmail(message: OutgoingNoticeMessage): Promise<void> {
         const { recipient } = message;
         const unsubscribeUrl: string = this.linkFor(message, [...new Set(message.lines.map((line: ComposedLine): string => line.type))]);
         await this.mailer.enqueue({

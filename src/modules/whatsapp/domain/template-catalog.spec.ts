@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+    NOTICE_TEMPLATE_KEY,
     REMINDER_TEMPLATE_KEY,
+    SUMMARY_TEMPLATE_KEY,
     TEMPLATE_CATALOG,
     catalogDefinitions,
     currentTemplateName,
@@ -10,25 +12,37 @@ import {
 } from './template-catalog';
 
 describe('template-catalog', () => {
-    it('declara só o lembrete, em pt_BR e en, com nomes e idiomas únicos', () => {
-        const definitions = catalogDefinitions();
-        const keys: string[] = definitions.map((definition) => `${definition.name}:${definition.language}`);
+    it('declara o lembrete e, só com os avisos ligados, o aviso e o resumo, em pt_BR e en, todos de utilidade', () => {
+        const closed = catalogDefinitions({ notices: false });
+        const open = catalogDefinitions({ notices: true });
+        const keys: string[] = open.map((definition) => `${definition.name}:${definition.language}`);
 
-        expect(TEMPLATE_CATALOG.map((entry) => entry.key)).toEqual([REMINDER_TEMPLATE_KEY]);
+        expect(TEMPLATE_CATALOG.map((entry) => entry.key)).toEqual([REMINDER_TEMPLATE_KEY, NOTICE_TEMPLATE_KEY, SUMMARY_TEMPLATE_KEY]);
+        expect(closed.map((definition) => `${definition.name}:${definition.language}`)).toEqual([
+            'vera_lembrete_v2:pt_BR',
+            'vera_lembrete_v2:en'
+        ]);
         expect(new Set(keys).size).toBe(keys.length);
-        expect(definitions.map((definition) => definition.language).sort()).toEqual(['en', 'pt_BR']);
-        expect(new Set(definitions.map((definition) => definition.category))).toEqual(new Set(['UTILITY']));
+        expect(keys).toEqual(expect.arrayContaining(['vera_aviso:pt_BR', 'vera_aviso:en', 'vera_resumo:pt_BR', 'vera_resumo:en']));
+        expect(new Set(open.map((definition) => definition.category))).toEqual(new Set(['UTILITY']));
     });
 
-    it('cada texto tem o mesmo número de placeholders dos exemplos', () => {
-        for (const definition of catalogDefinitions()) {
+    it('cada texto tem o mesmo número de placeholders dos exemplos, e nenhum exemplo quebra linha', () => {
+        for (const definition of catalogDefinitions({ notices: true })) {
             expect(placeholdersOf(definition.body)).toBe(definition.examples.length);
+            expect(definition.examples.join('')).not.toMatch(/\n| {5}/);
         }
     });
 
-    it('declara os três botões de resposta rápida do lembrete em cada idioma', () => {
-        for (const definition of catalogDefinitions()) {
-            expect(definition.quickReplies).toHaveLength(3);
+    it('declara os botões de resposta rápida: três no lembrete, dois no aviso e no resumo, até 25 caracteres', () => {
+        const byName: Map<string, number> = new Map([
+            ['vera_lembrete_v2', 3],
+            ['vera_aviso', 2],
+            ['vera_resumo', 2]
+        ]);
+        for (const definition of catalogDefinitions({ notices: true })) {
+            expect(definition.quickReplies).toHaveLength(byName.get(definition.name) ?? 0);
+            expect(definition.quickReplies.every((reply: string): boolean => reply.length <= 25)).toBe(true);
         }
     });
 
@@ -41,6 +55,7 @@ describe('template-catalog', () => {
 
     it('resolve o nome atual pela chave', () => {
         expect(currentTemplateName(REMINDER_TEMPLATE_KEY)).toBe('vera_lembrete_v2');
+        expect(currentTemplateName(NOTICE_TEMPLATE_KEY)).toBe('vera_aviso');
         expect(currentTemplateName('outro')).toBeNull();
     });
 });

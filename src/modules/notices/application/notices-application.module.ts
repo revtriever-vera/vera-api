@@ -5,11 +5,17 @@ import { CryptoModule } from '../../../core/crypto/crypto.module';
 import { MailModule } from '../../../core/mail/mail.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
+import { UsageModule } from '../../../core/usage/usage.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
+import { PlansApplicationModule } from '../../plans/application/plans-application.module';
+import { WhatsAppApplicationModule } from '../../whatsapp/application/whatsapp-application.module';
+import { WhatsAppLinkApplicationModule } from '../../whatsapp-link/application/whatsapp-link-application.module';
 import { noticesConfig } from '../config/notices.config';
 import { NoticesDomainModule } from '../domain/notices-domain.module';
 import { DevNoticeRegistrar } from '../services/dev-notice.registrar';
 import { NoticeAudienceService } from '../services/notice-audience.service';
+import { NoticeButtonsService } from '../services/notice-buttons.service';
+import { NoticeChannelService } from '../services/notice-channel.service';
 import { NoticeCenterService } from '../services/notice-center.service';
 import { NoticeClock } from '../services/notice-clock.service';
 import { NoticeDeliveryPublisher } from '../services/notice-delivery-publisher.service';
@@ -18,6 +24,7 @@ import { NoticeScheduleService } from '../services/notice-schedule.service';
 import { NoticeService } from '../services/notice.service';
 import { NoticeTypeRegistry } from '../services/notice-type.registry';
 import { NoticeUnsubscribeService } from '../services/notice-unsubscribe.service';
+import { NoticeWhatsAppSender } from '../services/notice-whatsapp.sender';
 import { NoticesAccountEraser } from '../services/notices-account.eraser';
 import { NoticesAccountExporter } from '../services/notices-account.exporter';
 import { NoticesLogService } from '../services/notices-log.service';
@@ -33,6 +40,10 @@ import { NoticePreferencesApplication } from './notice-preferences.application';
         ConfigModule.forFeature(noticesConfig),
         NoticesDomainModule,
         IdentityApplicationModule,
+        PlansApplicationModule,
+        WhatsAppApplicationModule,
+        WhatsAppLinkApplicationModule,
+        UsageModule,
         CryptoModule,
         MailModule,
         QueueModule,
@@ -57,6 +68,9 @@ import { NoticePreferencesApplication } from './notice-preferences.application';
         NoticeDeliveryPublisher,
         NoticeScheduleService,
         NoticeDispatcher,
+        NoticeChannelService,
+        NoticeWhatsAppSender,
+        NoticeButtonsService,
         NoticesDailyTemplates,
         DevNoticeRegistrar
     ],

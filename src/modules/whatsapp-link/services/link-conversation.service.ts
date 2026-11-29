@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { ConfigType } from '@nestjs/config';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { ThrottleService } from '../../../core/throttle/throttle.service';
 import { AppLocale } from '../../../shared/i18n/locale';
@@ -7,7 +8,8 @@ import { WhatsAppDirectReply } from '../../whatsapp/services/whatsapp-direct-rep
 import { WhatsAppInboundRecorder } from '../../whatsapp/services/whatsapp-inbound-recorder.service';
 import { WhatsAppOutboundService } from '../../whatsapp/services/whatsapp-outbound.service';
 import { LINK_COMMAND_WORD } from '../domain/link-message';
-import { LinkTexts, linkTextsFor } from '../domain/link-texts';
+import { whatsappLinkConfig } from '../config/whatsapp-link.config';
+import { LinkTexts, linkTextsFor, welcomeTextOf } from '../domain/link-texts';
 import { ONE_HOUR_SECONDS, REJECTED_REPLIES_PER_PHONE_PER_HOUR, WhatsAppLink } from '../domain/whatsapp-link.types';
 import { PhoneVault } from './phone-vault.service';
 import { RejectReason, WhatsAppLinkLogService } from './whatsapp-link-log.service';
@@ -22,7 +24,8 @@ export class LinkConversationService {
         private readonly throttle: ThrottleService,
         private readonly vault: PhoneVault,
         private readonly logs: WhatsAppLinkLogService,
-        private readonly metrics: WhatsAppLinkMetricsService
+        private readonly metrics: WhatsAppLinkMetricsService,
+        @Inject(whatsappLinkConfig.KEY) private readonly config: ConfigType<typeof whatsappLinkConfig>
     ) {}
 
     public async welcome(link: WhatsAppLink, message: InboundMessage, locale: AppLocale): Promise<void> {
@@ -52,7 +55,7 @@ export class LinkConversationService {
     private async welcomeInCompany(_companyId: string, link: WhatsAppLink, message: InboundMessage, locale: AppLocale): Promise<void> {
         try {
             await this.recorder.record(link.companyId, { ...message, text: LINK_COMMAND_WORD }, link.id);
-            await this.outbound.enqueueText(message.from, linkTextsFor(locale).welcome);
+            await this.outbound.enqueueText(message.from, welcomeTextOf(locale, this.config.WHATSAPP_LINK_NOTICES));
         } catch {
             this.logs.welcomeFailed();
         }

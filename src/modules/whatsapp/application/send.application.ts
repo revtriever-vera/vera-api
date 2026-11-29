@@ -82,7 +82,7 @@ export class SendApplication {
     private async end(message: WhatsAppMessage, status: 'failed' | 'blocked', errorCode: string): Promise<void> {
         await this.messages.markEnded(message.id, status, errorCode);
         this.metrics.message('out', message.kind, status);
-        await this.failures.notify({ messageId: message.id, kind: message.kind, errorCode });
+        await this.failures.notify({ messageId: message.id, companyId: message.companyId, kind: message.kind, errorCode });
     }
 
     private async dispatch(message: WhatsAppMessage, channel: WhatsAppChannel): Promise<SentMessage> {

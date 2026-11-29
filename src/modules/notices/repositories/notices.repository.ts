@@ -3,7 +3,7 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { NOTICE_STATUSES, NoticeInsert, NoticeRow, NoticeStatus, SentPatch } from '../domain/notices.types';
+import { NOTICE_STATUSES, NoticeChannel, NoticeInsert, NoticeRow, NoticeStatus, SentPatch } from '../domain/notices.types';
 
 const BATCH: number = 500;
 const PENDING_LIMIT: number = 500;
@@ -56,6 +56,14 @@ export class NoticesRepository extends TenantRepository<'Notices'> {
 
     public async ofMessage(messageId: string): Promise<NoticeRow[]> {
         return this.findMany({ messageId }, { limit: PENDING_LIMIT });
+    }
+
+    public async rechannelMessage(messageId: string, channel: NoticeChannel): Promise<number> {
+        const rows: NoticeRow[] = await this.updateManyRows(
+            { messageId, status: NOTICE_STATUSES.sent },
+            { channel, updatedAt: new Date() }
+        );
+        return rows.length;
     }
 
     public async unsendMessage(messageId: string, reason: string): Promise<number> {

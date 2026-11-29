@@ -16,7 +16,16 @@ describe('parseNoticesConfig', () => {
                 windowEndHour: 21,
                 waitMinutes: 10,
                 retentionDays: 90
-            }
+            },
+            whatsapp: { enabled: false, maxTemplatesPerMonth: 12 }
+        });
+    });
+
+    it('turns the WhatsApp channel on only with its own flag', () => {
+        expect(parseNoticesConfig({ NOTICES_DELIVERY_ENABLED: 'true' }).whatsapp.enabled).toBe(false);
+        expect(parseNoticesConfig({ NOTICES_WHATSAPP_ENABLED: 'true', NOTICES_WHATSAPP_MAX_TEMPLATES_MONTH: '0' }).whatsapp).toEqual({
+            enabled: true,
+            maxTemplatesPerMonth: 0
         });
     });
 

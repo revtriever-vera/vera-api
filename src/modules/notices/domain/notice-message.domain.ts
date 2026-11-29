@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { NoticeMessagesRepository } from '../repositories/notice-messages.repository';
-import { MESSAGE_STATUSES, NewNoticeMessage, NoticeMessageKind, NoticeMessageRow } from './notices.types';
+import { DispatchResult, MESSAGE_STATUSES, NewNoticeMessage, NoticeMessageKind, NoticeMessageRow } from './notices.types';
 
 export interface MessageCounts {
     readonly today: NoticeMessageRow[];
@@ -27,8 +27,24 @@ export class NoticeMessageDomain {
         };
     }
 
-    public async delivered(id: string): Promise<boolean> {
-        return this.messages.finish(id, MESSAGE_STATUSES.delivered);
+    public async delivered(id: string, result: DispatchResult): Promise<boolean> {
+        return this.messages.deliver(id, result);
+    }
+
+    public async byId(id: string): Promise<NoticeMessageRow | null> {
+        return this.messages.findById(id);
+    }
+
+    public async ofProviderMessage(providerMessageId: string): Promise<NoticeMessageRow | null> {
+        return this.messages.ofProviderMessage(providerMessageId);
+    }
+
+    public async rerouteToEmail(id: string): Promise<boolean> {
+        return this.messages.rerouteToEmail(id);
+    }
+
+    public async templatesOfUserBetween(userId: string, from: string, to: string): Promise<number> {
+        return this.messages.templatesOfUserBetween(userId, from, to);
     }
 
     public async failed(id: string): Promise<boolean> {

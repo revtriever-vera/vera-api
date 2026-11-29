@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { RegistrationInput, WhatsAppTemplateRegistrationsRepository } from '../repositories/whatsapp-template-registrations.repository';
-import { TemplateRegistration } from './whatsapp.types';
+import { TemplateRegistration, USABLE_TEMPLATE_CATEGORY } from './whatsapp.types';
 
 @Injectable()
 export class TemplateRegistrationDomain {
@@ -15,6 +15,7 @@ export class TemplateRegistrationDomain {
     }
 
     public async isApproved(channelKey: string, name: string, language: string): Promise<boolean> {
-        return (await this.registrations.findApproved(channelKey, name, language)) !== null;
+        const approved: TemplateRegistration | null = await this.registrations.findApproved(channelKey, name, language);
+        return approved !== null && (approved.category === null || approved.category === USABLE_TEMPLATE_CATEGORY);
     }
 }

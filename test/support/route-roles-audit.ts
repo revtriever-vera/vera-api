@@ -21,6 +21,7 @@ export const VIEWER_WRITE_ALLOWLIST: readonly string[] = [
     'PATCH /notifications/preferences',
     'POST /notifications/feed/seen',
     'PATCH /notifications/groups',
+    'PATCH /notifications/channel',
     'POST /notifications/pause',
     'DELETE /notifications/pause',
     'POST /members/me/leave',

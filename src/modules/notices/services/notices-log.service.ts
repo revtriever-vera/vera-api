@@ -59,4 +59,32 @@ export class NoticesLogService {
     public heldByPause(userId: string, held: number): void {
         this.logService.info({ message: 'center delivery held by pause', identifier: CENTER_IDENTIFIER, meta: { userId, held } });
     }
+
+    public whatsappFallback(userId: string, messageId: string, reason: string): void {
+        this.logService.info({
+            message: 'center whatsapp fell back to email',
+            identifier: CENTER_IDENTIFIER,
+            meta: { userId, messageId, reason }
+        });
+    }
+
+    public whatsappFailed(userId: string, messageId: string): void {
+        this.logService.warn({
+            message: 'center whatsapp failed, sent by email',
+            identifier: CENTER_IDENTIFIER,
+            meta: { userId, messageId }
+        });
+    }
+
+    public buttonTapped(userId: string, messageId: string, action: string, group: string | null): void {
+        this.logService.info({
+            message: 'center whatsapp button tapped',
+            identifier: CENTER_IDENTIFIER,
+            meta: { userId, messageId, action, group }
+        });
+    }
+
+    public channelChosen(userId: string, channel: string): void {
+        this.logService.info({ message: 'notice channel chosen', identifier: LOG_IDENTIFIER, meta: { userId, channel } });
+    }
 }

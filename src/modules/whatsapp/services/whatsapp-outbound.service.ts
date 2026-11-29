@@ -20,7 +20,7 @@ import { WhatsAppWindowService } from './whatsapp-window.service';
 
 export type { TemplateLanguage };
 
-export { REMINDER_TEMPLATE_KEY } from '../domain/template-catalog';
+export { NOTICE_TEMPLATE_KEY, REMINDER_TEMPLATE_KEY, SUMMARY_TEMPLATE_KEY } from '../domain/template-catalog';
 
 @Injectable()
 export class WhatsAppOutboundService {

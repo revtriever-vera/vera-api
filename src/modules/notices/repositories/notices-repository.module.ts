@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ContextModule } from '../../../core/context/context.module';
 import { DatabaseModule } from '../../../core/database/database.module';
+import { NoticeChannelChoicesRepository } from './notice-channel-choices.repository';
 import { NoticeMessagesRepository } from './notice-messages.repository';
 import { NoticePausesRepository } from './notice-pauses.repository';
 import { NoticePreferencesRepository } from './notice-preferences.repository';
@@ -9,7 +10,21 @@ import { NoticesRepository } from './notices.repository';
 
 @Module({
     imports: [DatabaseModule, ContextModule],
-    providers: [NoticePreferencesRepository, NoticeSendsRepository, NoticesRepository, NoticeMessagesRepository, NoticePausesRepository],
-    exports: [NoticePreferencesRepository, NoticeSendsRepository, NoticesRepository, NoticeMessagesRepository, NoticePausesRepository]
+    providers: [
+        NoticePreferencesRepository,
+        NoticeSendsRepository,
+        NoticesRepository,
+        NoticeMessagesRepository,
+        NoticePausesRepository,
+        NoticeChannelChoicesRepository
+    ],
+    exports: [
+        NoticePreferencesRepository,
+        NoticeSendsRepository,
+        NoticesRepository,
+        NoticeMessagesRepository,
+        NoticePausesRepository,
+        NoticeChannelChoicesRepository
+    ]
 })
 export class NoticesRepositoryModule {}

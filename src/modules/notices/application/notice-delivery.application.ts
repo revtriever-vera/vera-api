@@ -10,16 +10,18 @@ import { shiftDate } from '../domain/notice-window';
 import {
     channelOrEmail,
     DeliverySlot,
+    DispatchResult,
     LIST_ONLY_REASONS,
     MESSAGE_KINDS,
     MESSAGE_STATUSES,
+    NOTICE_CHANNELS,
     NoticeChannel,
     NoticeLineRenderer,
     NoticeMessageRow,
     NoticeRow
 } from '../domain/notices.types';
 import { NoticeAudienceService } from '../services/notice-audience.service';
-import { NoticeDispatcher } from '../services/notice-dispatcher.service';
+import { NoticeDispatcher, OutgoingNoticeMessage } from '../services/notice-dispatcher.service';
 import { NoticeMoment, NoticeScheduleService } from '../services/notice-schedule.service';
 import { NoticesLogService } from '../services/notices-log.service';
 import { NoticeTypeRegistry } from '../services/notice-type.registry';
@@ -216,18 +218,55 @@ export class NoticeDeliveryApplication {
         return message;
     }
 
+    @UsingTransaction()
     private async dispatch(run: RecipientRun, messageId: string, composed: ComposedMessage, channel: NoticeChannel): Promise<void> {
-        await this.dispatcher.send(channel, {
+        const result: DispatchResult = await this.dispatcher.send(channel, this.outgoingOf(run, messageId, run.today, composed));
+        await this.messages.delivered(messageId, result);
+        if (result.channel !== channel) {
+            await this.items.rechannelMessage(messageId, result.channel);
+        }
+        this.logs.delivered(run.userId, messageId, result.channel, composed.lines.length);
+    }
+
+    @AsCompany()
+    public async onWhatsAppFailed(companyId: string, providerMessageId: string): Promise<void> {
+        const message: NoticeMessageRow | null = await this.messages.ofProviderMessage(providerMessageId);
+        if (message?.kind !== MESSAGE_KINDS.notice || message.channel !== NOTICE_CHANNELS.whatsapp) {
+            return;
+        }
+        const recipient: MemberRecipient | null = await this.recipients.find(message.userId);
+        if (recipient === null) {
+            return;
+        }
+        const run: RecipientRun = { ...(await this.runOf(companyId, message.userId)), recipient };
+        const rows: NoticeRow[] = await this.items.ofMessage(message.id);
+        const composed: ComposedMessage = composeMessage(rows, (type: string) => this.sourceOf(type), recipient.locale);
+        if (await this.rerouteToEmail(run, message, composed)) {
+            this.logs.whatsappFailed(message.userId, message.id);
+        }
+    }
+
+    @UsingTransaction()
+    private async rerouteToEmail(run: RecipientRun, message: NoticeMessageRow, composed: ComposedMessage): Promise<boolean> {
+        if (composed.lines.length === 0 || !(await this.messages.rerouteToEmail(message.id))) {
+            return false;
+        }
+        await this.items.rechannelMessage(message.id, NOTICE_CHANNELS.email);
+        await this.dispatcher.sendEmail(this.outgoingOf(run, message.id, message.localDate, composed));
+        return true;
+    }
+
+    private outgoingOf(run: RecipientRun, messageId: string, localDate: string, composed: ComposedMessage): OutgoingNoticeMessage {
+        return {
             messageId,
             companyId: run.companyId,
             kind: MESSAGE_KINDS.notice,
+            localDate,
             recipient: run.recipient,
             title: composed.title,
             body: composed.body,
             lines: composed.lines
-        });
-        await this.messages.delivered(messageId);
-        this.logs.delivered(run.userId, messageId, channel, composed.lines.length);
+        };
     }
 
     private sourceOf(type: string): LineSource | null {

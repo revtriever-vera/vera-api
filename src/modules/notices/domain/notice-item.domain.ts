@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { NoticesRepository } from '../repositories/notices.repository';
-import { ListOnlyReason, NOTICE_STATUSES, NoticeInsert, NoticeRow, SentPatch } from './notices.types';
+import { ListOnlyReason, NOTICE_STATUSES, NoticeChannel, NoticeInsert, NoticeRow, SentPatch } from './notices.types';
 
 @Injectable()
 export class NoticeItemDomain {
@@ -36,6 +36,14 @@ export class NoticeItemDomain {
 
     public async ofMessage(messageId: string): Promise<NoticeRow[]> {
         return this.notices.ofMessage(messageId);
+    }
+
+    public async rechannelMessage(messageId: string, channel: NoticeChannel): Promise<number> {
+        return this.notices.rechannelMessage(messageId, channel);
+    }
+
+    public async byId(id: string): Promise<NoticeRow | null> {
+        return this.notices.findById(id);
     }
 
     public async unsendMessage(messageId: string, reason: ListOnlyReason): Promise<number> {
