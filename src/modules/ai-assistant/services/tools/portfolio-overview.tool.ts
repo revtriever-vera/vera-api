@@ -24,8 +24,8 @@ export class PortfolioOverviewTool extends AskVeraToolPort {
 
     public description(locale: AppLocale): string {
         return locale === 'pt-BR'
-            ? 'Visão da carteira: total, exposição em dólar e, por classe de ativo, o percentual atual, a meta e a situação.'
-            : 'Portfolio overview: total, dollar exposure and, per asset class, the current share, the target and the status.';
+            ? 'Visão da carteira: total investido (só os investimentos; não é o patrimônio, que vem de net_worth_overview), exposição em dólar e, por classe de ativo, o percentual atual, a meta e a situação.'
+            : 'Portfolio overview: total invested (investments only; not the net worth, which comes from net_worth_overview), dollar exposure and, per asset class, the current share, the target and the status.';
     }
 
     public async run(): Promise<AskVeraToolOutput> {

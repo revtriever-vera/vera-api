@@ -16,6 +16,7 @@ import { RecurringCategoryService } from '../services/recurring-category.service
 import { RecurringDetectPublisherService } from '../services/recurring-detect-publisher.service';
 import { RecurringDetectionInputService } from '../services/recurring-detection-input.service';
 import { RecurringDetectionService } from '../services/recurring-detection.service';
+import { RecurringLinkService } from '../services/recurring-link.service';
 import { RecurringLogService } from '../services/recurring-log.service';
 import { RecurringSampleDataService } from '../services/recurring-sample-data.service';
 import { RecurringMarkDriver } from '../services/recurring-mark.driver';
@@ -51,8 +52,15 @@ import { RecurringReviewApplication } from './recurring-review.application';
         RecurringSampleDataService,
         RecurringUpcomingService,
         RecurringOverviewTool,
-        RecurringLogService
+        RecurringLogService,
+        RecurringLinkService
     ],
-    exports: [RecurringReviewApplication, RecurringOverviewApplication, RecurringDetectionApplication, RecurringUpcomingService]
+    exports: [
+        RecurringReviewApplication,
+        RecurringOverviewApplication,
+        RecurringDetectionApplication,
+        RecurringUpcomingService,
+        RecurringLinkService
+    ]
 })
 export class RecurringApplicationModule {}

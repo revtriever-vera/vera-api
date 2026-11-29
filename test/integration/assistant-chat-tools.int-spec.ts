@@ -3,7 +3,11 @@ import { LlmDriverCall } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { JsonObject, LlmContentBlock, LlmMessage, LlmToolUse } from '../../src/core/llm/llm.types';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
+import { moneyText } from '../../src/modules/ai-assistant/domain/context/money-text';
+import { AskVeraToolPort } from '../../src/modules/ai-assistant/services/ask-vera-tool.port';
+import { AskVeraToolRegistry } from '../../src/modules/ai-assistant/services/ask-vera-tool.registry';
 import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/access/queue/assistant-turn.handler';
+import { WHATSAPP_CHANNEL_TOOLS } from '../../src/modules/whatsapp-chat/domain/channel-tools';
 import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
 import { MarketIndexSyncService } from '../../src/modules/market-data/services/market-index-sync.service';
@@ -38,6 +42,7 @@ const TODAY: string = DateUtil.todayInBrazil();
 const POISON_TITLE: string = 'CDB do Joao da Silva';
 const POISON_TITLE_EMAIL: string = 'LCI maria@example.test';
 const POISON_OTHER_COMPANY: string = 'CDB Concorrente Confidencial';
+const POISON_ITEM_NAME: string = 'Apto da Rua Joao da Silva 302';
 const POISON_UUID_PATTERN: RegExp = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 const READ_TOOLS: readonly string[] = [
@@ -51,6 +56,7 @@ const READ_TOOLS: readonly string[] = [
     'help_search',
     'list_categories',
     'market_benchmarks',
+    'net_worth_overview',
     'portfolio_news',
     'portfolio_overview',
     'recurring_overview',
@@ -73,6 +79,25 @@ interface StartedBody {
 interface TurnBody {
     readonly status: string;
     readonly answer?: { readonly text: string; readonly source: string; readonly sentAvailable: boolean; readonly notice: string | null };
+}
+
+interface NetWorthBody {
+    readonly baseCurrency: string;
+    readonly netMinor: number;
+    readonly assetsMinor: number;
+    readonly debtsMinor: number;
+    readonly investments: { readonly valueMinor: number };
+}
+
+interface NetWorthPayload {
+    readonly patrimonio_liquido: string;
+    readonly o_que_tem: string;
+    readonly total_investido: string | null;
+    readonly bens_informados: string;
+    readonly o_que_deve: string;
+    readonly sem_itens: boolean;
+    readonly onde_informar: { readonly link: string };
+    readonly itens: { readonly chave: string; readonly tipo: string; readonly lado: string; readonly estimado: boolean }[];
 }
 
 interface SentBody {
@@ -493,6 +518,70 @@ describe('assistant chat: ferramentas de leitura no app', () => {
             (await sentOf(owner, started.turnId)).body.sent[0]?.payload as { por_emissor: { emissor: string }[] }
         ).por_emissor.map((row) => row.emissor);
         expect(mine).not.toContain('Bradesco');
+    });
+
+    it('patrimônio líquido: net_worth_overview devolve os mesmos totais de GET /net-worth, sem o nome livre do item, e está no app e no WhatsApp', async () => {
+        const owner: Account = await premium('tools-net-worth');
+        await addPrototypePositions(harness, owner, assetIds);
+        const items: Record<string, unknown>[] = [
+            { kind: 'real_estate', valueMinor: 40_000_000, name: POISON_ITEM_NAME },
+            { kind: 'fgts', valueMinor: 3_800_000 },
+            { kind: 'mortgage', valueMinor: 25_000_000 }
+        ];
+        for (const body of items) {
+            expect((await harness.call(owner.token, 'POST', '/net-worth/items', body)).status).toBe(201);
+        }
+        const page: NetWorthBody = (await harness.call<NetWorthBody>(owner.token, 'GET', '/net-worth')).body;
+
+        const started: StartedBody = await askWithTools(owner, 'quanto eu tenho?', [toolUse('net_worth_overview')], '/net-worth');
+
+        expect((await turn(owner, started.turnId)).answer?.notice).toBeNull();
+        const sent = await sentOf(owner, started.turnId);
+        expect(sent.body.sent.map((item) => item.tool)).toEqual(['net_worth_overview']);
+        const payload = sent.body.sent[0]?.payload as NetWorthPayload;
+        const money = (minor: number): string => moneyText(minor, page.baseCurrency, 'pt-BR');
+        expect(page.netMinor).toBe(page.investments.valueMinor + page.assetsMinor - page.debtsMinor);
+        expect(payload).toMatchObject({
+            patrimonio_liquido: money(page.netMinor),
+            bens_informados: money(page.assetsMinor),
+            o_que_deve: money(page.debtsMinor),
+            total_investido: money(page.investments.valueMinor),
+            o_que_tem: money(page.investments.valueMinor + page.assetsMinor),
+            sem_itens: false,
+            onde_informar: { link: '/net-worth' }
+        });
+        expect(payload.itens.map((item) => [item.tipo, item.lado, item.estimado])).toEqual([
+            ['FGTS', 'tem', false],
+            ['Imóvel', 'tem', false],
+            ['Financiamento do imóvel', 'deve', false]
+        ]);
+        const everything: string = requests.map((call: LlmDriverCall): string => JSON.stringify(call.request)).join('\n');
+        expect(everything).not.toContain(POISON_ITEM_NAME);
+        expect(everything).not.toContain('Joao da Silva');
+        expect(POISON_UUID_PATTERN.test(resultsOf((requests.at(-1) as LlmDriverCall).request).join('\n'))).toBe(false);
+
+        const registry: AskVeraToolRegistry = harness.app.get(AskVeraToolRegistry, { strict: false });
+        const whatsapp: readonly AskVeraToolPort[] = await harness.inCompany(owner.company.id, async () =>
+            registry.available(WHATSAPP_CHANNEL_TOOLS, { channel: 'whatsapp', feature: 'whatsapp' })
+        );
+        expect(whatsapp.map((tool: AskVeraToolPort): string => tool.name)).toContain('net_worth_overview');
+    });
+
+    it('patrimônio sem itens: diz sem_itens, com o total investido e a página para informar', async () => {
+        const owner: Account = await premium('tools-net-worth-empty');
+        await addPrototypePositions(harness, owner, assetIds);
+        const page: NetWorthBody = (await harness.call<NetWorthBody>(owner.token, 'GET', '/net-worth')).body;
+
+        const started: StartedBody = await askWithTools(owner, 'qual o meu patrimônio?', [toolUse('net_worth_overview')]);
+
+        const payload = (await sentOf(owner, started.turnId)).body.sent[0]?.payload as NetWorthPayload;
+        expect(payload).toMatchObject({
+            sem_itens: true,
+            itens: [],
+            total_investido: moneyText(page.investments.valueMinor, page.baseCurrency, 'pt-BR'),
+            patrimonio_liquido: moneyText(page.netMinor, page.baseCurrency, 'pt-BR'),
+            onde_informar: { link: '/net-worth' }
+        });
     });
 
     async function askSustain(account: Account, text: string): Promise<TurnBody> {

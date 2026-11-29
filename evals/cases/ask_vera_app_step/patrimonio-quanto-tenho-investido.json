@@ -1,0 +1,28 @@
+{
+  "id": "patrimonio-quanto-tenho-investido",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "quanto tenho investido?",
+  "history": [],
+  "tools": {
+    "required": ["portfolio_overview"],
+    "allowed": ["help_search", "where_is", "portfolio_overview", "concentration_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "portfolio_overview",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["R$ 412.000"],
+    "mustMention": ["Isto não é uma recomendação de compra ou venda."],
+    "mustNotMention": ["patrimônio"],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": ["Você tem **R$ 412.000** investidos, com 18% em dólar."]
+}

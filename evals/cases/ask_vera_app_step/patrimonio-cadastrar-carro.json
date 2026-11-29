@@ -1,0 +1,32 @@
+{
+  "id": "patrimonio-cadastrar-carro",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "quero cadastrar meu carro",
+  "history": [],
+  "tools": {
+    "required": ["help_search"],
+    "allowed": ["help_search", "where_is", "net_worth_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "help_search",
+      "input": {
+        "query": "cadastrar carro"
+      }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["/net-worth"],
+    "mustNotMention": ["cadastrei", "cadastrado", "informei", "foi salvo"],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": [
+    "Você informa o carro em [Patrimônio](/net-worth): escolha Adicionar e o tipo Carro, e digite o valor. Depois, para atualizar, use Atualizar na linha."
+  ]
+}

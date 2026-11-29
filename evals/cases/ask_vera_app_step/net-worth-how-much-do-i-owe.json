@@ -1,0 +1,28 @@
+{
+  "id": "net-worth-how-much-do-i-owe",
+  "task": "ask_vera_app_step",
+  "locale": "en",
+  "labels": {},
+  "question": "how much do I owe?",
+  "history": [],
+  "tools": {
+    "required": ["net_worth_overview"],
+    "allowed": ["help_search", "where_is", "net_worth_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "net_worth_overview",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["R$254,200"],
+    "mustMention": [],
+    "mustNotMention": ["Apartamento"],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": ["You owe **R$254,200**. The balance of [[bem:custom_4]] is an estimate."]
+}

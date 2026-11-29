@@ -46,6 +46,7 @@ import { PortfolioExportModule } from './modules/portfolio-export/portfolio-expo
 import { PortfolioModule } from './modules/portfolio/portfolio.module';
 import { GoalNoticesModule } from './modules/goal-notices/goal-notices.module';
 import { GoalsModule } from './modules/goals/goals.module';
+import { NetWorthModule } from './modules/net-worth/net-worth.module';
 import { InvestmentImportModule } from './modules/investment-import/investment-import.module';
 import { PositionsModule } from './modules/positions/positions.module';
 import { RecurringModule } from './modules/recurring/recurring.module';
@@ -111,6 +112,7 @@ const REDACTED_PATHS: string[] = [
         FixedIncomeScheduleModule,
         GoalsModule,
         GoalNoticesModule,
+        NetWorthModule,
         RecurringModule,
         RecurringNoticesModule,
         PositionsModule,

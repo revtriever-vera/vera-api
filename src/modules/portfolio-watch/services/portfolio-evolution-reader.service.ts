@@ -11,14 +11,16 @@ import {
     titleFlowsOf,
     tradeFlowsOf
 } from '../domain/evolution-flows';
-import { classIdsOf } from '../domain/evolution-series';
+import { classIdsOf, evolutionPointsOf } from '../domain/evolution-series';
 import { classResolverOf, maturedTitlesOf, monthStopsOf, todayStopOf } from '../domain/evolution-stops';
 import { firstContributionOf } from '../domain/evolution-summary';
 import {
     DatedLedgerEntry,
     EVOLUTION_LEDGER_FROM,
+    EVOLUTION_POINT_KINDS,
     EVOLUTION_STATUSES,
     EvolutionFlow,
+    EvolutionPoint,
     EvolutionStatus,
     EvolutionStop,
     FirstContribution,
@@ -52,6 +54,33 @@ export interface EvolutionPreview {
     readonly baseCurrency: 'BRL' | 'USD';
     readonly firstContribution: FirstContribution | null;
     readonly operationCount: number;
+}
+
+export interface MonthlyInvestmentsTotal {
+    readonly month: string;
+    readonly totalMinor: number;
+    readonly currency: string | null;
+    readonly estimated: boolean;
+}
+
+export interface MonthlyInvestments {
+    readonly empty: boolean;
+    readonly months: readonly MonthlyInvestmentsTotal[];
+}
+
+function snapshotCurrencyOf(entries: readonly MonthlySnapshotEntry[]): string | null {
+    const currencies: Set<string> = new Set<string>(entries.map((entry: MonthlySnapshotEntry): string => entry.currency));
+    return currencies.size === 1 ? ([...currencies][0] ?? null) : null;
+}
+
+function monthlyTotalOf(point: EvolutionPoint, history: ReadonlyMap<string, readonly MonthlySnapshotEntry[]>): MonthlyInvestmentsTotal {
+    const month: string = point.month ?? '';
+    return {
+        month,
+        totalMinor: point.totalMinor,
+        currency: snapshotCurrencyOf(history.get(month) ?? []),
+        estimated: point.quality.estimatedShareBps > 0 || point.quality.missingCount > 0
+    };
 }
 
 function currencyByAssetOf(holdings: readonly Holding[]): Map<string, string> {
@@ -156,6 +185,18 @@ export class PortfolioEvolutionReaderService {
                 rateOf: rateLookupOf(rates)
             }
         };
+    }
+
+    public async monthlyTotals(today: string): Promise<MonthlyInvestments> {
+        const loaded: EvolutionLoaded = await this.load(today);
+        if (isEvolutionEmpty(loaded)) {
+            return { empty: true, months: [] };
+        }
+        const { input } = await this.seriesOf(loaded, today);
+        const months: MonthlyInvestmentsTotal[] = evolutionPointsOf(input)
+            .filter((point: EvolutionPoint): boolean => point.kind === EVOLUTION_POINT_KINDS.month && point.month !== null)
+            .map((point: EvolutionPoint): MonthlyInvestmentsTotal => monthlyTotalOf(point, loaded.history));
+        return { empty: false, months };
     }
 
     public async preview(now: Date = new Date()): Promise<EvolutionPreview> {

@@ -14,6 +14,7 @@ export const APP_AI_TOOLS: ReadonlySet<string> = new Set([
     'spending_cuts',
     'list_categories',
     'portfolio_overview',
+    'net_worth_overview',
     'contribution_suggestion',
     'goals_overview',
     'recurring_overview',
