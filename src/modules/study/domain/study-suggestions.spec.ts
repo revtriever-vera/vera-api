@@ -125,7 +125,7 @@ describe('reasonOf', () => {
             'Tesouro IPCA+ 2027 vence em junho de 2027.',
             'Seus FIIs são 42% do patrimônio.',
             'Banco A concentra 25% do seu patrimônio.',
-            'FIIs está em 42% da carteira, com meta de 7%.',
+            'A classe FIIs está em 42% da carteira, com meta de 7%.',
             'Mercado está 35% acima da média dos últimos 3 meses.',
             'Os gastos do último mês não deixam espaço para a meta de guardar 20% da renda.',
             'O objetivo “Viagem” está atrasado.'
