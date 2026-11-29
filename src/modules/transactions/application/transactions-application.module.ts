@@ -14,7 +14,11 @@ import { SpendingSampleDatasetService } from '../services/spending-sample-datase
 import { SpendingSampleDataService } from '../services/spending-sample-data.service';
 import { TransactionAssistantService } from '../services/transaction-assistant.service';
 import { TransactionCategorizeExecutor, TransactionCategorizeTool } from '../services/transaction-assistant.tools';
+import { ManualExpenseGateService } from '../services/manual-expense-gate.service';
+import { ManualExpenseService } from '../services/manual-expense.service';
+import { TransactionCreateExecutor, TransactionCreateTool } from '../services/manual-expense.tools';
 import { TransactionRecategorizeService } from '../services/transaction-recategorize.service';
+import { TransactionRemovalService } from '../services/transaction-removal.service';
 import { TransactionsAccountExporter } from '../services/transactions-account.exporter';
 import { TransactionAggregatesService } from '../services/transaction-aggregates.service';
 import { TransactionFingerprintService } from '../services/transaction-fingerprint.service';
@@ -29,7 +33,7 @@ import { TransactionViewService } from '../services/transaction-view.service';
 import { TransactionsRecurringService } from '../services/transactions-recurring.service';
 import { AccountApplication } from './account.application';
 import { TransactionListApplication } from './transaction-list.application';
-import { TransactionRecategorizeApplication } from './transaction-recategorize.application';
+import { TransactionWriteApplication } from './transaction-write.application';
 
 @Module({
     imports: [
@@ -45,11 +49,16 @@ import { TransactionRecategorizeApplication } from './transaction-recategorize.a
         TransactionsBroughtFact,
         UncategorizedTransactionsFact,
         TransactionListApplication,
-        TransactionRecategorizeApplication,
+        TransactionWriteApplication,
         TransactionRecategorizeService,
+        TransactionRemovalService,
         TransactionAssistantService,
         TransactionCategorizeTool,
         TransactionCategorizeExecutor,
+        ManualExpenseGateService,
+        ManualExpenseService,
+        TransactionCreateTool,
+        TransactionCreateExecutor,
         AccountApplication,
         TransactionsLogService,
         TransactionsMetricsService,
@@ -71,7 +80,7 @@ import { TransactionRecategorizeApplication } from './transaction-recategorize.a
     ],
     exports: [
         TransactionListApplication,
-        TransactionRecategorizeApplication,
+        TransactionWriteApplication,
         AccountApplication,
         TransactionIngestionService,
         FinancialAccountService,

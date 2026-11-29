@@ -153,6 +153,10 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return this.updateRow(id, patch);
     }
 
+    public async softDelete(id: string): Promise<Transaction | null> {
+        return this.softDeleteRow(id);
+    }
+
     public async markSuperseded(id: string, supersededById: string): Promise<Transaction | null> {
         return this.updateRow(id, { deletedAt: new Date(), supersededById });
     }

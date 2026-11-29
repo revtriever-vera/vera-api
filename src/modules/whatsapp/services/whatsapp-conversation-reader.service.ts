@@ -16,6 +16,13 @@ export type InboundText = {
     readonly at: Date;
 };
 
+export type InboundAudio = {
+    readonly wamid: string;
+    readonly peer: string;
+    readonly text: string | null;
+    readonly at: Date;
+};
+
 function turnOf(message: WhatsAppMessage): ConversationTurn {
     return { direction: message.direction === 'in' ? 'in' : 'out', text: message.body ?? '', at: message.createdAt };
 }
@@ -41,6 +48,14 @@ export class WhatsAppConversationReader {
     public async inbound(wamid: string): Promise<InboundText | null> {
         const message: WhatsAppMessage | null = await this.messages.findInbound(wamid);
         return message === null ? null : inboundOf(message);
+    }
+
+    public async audio(wamid: string): Promise<InboundAudio | null> {
+        const message: WhatsAppMessage | null = await this.messages.findInbound(wamid);
+        if (message?.kind !== 'audio') {
+            return null;
+        }
+        return { wamid, peer: message.peer, text: message.body, at: message.createdAt };
     }
 
     public async inboundSince(peer: string, since: Date): Promise<InboundText[]> {

@@ -4,6 +4,7 @@ import { IngestionResult, TransactionSource } from '../domain/transactions.types
 
 const INGEST: string = 'transactions-ingest';
 const RECATEGORIZE: string = 'transactions-recategorize';
+const REMOVE: string = 'transactions-remove';
 const PORT: string = 'transactions-port';
 const SAMPLE: string = 'transactions-sample';
 
@@ -45,6 +46,10 @@ export class TransactionsLogService {
             identifier: RECATEGORIZE,
             meta: { scope, ruleCreated, recategorized }
         });
+    }
+
+    public removed(transactionId: string): void {
+        this.logService.info({ message: 'transaction deleted by the user', identifier: REMOVE, meta: { transactionId } });
     }
 
     public portScope(scope: string, affected: number): void {

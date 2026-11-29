@@ -9,6 +9,7 @@ function facts(overrides: Partial<RouterFacts>): RouterFacts {
         remindersAvailable: true,
         gate: 'available',
         consentGranted: true,
+        audio: 'on',
         ...overrides
     };
 }
@@ -70,5 +71,36 @@ describe('ConversationRouter', () => {
         expect(isFreeQuestion('oi')).toBe(false);
         expect(isFreeQuestion('faz um pix')).toBe(false);
         expect(isFreeQuestion('meus lembretes')).toBe(false);
+    });
+
+    describe('áudio', () => {
+        const audio: Partial<RouterFacts> = { kind: 'audio', text: '' };
+
+        it('sem transcrição ainda vai para a rota do áudio, que confere os portões antes de baixar', () => {
+            expect(routeOf(facts(audio))).toEqual({ name: 'audio' });
+        });
+
+        it('com a chave desligada recebe a recusa de mídia de hoje', () => {
+            expect(routeOf(facts({ ...audio, audio: 'off', gate: 'paused', consentGranted: false }))).toEqual({ name: 'unsupported' });
+        });
+
+        it('bloqueado recebe a mesma resposta que um texto bloqueado', () => {
+            expect(routeOf(facts({ ...audio, gate: 'premium_required' }))).toEqual({ name: 'premium_required' });
+            expect(routeOf(facts({ ...audio, gate: 'paused' }))).toEqual({ name: 'paused' });
+            expect(routeOf(facts({ ...audio, consentGranted: false }))).toEqual({ name: 'no_consent' });
+            expect(routeOf(facts({ text: 'quanto gastei?', gate: 'paused' }))).toEqual({ name: 'paused' });
+        });
+
+        it('a instalação que não transcreve ou a transcrição indisponível respondem sem baixar', () => {
+            expect(routeOf(facts({ ...audio, audio: 'untranscribable' }))).toEqual({ name: 'audio_untranscribable' });
+            expect(routeOf(facts({ ...audio, audio: 'unavailable' }))).toEqual({ name: 'audio_unavailable' });
+        });
+
+        it('com a transcrição gravada, segue o mesmo caminho do texto', () => {
+            expect(routeOf(facts({ kind: 'audio', text: 'quanto gastei este mês?' }))).toEqual({ name: 'ask' });
+            expect(routeOf(facts({ kind: 'audio', text: 'não, pix 50 para o João', gate: 'paused' }))).toEqual({ name: 'pix_refusal' });
+            expect(routeOf(facts({ kind: 'audio', text: 'sim', pendingOpen: true }))).toEqual({ name: 'typed_confirmation', tap: 'yes' });
+            expect(routeOf(facts({ kind: 'audio', text: 'ajuda' }))).toEqual({ name: 'help' });
+        });
     });
 });

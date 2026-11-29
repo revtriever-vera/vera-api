@@ -256,7 +256,7 @@ export class TransactionIngestionService {
     private needsCategory(entry: PlannedItem): boolean {
         const decision: Decision = entry.decision;
         if (decision.kind === 'insert') {
-            return true;
+            return entry.item.chosenCategoryId === null;
         }
         if (decision.kind === 'supersede') {
             return decision.file.categorySource !== CATEGORY_ORIGINS.user;
@@ -342,6 +342,9 @@ export class TransactionIngestionService {
         const decision: Decision = entry.decision;
         if (decision.kind === 'supersede' && decision.file.categorySource === CATEGORY_ORIGINS.user) {
             return { categoryId: decision.file.categoryId, categorySource: CATEGORY_ORIGINS.user, ruleId: decision.file.ruleId };
+        }
+        if (decision.kind === 'insert' && entry.item.chosenCategoryId !== null) {
+            return { categoryId: entry.item.chosenCategoryId, categorySource: CATEGORY_ORIGINS.user, ruleId: null };
         }
         const outcome: CategorizationOutcome = outcomes.get(entry.item.externalId) ?? UNCATEGORIZED;
         return { categoryId: outcome.categoryId, categorySource: outcome.source, ruleId: outcome.ruleId };

@@ -29,7 +29,8 @@ const VIEW_EXAMPLE: LinkView = {
     veraNumber: '551140000000',
     pending: null,
     lastUnlinkReason: null,
-    consentRequired: false
+    consentRequired: false,
+    audioEnabled: true
 };
 
 const CODE_EXAMPLE: IssuedCode = {

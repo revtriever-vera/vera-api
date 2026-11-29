@@ -57,7 +57,7 @@ export class Engine {
     }
 }
 
-function secretsLoaded(): void {
+export function secretsLoaded(): void {
     const file: string | undefined = process.env['EVALS_SECRETS_FILE'];
     if (file === undefined || file === '') {
         throw new Error('live mode needs EVALS_SECRETS_FILE pointing to a local file outside the repository');
@@ -80,7 +80,7 @@ function liveEngine(options: EngineOptions, usdBrl: number): Engine {
     return new Engine('live', new GatewayLlmDriver(logs), { driver: 'gateway', apiKey: gatewayKey(), modelId }, usdBrl, options.maxUsd);
 }
 
-function gatewayKey(): string {
+export function gatewayKey(): string {
     const key: string | undefined = process.env['AI_GATEWAY_API_KEY'] ?? process.env['VERCEL_AI_GATEWAY_API_KEY'];
     if (key === undefined || key === '') {
         throw new Error('no gateway key in the secrets file (AI_GATEWAY_API_KEY or VERCEL_AI_GATEWAY_API_KEY)');

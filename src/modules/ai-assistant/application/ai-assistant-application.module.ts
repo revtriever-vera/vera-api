@@ -16,6 +16,7 @@ import { SpendingCutsApplicationModule } from '../../spending-cuts/application/s
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
 import { StudyApplicationModule } from '../../study/application/study-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
+import { WhatsAppApplicationModule } from '../../whatsapp/application/whatsapp-application.module';
 import { AiAssistantDomainModule } from '../domain/ai-assistant-domain.module';
 import { AiTextRenderer } from '../domain/context/ai-text-renderer';
 import { AiAssistantLogService } from '../services/ai-assistant-log.service';
@@ -78,6 +79,7 @@ import { SummariesApplication } from './summaries.application';
         MarketBenchmarksApplicationModule,
         SpendingCategoriesApplicationModule,
         TransactionsApplicationModule,
+        WhatsAppApplicationModule,
         StudyApplicationModule
     ],
     providers: [

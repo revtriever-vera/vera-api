@@ -52,15 +52,22 @@ describe('WhatsAppDevController', () => {
     it('lista os enviados e simula a mensagem recebida quando habilitado', async () => {
         const simulateInbound = vi.fn().mockResolvedValue(undefined);
         const devOutbox = vi.fn().mockReturnValue([{ to: '1', kind: 'text', wamid: 'w', body: 'oi' }]);
+        const devVoiceNote = vi.fn().mockReturnValue('mock-media-1');
         const controller: WhatsAppDevController = new WhatsAppDevController(
             { simulateInbound } as unknown as WebhookApplication,
-            { devOutbox } as unknown as SendApplication,
+            { devOutbox, devVoiceNote } as unknown as SendApplication,
             enabled
         );
 
         expect(controller.messages().items).toHaveLength(1);
         await controller.inbound({ from: '5511999990000', text: 'oi' });
-        expect(simulateInbound).toHaveBeenCalledOnce();
+        expect(simulateInbound).toHaveBeenLastCalledWith({ from: '5511999990000', text: 'oi' }, null);
+        await controller.inbound({ from: '5511999990000', audio: { transcript: 'quanto gastei?' } });
+        expect(devVoiceNote).toHaveBeenCalledWith({ transcript: 'quanto gastei?' });
+        expect(simulateInbound).toHaveBeenLastCalledWith(
+            { from: '5511999990000', audio: { transcript: 'quanto gastei?' } },
+            'mock-media-1'
+        );
     });
 
     it('responde 404 fora do local com o mock', async () => {

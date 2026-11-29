@@ -6,7 +6,7 @@ const systemKeySchema = z.nativeEnum(SYSTEM_CATEGORY_KEYS);
 export const dictionaryEntrySchema = z
     .object({
         pattern: z.string().min(2).max(60),
-        match: z.enum(['contains', 'prefix']),
+        match: z.enum(['contains', 'prefix', 'exact']),
         category: systemKeySchema,
         direction: z.nativeEnum(RULE_DIRECTIONS)
     })

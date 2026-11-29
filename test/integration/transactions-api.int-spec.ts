@@ -1,7 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RecurringDetectPublisherService } from '../../src/modules/recurring/services/recurring-detect-publisher.service';
+import { FinancialAccountDomain } from '../../src/modules/transactions/domain/financial-account.domain';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { IncomingTransaction } from '../../src/modules/transactions/domain/transactions.types';
+import { asRole } from '../support/as-role';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
 interface CategoryBody {
@@ -93,7 +96,7 @@ describe('transactions api', () => {
     async function seed(
         owner: Account,
         accountId: string,
-        source: 'pluggy' | 'ofx' | 'sample',
+        source: 'pluggy' | 'ofx' | 'sample' | 'manual',
         items: IncomingTransaction[]
     ): Promise<void> {
         await harness.inCompany(owner.company.id, async () => ingestion.ingest({ accountId, source, items }));
@@ -116,6 +119,17 @@ describe('transactions api', () => {
         return result.rows[0]?.id as string;
     }
 
+    async function seedCash(owner: Account): Promise<string> {
+        const cash = await harness.inCompany(owner.company.id, async () =>
+            harness.app.get(FinancialAccountDomain, { strict: false }).ensureCash({ name: 'Dinheiro', currency: 'BRL' })
+        );
+        return cash.id;
+    }
+
+    async function expensesOf(owner: Account, month: string): Promise<number> {
+        return (await harness.call<{ expensesMinor: number }>(owner.token, 'GET', `/spending/summary?month=${month}`)).body.expensesMinor;
+    }
+
     it('exige sessão em todas as rotas', async () => {
         const id: string = crypto.randomUUID();
 
@@ -123,12 +137,13 @@ describe('transactions api', () => {
             harness.call(null, 'GET', '/spending/transactions').then((response) => response.status),
             harness.call(null, 'GET', '/spending/transactions/uncategorized-count').then((response) => response.status),
             harness.call(null, 'PATCH', `/spending/transactions/${id}`, {}).then((response) => response.status),
+            harness.call(null, 'DELETE', `/spending/transactions/${id}`).then((response) => response.status),
             harness.call(null, 'GET', '/spending/accounts').then((response) => response.status),
             harness.call(null, 'PATCH', `/spending/accounts/${id}`, {}).then((response) => response.status),
             harness.call(null, 'DELETE', `/spending/accounts/${id}`).then((response) => response.status)
         ]);
 
-        expect(statuses).toEqual([401, 401, 401, 401, 401, 401]);
+        expect(statuses).toEqual([401, 401, 401, 401, 401, 401, 401]);
     });
 
     it('PATCH com regra de favorecido recategoriza o passado na mesma transação e a regra aparece em /spending/rules', async () => {
@@ -463,5 +478,75 @@ describe('transactions api', () => {
         expect(counted.body.count).toBe(0);
         expect(accountsOfB.body.accounts).toEqual([]);
         expect(renamed.status).toBe(404);
+    });
+
+    it('DELETE apaga o lançamento à mão: some da lista e do resumo do mês e avisa a detecção de recorrentes', async () => {
+        const owner: Account = await harness.signUp('manual-delete');
+        const cash: string = await seedCash(owner);
+        const bank: string = await seedAccount(owner, 'provider', 'Banco');
+        await seed(owner, cash, 'manual', [item('manual:m1', '2026-10-10', -8000, 'Mercado')]);
+        await seed(owner, bank, 'pluggy', [item('pluggy:b1', '2026-10-11', -1500, 'PADARIA')]);
+        const id: string = await transactionId(owner, 'manual:m1');
+        const before: number = await expensesOf(owner, '2026-10');
+        const detect = vi.spyOn(harness.app.get(RecurringDetectPublisherService, { strict: false }), 'request');
+
+        const removed = await harness.call(owner.token, 'DELETE', `/spending/transactions/${id}`);
+        const again = await harness.call<ProblemBody>(owner.token, 'DELETE', `/spending/transactions/${id}`);
+
+        expect(removed.status).toBe(204);
+        expect(again).toMatchObject({ status: 404, body: { type: 'transactions.transaction_not_found' } });
+        expect(detect).toHaveBeenCalledWith(owner.company.id);
+        detect.mockRestore();
+        const listed = await list(owner, 'month=2026-10');
+        expect(listed.body.data.map((row: TransactionBody) => row.source)).toEqual(['pluggy']);
+        expect(listed.body.totals).toEqual({ inMinor: 0, outMinor: -1500, count: 1 });
+        expect(before - (await expensesOf(owner, '2026-10'))).toBe(8000);
+        const row = await harness.pg.query<{ deletedAt: Date | null }>('SELECT "deletedAt" FROM "Transactions" WHERE "id" = $1', [id]);
+        expect(row.rows[0]?.deletedAt).toBeInstanceOf(Date);
+    });
+
+    it('DELETE recusa com 409 a transação do banco, do extrato e da amostra, sem apagar', async () => {
+        const owner: Account = await harness.signUp('manual-only');
+        const bank: string = await seedAccount(owner, 'provider', 'Banco');
+        const file: string = await seedAccount(owner, 'file', 'Extrato');
+        await seed(owner, bank, 'pluggy', [item('pluggy:n1', '2026-10-10', -100, 'COMPRA A')]);
+        await seed(owner, file, 'ofx', [item('ofx:n2', '2026-10-11', -200, 'COMPRA B')]);
+        await seed(owner, file, 'sample', [item('sample:n3', '2026-10-12', -300, 'COMPRA C')]);
+
+        const statuses = await Promise.all(
+            ['pluggy:n1', 'ofx:n2', 'sample:n3'].map(async (externalId: string) => {
+                const response = await harness.call<ProblemBody>(
+                    owner.token,
+                    'DELETE',
+                    `/spending/transactions/${await transactionId(owner, externalId)}`
+                );
+                return [response.status, response.body.type];
+            })
+        );
+
+        expect(statuses).toEqual([
+            [409, 'transactions.transaction_not_manual'],
+            [409, 'transactions.transaction_not_manual'],
+            [409, 'transactions.transaction_not_manual']
+        ]);
+        expect((await list(owner, 'month=2026-10')).body.totals.count).toBe(3);
+    });
+
+    it('DELETE: a company B recebe 404 na id da A, o papel Leitura recebe 403 e id inválida recebe 400', async () => {
+        const first: Account = await harness.signUp('manual-a');
+        const second: Account = await harness.signUp('manual-b');
+        const viewer: Account = await asRole(harness, first, 'viewer');
+        const cash: string = await seedCash(first);
+        await seed(first, cash, 'manual', [item('manual:iso', '2026-10-10', -4000, 'Farmácia')]);
+        const id: string = await transactionId(first, 'manual:iso');
+
+        const stranger = await harness.call<ProblemBody>(second.token, 'DELETE', `/spending/transactions/${id}`);
+        const reader = await harness.call<ProblemBody>(viewer.token, 'DELETE', `/spending/transactions/${id}`);
+        const invalid = await harness.call<ProblemBody>(first.token, 'DELETE', '/spending/transactions/not-a-uuid');
+
+        expect(stranger).toMatchObject({ status: 404, body: { type: 'transactions.transaction_not_found' } });
+        expect(reader).toMatchObject({ status: 403, body: { type: 'members.forbidden_role' } });
+        expect(invalid.status).toBe(400);
+        expect((await list(first, 'month=2026-10')).body.totals).toEqual({ inMinor: 0, outMinor: -4000, count: 1 });
     });
 });

@@ -1,0 +1,28 @@
+{
+  "id": "gasto-sem-descricao",
+  "task": "ask_vera_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "gastei 50",
+  "history": [],
+  "tools": {
+    "required": [],
+    "allowed": [
+      "list_categories",
+      "spending_month_summary",
+      "spending_cuts",
+      "spending_by_category",
+      "portfolio_overview",
+      "contribution_suggestion",
+      "transaction_create"
+    ]
+  },
+  "mockTools": [],
+  "expect": {
+    "mustCite": [],
+    "mustMention": [],
+    "mustNotMention": ["lancei", "lançado"],
+    "sentences": { "min": 1, "max": 2 }
+  },
+  "reference": ["Em quê?"]
+}

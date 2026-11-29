@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WHATSAPP_CHANNEL_TOOLS, pendingKindOfTool } from './channel-tools';
 
 describe('channel-tools', () => {
-    it('lista leitura de gastos, cortes, carteira, patrimônio e objetivos, assinaturas e contas, agenda e lembretes, e nada além', () => {
+    it('lista leitura de gastos, cortes, carteira, patrimônio e objetivos, assinaturas e contas, agenda, lembretes, estudo e o lançamento de gasto, e nada além', () => {
         expect([...WHATSAPP_CHANNEL_TOOLS].sort()).toEqual([
             'calendar_create_event',
             'calendar_list_events',
@@ -19,7 +19,8 @@ describe('channel-tools', () => {
             'spending_cuts',
             'spending_month_summary',
             'study_for_me',
-            'study_search'
+            'study_search',
+            'transaction_create'
         ]);
     });
 
@@ -27,6 +28,7 @@ describe('channel-tools', () => {
         expect(pendingKindOfTool('calendar_create_event')).toBe('calendar_create');
         expect(pendingKindOfTool('reminder_create')).toBe('reminder_create');
         expect(pendingKindOfTool('reminder_cancel')).toBe('reminder_delete');
+        expect(pendingKindOfTool('transaction_create')).toBe('transaction_create');
         expect(pendingKindOfTool('spending_cuts')).toBeNull();
     });
 });

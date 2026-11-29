@@ -16,6 +16,7 @@ function prepared(overrides: Partial<PreparedTransaction> = {}): PreparedTransac
         providerCategoryId: null,
         installmentNumber: null,
         installmentTotal: null,
+        chosenCategoryId: null,
         ...overrides
     };
 }

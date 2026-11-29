@@ -1,0 +1,7 @@
+{
+  "id": "gasto-uber-ontem-telefone",
+  "locale": "pt-BR",
+  "audio": "audio/gasto-uber-ontem-telefone.ogg",
+  "phrase": "Paguei trinta e dois e cinquenta no Uber ontem.",
+  "keywords": ["32", "50", "uber", "ontem"]
+}

@@ -8,6 +8,7 @@ const messageSchema = z.object({
     type: z.string().min(1),
     text: z.object({ body: z.string() }).optional(),
     button: z.object({ payload: z.string().optional(), text: z.string().optional() }).optional(),
+    audio: z.object({ id: z.string().min(1), mime_type: z.string().optional(), voice: z.boolean().optional() }).optional(),
     interactive: z
         .object({
             button_reply: z.object({ id: z.string() }).optional(),
@@ -54,11 +55,25 @@ export type VerificationQuery = z.infer<typeof verificationQuerySchema>;
 
 export class VerificationQueryDto extends createZodDto(verificationQuerySchema) {}
 
-export const devInboundSchema = z.object({
-    from: z.string().min(5).max(20).describe('Sender wa_id, digits only'),
-    text: z.string().min(1).max(4096).describe('Text of the simulated message'),
-    phoneNumberId: z.string().optional().describe('Receiving number id; omit for the hosted number')
+const DEV_AUDIO_MAX_BASE64: number = 96_000;
+const DEV_AUDIO_MAX_SECONDS: number = 600;
+
+const devAudioSchema = z.object({
+    transcript: z.string().max(4096).optional().describe('Text the mock transcription returns for this audio; ignored by a live model'),
+    seconds: z.number().positive().max(DEV_AUDIO_MAX_SECONDS).optional().describe('Duration of the generated silent audio; default 3'),
+    oggBase64: z.string().max(DEV_AUDIO_MAX_BASE64).optional().describe('A real Ogg/Opus voice note, base64, for a live transcription')
 });
+
+export const devInboundSchema = z
+    .object({
+        from: z.string().min(5).max(20).describe('Sender wa_id, digits only'),
+        text: z.string().min(1).max(4096).optional().describe('Text of the simulated message'),
+        audio: devAudioSchema.optional().describe('A simulated voice note instead of a text'),
+        phoneNumberId: z.string().optional().describe('Receiving number id; omit for the hosted number')
+    })
+    .refine((body) => (body.text === undefined) !== (body.audio === undefined), { message: 'send text or audio' });
+
+export type DevAudio = z.infer<typeof devAudioSchema>;
 
 export type DevInboundBody = z.infer<typeof devInboundSchema>;
 

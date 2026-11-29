@@ -1,16 +1,12 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiParamOptions, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOperation, ApiParam, ApiParamOptions, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodQuery, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
 import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { TransactionListApplication, TransactionListView, UncategorizedGroupsView } from '../../application/transaction-list.application';
-import {
-    GroupCategorizedView,
-    RecategorizedView,
-    TransactionRecategorizeApplication
-} from '../../application/transaction-recategorize.application';
+import { GroupCategorizedView, RecategorizedView, TransactionWriteApplication } from '../../application/transaction-write.application';
 import {
     CategorizeGroupDto,
     categorizeGroupSchema,
@@ -66,7 +62,7 @@ const TRANSACTION_EXAMPLE: Record<string, unknown> = {
 export class TransactionsController {
     public constructor(
         private readonly list: TransactionListApplication,
-        private readonly recategorization: TransactionRecategorizeApplication
+        private readonly writes: TransactionWriteApplication
     ) {}
 
     @Get()
@@ -191,7 +187,7 @@ export class TransactionsController {
         example: { type: 'categories.invalid_rule', title: 'InvalidCorrectionRuleError', status: 422, meta: { reason: 'group_empty' } }
     })
     public async categorizeGroup(@Body() body: CategorizeGroupDto): Promise<GroupCategorizedView> {
-        return this.recategorization.categorizeGroup(body);
+        return this.writes.categorizeGroup(body);
     }
 
     @Patch(':id')
@@ -239,6 +235,39 @@ export class TransactionsController {
         example: { type: 'transactions.category_kind_mismatch', title: 'CategoryKindMismatchError', status: 422 }
     })
     public async recategorize(@Param() params: TransactionIdParamsDto, @Body() body: RecategorizeDto): Promise<RecategorizedView> {
-        return this.recategorization.recategorize(params.id, body);
+        return this.writes.recategorize(params.id, body);
+    }
+
+    @Delete(':id')
+    @RequiresRole('editor')
+    @HttpCode(HttpStatus.NO_CONTENT)
+    @ApiOperation({
+        summary: 'Delete a transaction recorded by hand',
+        description:
+            'Soft deletes one transaction with `source = manual` (an expense recorded through the conversation). The month totals and ' +
+            'the summary stop counting it, and the recurring detection runs again as after an ingestion. Transactions from a bank ' +
+            'connection, a statement or the example data cannot be deleted one by one.'
+    })
+    @ApiParam(TRANSACTION_ID_PARAM)
+    @ApiNoContentResponse({ description: 'Transaction deleted' })
+    @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
+    @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
+    @ApiProblemResponse({
+        status: 403,
+        description: 'The role of the user cannot write (members.forbidden_role)',
+        example: { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 }
+    })
+    @ApiProblemResponse({
+        status: 404,
+        description: 'The transaction does not exist in this company or was already deleted (transactions.transaction_not_found)',
+        example: NOT_FOUND_EXAMPLE
+    })
+    @ApiProblemResponse({
+        status: 409,
+        description: 'The transaction was not recorded by hand (transactions.transaction_not_manual)',
+        example: { type: 'transactions.transaction_not_manual', title: 'TransactionNotManualError', status: 409 }
+    })
+    public async remove(@Param() params: TransactionIdParamsDto): Promise<void> {
+        await this.writes.removeManual(params.id);
     }
 }

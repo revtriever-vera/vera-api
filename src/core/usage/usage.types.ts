@@ -33,6 +33,7 @@ export interface UsageDetail {
     readonly model?: string;
     readonly inputTokens?: number;
     readonly outputTokens?: number;
+    readonly audioMs?: number;
     readonly category?: SendCategory;
 }
 

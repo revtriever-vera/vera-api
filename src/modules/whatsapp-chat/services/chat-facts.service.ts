@@ -4,6 +4,7 @@ import { UsageState } from '../../../core/usage/usage.types';
 import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { PlanGateService } from '../../plans/services/plan-gate.service';
 import type { InboundMessage } from '../../whatsapp/services/inbound-dispatch.port';
+import { WhatsAppAudioService } from '../../whatsapp/services/whatsapp-audio.service';
 import { RouterFacts } from '../domain/conversation-router';
 import { ChatExtensionsRegistry } from './chat-extensions.registry';
 import { PendingActionService } from './pending-action.service';
@@ -15,7 +16,8 @@ export class ChatFactsService {
         private readonly consent: AiConsentService,
         private readonly meter: PaidUsageMeter,
         private readonly pending: PendingActionService,
-        private readonly registry: ChatExtensionsRegistry
+        private readonly registry: ChatExtensionsRegistry,
+        private readonly audio: WhatsAppAudioService
     ) {}
 
     public async of(message: InboundMessage, linkId: string): Promise<RouterFacts> {
@@ -25,7 +27,8 @@ export class ChatFactsService {
             pendingOpen: await this.pending.hasOpen(linkId),
             remindersAvailable: this.registry.reminders() !== null,
             gate: await this.gate.stateOf('whatsapp'),
-            consentGranted: await this.consent.isGranted()
+            consentGranted: await this.consent.isGranted(),
+            audio: await this.audio.availability()
         };
     }
 

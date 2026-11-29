@@ -37,6 +37,7 @@ function build(
     repo['countActive'] = vi.fn().mockResolvedValue(count);
     repo['findById'] = vi.fn().mockResolvedValue(found);
     repo['patch'] = vi.fn().mockResolvedValue(found);
+    repo['softDelete'] = vi.fn().mockResolvedValue(found);
     repo['newId'] = vi.fn().mockReturnValue('new-id');
     return { domain: new TransactionDomain(repo as unknown as TransactionsRepository), repo };
 }
@@ -47,6 +48,15 @@ describe('TransactionDomain', () => {
 
         await expect(domain.require('x')).rejects.toMatchObject({ code: 'transactions.transaction_not_found' });
         await expect(domain.patch('x', {})).rejects.toMatchObject({ code: 'transactions.transaction_not_found' });
+        await expect(domain.remove('x')).rejects.toMatchObject({ code: 'transactions.transaction_not_found' });
+    });
+
+    it('remove apaga uma transação pelo repositório', async () => {
+        const { domain, repo } = build();
+
+        await domain.remove('t1');
+
+        expect(repo['softDelete']).toHaveBeenCalledWith('t1');
     });
 
     it('devolve a transação existente e gera ids', async () => {

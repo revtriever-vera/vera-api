@@ -32,6 +32,14 @@ describe('matchDictionary', () => {
         expect(categoryOf('COMPRA NETFLIX')).toBeNull();
     });
 
+    it('o mercado dito na conversa vai para Mercado, sem pegar Mercado Pago nem Mercado Livre', () => {
+        expect(categoryOf('MERCADO')).toBe('groceries');
+        expect(categoryOf('MERCADO PAGO IP LTDA')).toBeNull();
+        expect(categoryOf('PIX MERCADO PAGO')).toBeNull();
+        expect(categoryOf('MERCADO LIVRE')).toBe('shopping');
+        expect(categoryOf('MERCADO', 5000)).toBeNull();
+    });
+
     it('devolve nulo para descrição desconhecida ou vazia', () => {
         expect(categoryOf('LOJINHA DO ZE')).toBeNull();
         expect(categoryOf('')).toBeNull();

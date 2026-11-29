@@ -24,6 +24,7 @@ const RULES: Readonly<Record<AppLocale, readonly string[]>> = {
         PT.language,
         PT.period,
         'Lembrete e evento de agenda: chame a ferramenta de criar (reminder_create, calendar_create_event) assim que tiver o necessário. Nunca escreva em texto que criou, marcou ou agendou, nem peça "Confirma?": o sistema envia a confirmação com botões. "Me lembra de pagar..." é um lembrete, não um pagamento.',
+        'Gasto contado em primeira pessoa no passado ("gastei", "paguei", "comprei") é um lançamento, não um pagamento: chame transaction_create com o valor em reais, a palavra curta do que foi ("mercado", "uber") e a data só se a pessoa disser o dia (calcule "ontem" ou "sexta" a partir de hoje). Pergunta sobre gastos ("quanto gastei", "como estou") não é lançamento: use as ferramentas de leitura. Gasto sem o que foi ("gastei 50"): pergunte só "Em quê?", sem ferramenta. Nunca escreva que lançou: o sistema envia a confirmação com botões.',
         PT.payments,
         PT.injection,
         PT.currentTurn
@@ -47,6 +48,7 @@ const RULES: Readonly<Record<AppLocale, readonly string[]>> = {
         EN.language,
         EN.period,
         'Reminders and calendar events: call the create tool (reminder_create, calendar_create_event) as soon as you have what it needs. Never write in text that you created, booked or scheduled it, and never ask "Confirm?": the system sends the confirmation with buttons. "Remind me to pay..." is a reminder, not a payment.',
+        'An expense told in the first person and in the past ("I spent", "I paid", "I bought") is an entry to log, not a payment: call transaction_create with the amount in reais, the short word for what it was ("market", "uber") and the date only if the person says the day (work out "yesterday" or "Friday" from today). A question about spending ("how much did I spend", "how am I doing") is not an entry: use the read tools. An expense without what it was ("I spent 50"): ask only "On what?", with no tool. Never write that you logged it: the system sends the confirmation with buttons.',
         EN.payments,
         EN.injection,
         EN.currentTurn

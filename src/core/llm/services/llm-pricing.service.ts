@@ -34,6 +34,19 @@ export class LlmPricingService {
         return this.toMicros(usd.toFixed());
     }
 
+    public hasSecondPrice(modelId: string): boolean {
+        return this.config.LLM_PRICE_TABLE[modelId]?.perSecond !== undefined;
+    }
+
+    public async secondsCostMicros(modelId: string, seconds: number): Promise<number> {
+        const perSecond: number | undefined = this.config.LLM_PRICE_TABLE[modelId]?.perSecond;
+        if (perSecond === undefined) {
+            this.warnUnpriced(modelId);
+            return 0;
+        }
+        return this.toMicros(DecimalUtil.of(seconds).mul(perSecond).toFixed());
+    }
+
     public async usdToMicros(usd: number): Promise<number> {
         return this.toMicros(String(usd));
     }

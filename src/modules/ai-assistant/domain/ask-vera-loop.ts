@@ -257,7 +257,8 @@ function correctionOf(text: string, verdict: Extract<AnswerVerdict, { ok: false 
 const ACTION_CLAIMS: readonly RegExp[] = [
     /confirma?\s*\?/i,
     /(?:lembrete|reuni[aã]o|evento|compromisso)[^.!?\n]{0,60}\b(?:criad|marcad|agendad)[oa]\b/i,
-    /\b(?:created|scheduled|booked|criei|marquei|agendei)\b/i
+    /\b(?:created|scheduled|booked|logged|criei|marquei|agendei|lancei)\b/i,
+    /(?:gasto|lan[cç]amento)[^.!?\n]{0,60}\blan[cç]ad[oa]\b/i
 ];
 
 /** Texto do modelo que afirma uma ação pendente (ou pede o "sim") sem a ferramenta de proposta ter rodado. */

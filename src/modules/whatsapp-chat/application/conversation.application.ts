@@ -1,36 +1,26 @@
 import { Injectable } from '@nestjs/common';
-import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import type { InboundMessage, WhatsAppChannel } from '../../whatsapp/services/inbound-dispatch.port';
+import { WhatsAppChannelService } from '../../whatsapp/services/whatsapp-channel.service';
 import type { ResolvedSender } from '../../whatsapp-link/services/link-resolver.service';
-import { LinkUnlinkService } from '../../whatsapp-link/services/link-unlink.service';
-import { pixRefusalText } from '../../ai-assistant/services/ask-vera.service';
-import { ChatRoute, RouterFacts, routeOf } from '../domain/conversation-router';
-import { chatTextsFor, ChatTexts } from '../domain/fixed-replies';
-import { CHAT_ROUTES } from '../domain/whatsapp-chat.types';
+import { LinkResolverService } from '../../whatsapp-link/services/link-resolver.service';
+import { ChatAudioListener, Heard } from '../services/chat-audio.listener';
 import { ChatContextRunner } from '../services/chat-context.runner';
-import { ChatFactsService } from '../services/chat-facts.service';
-import { ChatInteractionsService } from '../services/chat-interactions.service';
+import { ChatConversation } from '../services/chat-conversation.service';
 import { ChatIntakeService } from '../services/chat-intake.service';
 import { ChatReplier } from '../services/chat-replier.service';
 import { ChatTelemetry } from '../services/chat-telemetry.service';
-import { ChatTurnScheduler, ScheduleOutcome } from '../services/chat-turn.scheduler';
-
-type Exchange = {
-    readonly sender: ResolvedSender;
-    readonly message: InboundMessage;
-    readonly channel: WhatsAppChannel;
-};
+import { TranscriptionRequestedPayload } from '../validation/whatsapp-chat-jobs.schemas';
 
 @Injectable()
 export class ConversationApplication {
     public constructor(
         private readonly intake: ChatIntakeService,
         private readonly runner: ChatContextRunner,
+        private readonly conversation: ChatConversation,
+        private readonly resolver: LinkResolverService,
+        private readonly channels: WhatsAppChannelService,
+        private readonly listener: ChatAudioListener,
         private readonly replier: ChatReplier,
-        private readonly facts: ChatFactsService,
-        private readonly interactions: ChatInteractionsService,
-        private readonly scheduler: ChatTurnScheduler,
-        private readonly unlinker: LinkUnlinkService,
         private readonly telemetry: ChatTelemetry
     ) {}
 
@@ -40,96 +30,52 @@ export class ConversationApplication {
             return;
         }
         try {
-            await this.runner.as(sender, async () => this.serve({ sender, message, channel }));
+            await this.runner.as(sender, async () => this.conversation.serve({ sender, message, channel }));
         } catch (error: unknown) {
             await this.intake.release(sender, message.wamid, channel);
             throw error;
         }
     }
 
-    private async serve(exchange: Exchange): Promise<void> {
-        const started: number = Date.now();
-        const { sender, message, channel } = exchange;
-        await this.replier.markRead(channel, message.wamid);
-        const facts: RouterFacts = await this.facts.of(message, sender.linkId);
-        const route: ChatRoute = routeOf(facts);
-        const queued: boolean = await this.perform(route, exchange);
-        this.telemetry.routed(route.name, sender.linkId, queued ? null : Date.now() - started);
+    public async hear(request: TranscriptionRequestedPayload): Promise<void> {
+        const sender: ResolvedSender | null = await this.resolver.liveById(request.linkId);
+        const channel: WhatsAppChannel | null = sender === null ? null : await this.channels.byKey(request.channelKey);
+        if (sender === null || channel === null) {
+            return;
+        }
+        await this.runner.as(sender, async () => this.listen(sender, channel, request));
     }
 
-    private async perform(route: ChatRoute, exchange: Exchange): Promise<boolean> {
-        const { sender, message } = exchange;
-        const texts: ChatTexts = chatTextsFor(sender.locale);
-        const fixed: Readonly<Record<string, string>> = {
-            [CHAT_ROUTES.unsupported]: texts.unsupported,
-            [CHAT_ROUTES.help]: texts.help,
-            [CHAT_ROUTES.noConsent]: texts.noConsent,
-            [CHAT_ROUTES.pixRefusal]: pixRefusalText(sender.locale)
-        };
-        const reply: string | undefined = fixed[route.name];
-        if (reply !== undefined) {
-            await this.replier.text(message.from, reply);
-            return false;
+    private async listen(sender: ResolvedSender, channel: WhatsAppChannel, request: TranscriptionRequestedPayload): Promise<void> {
+        const heard: Heard = await this.listener.hear(sender, request, channel);
+        if (heard.state === 'gone') {
+            return;
         }
-        return this.performDynamic(route, exchange);
+        if (heard.state === 'paused') {
+            await this.replier.pausedNotice(heard.peer, sender.linkId, sender.locale, heard.resetsAt);
+            return;
+        }
+        if (heard.state === 'reply') {
+            await this.replier.text(heard.peer, heard.text);
+            this.telemetry.routed(heard.route, sender.linkId, null);
+            return;
+        }
+        await this.conversation.route({ sender, message: transcribedMessage(request, heard, channel), channel });
     }
+}
 
-    private async performDynamic(route: ChatRoute, exchange: Exchange): Promise<boolean> {
-        const { sender, message } = exchange;
-        if (route.name === CHAT_ROUTES.ask) {
-            return this.ask(exchange);
-        }
-        if (route.name === CHAT_ROUTES.premiumRequired) {
-            await this.premiumEnded(exchange);
-            return false;
-        }
-        if (route.name === CHAT_ROUTES.paused) {
-            await this.replier.pausedNotice(message.from, sender.linkId, sender.locale, await this.facts.resetsAt());
-            return false;
-        }
-        const text: string | null = await this.interact(route, exchange);
-        if (text !== null) {
-            await this.replier.text(message.from, text);
-        }
-        return false;
-    }
-
-    private async interact(route: ChatRoute, exchange: Exchange): Promise<string | null> {
-        const { sender, message } = exchange;
-        if (route.name === CHAT_ROUTES.button) {
-            return this.interactions.button(sender.linkId, message, sender.locale);
-        }
-        if (route.name === CHAT_ROUTES.typedConfirmation) {
-            return this.interactions.typed(sender.linkId, route.tap, sender.locale);
-        }
-        return route.name === CHAT_ROUTES.reminderCommand ? this.interactions.reminder(route.command, sender.locale) : null;
-    }
-
-    private async ask(exchange: Exchange): Promise<boolean> {
-        const { sender, message } = exchange;
-        const outcome: ScheduleOutcome = await this.scheduler.schedule(sender.linkId, message);
-        if (outcome.state === 'queued') {
-            return true;
-        }
-        if (outcome.state === 'cap_reached') {
-            await this.replier.pausedNotice(message.from, sender.linkId, sender.locale, outcome.resetsAt);
-            return false;
-        }
-        this.telemetry.limited();
-        if (outcome.notice) {
-            await this.replier.text(message.from, chatTextsFor(sender.locale).limited);
-        }
-        return false;
-    }
-
-    private async premiumEnded(exchange: Exchange): Promise<void> {
-        const { sender, message, channel } = exchange;
-        await this.replier.directText(channel, message.from, chatTextsFor(sender.locale).premiumEnded);
-        await this.unlink(sender.linkId);
-    }
-
-    @UsingTransaction()
-    private async unlink(linkId: string): Promise<void> {
-        await this.unlinker.unlinkPremiumEnded(linkId);
-    }
+function transcribedMessage(
+    request: TranscriptionRequestedPayload,
+    heard: Extract<Heard, { state: 'heard' }>,
+    channel: WhatsAppChannel
+): InboundMessage {
+    return {
+        wamid: request.wamid,
+        from: heard.peer,
+        phoneNumberId: channel.phoneNumberId,
+        kind: 'audio',
+        text: heard.text,
+        timestamp: heard.at,
+        ...(request.contextWamid === undefined ? {} : { contextWamid: request.contextWamid })
+    };
 }

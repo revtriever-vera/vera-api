@@ -60,3 +60,14 @@ export class LlmUnsupportedContentError extends AppError {
         });
     }
 }
+
+export class LlmTranscriptionUnavailableError extends AppError {
+    public constructor(driver: string, reason: 'driver' | 'unpriced' = 'driver') {
+        super({
+            code: 'ai.transcription_unavailable',
+            status: 503,
+            detail: 'This installation does not transcribe audio.',
+            meta: { driver, reason }
+        });
+    }
+}
