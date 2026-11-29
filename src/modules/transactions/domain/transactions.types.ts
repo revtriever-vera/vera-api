@@ -97,6 +97,7 @@ export const ACCOUNT_LIST_LIMIT: number = 100;
 export const IMPORT_LIST_PAGE_SIZE: number = 50;
 export const BASE_CURRENCY: string = 'BRL';
 export const LABEL_MAX_LENGTH: number = 80;
+export const UNCATEGORIZED_EXAMPLES_PER_GROUP: number = 3;
 
 export interface IncomingTransaction {
     readonly externalId: string;
@@ -156,6 +157,46 @@ export interface TransactionFilter {
     readonly direction?: Direction;
     readonly search?: string;
     readonly excludeSamples?: boolean;
+}
+
+export interface UncategorizedFilter {
+    readonly direction: Direction;
+    readonly fromDate: string | null;
+    readonly toDate: string | null;
+}
+
+export interface UncategorizedGroupMatch {
+    readonly scope: RuleScope;
+    readonly key: string;
+    readonly direction: Direction;
+}
+
+export interface UncategorizedGroupRow {
+    readonly counterpartyKey: string | null;
+    readonly descriptionKey: string | null;
+    readonly currency: string;
+    readonly counterpartyName: string | null;
+    readonly count: number;
+    readonly amountMinor: number;
+    readonly exampleIds: readonly string[];
+}
+
+export interface UncategorizedGroupView {
+    readonly scope: RuleScope;
+    readonly key: string;
+    readonly label: string;
+    readonly direction: Direction;
+    readonly currency: string;
+    readonly count: number;
+    readonly totalMinor: number;
+    readonly examples: readonly TransactionView[];
+}
+
+export interface UncategorizedGroupsView {
+    readonly month: string | null;
+    readonly direction: Direction;
+    readonly count: number;
+    readonly groups: readonly UncategorizedGroupView[];
 }
 
 export interface TransactionTotals {

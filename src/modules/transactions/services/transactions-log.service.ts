@@ -39,6 +39,14 @@ export class TransactionsLogService {
         });
     }
 
+    public groupCategorized(scope: string, ruleCreated: boolean, recategorized: number): void {
+        this.logService.info({
+            message: 'uncategorized group categorized by the user',
+            identifier: RECATEGORIZE,
+            meta: { scope, ruleCreated, recategorized }
+        });
+    }
+
     public portScope(scope: string, affected: number): void {
         this.logService.info({ message: 'recategorization port ran', identifier: PORT, meta: { scope, affected } });
     }

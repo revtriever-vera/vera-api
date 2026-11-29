@@ -24,6 +24,10 @@ import { TransactionViewService } from './transaction-view.service';
 const LOOKBACK_DAYS: number = 90;
 const CANDIDATE_LIMIT: number = 10;
 
+function ruleable(transaction: Transaction): boolean {
+    return transaction.counterpartyKey !== null || transaction.normalizedDescription.length > 0;
+}
+
 export type TransactionProposal =
     | { readonly status: 'proposed'; readonly summary: string; readonly payload: JsonObject }
     | { readonly status: 'unknown_category' | 'no_transactions' };
@@ -48,7 +52,7 @@ export class TransactionAssistantService {
         }
         const payload: TransactionProposalPayload = {
             categoryId: category.id,
-            always: input.always === true,
+            always: input.always !== false,
             search: input.search ?? null
         };
         if ((await this.rowsFor(payload, category)).length === 0) {
@@ -97,7 +101,7 @@ export class TransactionAssistantService {
         }
         const current: Transaction = await this.pickedOf(choice.transactionId, choice.version);
         const category: SpendingCategory = await this.categories.requireById(parsed.categoryId);
-        const always: boolean = choice.always ?? parsed.always;
+        const always: boolean = (choice.always ?? parsed.always) && ruleable(current);
         const scope: 'counterparty' | 'description' = current.counterpartyKey === null ? RULE_SCOPES.description : RULE_SCOPES.counterparty;
         const result: RecategorizedView = await this.recategorization.recategorize(current.id, {
             categoryId: category.id,

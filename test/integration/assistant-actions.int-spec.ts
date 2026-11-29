@@ -337,13 +337,13 @@ describe('assistant chat: ações com confirmação', () => {
             );
         }
 
-        it('a pessoa escolhe a transação no cartão, a descrição não vai ao modelo e o "sempre para" cria a regra', async () => {
+        it('a pessoa escolhe a transação no cartão, a descrição não vai ao modelo e o "sempre para" vem ligado e cria a regra', async () => {
             const owner: Account = await premium('actions-categorize');
             await withTransaction(owner);
             const action: ActionSummary = await propose(
                 owner,
                 'transaction_categorize',
-                { categoryKey: 'eating_out', always: true, search: 'zebra' },
+                { categoryKey: 'eating_out', search: 'zebra' },
                 'a compra do mercado zebra é delivery, sempre'
             );
 
@@ -370,6 +370,20 @@ describe('assistant chat: ações com confirmação', () => {
                 ])
             ).toBe(1);
             expect(await count('SELECT count(*)::int AS total FROM "CategoryRules" WHERE "companyId" = $1', [owner.company.id])).toBe(1);
+        });
+
+        it('o modelo diz que é só esta: o cartão vem com o "sempre para" desligado', async () => {
+            const owner: Account = await premium('actions-categorize-only-this');
+            await withTransaction(owner);
+            const action: ActionSummary = await propose(owner, 'transaction_categorize', {
+                categoryKey: 'eating_out',
+                always: false,
+                search: 'zebra'
+            });
+
+            const card = await harness.call<ActionBody>(owner.token, 'GET', `/assistant/actions/${action.id}`);
+
+            expect(card.body.always).toBe(false);
         });
 
         it('o always do confirm vale no lugar do proposto: desligar não cria regra e o texto segue', async () => {
