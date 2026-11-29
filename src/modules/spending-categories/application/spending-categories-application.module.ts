@@ -3,6 +3,7 @@ import { DiscoveryModule } from '@nestjs/core';
 import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { SpendingCategoriesDomainModule } from '../domain/spending-categories-domain.module';
+import { CategoryDisplayNameService } from '../services/category-display-name.service';
 import { CategoryReaderService } from '../services/category-reader.service';
 import { CategoryRuleService } from '../services/category-rule.service';
 import { MerchantDictionaryService } from '../services/merchant-dictionary.service';
@@ -27,6 +28,7 @@ import { RuleApplication } from './rule.application';
         RulesAccountSpreadsheet,
         RecategorizationRegistry,
         CategoryReaderService,
+        CategoryDisplayNameService,
         CategoryRuleService,
         DescriptionNormalizerService,
         MerchantDictionaryService,
@@ -38,6 +40,7 @@ import { RuleApplication } from './rule.application';
         CategoryApplication,
         RuleApplication,
         CategoryReaderService,
+        CategoryDisplayNameService,
         CategoryRuleService,
         DescriptionNormalizerService,
         TransactionCategorizerService

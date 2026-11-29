@@ -32,3 +32,34 @@ export const studyMaterialsResponseSchema = z.object({
         .array(studyMaterialSchema)
         .describe('Study library visible to the account, in catalog order. Materials of a module turned off for the account are left out')
 });
+
+export const studySuggestionSchema = z.object({
+    trigger: z
+        .enum(STUDY_TRIGGERS)
+        .describe(
+            'Account state that picked the material, in priority order: fgc_over_limit, maturity_soon, class_concentration, ' +
+                'issuer_concentration, target_deviation, spending_above_average, cut_suggested, goal_behind'
+        ),
+    classKey: z
+        .enum(STUDY_CLASS_KEYS)
+        .nullable()
+        .describe(
+            'System asset class behind the state (the class of the maturing title, or the concentrated class); null for the other states'
+        ),
+    reason: z
+        .string()
+        .describe(
+            'Why the material was picked, one sentence ready to display, in the account language, with the account figures already ' +
+                'formatted ("Seus FIIs são 42% do patrimônio.", "Mercado está 35% acima da média dos últimos 3 meses.")'
+        ),
+    material: studyMaterialSchema.describe('The library material picked for the state, same shape as GET /study/materials')
+});
+
+export const studySuggestionsResponseSchema = z.object({
+    items: z
+        .array(studySuggestionSchema)
+        .describe(
+            'Up to 3 materials picked by the current state of the account, one per state and never the same material twice, ' +
+                'most important state first. Empty when the account shows none of the states'
+        )
+});
