@@ -32,10 +32,13 @@ const REQUEST: LlmGenerationRequest = {
     referenceId: 'ref-1'
 };
 
-function build(options: { mode?: 'live' | 'mock'; credentials?: LlmCredentials | null; repeats?: number; vision?: string } = {}) {
+function build(
+    options: { mode?: 'live' | 'mock' | 'claude-code'; credentials?: LlmCredentials | null; repeats?: number; vision?: string } = {}
+) {
     const config: Partial<LlmConfig> = {
         LLM_DRIVER: options.mode ?? 'live',
         LLM_MODEL_ID: 'vendor/model-a',
+        LLM_CLAUDE_CODE_MODEL: 'sonnet',
         LLM_REPEAT_LIMIT: 3,
         LLM_VISION_MODEL: options.vision
     };
@@ -63,6 +66,24 @@ function build(options: { mode?: 'live' | 'mock'; credentials?: LlmCredentials |
 }
 
 describe('MeteredLlmDriver', () => {
+    it('claude-code roda pelo driver local, sem credencial, fora da cota e com custo zero no registro', async () => {
+        const { metered, ledger, pricing, router, driver, credentials } = build({ mode: 'claude-code' });
+
+        const response = await metered.generate({ ...REQUEST, feature: 'help' });
+
+        expect(router.driverFor).toHaveBeenCalledWith('claude_code');
+        expect(credentials.resolve).not.toHaveBeenCalled();
+        expect(driver.generate).toHaveBeenCalledWith(
+            expect.objectContaining({ credentials: expect.objectContaining({ modelId: 'sonnet' }) })
+        );
+        expect(ledger.assertRoom).not.toHaveBeenCalled();
+        expect(pricing.costMicros).not.toHaveBeenCalled();
+        expect(response.costMicros).toBe(0);
+        expect(ledger.record).toHaveBeenCalledWith(
+            expect.objectContaining({ driver: 'claude_code', modelId: 'sonnet', costMicros: 0, estimateMicros: 0, outsideCap: true })
+        );
+    });
+
     it('sem credencial lança ai.provider_disabled sem checar a cota nem chamar o driver', async () => {
         const { metered, ledger, driver } = build({ credentials: null });
 

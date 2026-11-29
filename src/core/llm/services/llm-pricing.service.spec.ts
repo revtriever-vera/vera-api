@@ -10,6 +10,8 @@ function config(mode: 'hosted' | 'self_hosted' = 'hosted'): LlmConfig {
     return {
         IS_LOCAL: false,
         LLM_DRIVER: 'live',
+        LLM_CLAUDE_CODE_MODEL: 'sonnet',
+        LLM_CLAUDE_CODE_TIMEOUT_MS: 180_000,
         AI_GATEWAY_API_KEY: 'k',
         LLM_MODEL_ID: MODEL,
         LLM_PRICE_TABLE: { [MODEL]: { input: 0.1, output: 0.2, cacheRead: 0.002 } },
