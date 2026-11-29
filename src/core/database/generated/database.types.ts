@@ -135,6 +135,7 @@ export interface AssetQuotes {
 }
 
 export interface Assets {
+    companyId: string | null;
     createdAt: Generated<Timestamp>;
     currency: string;
     dollarExposure: Generated<boolean>;

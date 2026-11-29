@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { AssetDomain } from '../domain/asset.domain';
 import { Asset } from '../domain/catalog.types';
 import { CatalogLogService } from '../services/catalog-log.service';
-import { AssetSearchApplication, searchTextOf, toAssetItem } from './asset-search.application';
+import { toAssetItem } from '../services/asset-item.mapper';
+import { AssetSearchApplication, searchTextOf } from './asset-search.application';
 
 const ASSET: Asset = {
     id: '0199c3a0-7b1e-7c2a-9d4e-2f6a8b1c3d5e',
+    companyId: null,
     market: 'B3',
     externalId: 'IVVB11',
     symbol: 'IVVB11',
@@ -96,11 +98,13 @@ describe('AssetSearchApplication', () => {
                     quantityDecimals: 0,
                     maturityDate: null,
                     sector: 'etf_indice',
-                    issuerGroupId: null
+                    issuerGroupId: null,
+                    ownedByCompany: false
                 }
             ]
         });
         expect(toAssetItem(ASSET)).not.toHaveProperty('sourceHash');
+        expect(toAssetItem(ASSET)).not.toHaveProperty('companyId');
     });
 
     it('logs and rethrows a failed search', async () => {

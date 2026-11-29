@@ -6,6 +6,7 @@ import {
     AssetSearchCriteria,
     AssetWrite,
     CatalogMarket,
+    OwnAssetInput,
     SnapshotResult,
     StatusCount,
     StoredAssetState
@@ -21,6 +22,31 @@ export class AssetDomain {
 
     public async findManyByIds(ids: readonly string[]): Promise<Asset[]> {
         return this.assets.findAssetsByIds(ids);
+    }
+
+    public async findManyByIdsAcrossCompanies(ids: readonly string[]): Promise<Asset[]> {
+        return this.assets.findAssetsByIdsAcrossCompanies(ids);
+    }
+
+    public async findGlobalActiveByMarketAndSymbol(market: CatalogMarket, symbol: string): Promise<Asset | null> {
+        const found: Asset[] = await this.assets.findGlobalActiveByMarketAndSymbols(market, [symbol]);
+        return found[0] ?? null;
+    }
+
+    public async findOwnByMarketAndSymbols(market: CatalogMarket, symbols: readonly string[]): Promise<Asset[]> {
+        return this.assets.findOwnByMarketAndSymbols(market, symbols);
+    }
+
+    public async listOwn(): Promise<Asset[]> {
+        return this.assets.listOwn();
+    }
+
+    public async createOwn(input: OwnAssetInput): Promise<Asset | null> {
+        return this.assets.createOwn(input);
+    }
+
+    public async eraseOwnReferences(): Promise<number> {
+        return this.assets.eraseOwnReferences();
     }
 
     public async findManyByMarketAndExternalIds(market: CatalogMarket, externalIds: readonly string[]): Promise<Asset[]> {

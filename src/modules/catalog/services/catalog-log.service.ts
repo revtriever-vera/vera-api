@@ -13,6 +13,9 @@ export interface FundCatalogCounts {
 const SYNC: string = 'catalog-sync';
 const SEARCH: string = 'catalog-search';
 const SOURCE: string = 'catalog-source';
+const OWN_ASSET: string = 'catalog-own-asset';
+
+export type OwnAssetOutcome = 'created' | 'existing' | 'in_catalog';
 
 @Injectable()
 export class CatalogLogService {
@@ -52,6 +55,14 @@ export class CatalogLogService {
             identifier: SOURCE,
             meta: { source: CATALOG_SOURCES.cvmFunds, ...counts }
         });
+    }
+
+    public ownAssetRegistered(outcome: OwnAssetOutcome, assetId: string, market: string, kind: string): void {
+        this.logService.info({ message: 'own asset registered', identifier: OWN_ASSET, meta: { outcome, assetId, market, kind } });
+    }
+
+    public ownAssetsErased(references: number): void {
+        this.logService.info({ message: 'own asset references erased', identifier: OWN_ASSET, meta: { references } });
     }
 
     public searchFailed(error: unknown): void {

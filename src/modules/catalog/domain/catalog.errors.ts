@@ -18,6 +18,17 @@ export class AssetNotFoundError extends AppError {
     }
 }
 
+export class OwnAssetInCatalogError extends AppError {
+    public constructor(assetId: string) {
+        super({
+            code: 'catalog.asset_already_in_catalog',
+            status: 409,
+            detail: 'The catalog already has an asset with this market and ticker; use it instead of registering one.',
+            meta: { assetId }
+        });
+    }
+}
+
 export class CatalogSourceError extends Error {
     public readonly errorCode: SourceErrorCode;
 
