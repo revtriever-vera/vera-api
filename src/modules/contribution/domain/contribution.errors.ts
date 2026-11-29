@@ -9,3 +9,13 @@ export class ContributionTargetsNotSetError extends AppError {
         });
     }
 }
+
+export class ContributionValuesUnknownError extends AppError {
+    public constructor() {
+        super({
+            code: 'contribution.values_unknown',
+            status: 422,
+            detail: 'Every class with a target has a holding without quote or exchange rate, so no class can be compared with its target.'
+        });
+    }
+}
