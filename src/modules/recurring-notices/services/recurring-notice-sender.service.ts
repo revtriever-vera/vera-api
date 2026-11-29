@@ -27,6 +27,11 @@ export class RecurringNoticeSenderService {
         @Inject(recurringNoticesConfig.KEY) private readonly config: ConfigType<typeof recurringNoticesConfig>
     ) {}
 
+    /** Com a central entregando, as contas da semana saem no resumo semanal e este e-mail não sai mais. */
+    public replacedBySummary(): boolean {
+        return this.center.delivers();
+    }
+
     public async sendWeek(companyId: string, key: string, props: Readonly<Record<string, string>>): Promise<void> {
         await this.deliver(companyId, { type: NOTICE_TYPES.week, key, props });
     }

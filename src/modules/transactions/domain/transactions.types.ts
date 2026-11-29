@@ -169,6 +169,17 @@ export interface MonthRange {
     readonly toMonth: string;
 }
 
+export interface DateRange {
+    readonly fromDate: string;
+    readonly toDate: string;
+}
+
+export interface CategoryNet {
+    readonly categoryId: string | null;
+    readonly netMinor: number;
+    readonly outflowMinor: number;
+}
+
 export interface MonthlyCategoryNet {
     readonly month: string;
     readonly categoryId: string | null;

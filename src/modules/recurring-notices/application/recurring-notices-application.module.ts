@@ -7,7 +7,6 @@ import { QueueModule } from '../../../core/queue/queue.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
 import { NoticesApplicationModule } from '../../notices/application/notices-application.module';
 import { RecurringApplicationModule } from '../../recurring/application/recurring-application.module';
-import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { recurringNoticesConfig } from '../config/recurring-notices.config';
 import { RecurringNoticesDomainModule } from '../domain/recurring-notices-domain.module';
 import { RecurringNoticePublisherService } from '../services/recurring-notice-publisher.service';
@@ -28,7 +27,6 @@ import { RecurringNoticePrefsApplication } from './recurring-notice-prefs.applic
         ConfigModule.forFeature(recurringNoticesConfig),
         RecurringNoticesDomainModule,
         RecurringApplicationModule,
-        TransactionsApplicationModule,
         NoticesApplicationModule,
         IdentityApplicationModule,
         MailModule,

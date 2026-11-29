@@ -280,6 +280,41 @@ describe('avisos de recorrências por e-mail e ferramenta no WhatsApp', () => {
         expect(dues[0]?.options?.jobId).toBe(`recurring-due-${id}-${owner.user.id}-${nextOn}`);
     });
 
+    it('com a chave da central desligada (o padrão), as contas da semana seguem como hoje: agendadas, enviadas e na lista, sem resumo', async () => {
+        const owner: Account = await harness.signUp('week-flag-off');
+        await confirmedSeries(owner, plusDays(TODAY, 2));
+        publisher.published.length = 0;
+
+        await asWorker(async () => delivery().scheduleCompany(owner.company.id));
+        await asWorker(async () => delivery().sendWeek(owner.company.id, TODAY));
+        const preferences = await harness.call<{ items: { type: string }[] }>(owner.token, 'GET', '/notifications/preferences');
+
+        expect(publisher.ofType(MESSAGE_TYPES.recurringWeekDue)).toHaveLength(1);
+        expect(sent.map((mail: EnqueueMailRequest) => mail.template)).toEqual(['recurring-week']);
+        expect(preferences.body.items.map((item) => item.type)).toContain('recurring_week');
+        expect(preferences.body.items.map((item) => item.type)).not.toContain('weekly_summary');
+        expect(publisher.ofType(MESSAGE_TYPES.noticeSummaryDue)).toEqual([]);
+    });
+
+    it('com a central entregando, as contas da semana não são agendadas nem enviadas pelo e-mail antigo; a véspera segue agendada', async () => {
+        const owner: Account = await harness.signUp('week-flag-on');
+        const nextOn: string = plusDays(TODAY, 2);
+        const id: string = await confirmedSeries(owner, nextOn);
+        await harness.call(owner.token, 'PUT', `/spending/recurring/${id}/notice-before`, { enabled: true });
+        publisher.published.length = 0;
+
+        await withNoticeDelivery(harness.app, async () => {
+            await asWorker(async () => delivery().scheduleCompany(owner.company.id));
+            await asWorker(async () => delivery().sendWeek(owner.company.id, TODAY));
+        });
+
+        expect(publisher.ofType(MESSAGE_TYPES.recurringWeekDue)).toEqual([]);
+        expect(publisher.ofType(MESSAGE_TYPES.recurringDueDue).map((message) => message.options?.jobId)).toEqual([
+            `recurring-due-${id}-${owner.user.id}-${nextOn}`
+        ]);
+        expect(sent).toEqual([]);
+    });
+
     it('a saída da pessoa apaga a escolha dela e a exportação da conta leva as escolhas', async () => {
         const owner: Account = await harness.signUp('lifecycle');
         const viewer: Account = await asRole(harness, owner, 'viewer');

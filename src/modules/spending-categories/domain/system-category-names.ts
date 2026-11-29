@@ -1,4 +1,6 @@
+import { AppLocale } from '../../../shared/i18n/locale';
 import { SYSTEM_CATEGORY_KEYS, SystemCategoryKey } from './categories.types';
+import { isSystemCategoryKey } from './system-categories';
 
 /** Display names of the default categories (stored name is null; the label comes from the locale), so uniqueness can be checked against what people see. */
 const SYSTEM_CATEGORY_NAMES: Readonly<Record<SystemCategoryKey, readonly [string, string]>> = {
@@ -20,6 +22,15 @@ const SYSTEM_CATEGORY_NAMES: Readonly<Record<SystemCategoryKey, readonly [string
     [SYSTEM_CATEGORY_KEYS.cardPayment]: ['Pagamento de fatura', 'Card bill payment'],
     [SYSTEM_CATEGORY_KEYS.investments]: ['Investimentos', 'Investments']
 };
+
+const LABEL_INDEX: Readonly<Record<AppLocale, 0 | 1>> = { 'pt-BR': 0, en: 1 };
+
+export function categoryDisplayName(name: string | null, systemKey: string | null, locale: AppLocale): string | null {
+    if (name !== null) {
+        return name;
+    }
+    return systemKey !== null && isSystemCategoryKey(systemKey) ? SYSTEM_CATEGORY_NAMES[systemKey][LABEL_INDEX[locale]] : null;
+}
 
 export function foldCategoryName(name: string): string {
     return name
