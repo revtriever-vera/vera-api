@@ -117,6 +117,11 @@ export const noticeDeliveryPayloadSchema = z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 });
 
+export const noticeSummaryPayloadSchema = z.object({
+    companyId: z.string().uuid(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+});
+
 export const noticeFeedItemSchema = z.object({
     id: z.string().uuid().describe('Notice id'),
     type: z.string().describe('Notice type code, for example `recurring_due`'),

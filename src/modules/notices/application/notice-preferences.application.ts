@@ -3,7 +3,6 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { NoticePreferenceDomain } from '../domain/notice-preference.domain';
 import { UnknownNoticeGroupError } from '../domain/notices.errors';
 import { NOTICE_GROUPS, NoticeChannel, NoticeChannelView, NoticeGroup } from '../domain/notices.types';
-import { DEV_NOTICE_TYPE } from '../services/dev-notice.registrar';
 import { NoticeAudienceService } from '../services/notice-audience.service';
 import { NoticeChannelService } from '../services/notice-channel.service';
 import { NoticesLogService } from '../services/notices-log.service';
@@ -38,7 +37,7 @@ export class NoticePreferencesApplication {
     ) {}
 
     public async list(): Promise<NoticePreferencesView> {
-        const types: string[] = this.types.types().filter((type: string): boolean => type !== DEV_NOTICE_TYPE);
+        const types: string[] = this.types.listedTypes();
         const enabled: Map<string, boolean> = await this.preferences.enabledTypesOf(this.userId(), types);
         const pausedUntil: Date | null = await this.audience.pausedUntilOf(this.userId());
         return {
@@ -104,7 +103,7 @@ export class NoticePreferencesApplication {
     }
 
     private typesOf(group: NoticeGroup): string[] {
-        return this.types.typesOfGroup(group).filter((type: string): boolean => type !== DEV_NOTICE_TYPE);
+        return this.types.listedTypesOfGroup(group);
     }
 
     private userId(): string {

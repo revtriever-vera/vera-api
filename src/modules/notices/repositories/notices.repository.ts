@@ -87,6 +87,10 @@ export class NoticesRepository extends TenantRepository<'Notices'> {
         );
     }
 
+    public async listOnlySince(userId: string, since: Date): Promise<NoticeRow[]> {
+        return this.findMany({ userId, status: NOTICE_STATUSES.listOnly, createdAt: { '>=': since } }, { limit: FEED_LIMIT });
+    }
+
     public async markSeen(userId: string, at: Date): Promise<number> {
         return (await this.updateManyRows({ userId, seenAt: null }, { seenAt: at, updatedAt: at })).length;
     }

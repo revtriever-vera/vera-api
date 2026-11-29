@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ContextHolder } from '../../../core/context/as-company.decorator';
 import { AppContext } from '../../../core/context/app-context.port';
+import { NoticeCenterService } from '../../notices/services/notice-center.service';
 import { NoticeService } from '../../notices/services/notice.service';
 import { PositionReaderService } from '../../positions/services/position-reader.service';
 import { PortfolioWatchLogService } from '../services/portfolio-watch-log.service';
@@ -32,7 +33,7 @@ function item(index: number, relevance: number | null = 1): ChangeItem {
     };
 }
 
-function build(total: number, items: ChangeItem[] = []) {
+function build(total: number, items: ChangeItem[] = [], delivers: boolean = false) {
     ContextHolder.set({
         get: () => ({}),
         run: (_context: unknown, fn: () => Promise<unknown>): Promise<unknown> => fn()
@@ -49,8 +50,9 @@ function build(total: number, items: ChangeItem[] = []) {
         { read } as unknown as PortfolioChangesReaderService,
         { companyIdsWithRealPositions: vi.fn().mockResolvedValue(['c1', 'c2']) } as unknown as PositionReaderService,
         { notify } as unknown as NoticeService,
+        { delivers: () => delivers } as unknown as NoticeCenterService,
         { requestWeekly } as unknown as PortfolioWatchPublisherService,
-        { weeklyFanOut: vi.fn(), weeklyEvaluated: vi.fn() } as unknown as PortfolioWatchLogService,
+        { weeklyFanOut: vi.fn(), weeklyEvaluated: vi.fn(), weeklyReplacedBySummary: vi.fn() } as unknown as PortfolioWatchLogService,
         { APP_URL: 'https://app.example.com' }
     );
     return { application, read, notify, requestWeekly };
@@ -100,5 +102,14 @@ describe('PortfolioChangesApplication', () => {
 
         expect(await low.application.evaluateWeekly('c1', NOW)).toBe(0);
         expect(low.notify).not.toHaveBeenCalled();
+    });
+
+    it('com a central entregando, o resumo da semana substitui o e-mail: nem varredura nem envio', async () => {
+        const { application, notify, requestWeekly } = build(0, [item(1, 3)], true);
+
+        expect(await application.fanOutWeekly(NOW)).toBe(0);
+        expect(await application.evaluateWeekly('c1', NOW)).toBe(0);
+        expect(requestWeekly).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
     });
 });

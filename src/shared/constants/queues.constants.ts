@@ -82,6 +82,8 @@ export const MESSAGE_TYPES = {
     recurringWeekDue: 'recurring-notices.week.due',
     recurringDueDue: 'recurring-notices.due.due',
     noticeDeliveryDue: 'notices.delivery.due',
+    noticeSummaryDue: 'notices.summary.due',
+    noticeSummaryBackfillRequested: 'notices.summary.backfill.requested',
     billingRevtrieverEventReceived: 'billing.revtriever-event.received',
     billingProvisioningRescueRequested: 'billing.provisioning-rescue.requested',
     billingEventsReplayRequested: 'billing.events-replay.requested',

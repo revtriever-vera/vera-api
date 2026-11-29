@@ -170,4 +170,16 @@ describe('NoticeWhatsAppSender', () => {
         });
         expect(templateHeadlineOf(english)).toBe('Bill due tomorrow. And 3 more notices.');
     });
+
+    it('o resumo com a janela aberta vai como texto completo com o botão "Pausar resumos", sem custo', async () => {
+        const { sender, fakes } = build(true);
+
+        await sender.send(messageOf({ kind: 'summary' }));
+
+        expect(fakes.outbound.enqueueInteractive).toHaveBeenCalledWith('5511999990000', {
+            body: messageOf().body,
+            choices: [{ id: `ntc:stop:${MESSAGE_ID}`, title: 'Pausar resumos' }]
+        });
+        expect(fakes.sendMeter.record).not.toHaveBeenCalled();
+    });
 });

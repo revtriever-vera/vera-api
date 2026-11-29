@@ -134,6 +134,16 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return this.countBySample(false);
     }
 
+    public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
+        const rows: { companyId: string }[] = await this.selectSkipConstraint()
+            .select('companyId')
+            .distinct()
+            .where('isSample', '=', false)
+            .where('deletedAt', 'is', null)
+            .execute();
+        return rows.map((row: { companyId: string }): string => row.companyId);
+    }
+
     public async countSamples(): Promise<number> {
         return this.countBySample(true);
     }

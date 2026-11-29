@@ -28,7 +28,8 @@ export class DevNoticeRegistrar implements OnModuleInit {
             template: NOTICES_DAILY_TEMPLATE,
             group: 'goals',
             priority: DEV_NOTICE_PRIORITY,
-            line: devNoticeLine
+            line: devNoticeLine,
+            listed: false
         });
     }
 }

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { DiscoveryModule } from '@nestjs/core';
 import { ContextModule } from '../../../core/context/context.module';
 import { CryptoModule } from '../../../core/crypto/crypto.module';
 import { MailModule } from '../../../core/mail/mail.module';
@@ -22,6 +23,13 @@ import { NoticeDeliveryPublisher } from '../services/notice-delivery-publisher.s
 import { NoticeDispatcher } from '../services/notice-dispatcher.service';
 import { NoticeScheduleService } from '../services/notice-schedule.service';
 import { NoticeService } from '../services/notice.service';
+import { NoticeSummaryBackfillTrigger } from '../services/notice-summary-backfill.trigger';
+import { NoticeSummaryPublisher } from '../services/notice-summary-publisher.service';
+import { NoticeSummaryRefreshDriver } from '../services/notice-summary-refresh.driver';
+import { NoticeSummaryRunner } from '../services/notice-summary-runner.service';
+import { NoticeSummaryScheduleService } from '../services/notice-summary-schedule.service';
+import { WeeklySummaryLinesService } from '../services/weekly-summary-lines.service';
+import { WeeklySummaryRegistrar } from '../services/weekly-summary.registrar';
 import { NoticeTypeRegistry } from '../services/notice-type.registry';
 import { NoticeUnsubscribeService } from '../services/notice-unsubscribe.service';
 import { NoticeWhatsAppSender } from '../services/notice-whatsapp.sender';
@@ -48,7 +56,8 @@ import { NoticePreferencesApplication } from './notice-preferences.application';
         MailModule,
         QueueModule,
         ContextModule,
-        ObservabilityModule
+        ObservabilityModule,
+        DiscoveryModule
     ],
     providers: [
         NoticePreferencesApplication,
@@ -72,7 +81,14 @@ import { NoticePreferencesApplication } from './notice-preferences.application';
         NoticeWhatsAppSender,
         NoticeButtonsService,
         NoticesDailyTemplates,
-        DevNoticeRegistrar
+        DevNoticeRegistrar,
+        WeeklySummaryRegistrar,
+        WeeklySummaryLinesService,
+        NoticeSummaryPublisher,
+        NoticeSummaryScheduleService,
+        NoticeSummaryRunner,
+        NoticeSummaryRefreshDriver,
+        NoticeSummaryBackfillTrigger
     ],
     exports: [
         NoticePreferencesApplication,
@@ -80,7 +96,8 @@ import { NoticePreferencesApplication } from './notice-preferences.application';
         NoticeDeliveryApplication,
         NoticeService,
         NoticeCenterService,
-        NoticeTypeRegistry
+        NoticeTypeRegistry,
+        NoticeSummaryScheduleService
     ]
 })
 export class NoticesApplicationModule {}

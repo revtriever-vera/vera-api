@@ -15,6 +15,7 @@ import { NoticeData, NoticeLine, RaiseNoticeRequest, RaiseOutcome } from '../../
 import { NoticeCenterService } from '../../src/modules/notices/services/notice-center.service';
 import { NoticeClock } from '../../src/modules/notices/services/notice-clock.service';
 import { deliveryJobId } from '../../src/modules/notices/services/notice-delivery-publisher.service';
+import { summaryJobId } from '../../src/modules/notices/services/notice-summary-publisher.service';
 import { NoticeService } from '../../src/modules/notices/services/notice.service';
 import { NoticesAccountEraser } from '../../src/modules/notices/services/notices-account.eraser';
 import { NoticeTypeRegistry } from '../../src/modules/notices/services/notice-type.registry';
@@ -484,8 +485,11 @@ describe('central de avisos com uma entrega por dia', () => {
         ];
         expect(exported?.notices.map((row) => row.status).sort()).toEqual(['pending', 'sent']);
         expect(exported?.messages.map((row) => row.body)).toEqual(['PT center_bill']);
-        expect(erased).toBe(1);
-        expect(publisher.removed).toEqual([{ queue: QUEUES.notices, jobId: deliveryJobId(viewer.user.id, '2026-11-27') }]);
+        expect(erased).toBe(2);
+        expect(publisher.removed).toEqual([
+            { queue: QUEUES.notices, jobId: deliveryJobId(viewer.user.id, '2026-11-27') },
+            { queue: QUEUES.notices, jobId: summaryJobId(owner.company.id, '2026-11-30') }
+        ]);
         expect((await states(owner)).map((row) => row.userId)).toEqual([owner.user.id]);
     });
 });

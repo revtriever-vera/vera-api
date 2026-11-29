@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { NoticeMessagesRepository } from '../repositories/notice-messages.repository';
-import { DispatchResult, MESSAGE_STATUSES, NewNoticeMessage, NoticeMessageKind, NoticeMessageRow } from './notices.types';
+import { DispatchResult, MESSAGE_KINDS, MESSAGE_STATUSES, NewNoticeMessage, NoticeMessageKind, NoticeMessageRow } from './notices.types';
 
 export interface MessageCounts {
     readonly today: NoticeMessageRow[];
@@ -25,6 +25,14 @@ export class NoticeMessageDomain {
             today: rows.filter((row: NoticeMessageRow): boolean => row.localDate === today),
             week: rows.filter(counts).length
         };
+    }
+
+    public async summaryOn(userId: string, localDate: string, slot: number): Promise<NoticeMessageRow | null> {
+        return this.messages.ofUserKindOn(userId, MESSAGE_KINDS.summary, localDate, slot);
+    }
+
+    public async summariesToday(userId: string, today: string): Promise<number> {
+        return (await this.messages.ofUserBetween(userId, MESSAGE_KINDS.summary, today, today)).filter(counts).length;
     }
 
     public async delivered(id: string, result: DispatchResult): Promise<boolean> {

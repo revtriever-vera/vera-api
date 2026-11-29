@@ -90,6 +90,10 @@ export class PortfolioWatchLogService {
         this.logService.info({ message: 'portfolio weekly changes fan-out queued', identifier: LOG_IDENTIFIER, meta: { companies } });
     }
 
+    public weeklyReplacedBySummary(): void {
+        this.logService.info({ message: 'portfolio weekly changes replaced by the weekly summary', identifier: LOG_IDENTIFIER });
+    }
+
     public weeklyEvaluated(items: number, emails: number): void {
         this.logService.info({ message: 'portfolio weekly changes evaluated', identifier: LOG_IDENTIFIER, meta: { items, emails } });
     }

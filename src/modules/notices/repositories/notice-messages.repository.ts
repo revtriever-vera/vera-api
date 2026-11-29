@@ -44,6 +44,10 @@ export class NoticeMessagesRepository extends TenantRepository<'NoticeMessages'>
         );
     }
 
+    public async ofUserKindOn(userId: string, kind: NoticeMessageKind, localDate: string, slot: number): Promise<NoticeMessageRow | null> {
+        return this.findOne({ userId, kind, localDate, slot });
+    }
+
     public async finish(id: string, status: typeof MESSAGE_STATUSES.failed): Promise<boolean> {
         const rows: NoticeMessageRow[] = await this.updateManyRows(
             { id, status: MESSAGE_STATUSES.prepared },
