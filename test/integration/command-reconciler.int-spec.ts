@@ -18,11 +18,20 @@ class SpecCommand extends BaseCommand {
     public readonly type: string;
     public readonly pattern: string;
 
-    public constructor(key: string, type: string, pattern: string = EVERY_FIVE_MINUTES) {
+    public constructor(
+        key: string,
+        type: string,
+        pattern: string = EVERY_FIVE_MINUTES,
+        private readonly active: boolean = true
+    ) {
         super();
         this.key = key as never;
         this.type = type;
         this.pattern = pattern;
+    }
+
+    public override get enabled(): boolean {
+        return this.active;
     }
 }
 
@@ -96,6 +105,26 @@ describe('command reconciler against a real Redis', () => {
         expect(keys).toEqual(['alpha-command', 'manual-schedule']);
         expect(logs.commandOrphanRemoved).toHaveBeenCalledTimes(1);
         expect(logs.commandOrphanRemoved).toHaveBeenCalledWith('beta-command', QUEUE);
+    });
+
+    it('does not register a disabled command and removes the scheduler it left from an earlier boot', async () => {
+        await reconcile([new SpecCommand('alpha-command', 'alpha.tick'), new SpecCommand('beta-command', 'beta.tick')]);
+
+        await reconcile([
+            new SpecCommand('alpha-command', 'alpha.tick'),
+            new SpecCommand('beta-command', 'beta.tick', EVERY_FIVE_MINUTES, false)
+        ]);
+
+        expect((await inspector.getJobSchedulers()).map((scheduler) => scheduler.key)).toEqual(['alpha-command']);
+        expect(logs.commandOrphanRemoved).toHaveBeenCalledWith('beta-command', QUEUE);
+    });
+
+    it('removes the scheduler of a disabled command even when it is the only one on its queue', async () => {
+        await reconcile([new SpecCommand('beta-command', 'beta.tick')]);
+
+        await reconcile([new SpecCommand('beta-command', 'beta.tick', EVERY_FIVE_MINUTES, false)]);
+
+        expect(await inspector.getJobSchedulers()).toEqual([]);
     });
 
     it('isolates a command that fails to register and still registers the others', async () => {

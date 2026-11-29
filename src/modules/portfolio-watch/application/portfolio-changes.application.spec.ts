@@ -112,4 +112,9 @@ describe('PortfolioChangesApplication', () => {
         expect(requestWeekly).not.toHaveBeenCalled();
         expect(notify).not.toHaveBeenCalled();
     });
+
+    it('o e-mail semanal só sai enquanto a central não entrega', () => {
+        expect(build(0).application.sendsWeeklyEmail()).toBe(true);
+        expect(build(0, [], true).application.sendsWeeklyEmail()).toBe(false);
+    });
 });

@@ -40,8 +40,12 @@ export class PortfolioChangesApplication {
         return { ...feed, items: limitedChanges(feed.items) };
     }
 
+    public sendsWeeklyEmail(): boolean {
+        return !this.center.delivers();
+    }
+
     public async fanOutWeekly(now: Date = new Date()): Promise<number> {
-        if (this.center.delivers()) {
+        if (!this.sendsWeeklyEmail()) {
             this.logs.weeklyReplacedBySummary();
             return 0;
         }
