@@ -27,13 +27,18 @@ const TRIGGERS: ReadonlySet<string> = new Set(STUDY_TRIGGERS);
 const SOURCES: ReadonlySet<string> = new Set(STUDY_SOURCES);
 const FORMATS: ReadonlySet<string> = new Set(STUDY_FORMATS);
 
+const GOV_BR_PORTAL: string = 'www.gov.br/';
+
 function urlProblems(material: StudyMaterial): string[] {
     if (!material.url.startsWith('https://')) {
         return [`${material.id}: url is not https`];
     }
     const rest: string = material.url.slice('https://'.length);
     const allowed: boolean = ALLOWED_PREFIXES.some((prefix: string): boolean => rest.startsWith(prefix));
-    return allowed ? [] : [`${material.id}: domain not allowed`];
+    if (!allowed) {
+        return [`${material.id}: domain not allowed`];
+    }
+    return rest.startsWith(GOV_BR_PORTAL) && rest.endsWith('.pdf') ? [`${material.id}: gov.br file page instead of the file`] : [];
 }
 
 function textProblems(material: StudyMaterial, locale: AppLocale): string[] {
@@ -121,7 +126,7 @@ describe('STUDY_CATALOG', () => {
 
     it('marca como pdf só o que é PDF, e todo conteúdo da fonte é em pt-BR', () => {
         for (const material of STUDY_CATALOG) {
-            expect(material.format === 'pdf', material.id).toBe(material.url.endsWith('.pdf'));
+            expect(material.format === 'pdf', material.id).toBe(/\.pdf(\/@@display-file\/file)?$/.test(material.url));
             expect(material.contentLocale, material.id).toBe('pt-BR');
         }
     });

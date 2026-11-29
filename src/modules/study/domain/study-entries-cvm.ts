@@ -215,7 +215,7 @@ export const CVM_STUDY_MATERIALS: readonly StudyMaterial[] = [
     studyMaterial({
         id: 'cvm-controle-financeiro',
         source: 'cvm',
-        url: `${BASE}/educacional/programa-bem-estar-financeiro/programa-bem-estar-financeiro-arquivos/apostila-03.pdf`,
+        url: `${BASE}/educacional/programa-bem-estar-financeiro/programa-bem-estar-financeiro-arquivos/apostila-03.pdf/@@display-file/file`,
         format: 'pdf',
         theme: 'orcamento',
         triggers: ['spending_above_average'],
@@ -234,7 +234,7 @@ export const CVM_STUDY_MATERIALS: readonly StudyMaterial[] = [
     studyMaterial({
         id: 'cvm-credito',
         source: 'cvm',
-        url: `${BASE}/educacional/programa-bem-estar-financeiro/programa-bem-estar-financeiro-arquivos/apostila-02.pdf`,
+        url: `${BASE}/educacional/programa-bem-estar-financeiro/programa-bem-estar-financeiro-arquivos/apostila-02.pdf/@@display-file/file`,
         format: 'pdf',
         theme: 'dividas',
         triggers: ['cut_suggested'],
@@ -253,7 +253,7 @@ export const CVM_STUDY_MATERIALS: readonly StudyMaterial[] = [
     studyMaterial({
         id: 'cvm-alerta-cripto',
         source: 'cvm',
-        url: `${BASE}/educacional/publicacoes-educacionais/alertas/alerta_cvm_criptoativos_10052018.pdf`,
+        url: `${BASE}/educacional/publicacoes-educacionais/alertas/alerta_cvm_criptoativos_10052018.pdf/@@display-file/file`,
         format: 'pdf',
         theme: 'cripto',
         triggers: ['class_concentration'],
