@@ -8,7 +8,8 @@ import { OnboardingState } from '../domain/onboarding.types';
 import { OnboardingSampleLogService, SampleAction } from '../services/onboarding-sample-log.service';
 import { SampleAreaResult } from '../services/sample-data.port';
 import { SampleDataRegistry } from '../services/sample-data.registry';
-import { OnboardingStateView, viewOf } from './onboarding-state.view';
+import { OnboardingStateViewService } from '../services/onboarding-state-view.service';
+import { OnboardingStateView } from './onboarding-state.view';
 
 const SEED_LIMIT: number = 10;
 const SEED_WINDOW_SECONDS: number = 60 * 60;
@@ -20,7 +21,8 @@ export class OnboardingSampleApplication {
         private readonly currentUser: CurrentUserService,
         private readonly onboarding: OnboardingStateDomain,
         private readonly registry: SampleDataRegistry,
-        private readonly log: OnboardingSampleLogService
+        private readonly log: OnboardingSampleLogService,
+        private readonly views: OnboardingStateViewService
     ) {}
 
     public async load(): Promise<OnboardingStateView> {
@@ -69,7 +71,7 @@ export class OnboardingSampleApplication {
         }
     }
 
-    private view(state: OnboardingState): OnboardingStateView {
-        return viewOf(state, this.registry.available());
+    private async view(state: OnboardingState): Promise<OnboardingStateView> {
+        return this.views.viewOf(state);
     }
 }

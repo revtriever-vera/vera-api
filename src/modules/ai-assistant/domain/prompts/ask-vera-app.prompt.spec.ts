@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HELP_CATALOG } from '../help/help-catalog';
 import { askVeraAppSystemPromptOf, screenLabelOf } from './ask-vera-app.prompt';
+import { askVeraSystemPromptOf } from './ask-vera.prompt';
 
 const SCREEN_ENTRY = HELP_CATALOG.find((entry) => entry.screen?.path === '/portfolio/contribution');
 
@@ -87,5 +88,20 @@ describe('regra das notícias da carteira no prompt do app', () => {
         expect(en).toContain('portfolio_news');
         expect(en).toContain('Tell only what the tool returned');
         expect(en).toContain('without saying what to do with the asset');
+    });
+});
+
+describe('regra do valor desconhecido nos prompts do copiloto', () => {
+    it('manda dizer que não sabe o valor e o motivo, em vez de zero, no app e no WhatsApp', () => {
+        const prompts: readonly string[] = [
+            askVeraAppSystemPromptOf('pt-BR', '2026-03-20', undefined, false, null),
+            askVeraSystemPromptOf('pt-BR', '2026-03-20')
+        ];
+        prompts.forEach((prompt: string): void => {
+            expect(prompt).toContain('sem_valor');
+            expect(prompt).toContain('Nunca diga que essa parte vale zero');
+        });
+        expect(askVeraAppSystemPromptOf('en', '2026-03-20', undefined, false, null)).toContain('Never say that part is worth zero');
+        expect(askVeraSystemPromptOf('en', '2026-03-20')).toContain('sem_cambio');
     });
 });

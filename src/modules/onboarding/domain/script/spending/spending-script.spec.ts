@@ -647,9 +647,11 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
     it('o OFX fora da etapa do extrato, com Gastos ligado, recebe "estamos em outra etapa"', () => {
         const run: Run = play([{ action: ONLY_SPENDING }, { file: OFX }]);
 
-        expect(run.log.at(-1)?.text).toBe(
+        expect(run.log.at(-2)?.text).toBe(
             'Recebi extrato-nubank-set-nov.ofx, mas agora estamos em outra etapa (Como trazer os gastos). Termina esta que eu te peço o arquivo na hora certa.'
         );
+        expect(run.log.at(-1)?.text).toBe(run.log.at(-4)?.text);
+        expect(run.log.at(-1)?.payload).toEqual(run.log.at(-4)?.payload);
         expect(run.reads).toEqual([]);
     });
 
@@ -671,7 +673,7 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
     it('"Concluir agora" no meio dos gastos deixa uma pendência por etapa que faltou', () => {
         const run: Run = play([{ action: ONLY_SPENDING }, { action: BY_STATEMENT }, { action: { type: 'FINISH_NOW' } }]);
 
-        expect(run.state.pending).toEqual([{ key: 'setup.statementBank', label: 'Configuração: Banco do extrato' }]);
+        expect(run.state.pending).toEqual([{ key: 'setup.statementBank', label: 'Gastos: escolher o banco do extrato' }]);
         expect(run.state.status).toBe('done');
     });
 });

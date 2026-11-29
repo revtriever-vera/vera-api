@@ -56,6 +56,12 @@ interface Batch {
     readonly sizeBytes: number | undefined;
 }
 
+const DEFAULT_ACCOUNT_NAME: string = 'Conta do extrato';
+
+function newAccountNameOf(input: AccountChoice, hint: AccountHint | null): string {
+    return input.newAccountName ?? hint?.institution ?? DEFAULT_ACCOUNT_NAME;
+}
+
 function sourceOf(format: StoredImportFormat): IngestionBatch['source'] {
     if (format === MODEL_FORMAT) {
         return 'model';
@@ -147,7 +153,7 @@ export class StatementCommitService {
         const hint: AccountHint | null = statement.accountHint;
         const account: FinancialAccount = await this.accounts.createFileAccount({
             kind: input.newAccountKind ?? 'other',
-            name: input.newAccountName ?? '',
+            name: newAccountNameOf(input, hint),
             institutionName: input.newAccountInstitution ?? hint?.institution ?? null,
             numberLast4: hint?.numberLast4 ?? null,
             currency: statement.currency ?? DEFAULT_CURRENCY

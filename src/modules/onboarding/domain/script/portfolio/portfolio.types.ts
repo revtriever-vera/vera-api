@@ -49,6 +49,8 @@ export type TargetChoice = (typeof TARGET_CHOICES)[number];
 
 export const MAX_ISSUER_CHARS = 80;
 
+export const EVOLUTION_PREVIEW_HREF = '/portfolio/evolution' as const;
+
 export const REVIEW_ORIGINS = { b3: 'b3', note: 'note', foreign: 'foreign', crypto: 'crypto', cryptoPrint: 'cryptoPrint' } as const;
 export type ReviewOrigin = (typeof REVIEW_ORIGINS)[keyof typeof REVIEW_ORIGINS];
 export type ConsentOrigin = Exclude<ReviewOrigin, 'b3' | 'crypto'>;
@@ -75,6 +77,7 @@ export interface PortfolioScriptState {
     readonly movement: boolean;
     readonly review: PortfolioReview | null;
     readonly consent: PortfolioConsent | null;
+    readonly evolutionPreviewed: boolean;
 }
 
 export const INITIAL_PORTFOLIO_STATE: PortfolioScriptState = {
@@ -83,7 +86,8 @@ export const INITIAL_PORTFOLIO_STATE: PortfolioScriptState = {
     negotiation: false,
     movement: false,
     review: null,
-    consent: null
+    consent: null,
+    evolutionPreviewed: false
 };
 
 export type PortfolioAction =
@@ -94,7 +98,8 @@ export type PortfolioAction =
     | { readonly type: 'BANK_FIXED'; readonly issuer: string }
     | { readonly type: 'TARGET'; readonly choice: TargetChoice };
 
-export type PortfolioEffect = { readonly type: 'portfolioImport'; readonly previewId: string };
+export type PortfolioEffect =
+    { readonly type: 'portfolioImport'; readonly previewId: string } | { readonly type: 'evolutionPreview'; readonly at: number };
 
 export const PORTFOLIO_PENDING = {
     manual: { key: 'portfolio.manual', label: 'Investimentos: cadastrar os ativos à mão' },

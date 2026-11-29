@@ -30,6 +30,15 @@ describe('operationOf', () => {
         expect(operationOf(edited({ repriced: true }, { quantity: '4' }), 'a1').grossMinor).toBe(2200);
     });
 
+    it('sends an unknown price as unknown, without inventing a zero cost', () => {
+        const input: ReturnType<typeof operationOf> = operationOf(
+            edited({}, { ticker: 'BTC', market: 'CRYPTO', quantity: '0.0125', unitPrice: null, grossMinor: null, check: 'assumed_cost' }),
+            'a1'
+        );
+
+        expect(input).toMatchObject({ quantity: '0.0125', unitPrice: null, grossMinor: 0 });
+    });
+
     it('sends the direction only for split and reverse split, and history only from the mode', () => {
         expect(operationOf(edited(), 'a1').direction).toBeNull();
         expect(operationOf(edited({}, { kind: 'split', direction: 'debit' }), 'a1').direction).toBe('debit');

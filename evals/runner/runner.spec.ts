@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LLM_TASK_CATALOG } from '../../src/core/llm/catalog/llm-task.catalog';
 import { Baseline, mergedBaselineTasks } from './baseline';
 import { EvalCase, EvalTask } from './case.schemas';
@@ -19,8 +19,9 @@ import {
     redactionFailures,
     sentencesIn
 } from './checks';
-import { problemsOf } from './cli';
-import { engineOf } from './engine';
+import { modeOf, parseCli, problemsOf } from './cli';
+import { Engine, engineOf } from './engine';
+import { ClaudeCodeLlmDriver } from '../../src/core/llm/drivers/claude-code-llm.driver';
 import { isAskCase } from './case.schemas';
 import { evidenceOf } from './ask-fixtures';
 import { isFixed } from './generate';
@@ -536,5 +537,29 @@ describe('tarefa summary_monthly_review', () => {
         ]);
 
         expect(checksOf(outcome)).toContain('forbidden_text');
+    });
+});
+
+describe('modo claude-code dos evals', () => {
+    it('o modo vem de --mode ou de LLM_DRIVER=claude-code, e o padrão continua mock', () => {
+        expect(modeOf(undefined, undefined)).toBe('mock');
+        expect(modeOf(undefined, 'live')).toBe('mock');
+        expect(modeOf(undefined, 'claude-code')).toBe('claude-code');
+        expect(modeOf('claude-code', undefined)).toBe('claude-code');
+        expect(modeOf('live', 'claude-code')).toBe('live');
+        expect(() => modeOf('outro', undefined)).toThrow('--mode must be one of mock, live, claude-code');
+        expect(parseCli(['--task', 'ask_vera_app_step', '--mode', 'claude-code']).mode).toBe('claude-code');
+    });
+
+    it('monta o driver do claude code com o sonnet por padrão, sem arquivo de segredos nem chave do gateway', () => {
+        vi.stubEnv('LLM_CLAUDE_CODE_MODEL', undefined);
+        vi.stubEnv('EVALS_SECRETS_FILE', undefined);
+        const engine: Engine = engineOf({ mode: 'claude-code', baseUrl: undefined, model: undefined, maxUsd: 1 });
+
+        expect(engine.mode).toBe('claude-code');
+        expect(engine.driver).toBeInstanceOf(ClaudeCodeLlmDriver);
+        expect(engine.credentials).toEqual({ driver: 'gateway', apiKey: '', modelId: 'sonnet' });
+        expect(engineOf({ mode: 'claude-code', baseUrl: undefined, model: 'opus', maxUsd: 1 }).credentials.modelId).toBe('opus');
+        vi.unstubAllEnvs();
     });
 });

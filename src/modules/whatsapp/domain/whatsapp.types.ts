@@ -92,6 +92,7 @@ export type RemoteTemplate = {
     readonly status: RemoteTemplateStatus;
     readonly remoteId: string;
     readonly rejectedReason: string | null;
+    readonly category: string | null;
 };
 
 export type SentMessage = { readonly wamid: string };

@@ -8,6 +8,9 @@ import { FGC_CURRENCY } from '../domain/fgc.constants';
 import { FgcIssuerKindMismatchError, FgcUnknownIssuerError } from '../domain/fgc.errors';
 import { FgcCoverage, FgcHolderBlock, FgcHolding, FgcIssuer, FgcSimulation, FgcSimulationInput } from '../domain/fgc.types';
 
+export type { FgcCoverage, FgcHolderBlock };
+export type { FgcGroup } from '../domain/fgc.types';
+
 const NO_ISSUER: null = null;
 
 /** Reads the portfolio once (one valuation, like GET /portfolio/holdings) and applies the pure FGC rule. */

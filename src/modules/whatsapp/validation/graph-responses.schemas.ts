@@ -9,7 +9,8 @@ export const templatesResponseSchema = z.object({
             name: z.string(),
             language: z.string(),
             status: z.string(),
-            rejected_reason: z.string().optional()
+            rejected_reason: z.string().optional(),
+            category: z.string().optional()
         })
     ),
     paging: z.object({ next: z.string().optional() }).optional()

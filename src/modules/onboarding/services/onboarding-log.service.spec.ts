@@ -22,6 +22,19 @@ function build(): {
 }
 
 describe('OnboardingLogService', () => {
+    it('registra a fala do sustento e a falha dela, sem valores', () => {
+        const { service, info, warn } = build();
+        const error: Error = new Error('boom');
+        service.sustainTold('full');
+        service.sustainFailed(error);
+        expect(info).toHaveBeenCalledWith({
+            message: 'onboarding conversation sustain told',
+            identifier: 'onboarding-wizard',
+            meta: { told: 'full' }
+        });
+        expect(warn).toHaveBeenCalledWith({ message: 'onboarding conversation sustain failed', identifier: 'onboarding-wizard', error });
+    });
+
     it('registra início', () => {
         const { service, info } = build();
         service.started();
@@ -52,5 +65,17 @@ describe('OnboardingLogService', () => {
         const { service, warn } = build();
         service.summaryAreaFailed('banks', new Error('x'));
         expect(warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'onboarding summary area failed', meta: { area: 'banks' } }));
+    });
+
+    it('avisa falha de um fato das pendências e registra o "Já resolvi" só com a chave', () => {
+        const { service, warn, info } = build();
+        service.pendingFactFailed('targets', new Error('x'));
+        service.pendingResolved('portfolio.c6');
+        expect(warn).toHaveBeenCalledWith(
+            expect.objectContaining({ message: 'onboarding pending fact failed', meta: { fact: 'targets' } })
+        );
+        expect(info).toHaveBeenCalledWith(
+            expect.objectContaining({ message: 'onboarding pending resolved by hand', meta: { key: 'portfolio.c6' } })
+        );
     });
 });

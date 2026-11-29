@@ -14,7 +14,6 @@ import { ChannelProfile, channelProfileOf } from '../domain/ask-channel-profiles
 import { redactPersonalData } from '../../../shared/utils/personal-data-redaction';
 import { redactTurns } from '../domain/ask-redaction';
 import { assetKeysIn } from '../domain/forbidden-terms';
-import { HELP_ROUTES } from '../domain/help/help-catalog';
 import { AnswerCheck, AnswerFacts, AnswerVerdict, guardAnswer } from '../domain/ask-answer-guard';
 import { prefilterOf, PrefilterVerdict } from '../domain/ask-prefilter';
 import { AskLoopInput, AskLoopResult, messagesOf, runAskLoop } from '../domain/ask-vera-loop';
@@ -131,13 +130,19 @@ export class AskVeraService {
             task: profile.task,
             feature: input.feature,
             knownAssets: knownAssetsOf(question),
+            acceptsLink: profile.acceptsLink,
             messageId: input.messageId,
             maxSteps: ASK_VERA_MAX_STEPS,
             generate: (request: LlmGenerationRequest): Promise<LlmGenerationResponse> => this.llm.generate(request),
-            check: (answer: string, facts: AnswerFacts): AnswerVerdict =>
-                guardAnswer({ text: answer, facts, locale: input.locale, renderer: this.renderer, profile, routes: HELP_ROUTES }),
+            check: this.checkOf(input.locale, profile),
             ...this.hooks()
         };
+    }
+
+    private checkOf(locale: AppLocale, profile: ChannelProfile): AskLoopInput['check'] {
+        const routes: ReadonlySet<string> = this.registry.linkRoutes();
+        return (answer: string, facts: AnswerFacts): AnswerVerdict =>
+            guardAnswer({ text: answer, facts, locale, renderer: this.renderer, profile, routes });
     }
 
     private hooks(): Pick<AskLoopInput, 'onToolFailure' | 'onCheckFailure'> {

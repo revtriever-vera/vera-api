@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi
 import { AppContext } from '../../src/core/context/app-context.port';
 import { GatewayLlmDriver } from '../../src/core/llm/drivers/gateway-llm.driver';
 import { LlmDriverResult } from '../../src/core/llm/drivers/llm-driver';
+import { LlmCallDomain } from '../../src/core/llm/domain/llm-call.domain';
 import { LlmPort } from '../../src/core/llm/llm.port';
 import { LlmCredentials, LlmGenerationRequest } from '../../src/core/llm/llm.types';
 import { LlmCredentialsPort } from '../../src/core/llm/ports/llm-credentials.port';
@@ -120,6 +121,35 @@ describe('LlmCalls e o core/llm', () => {
             account.company.id
         ]);
         expect(usage.rows).toEqual([{ costMicros: String(response.costMicros), referenceId: response.callId }]);
+    });
+
+    it('a chamada do driver local claude_code cabe na tabela, com custo zero', async () => {
+        const account = await harness.signUp('claude-code');
+
+        await harness.inCompany(account.company.id, async () =>
+            harness.app.get(LlmCallDomain, { strict: false }).record({
+                callId: crypto.randomUUID(),
+                task: 'ask_vera_app_step',
+                feature: 'help',
+                driver: 'claude_code',
+                modelId: 'sonnet',
+                servedModelId: null,
+                inputTokens: 10,
+                outputTokens: 5,
+                cacheReadTokens: 0,
+                costMicros: 0,
+                gatewayCostMicros: null,
+                latencyMs: 3,
+                attempts: 1,
+                outcome: 'answered',
+                requestHash: 'a'.repeat(64),
+                referenceId: null
+            })
+        );
+
+        expect(await callsOf(account.company.id)).toEqual([
+            expect.objectContaining({ driver: 'claude_code', modelId: 'sonnet', costMicros: '0' })
+        ]);
     });
 
     it('duas companies com credenciais diferentes: cada chamada usa a credencial da própria company e as linhas não se misturam', async () => {

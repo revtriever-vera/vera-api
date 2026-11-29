@@ -23,7 +23,21 @@ export interface TesouroReadOptions {
     readonly ignoreCache?: boolean;
 }
 
+export interface TesouroClose {
+    readonly baseDate: string;
+    readonly price: string;
+}
+
+export type TesouroMonthCloses = ReadonlyMap<string, ReadonlyMap<string, TesouroClose>>;
+
+interface CachedCloses {
+    readonly readAt: number;
+    readonly closes: TesouroMonthCloses;
+}
+
 const HTTP_NOT_MODIFIED: number = 304;
+const CLOSES_TTL_MS: number = 6 * 60 * 60 * 1000;
+const MONTH_LENGTH: number = 7;
 const REQUIRED_COLUMNS: readonly string[] = ['Tipo Titulo', 'Data Vencimento', 'Data Base', 'PU Base Manha'];
 const DATE_PATTERN: RegExp = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 
@@ -65,10 +79,37 @@ class LatestBondCollector {
     }
 }
 
+class MonthCloseCollector {
+    private readonly closes: Map<string, Map<string, TesouroClose>> = new Map<string, Map<string, TesouroClose>>();
+
+    public offer(bond: TesouroBond | null): void {
+        const key: string | null = bond === null ? null : treasuryKeyOf(bond);
+        const price: string | null = bond === null ? null : (bond.baseUnitPrice ?? bond.sellUnitPrice);
+        if (bond === null || key === null || price === null) {
+            return;
+        }
+        const months: Map<string, TesouroClose> = this.closes.get(key) ?? new Map<string, TesouroClose>();
+        const month: string = bond.baseDate.slice(0, MONTH_LENGTH);
+        const previous: TesouroClose | undefined = months.get(month);
+        if (previous === undefined || bond.baseDate > previous.baseDate) {
+            months.set(month, { baseDate: bond.baseDate, price });
+        }
+        this.closes.set(key, months);
+    }
+
+    public result(): TesouroMonthCloses {
+        if (this.closes.size === 0) {
+            throw new CatalogSourceError(SOURCE_ERROR_CODES.formatInvalid);
+        }
+        return this.closes;
+    }
+}
+
 @Injectable()
 export class TesouroCsvReaderService {
     private etag: string | null = null;
     private lastModified: string | null = null;
+    private cachedCloses: CachedCloses | null = null;
 
     public constructor(@Inject(catalogConfig.KEY) private readonly config: ConfigType<typeof catalogConfig>) {}
 
@@ -90,6 +131,26 @@ export class TesouroCsvReaderService {
         return result;
     }
 
+    public async readMonthCloses(now: Date = new Date()): Promise<TesouroMonthCloses> {
+        if (this.cachedCloses !== null && now.getTime() - this.cachedCloses.readAt < CLOSES_TTL_MS) {
+            return this.cachedCloses.closes;
+        }
+        const url: string | undefined = this.config.TESOURO_PRICES_CSV_URL;
+        if (url === undefined) {
+            throw new CatalogSourceError(SOURCE_ERROR_CODES.rejected);
+        }
+        const response: Response = await fetchSource(url, {}, this.config.CATALOG_HTTP_TIMEOUT_MS);
+        if (!response.ok) {
+            throw sourceErrorOfStatus(response.status);
+        }
+        const collector: MonthCloseCollector = new MonthCloseCollector();
+        await this.readRows(response, (bond: TesouroBond | null): void => {
+            collector.offer(bond);
+        });
+        this.cachedCloses = { readAt: now.getTime(), closes: collector.result() };
+        return this.cachedCloses.closes;
+    }
+
     private conditionalHeaders(options: TesouroReadOptions): Record<string, string> {
         if (options.ignoreCache === true) {
             return {};
@@ -101,8 +162,15 @@ export class TesouroCsvReaderService {
     }
 
     private async parse(response: Response): Promise<TesouroReadResult> {
-        let indexes: ReadonlyMap<string, number> | null = null;
         const collector: LatestBondCollector = new LatestBondCollector();
+        await this.readRows(response, (bond: TesouroBond | null): void => {
+            collector.offer(bond);
+        });
+        return collector.result();
+    }
+
+    private async readRows(response: Response, sink: (bond: TesouroBond | null) => void): Promise<void> {
+        let indexes: ReadonlyMap<string, number> | null = null;
         for await (const line of linesOf(response, 'utf-8')) {
             if (line.trim() === '') {
                 continue;
@@ -111,9 +179,8 @@ export class TesouroCsvReaderService {
                 indexes = columnIndexes(line, REQUIRED_COLUMNS);
                 continue;
             }
-            collector.offer(this.bondOf(line.split(';'), indexes));
+            sink(this.bondOf(line.split(';'), indexes));
         }
-        return collector.result();
     }
 
     private bondOf(columns: readonly string[], indexes: ReadonlyMap<string, number>): TesouroBond | null {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { affectsPosition, applyOperations, AverageCostResult, sortOperations } from './average-cost';
 import { BalanceState, CostOperation, OperationKind } from './investment-operations.types';
 
-function op(kind: OperationKind, quantity: string, unitPrice: string, extra: Partial<CostOperation> = {}): CostOperation {
+function op(kind: OperationKind, quantity: string, unitPrice: string | null, extra: Partial<CostOperation> = {}): CostOperation {
     return {
         kind,
         quantity,
@@ -114,6 +114,22 @@ describe('applyOperations', () => {
         ).toEqual({
             quantity: '11',
             averagePrice: null
+        });
+    });
+
+    it('keeps the average unknown when a buy brings no price', () => {
+        expect(balanceOf(null, [op('buy', '0.0125', null)])).toEqual({ quantity: '0.0125', averagePrice: null });
+        expect(balanceOf(null, [op('buy', '2', null, { feesMinor: 500 }), op('buy', '1', null, { lineNumber: 2 })])).toEqual({
+            quantity: '3',
+            averagePrice: null
+        });
+    });
+
+    it('keeps the average of the priced part when a buy without price joins it', () => {
+        expect(balanceOf({ quantity: '10', averagePrice: '5' }, [op('buy', '10', null)])).toEqual({ quantity: '20', averagePrice: '5' });
+        expect(balanceOf(null, [op('buy', '1', null), op('buy', '1', '300000', { lineNumber: 2 })])).toEqual({
+            quantity: '2',
+            averagePrice: '300000'
         });
     });
 

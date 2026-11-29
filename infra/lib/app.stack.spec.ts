@@ -114,6 +114,12 @@ describe('a task do serviço', () => {
         expect(devApi.Environment).toContainEqual({ Name: 'MERCADOBITCOIN_QUOTES', Value: 'unset' });
     });
 
+    it('liga o cartão da evolução no onboarding', () => {
+        const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
+
+        expect(api.Environment).toContainEqual({ Name: 'ONBOARDING_EVOLUTION_CARD_ENABLED', Value: 'true' });
+    });
+
     it('entrega JWT_SECRET pelo SSM e marca o cookie de sessão como seguro', () => {
         const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
         const plainNames: string[] = (api.Environment ?? []).map((entry): string => entry.Name);
@@ -157,6 +163,39 @@ describe('a task do serviço', () => {
         expect((api.Environment ?? []).map((entry): string => entry.Name)).not.toContain('GOOGLE_CLIENT_SECRET');
         expect((api.Secrets ?? []).map((secret): string => secret.Name)).toContain('GOOGLE_CLIENT_SECRET');
         expect(JSON.stringify(api.Secrets)).toContain('parameter/vera/google-client-secret');
+    });
+
+    it('sem driver do WhatsApp não entra WHATSAPP_DRIVER nem os parâmetros da Meta: o WhatsApp fica desligado e a task sobe', () => {
+        const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
+        const secrets: string[] = (api.Secrets ?? []).map((secret): string => secret.Name);
+
+        expect((api.Environment ?? []).map((entry): string => entry.Name)).not.toContain('WHATSAPP_DRIVER');
+        expect(secrets.filter((name: string): boolean => name.startsWith('WHATSAPP_'))).toEqual([]);
+    });
+
+    it('com o driver cloud, entrega o token, os ids e as chaves da Meta pelo SSM, nunca em texto', () => {
+        const api: ContainerResource = container(
+            taskContainers(appTemplate('prod', { whatsapp: { driver: 'cloud' } }), 'vera-api-prod'),
+            'api'
+        );
+        const environment: string[] = (api.Environment ?? []).map((entry): string => entry.Name);
+        const secrets: string[] = (api.Secrets ?? []).map((secret): string => secret.Name);
+
+        expect(api.Environment).toContainEqual({ Name: 'WHATSAPP_DRIVER', Value: 'cloud' });
+        expect(environment.filter((name: string): boolean => name.startsWith('WHATSAPP_'))).toEqual(['WHATSAPP_DRIVER']);
+        expect(secrets).toEqual(
+            expect.arrayContaining([
+                'WHATSAPP_ACCESS_TOKEN',
+                'WHATSAPP_APP_SECRET',
+                'WHATSAPP_VERIFY_TOKEN',
+                'WHATSAPP_PHONE_NUMBER_ID',
+                'WHATSAPP_WABA_ID',
+                'WHATSAPP_DISPLAY_NUMBER',
+                'WHATSAPP_PHONE_HMAC_KEY'
+            ])
+        );
+        expect(JSON.stringify(api.Secrets)).toContain('parameter/vera/whatsapp-access-token');
+        expect(JSON.stringify(api.Secrets)).toContain('parameter/vera/meta-app-secret');
     });
 
     it('com o driver revtriever, entrega a chave pelo SSM e o plano pelo ambiente', () => {

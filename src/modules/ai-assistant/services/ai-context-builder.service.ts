@@ -10,7 +10,7 @@ import type { LookupEntry } from '../../market-benchmarks/services/asset-lookup.
 import type { BenchmarkWindow, BenchmarkWindows } from '../../market-benchmarks/services/benchmark.service';
 import type { FixedIncomeComparison } from '../../market-benchmarks/services/fixed-income-benchmark.service';
 import type { FundPerformance, FundWindow } from '../../market-benchmarks/services/fund-performance.service';
-import type { PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
+import type { PortfolioSnapshot, UnknownValues } from '../../portfolio/services/portfolio-snapshot.service';
 import type { CutsResult } from '../../spending-cuts/services/spending-cuts.service';
 import type { MonthlySummary } from '../../spending-summary/services/spending-summary.service';
 import {
@@ -59,8 +59,8 @@ export class AiContextBuilderService {
         return buildMonthlyReviewContext(review, labels, this.context.get().locale);
     }
 
-    public concentration(response: ConcentrationResponse): BuiltContext<AiConcentrationContext> {
-        return buildConcentrationContext(response, this.context.get().locale);
+    public concentration(response: ConcentrationResponse, unknown: UnknownValues | null): BuiltContext<AiConcentrationContext> {
+        return buildConcentrationContext(response, unknown, this.context.get().locale);
     }
 
     public maturities(items: readonly MaturityItem[], untilMonth: string): BuiltContext<AiMaturitiesContext> {

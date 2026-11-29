@@ -57,8 +57,8 @@ async function statementPdf(marker: string): Promise<Buffer> {
     return Buffer.from(await document.save());
 }
 
-function modelAnswer(transactions: unknown[]): string {
-    return JSON.stringify({ currency: 'BRL', institution: 'Banco Exemplo', accountLast4: null, transactions });
+function modelAnswer(transactions: unknown[], institution: string | null = 'Banco Exemplo'): string {
+    return JSON.stringify({ currency: 'BRL', institution, accountLast4: null, transactions });
 }
 
 function last(conversation: Conversation): Message | undefined {
@@ -160,7 +160,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
             [owner.company.id]
         );
         const span: { start: string; end: string } | undefined = period.rows[0];
-        expect(last(read)?.text.split('\n\n')[0]).toBe(
+        expect(read.messages.at(-2)?.text.split('\n\n')[0]).toBe(
             `Li ${String(OFX_TRANSACTIONS)} transações de ${span?.start ?? ''} a ${span?.end ?? ''} e salvei em Itaú.`
         );
         expect(await count('Transactions', owner)).toBe(OFX_TRANSACTIONS);
@@ -172,7 +172,9 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(imports.rows).toEqual([{ format: 'ofx', inserted: OFX_TRANSACTIONS }]);
         const uncategorized: number = await uncategorizedOutgoing(owner);
         expect(uncategorized).toBeGreaterThan(0);
-        expect(last(read)?.text).toContain(`${String(uncategorized)} ${uncategorized === 1 ? 'ficou' : 'ficaram'} sem categoria`);
+        expect(read.messages.at(-2)?.text).toContain(`${String(uncategorized)} ${uncategorized === 1 ? 'ficou' : 'ficaram'} sem categoria`);
+        expect(last(read)?.text).toMatch(/^Para seus investimentos pagarem seus gastos de R\$ [\d.]+ por mês, o alvo é R\$ [\d.]+\./);
+        expect(last(read)?.payload?.chips?.length).toBeGreaterThan(0);
         const later: Conversation = await act(owner, { type: 'REVIEW_UNCATEGORIZED', now: false });
         expect(later.pending.map((item: { key: string }): string => item.key)).toEqual(['spending.uncategorized']);
 
@@ -250,6 +252,61 @@ describe('conversa do onboarding: etapas de gastos', () => {
         ]);
         expect(usage.rows).toEqual([{ task: 'statement_extract' }]);
         expect((await harness.call(owner.token, 'POST', ACTIONS, { type: 'CONFIRM_STATEMENT' })).status).toBe(409);
+    });
+
+    async function importOfx(account: Account, accountName: string): Promise<void> {
+        const form: FormData = new FormData();
+        form.append('format', 'ofx');
+        form.append('newAccountName', accountName);
+        form.append('newAccountKind', 'checking');
+        form.append('file', new Blob([new Uint8Array(fixture(OFX_NAME))]), OFX_NAME);
+        const response: Response = await fetch(`${origin}/spending/imports`, {
+            method: 'POST',
+            body: form,
+            headers: { authorization: `Bearer ${account.token}` }
+        });
+        expect(response.status).toBe(201);
+    }
+
+    async function confirmPdf(account: Account, bank: string, institution: string | null): Promise<void> {
+        await toStatement(account, bank);
+        const file: Buffer = await statementPdf(bank.toUpperCase());
+        await send(account, file, 'extrato.pdf');
+        llm.enqueue(modelAnswer(READ_TRANSACTIONS, institution));
+        await send(account, file, 'extrato.pdf', { modelConsent: 'true' });
+        await act(account, { type: 'CONFIRM_STATEMENT' });
+    }
+
+    it('o PDF do banco que já tem conta, sem o final da conta no arquivo, cai na conta existente desse banco', async () => {
+        const owner: Account = await harness.signUp('spending_pdf_existing');
+        await importOfx(owner, 'Itaú');
+
+        await confirmPdf(owner, 'otherbank', 'Itaú Unibanco');
+
+        expect(await accountNames(owner)).toEqual(['Itaú']);
+        expect(await count('Transactions', owner)).toBe(OFX_TRANSACTIONS + READ_TRANSACTIONS.length);
+    });
+
+    it('o PDF sem conta do mesmo banco cria a conta com o nome do banco lido no arquivo', async () => {
+        const owner: Account = await harness.signUp('spending_pdf_institution');
+
+        await confirmPdf(owner, 'otherbank', 'Banco Exemplo');
+
+        expect(await accountNames(owner)).toEqual(['Banco Exemplo']);
+    });
+
+    it('com duas contas do mesmo banco, o PDF sem o final não escolhe uma delas e cria outra', async () => {
+        const owner: Account = await harness.signUp('spending_pdf_ambiguous');
+        await importOfx(owner, 'Itaú');
+        await harness.pg.query(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "institutionName", "numberLast4", "currency")
+             VALUES (gen_random_uuid(), $1, 'savings', 'Itaú', 'Itaú', '9999', 'BRL')`,
+            [owner.company.id]
+        );
+
+        await confirmPdf(owner, 'otherbank', 'Itaú');
+
+        expect(await accountNames(owner)).toEqual(['Itaú', 'Itaú', 'Itaú']);
     });
 
     it('"Não enviar" no PDF não chama o modelo e deixa a pendência do OFX ou CSV', async () => {

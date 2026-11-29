@@ -5,11 +5,15 @@ import { AVERAGE_PRICE_PATTERN, QUANTITY_PATTERN } from '../domain/positions.typ
 const DATE_PATTERN: RegExp = /^\d{4}-\d{2}-\d{2}$/;
 const INCOME_VALUES: ReadonlySet<string> = new Set(Object.values(INCOME_KINDS));
 
+function isValidPrice(unitPrice: string | null): boolean {
+    return unitPrice === null || AVERAGE_PRICE_PATTERN.test(unitPrice);
+}
+
 function reasonOf(operation: OperationInput): string | null {
     if (!DATE_PATTERN.test(operation.tradeDate)) {
         return 'trade_date';
     }
-    if (!QUANTITY_PATTERN.test(operation.quantity) || !AVERAGE_PRICE_PATTERN.test(operation.unitPrice)) {
+    if (!QUANTITY_PATTERN.test(operation.quantity) || !isValidPrice(operation.unitPrice)) {
         return 'amount';
     }
     if (!Number.isSafeInteger(operation.feesMinor) || operation.feesMinor < 0) {

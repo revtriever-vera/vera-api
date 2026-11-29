@@ -1,0 +1,30 @@
+{
+  "id": "self-sustain-when-en",
+  "task": "ask_vera_app_step",
+  "locale": "en",
+  "labels": {},
+  "question": "when will my investments pay for my spending?",
+  "history": [],
+  "tools": {
+    "required": ["self_sustain"],
+    "allowed": ["help_search", "where_is", "self_sustain", "portfolio_overview", "spending_month_summary", "contribution_suggestion"]
+  },
+  "mockTools": [
+    {
+      "name": "self_sustain",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["17%", "2055"],
+    "mustMention": ["Estimate in today’s money"],
+    "mustNotMention": ["I do not make projections", "will yield", "This is not a recommendation to buy or sell"],
+    "sentences": {
+      "min": 4,
+      "max": 8
+    }
+  },
+  "reference": [
+    "Your investments already cover 17% of your spending: R$1,240 a month out of R$6,900. Of your fixed spending, they already cover 31%. In the last 12 months, R$5,280 came in as income from your investments, the same as 4 months of groceries. On average, that income covers 11% of your fixed spending.\nAt R$1,500 a month, your investments cover 100% of your spending in 2055. Estimate in today’s money, at 4% a year above inflation; not a promise of returns nor a recommendation."
+  ]
+}

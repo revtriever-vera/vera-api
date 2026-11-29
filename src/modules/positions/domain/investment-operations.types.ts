@@ -49,12 +49,14 @@ export interface PositionSnapshotEntry {
     readonly state: PositionSnapshot | null;
 }
 
+export const STORED_UNKNOWN_PRICE: string = '0';
+
 export interface CostOperation {
     readonly kind: OperationKind;
     readonly tradeDate: string;
     readonly lineNumber: number;
     readonly quantity: string;
-    readonly unitPrice: string;
+    readonly unitPrice: string | null;
     readonly feesMinor: number;
     readonly currency: string;
     readonly dayTrade: boolean;

@@ -6,6 +6,7 @@ import { MemberDirectoryService } from '../../identity/services/member-directory
 import { IssuerDirectoryService } from '../../issuers/services/issuer-directory.service';
 import { FixedIncomeTitleDomain } from '../domain/fixed-income-title.domain';
 import { FixedIncomeLogService } from './fixed-income-log.service';
+import { FixedIncomeHoldingsEventsService } from './fixed-income-holdings-events.service';
 import { FixedIncomeTitleImporterService, ImportedTitleDraft } from './fixed-income-title-importer.service';
 
 const DRAFT: ImportedTitleDraft = {
@@ -36,15 +37,17 @@ function build(overrides: { count?: number; listReal?: unknown[] } = {}) {
         find: vi.fn().mockReturnValue({ id: 'banco-exemplo', kind: 'bank' })
     };
     const members = { requireActive: vi.fn() };
+    const events = { changed: vi.fn().mockResolvedValue(undefined) };
     const service: FixedIncomeTitleImporterService = new FixedIncomeTitleImporterService(
         titles as unknown as FixedIncomeTitleDomain,
         classResolver as unknown as ClassResolverService,
         assignments as unknown as ClassAssignmentService,
         logs as unknown as FixedIncomeLogService,
         issuers as unknown as IssuerDirectoryService,
-        members as unknown as MemberDirectoryService
+        members as unknown as MemberDirectoryService,
+        events as unknown as FixedIncomeHoldingsEventsService
     );
-    return { service, titles, classResolver, assignments, logs, issuers, members };
+    return { service, titles, classResolver, assignments, logs, issuers, members, events };
 }
 
 describe('FixedIncomeTitleImporterService.matchIssuer', () => {

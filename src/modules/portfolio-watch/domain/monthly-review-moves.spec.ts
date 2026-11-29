@@ -3,8 +3,14 @@ import { PriceMove, ReviewOperation } from './monthly-review.types';
 import { priceMovesOf, topGainersOf, topLosersOf } from './monthly-review-moves';
 import { MonthlySnapshotEntry } from './portfolio-watch.types';
 
+const LIVE: Pick<MonthlySnapshotEntry, 'source' | 'priceQuality' | 'notClosing'> = {
+    source: 'live',
+    priceQuality: 'exact',
+    notClosing: false
+};
+
 function priced(assetId: string, price: string | null, kind: string = 'position', currency: string = 'BRL'): MonthlySnapshotEntry {
-    return { assetId, holdingKind: kind, classId: null, quantity: '1', price, priceDate: null, valueMinor: 100, currency };
+    return { assetId, holdingKind: kind, classId: null, quantity: '1', price, priceDate: null, valueMinor: 100, currency, ...LIVE };
 }
 
 function move(assetId: string, variationPct: number): PriceMove {

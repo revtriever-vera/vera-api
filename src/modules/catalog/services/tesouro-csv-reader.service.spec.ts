@@ -112,4 +112,41 @@ describe('TesouroCsvReaderService', () => {
         expect(decimalOf('')).toBeNull();
         expect(decimalOf('abc')).toBeNull();
     });
+
+    describe('readMonthCloses', () => {
+        const HISTORY: string = [
+            'Tipo Titulo;Data Vencimento;Data Base;Taxa Compra Manha;Taxa Venda Manha;PU Compra Manha;PU Venda Manha;PU Base Manha',
+            'Tesouro Selic;01/03/2029;30/01/2025;0,10;0,11;14810,00;14800,10;14800,10',
+            'Tesouro Selic;01/03/2029;27/02/2025;0,10;0,11;14960,00;14950,50;14950,50',
+            'Tesouro Selic;01/03/2029;03/02/2025;0,10;0,11;14820,00;14815,00;14815,00',
+            'Tesouro Selic;01/03/2029;31/01/2025;0,10;0,11;14830,00;14825,40;14825,40',
+            'Tesouro Prefixado;01/01/2029;31/01/2025;14,0;14,1;700,00;690,00;'
+        ].join('\n');
+
+        it('guarda o último PU de cada mês de cada título, com o PU de venda quando falta o base', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue(csv(HISTORY)));
+
+            const closes = await service().readMonthCloses(new Date('2026-11-28T12:00:00Z'));
+
+            expect(closes.get('selic:2029-03-01')).toEqual(
+                new Map([
+                    ['2025-01', { baseDate: '2025-01-31', price: '14825.40' }],
+                    ['2025-02', { baseDate: '2025-02-27', price: '14950.50' }]
+                ])
+            );
+            expect(closes.get('prefixado:2029-01-01')?.get('2025-01')).toEqual({ baseDate: '2025-01-31', price: '690.00' });
+        });
+
+        it('baixa o arquivo uma vez e reaproveita entre contas até o prazo do cache', async () => {
+            const fetchMock: ReturnType<typeof vi.fn> = vi.fn().mockImplementation(async () => Promise.resolve(csv(HISTORY)));
+            vi.stubGlobal('fetch', fetchMock);
+            const reader: TesouroCsvReaderService = service();
+
+            await reader.readMonthCloses(new Date('2026-11-28T12:00:00Z'));
+            await reader.readMonthCloses(new Date('2026-11-28T15:00:00Z'));
+            await reader.readMonthCloses(new Date('2026-11-29T12:00:00Z'));
+
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+        });
+    });
 });

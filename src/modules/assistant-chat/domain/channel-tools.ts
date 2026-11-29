@@ -1,7 +1,7 @@
 import { DATA_LOCKED_TOOL } from '../../ai-assistant/services/tools/data-locked.tool';
 import { TURN_MODES, TurnMode } from './assistant-chat.types';
 
-const HELP_TOOLS: readonly string[] = ['help_search', 'where_is'];
+const HELP_TOOLS: readonly string[] = ['help_search', 'where_is', 'study_search'];
 
 export const APP_HELP_ONLY_TOOLS: readonly string[] = [DATA_LOCKED_TOOL];
 
@@ -23,7 +23,9 @@ export const APP_AI_TOOLS: ReadonlySet<string> = new Set([
     'asset_lookup',
     'fund_performance',
     'fixed_income_vs_benchmark',
-    'portfolio_news'
+    'portfolio_news',
+    'study_for_me',
+    'self_sustain'
 ]);
 
 export const APP_WRITE_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize']);

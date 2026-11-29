@@ -47,4 +47,14 @@ describe('proventos do mês', () => {
 
         expect(result.result.amountMinor).toBe(5500);
     });
+
+    it('conta o provento em outra moeda sem valor em reais, que fica de fora', () => {
+        const result = monthIncomeOf([income({ currency: 'USD', grossMinor: 1000 }), income({ grossMinor: 300 })], [], 'BRL');
+
+        expect([result.result.amountMinor, result.excludedCount]).toEqual([300, 1]);
+    });
+
+    it('sem provento importado, conta o registro estimado em outra moeda', () => {
+        expect(monthIncomeOf([], LEDGER, 'BRL').excludedCount).toBe(1);
+    });
 });

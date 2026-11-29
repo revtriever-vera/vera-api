@@ -1,16 +1,24 @@
 import { Injectable } from '@nestjs/common';
 import { ANY_HOLDER } from '../../../shared/holder/holder-filter';
 import { IssuerDirectoryService } from '../../issuers/services/issuer-directory.service';
-import { PortfolioSnapshot, PortfolioSnapshotService } from '../../portfolio/services/portfolio-snapshot.service';
+import {
+    PortfolioSnapshot,
+    PortfolioSnapshotService,
+    UnknownValues,
+    unknownValuesOf
+} from '../../portfolio/services/portfolio-snapshot.service';
 import { buildConcentration } from '../domain/concentration';
 import { Concentration, ConcentrationRow, IssuerRow } from '../domain/concentration.types';
 import { ConcentrationResponse } from '../validation/concentration.schemas';
 
 export type { ConcentrationResponse };
+export type { Concentration, IssuerRow };
+export { SOVEREIGN_BR_GROUP } from '../domain/concentration.types';
 
 export interface ConcentrationReading {
     readonly response: ConcentrationResponse;
     readonly concentration: Concentration;
+    readonly unknownValues: UnknownValues | null;
 }
 
 @Injectable()
@@ -36,6 +44,6 @@ export class ConcentrationReaderService {
             byIssuerOthers: concentration.byIssuerOthers,
             bySector: concentration.bySector.map((row: ConcentrationRow) => ({ ...row, assets: [...row.assets] }))
         };
-        return { response, concentration };
+        return { response, concentration, unknownValues: unknownValuesOf(snapshot.holdings) };
     }
 }

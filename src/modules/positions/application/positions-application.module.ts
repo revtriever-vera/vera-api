@@ -1,10 +1,12 @@
+import { PositionsAssetsFact } from '../services/positions-assets.fact';
 import { Module } from '@nestjs/common';
+import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
+import { QueueModule } from '../../../core/queue/queue.module';
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { CatalogApplicationModule } from '../../catalog/application/catalog-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
 import { MarketDataApplicationModule } from '../../market-data/application/market-data-application.module';
-import { ContextModule } from '../../../core/context/context.module';
 import { PositionsDomainModule } from '../domain/positions-domain.module';
 import { PositionsHolderDepartureHandler } from '../services/holder-departure.handler';
 import { HeldAssetsService } from '../services/held-assets.service';
@@ -16,6 +18,7 @@ import { PositionOperationsService } from '../services/position-operations.servi
 import { PositionsAccountExporter } from '../services/positions-account.exporter';
 import { PositionsSampleDataService } from '../services/positions-sample-data.service';
 import { PositionsLogService } from '../services/positions-log.service';
+import { PositionsHoldingsEventsService } from '../services/positions-holdings-events.service';
 import { PositionsMetricsService } from '../services/positions-metrics.service';
 import { ManualPriceReaderService } from '../services/manual-price-reader.service';
 import { ManualPricesAccountExporter } from '../services/manual-prices-account.exporter';
@@ -31,10 +34,12 @@ import { PositionApplication } from './position.application';
         AllocationApplicationModule,
         IdentityApplicationModule,
         MarketDataApplicationModule,
-        ContextModule,
-        ObservabilityModule
+        ObservabilityModule,
+        QueueModule,
+        ContextModule
     ],
     providers: [
+        PositionsAssetsFact,
         PositionApplication,
         PositionsLogService,
         PositionsMetricsService,
@@ -51,7 +56,8 @@ import { PositionApplication } from './position.application';
         ManualPriceReaderService,
         ManualPriceWriterService,
         ManualPricesAccountExporter,
-        ManualPricesLogService
+        ManualPricesLogService,
+        PositionsHoldingsEventsService
     ],
     exports: [
         PositionApplication,

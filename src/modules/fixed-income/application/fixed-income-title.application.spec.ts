@@ -17,6 +17,7 @@ import {
     UnknownIssuerError
 } from '../domain/fixed-income.errors';
 import { FixedIncomeLogService } from '../services/fixed-income-log.service';
+import { FixedIncomeHoldingsEventsService } from '../services/fixed-income-holdings-events.service';
 import { FixedIncomeValuationService } from '../services/fixed-income-valuation.service';
 import { FixedIncomeTitleApplication } from './fixed-income-title.application';
 
@@ -53,6 +54,7 @@ function build(options: { count?: number; existing?: boolean; removed?: boolean;
     const assign = vi.fn().mockResolvedValue(undefined);
     const release = vi.fn().mockResolvedValue(undefined);
     const titleChanged = vi.fn();
+    const changed = vi.fn().mockResolvedValue(undefined);
     const requireActive = vi
         .fn()
         .mockImplementation((userId: string) =>
@@ -69,9 +71,10 @@ function build(options: { count?: number; existing?: boolean; removed?: boolean;
         } as unknown as ClassAssignmentService,
         { titleChanged } as unknown as FixedIncomeLogService,
         directory(),
-        { requireActive } as unknown as MemberDirectoryService
+        { requireActive } as unknown as MemberDirectoryService,
+        { changed } as unknown as FixedIncomeHoldingsEventsService
     );
-    return { application, titles, requireActive, resolveBySystemKey, assign, release, titleChanged };
+    return { application, titles, requireActive, resolveBySystemKey, assign, release, titleChanged, changed };
 }
 
 describe('FixedIncomeTitleApplication', () => {
@@ -89,6 +92,7 @@ describe('FixedIncomeTitleApplication', () => {
         expect(doubles.titles.create.mock.calls[0]?.[0]).toMatchObject({ currency: 'BRL', name: 'CDB Banco Exemplo' });
         expect(view).toMatchObject({ id: 'new-1', classId: 'class-suggested', valuation: VALUATION });
         expect(doubles.titleChanged).toHaveBeenCalledWith('created', 'new-1', 'cdb', 'cdi_percent');
+        expect(doubles.changed).toHaveBeenCalledTimes(1);
     });
 
     it.each([

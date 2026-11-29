@@ -35,6 +35,7 @@ export interface AskLoopInput {
     readonly task: LlmTask;
     readonly feature: LlmFeature;
     readonly knownAssets: ReadonlySet<string>;
+    readonly acceptsLink: boolean;
     readonly messageId: string;
     readonly maxSteps: number;
     readonly generate: (request: LlmGenerationRequest) => Promise<LlmGenerationResponse>;
@@ -198,7 +199,7 @@ async function executeTool(use: LlmToolUse, tools: readonly AskVeraTool[], run: 
         return errorBlock(use, `invalid input: ${parsed.error.issues[0]?.message ?? 'wrong shape'}`);
     }
     try {
-        const output: AskVeraToolOutput = await tool.run(parsed.data);
+        const output: AskVeraToolOutput = await tool.run(parsed.data, { acceptsLink: input.acceptsLink });
         return outcomeOf(use, tool, output, run, input.locale);
     } catch {
         input.onToolFailure(tool.name);

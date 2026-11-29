@@ -11,7 +11,7 @@ export class LlmAvailabilityService {
     ) {}
 
     public async enabled(): Promise<boolean> {
-        if (this.config.LLM_DRIVER === 'mock') {
+        if (this.config.LLM_DRIVER !== 'live') {
             return true;
         }
         return (await this.credentials.resolve()) !== null;
