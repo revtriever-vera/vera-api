@@ -131,6 +131,7 @@ describe('account spreadsheet export', () => {
             'lembretes.xlsx',
             'metas.xlsx',
             'objetivos.xlsx',
+            'patrimonio.xlsx',
             'regras.xlsx',
             'transacoes.xlsx'
         ]);

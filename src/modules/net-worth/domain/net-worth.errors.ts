@@ -1,0 +1,39 @@
+import { AppError } from '../../../shared/errors/app.error';
+
+export class NetWorthItemNotFoundError extends AppError {
+    public constructor(itemId: string) {
+        super({ code: 'net_worth.item_not_found', status: 404, detail: 'The net worth item does not exist.', meta: { itemId } });
+    }
+}
+
+export class NetWorthValueNotPositiveError extends AppError {
+    public constructor() {
+        super({
+            code: 'net_worth.value_not_positive',
+            status: 422,
+            detail: 'The value must be a positive amount in BRL cents, also for debts.'
+        });
+    }
+}
+
+export class NetWorthDateInFutureError extends AppError {
+    public constructor(field: string, date: string) {
+        super({
+            code: 'net_worth.date_in_future',
+            status: 422,
+            detail: 'The date cannot be after today in the time zone of the company.',
+            meta: { field, date }
+        });
+    }
+}
+
+export class NetWorthLimitReachedError extends AppError {
+    public constructor(limit: number) {
+        super({
+            code: 'net_worth.limit_reached',
+            status: 422,
+            detail: 'The company reached the maximum number of active net worth items.',
+            meta: { limit }
+        });
+    }
+}
