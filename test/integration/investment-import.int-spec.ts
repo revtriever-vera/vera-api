@@ -296,7 +296,7 @@ describe('investment import', () => {
         expect(await positionOf(owner, 'VALE3')).toMatchObject({ quantity: 200, averagePrice: 15 });
     });
 
-    it('desdobro e bonificação viram fator usando a posição; liquidação fica ignorada', async () => {
+    it('desdobro vira fator usando a posição, bonificação soma o custo atribuído por ação; liquidação fica ignorada', async () => {
         const owner: Account = await harness.signUp('eventos');
         await commit(owner, (await preview(owner, negotiation(trade('10/03/2025', 'Compra', 'ITUB4', '300', '30')))).previewId);
         const ready: PreviewBody = await preview(
@@ -315,7 +315,7 @@ describe('investment import', () => {
         ]);
 
         expect(done.status).toBe(201);
-        expect(await positionOf(owner, 'ITUB4')).toMatchObject({ quantity: 660 });
+        expect(await positionOf(owner, 'ITUB4')).toEqual({ quantity: 660, averagePrice: 14.09090909 });
         const again: PreviewBody = await preview(
             owner,
             movement(['Credito', '02/12/2025', 'Desdobro', 'ITUB4 - ITAU', 'CORRETORA EXEMPLO', '300', '-', '-'])

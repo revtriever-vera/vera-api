@@ -37,6 +37,20 @@ export class InvestmentOperationDomain {
         return this.operations.listTradedBetween(from, to);
     }
 
+    public async listEverything(): Promise<InvestmentOperation[]> {
+        const all: InvestmentOperation[] = [];
+        let afterId: string | null = null;
+        for (;;) {
+            const page: InvestmentOperation[] = await this.operations.listPageAfter(afterId, MAX_OPERATIONS_PER_IMPORT);
+            all.push(...page);
+            const last: InvestmentOperation | undefined = page.at(-1);
+            if (page.length < MAX_OPERATIONS_PER_IMPORT || last === undefined) {
+                return all;
+            }
+            afterId = last.id;
+        }
+    }
+
     public async listKindTradedBetween(kind: string, from: string, to: string): Promise<InvestmentOperation[]> {
         return this.operations.listKindTradedBetween(kind, from, to);
     }
