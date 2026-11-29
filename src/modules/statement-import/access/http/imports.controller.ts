@@ -100,6 +100,7 @@ const IMPORT_EXAMPLE: Record<string, unknown> = {
     accountId: '0199c3a0-2222-7c52-9d0e-3f6a1b2c4d5e',
     accountName: 'Nubank Cartão',
     format: 'ofx',
+    channel: 'upload',
     fileName: 'vera-qa-nubank-cartao.ofx',
     rows: 6,
     inserted: 4,

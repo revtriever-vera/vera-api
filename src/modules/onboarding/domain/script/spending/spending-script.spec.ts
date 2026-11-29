@@ -37,6 +37,7 @@ function file(name: string, format: ScriptFile['format']): ScriptFile {
 function importedOf(overrides: Partial<StatementImported> = {}): StatementImported {
     return {
         importId: '0190c0de-0000-7000-8000-0000000000a1',
+        accountId: '0190c0de-0000-7000-8000-0000000000a3',
         accountName: 'Nubank',
         inserted: 84,
         duplicates: 0,
@@ -63,6 +64,7 @@ function readingOf(overrides: Partial<StatementReading> = {}): ScriptFileOutcome
                 periodStart: '2026-09-01',
                 periodEnd: '2026-11-27',
                 currency: 'BRL',
+                uncategorized: null,
                 inflowMinor: 1250000,
                 outflowMinor: 941237,
                 pagesNotRead: 0,

@@ -8,7 +8,7 @@ import { IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../dom
 
 type CreateImportData = Pick<
     NewTransactionImport,
-    'accountId' | 'format' | 'fileName' | 'fileSha256' | 'rows' | 'periodStart' | 'periodEnd' | 'isSample' | 'status'
+    'accountId' | 'format' | 'channel' | 'fileName' | 'fileSha256' | 'rows' | 'periodStart' | 'periodEnd' | 'isSample' | 'status'
 >;
 type FinishImportData = Pick<NewTransactionImport, 'inserted' | 'duplicates' | 'rejected' | 'status'>;
 

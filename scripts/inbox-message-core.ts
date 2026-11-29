@@ -18,6 +18,7 @@ export interface SampleMessageOptions {
     readonly messageId: string;
     readonly subject: string;
     readonly attachments: readonly SampleAttachment[];
+    readonly text?: string;
 }
 
 export interface SignedRequest {
@@ -71,7 +72,7 @@ export function buildMessage(options: SampleMessageOptions): Buffer {
         `--${boundary}`,
         'Content-Type: text/plain; charset=utf-8',
         '',
-        'Segue o extrato. https://exemplo.invalid/nao-siga',
+        options.text ?? 'Segue o extrato. https://exemplo.invalid/nao-siga',
         ...options.attachments.map((attachment: SampleAttachment): string => partOf(boundary, attachment)),
         `--${boundary}--`,
         ''

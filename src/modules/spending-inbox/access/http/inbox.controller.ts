@@ -46,6 +46,8 @@ const ITEMS_EXAMPLE: InboxItemList = {
             senderStatus: 'new',
             status: 'received',
             statusReason: null,
+            forwardingCode: null,
+            confirmedAt: null,
             expiresAt: '2026-12-05T12:00:00.000Z',
             attachments: [
                 { id: '0199c3a0-8888-7c52-9d0e-3f6a1b2c4d5e', fileName: 'fatura.pdf', kind: 'pdf', sizeBytes: 182044, reading: null }
@@ -64,6 +66,8 @@ const READ_EXAMPLE: InboxItemView = {
     senderStatus: 'known',
     status: 'ready',
     statusReason: null,
+    forwardingCode: null,
+    confirmedAt: null,
     expiresAt: '2026-12-05T12:00:00.000Z',
     attachments: [
         {
@@ -85,7 +89,8 @@ const READ_EXAMPLE: InboxItemView = {
                     pagesNotRead: 0,
                     institution: 'Banco Exemplo',
                     suggestedAccountId: null,
-                    alreadyImportedAt: null
+                    alreadyImportedAt: null,
+                    uncategorized: 7
                 }
             }
         }
@@ -230,11 +235,12 @@ export class InboxController {
     @RequiresRole('editor')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
-        summary: 'Read the PDFs and images of one item with the language model',
+        summary: 'Read the attachments of one item now',
         description:
             'The tap on "read this file": the person agrees to send this item to the model, so the account permission is not needed. ' +
-            'Reads the PDF and image attachments not read yet, shares the hourly limit of 30 model readings of the account with the ' +
-            'statement upload and enters the monthly AI limit. An item already ready comes back as it is, without a new reading. ' +
+            'Reads the attachments not read yet: OFX and CSV directly, PDF and image by the model, which shares the hourly limit of ' +
+            '30 model readings of the account with the statement upload and enters the monthly AI limit. A PDF with a password is ' +
+            'never sent to the model. An item already ready with nothing left to read comes back as it is, without a new reading. ' +
             'Nothing is saved as transactions: the person confirms the item afterwards.'
     })
     @ApiZodResponse({ status: 200, description: 'The item after the reading', schema: inboxItemSchema, example: READ_EXAMPLE })
@@ -253,7 +259,7 @@ export class InboxController {
     })
     @ApiProblemResponse({
         status: 422,
-        description: 'The item has no PDF or image attachment (inbox.nothing_to_read)',
+        description: 'The item has nothing left to read, or was already saved (inbox.nothing_to_read)',
         example: { type: 'inbox.nothing_to_read', title: 'InboxNothingToReadError', status: 422 }
     })
     @ApiProblemResponse({

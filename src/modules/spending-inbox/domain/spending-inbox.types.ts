@@ -36,18 +36,29 @@ export const ITEM_STATUSES = {
     ready: 'ready',
     needsPermission: 'needs_permission',
     capReached: 'cap_reached',
-    unreadable: 'unreadable'
+    unreadable: 'unreadable',
+    newSender: 'new_sender',
+    forwardingConfirmation: 'forwarding_confirmation',
+    confirmed: 'confirmed'
 } as const;
 
 export type ItemStatus = (typeof ITEM_STATUSES)[keyof typeof ITEM_STATUSES];
 
-export const UNCONFIRMED_STATUSES: readonly ItemStatus[] = [
+export const ALL_ITEM_STATUSES: readonly ItemStatus[] = Object.values(ITEM_STATUSES);
+
+export const READABLE_STATUSES: readonly ItemStatus[] = [
     ITEM_STATUSES.received,
     ITEM_STATUSES.ready,
     ITEM_STATUSES.needsPermission,
     ITEM_STATUSES.capReached,
     ITEM_STATUSES.unreadable
 ];
+
+export const PENDING_STATUSES: readonly ItemStatus[] = [ITEM_STATUSES.ready, ITEM_STATUSES.newSender, ITEM_STATUSES.forwardingConfirmation];
+
+export const LISTED_STATUSES: readonly ItemStatus[] = ALL_ITEM_STATUSES.filter(
+    (status: ItemStatus): boolean => status !== ITEM_STATUSES.confirmed
+);
 
 export const PERMISSION_REASONS = {
     attachmentsPermissionOff: 'attachments_permission_off',
@@ -65,7 +76,10 @@ export const UNREADABLE_REASONS = {
     unreadable: 'unreadable',
     tooManyPages: 'too_many_pages',
     invalidFile: 'invalid_file',
-    modelUnavailable: 'model_unavailable'
+    modelUnavailable: 'model_unavailable',
+    passwordProtected: 'password_protected',
+    unsupported: 'unsupported',
+    empty: 'empty'
 } as const;
 
 export type UnreadableReason = (typeof UNREADABLE_REASONS)[keyof typeof UNREADABLE_REASONS];
@@ -85,6 +99,8 @@ export const ATTACHMENT_KINDS = { ofx: 'ofx', csv: 'csv', pdf: 'pdf', image: 'im
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[keyof typeof ATTACHMENT_KINDS];
 
 export const MODEL_KINDS: ReadonlySet<string> = new Set<string>([ATTACHMENT_KINDS.pdf, ATTACHMENT_KINDS.image]);
+
+export const FILE_KINDS: ReadonlySet<string> = new Set<string>([ATTACHMENT_KINDS.ofx, ATTACHMENT_KINDS.csv]);
 
 export const ATTACHMENT_SEAL_PURPOSE: string = 'spending-inbox-attachment';
 
@@ -114,6 +130,7 @@ export interface ReceivedMessage {
     readonly sizeBytes: number;
     readonly attachments: readonly ReceivedAttachment[];
     readonly discarded: number;
+    readonly forwardingCode: string | null;
 }
 
 export interface SealedAttachment {
@@ -154,10 +171,11 @@ export interface AttachmentReading {
     readonly institution: string | null;
     readonly suggestedAccountId: string | null;
     readonly alreadyImportedAt: string | null;
+    readonly uncategorized: number | null;
 }
 
 export type AttachmentReadResult =
-    | { readonly status: 'ready'; readonly previewId: string; readonly reading: AttachmentReading }
+    | { readonly status: 'ready'; readonly previewId: string | null; readonly reading: AttachmentReading }
     | { readonly status: 'unreadable'; readonly reason: UnreadableReason };
 
 export interface SettingsChange {
@@ -174,4 +192,30 @@ export interface ItemStatusChange {
 export interface ItemWithAttachments {
     readonly item: InboxItem;
     readonly attachments: readonly InboxAttachmentSummary[];
+}
+
+export interface ConfirmTarget {
+    readonly accountId: string | null;
+    readonly accountName: string | null;
+}
+
+export interface ConfirmedImport {
+    readonly importId: string;
+    readonly accountId: string;
+    readonly accountName: string;
+    readonly inserted: number;
+    readonly duplicates: number;
+    readonly uncategorized: number;
+    readonly periodStart: string | null;
+    readonly periodEnd: string | null;
+}
+
+export interface ConfirmedItem {
+    readonly item: InboxItem;
+    readonly imports: readonly ConfirmedImport[];
+}
+
+export interface AcceptedSender {
+    readonly sender: InboxSender;
+    readonly released: readonly InboxItem[];
 }

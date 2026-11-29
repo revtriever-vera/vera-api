@@ -16,6 +16,8 @@ import {
 import { TransactionsChangedService } from './transactions-changed.service';
 
 export type { FinishImportInput, ImportView, RecordImportInput };
+export type { ImportChannel } from '../domain/transactions.types';
+export { IMPORT_CHANNELS } from '../domain/transactions.types';
 
 @Injectable()
 export class TransactionImportService {

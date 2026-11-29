@@ -198,7 +198,7 @@ describe('spending inbox read by the model', () => {
 
         const intake: StatementFileIntakeService = harness.app.get(StatementFileIntakeService, { strict: false });
         const saved: StatementImported = await harness.inCompany(owner.company.id, async () =>
-            intake.commitReading(stored.rows[0]?.previewId ?? '', { accountId: null, accountName: 'Banco Exemplo' })
+            intake.commitReading(stored.rows[0]?.previewId ?? '', { accountId: null, accountName: 'Banco Exemplo' }, 'email')
         );
         expect(saved.inserted).toBe(3);
         const imports = await harness.pg.query('SELECT "format" FROM "TransactionImports" WHERE "id" = $1', [saved.importId]);
@@ -280,7 +280,7 @@ describe('spending inbox read by the model', () => {
             'unreadable',
             'unreadable'
         ]);
-        expect((await itemOf(owner, fromBank)).status).toBe('received');
+        expect((await itemOf(owner, fromBank)).status).toBe('new_sender');
         const read: ApiResponse<ItemBody> = await harness.call<ItemBody>(owner.token, 'POST', `/spending/inbox/items/${fromBank}/read`);
         expect([read.status, read.body.type]).toEqual([409, 'inbox.sender_not_accepted']);
     });

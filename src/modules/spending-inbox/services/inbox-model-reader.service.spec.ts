@@ -3,7 +3,7 @@ import { StatementFileIntakeService, StatementModelOutcome } from '../../stateme
 import { InboxItemDomain } from '../domain/inbox-item.domain';
 import { InboxAttachment, InboxItem } from '../domain/spending-inbox.types';
 import { InboxAttachmentSealer } from './inbox-attachment-sealer.service';
-import { InboxModelReader, statusOf, unreadableReasonOf } from './inbox-model-reader.service';
+import { InboxModelReader, unreadableReasonOf } from './inbox-model-reader.service';
 
 const EXPIRES_AT: Date = new Date('2026-12-05T12:00:00.000Z');
 const NOW: Date = new Date('2026-11-28T12:00:00.000Z');
@@ -28,6 +28,7 @@ const READ: StatementModelOutcome = {
         suggestedAccountId: null,
         institution: 'Banco Exemplo',
         alreadyImportedAt: null,
+        uncategorized: 1,
         sample: []
     }
 };
@@ -53,7 +54,7 @@ describe('InboxModelReader', () => {
         const done: InboxAttachment = attachment('a', { readStatus: 'ready' });
         const { reader, items, statements } = build([done, attachment('b')], [done, attachment('b', { readStatus: 'ready' })], [READ]);
 
-        await expect(reader.read(ITEM, NOW)).resolves.toEqual({ status: 'ready', reason: null });
+        await expect(reader.read(ITEM, NOW)).resolves.toBeNull();
 
         expect(statements.readWithModel).toHaveBeenCalledTimes(1);
         expect(statements.readWithModel).toHaveBeenCalledWith(expect.objectContaining({ originalname: 'b.pdf' }), EXPIRES_AT);
@@ -72,7 +73,7 @@ describe('InboxModelReader', () => {
             [{ kind: 'unreadable', reason: 'imports.model_unreadable', detail: 'no_transactions' }]
         );
 
-        await expect(first.reader.read(ITEM, NOW)).resolves.toEqual({ status: 'unreadable', reason: 'no_transactions' });
+        await expect(first.reader.read(ITEM, NOW)).resolves.toBeNull();
         expect(first.items.recordAttachmentRead).toHaveBeenCalledWith('a', { status: 'unreadable', reason: 'no_transactions' }, NOW);
 
         const second = build([attachment('a')], [], [{ kind: 'unavailable' }]);
@@ -95,23 +96,21 @@ describe('InboxModelReader', () => {
         expect(unreadableReasonOf('imports.invalid_file', 'date_range_too_wide')).toBe('invalid_file');
     });
 
-    it('um anexo pronto basta para o item ficar pronto; sem nenhum, vale o primeiro motivo', () => {
-        expect(
-            statusOf([
-                attachment('a', { readStatus: 'unreadable', readReason: 'too_many_pages' }),
-                attachment('b', { readStatus: 'ready' })
-            ])
-        ).toEqual({
-            status: 'ready',
-            reason: null
-        });
-        expect(statusOf([attachment('a', { readStatus: 'unreadable', readReason: 'too_many_pages' })])).toEqual({
-            status: 'unreadable',
-            reason: 'too_many_pages'
-        });
-        expect(statusOf([attachment('a', { readStatus: 'unreadable', readReason: 'other' })])).toEqual({
-            status: 'unreadable',
-            reason: 'unreadable'
-        });
+    it('o PDF com senha nunca vai ao modelo, e o que falta ler conta como pendente', async () => {
+        const locked: InboxAttachment = attachment('a', { readStatus: 'unreadable', readReason: 'password_protected' });
+        const { reader, statements } = build([locked], [locked], []);
+
+        await expect(reader.read(ITEM, NOW)).resolves.toBeNull();
+        expect(statements.readWithModel).not.toHaveBeenCalled();
+        await expect(reader.hasPending('item-1')).resolves.toBe(false);
+
+        const retry = build([attachment('b', { readStatus: 'unreadable', readReason: 'unreadable' })], [], []);
+        await expect(retry.reader.hasPending('item-1')).resolves.toBe(true);
+    });
+
+    it('traduz as falhas do OFX e do CSV num motivo fechado', () => {
+        expect(unreadableReasonOf('imports.unsupported_format', null)).toBe('unsupported');
+        expect(unreadableReasonOf('imports.mapping_required', null)).toBe('unsupported');
+        expect(unreadableReasonOf('imports.invalid_file', 'no_valid_rows')).toBe('empty');
     });
 });

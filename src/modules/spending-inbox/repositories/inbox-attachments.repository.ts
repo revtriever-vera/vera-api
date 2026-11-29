@@ -55,6 +55,14 @@ export class InboxAttachmentsRepository extends BareTenantRepository<'InboxAttac
         return this.findMany({ itemId, kind: [...kinds] }, { orderBy: [{ property: 'position', direction: 'asc' }] });
     }
 
+    public async listAllOfItem(itemId: string): Promise<InboxAttachment[]> {
+        return this.findMany({ itemId }, { orderBy: [{ property: 'position', direction: 'asc' }] });
+    }
+
+    public async removeOfItem(itemId: string, max: number): Promise<number> {
+        return this.hardDeleteWhere({ itemId }, max);
+    }
+
     public async recordRead(id: string, data: RecordReadData): Promise<void> {
         await this.updateManyRows({ id }, data);
     }

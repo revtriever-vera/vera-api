@@ -22,7 +22,7 @@ import {
 } from '../domain/statement-import.types';
 import { FinancialAccount, FinancialAccountService } from '../../transactions/services/financial-account.service';
 import { IngestionBatch, IngestionResult, TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
-import { ImportView, TransactionImportService } from '../../transactions/services/transaction-import.service';
+import { ImportChannel, ImportView, TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { StatementImportLogService } from './statement-import-log.service';
 import { StatementImportMetricsService } from './statement-import-metrics.service';
 import { ParsedFile, StatementParserService } from './statement-parser.service';
@@ -51,6 +51,7 @@ interface Target {
 interface Batch {
     readonly statement: ParsedStatement;
     readonly format: StoredImportFormat;
+    readonly channel: ImportChannel;
     readonly fileName: string;
     readonly sha256: string;
     readonly sizeBytes: number | undefined;
@@ -81,7 +82,7 @@ export class StatementCommitService {
         private readonly metrics: StatementImportMetricsService
     ) {}
 
-    public async commit(upload: UploadedStatement, input: CommitInput): Promise<ImportCommitView> {
+    public async commit(upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
         const existing: FinancialAccount | null = await this.existingOf(input);
         const file: ParsedFile = this.parser.parse(upload.buffer, {
@@ -92,6 +93,7 @@ export class StatementCommitService {
         const batch: Batch = {
             statement: file.statement,
             format: input.format,
+            channel,
             fileName: sanitizeFileName(upload.originalname),
             sha256: file.sha256,
             sizeBytes: file.sizeBytes
@@ -99,13 +101,14 @@ export class StatementCommitService {
         return this.save(batch, input, existing, startedAt);
     }
 
-    public async commitPreview(input: ModelCommitInput): Promise<ImportCommitView> {
+    public async commitPreview(input: ModelCommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
         const existing: FinancialAccount | null = await this.existingOf(input);
         const open: OpenModelPreview = await this.previews.requireOpen(input.previewId);
         const batch: Batch = {
             statement: statementOfReading(open.reading),
             format: MODEL_FORMAT,
+            channel,
             fileName: open.preview.fileName,
             sha256: open.preview.fileSha256,
             sizeBytes: undefined
@@ -167,6 +170,7 @@ export class StatementCommitService {
         const recorded: ImportView = await this.imports.record({
             accountId: account.id,
             format: batch.format,
+            channel: batch.channel,
             fileName: batch.fileName,
             fileSha256: batch.sha256,
             rows: rows.length,
@@ -187,6 +191,7 @@ export class StatementCommitService {
             accountId: account.id,
             source: sourceOf(batch.format),
             importId: recorded.id,
+            channel: batch.channel,
             items: this.parser.toIncoming(rows, account.id, account.currency)
         });
         const finished: ImportView = await this.imports.finish(recorded.id, {

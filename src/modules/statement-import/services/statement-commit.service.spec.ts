@@ -85,7 +85,7 @@ describe('StatementCommitService', () => {
     it('grava na conta existente pelo ciclo record, ingest e finish, e conta duplicadas pelo que não entrou', async () => {
         const { application, imports, ingestion } = build();
 
-        const result = await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' });
+        const result = await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload');
 
         expect(imports.record).toHaveBeenCalledWith(
             expect.objectContaining({ accountId: 'acc-1', format: 'ofx', rows: 4, periodStart: '2026-09-08', periodEnd: '2026-09-20' })
@@ -108,7 +108,8 @@ describe('StatementCommitService', () => {
 
         const result = await application.commit(
             { buffer: bytes, originalname: 'x.csv', size: bytes.length },
-            { format: 'csv_nubank_card', accountId: 'acc-1' }
+            { format: 'csv_nubank_card', accountId: 'acc-1' },
+            'upload'
         );
 
         expect(ingestion.ingest).toHaveBeenCalledWith(expect.objectContaining({ source: 'csv' }));
@@ -119,11 +120,15 @@ describe('StatementCommitService', () => {
     it('cria a conta nova com o que o arquivo diz sobre ela', async () => {
         const { application, accounts } = build();
 
-        await application.commit(upload('nubank-cartao-1.02.ofx'), {
-            format: 'ofx',
-            newAccountName: 'Nova',
-            newAccountKind: 'credit_card'
-        });
+        await application.commit(
+            upload('nubank-cartao-1.02.ofx'),
+            {
+                format: 'ofx',
+                newAccountName: 'Nova',
+                newAccountKind: 'credit_card'
+            },
+            'upload'
+        );
 
         expect(accounts.createFileAccount).toHaveBeenCalledWith({
             kind: 'credit_card',
@@ -138,12 +143,16 @@ describe('StatementCommitService', () => {
     it('a instituição informada vence a do arquivo', async () => {
         const { application, accounts } = build();
 
-        await application.commit(upload('nubank-cartao-1.02.ofx'), {
-            format: 'ofx',
-            newAccountName: 'Nova',
-            newAccountKind: 'checking',
-            newAccountInstitution: 'Outra'
-        });
+        await application.commit(
+            upload('nubank-cartao-1.02.ofx'),
+            {
+                format: 'ofx',
+                newAccountName: 'Nova',
+                newAccountKind: 'checking',
+                newAccountInstitution: 'Outra'
+            },
+            'upload'
+        );
 
         expect(accounts.createFileAccount).toHaveBeenCalledWith(expect.objectContaining({ institutionName: 'Outra' }));
     });
@@ -152,11 +161,15 @@ describe('StatementCommitService', () => {
         const { application, imports, accounts } = build();
 
         await expect(
-            application.commit(upload('generico-ponto-virgula.csv'), {
-                format: 'csv_generic',
-                newAccountName: 'N',
-                newAccountKind: 'other'
-            })
+            application.commit(
+                upload('generico-ponto-virgula.csv'),
+                {
+                    format: 'csv_generic',
+                    newAccountName: 'N',
+                    newAccountKind: 'other'
+                },
+                'upload'
+            )
         ).rejects.toThrow(MappingRequiredError);
         expect(imports.record).not.toHaveBeenCalled();
         expect(accounts.createFileAccount).not.toHaveBeenCalled();
@@ -166,7 +179,7 @@ describe('StatementCommitService', () => {
         const { application, imports, accounts } = build();
         accounts.requireById.mockResolvedValue({ ...ACCOUNT, currency: 'USD' });
 
-        await expect(application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' })).rejects.toThrow(
+        await expect(application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload')).rejects.toThrow(
             CurrencyMismatchError
         );
         expect(imports.record).not.toHaveBeenCalled();
@@ -176,7 +189,11 @@ describe('StatementCommitService', () => {
         const { application, imports, accounts, logs, metrics } = build(() => Promise.reject(new Error('boom')));
 
         await expect(
-            application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', newAccountName: 'Nova', newAccountKind: 'other' })
+            application.commit(
+                upload('nubank-cartao-1.02.ofx'),
+                { format: 'ofx', newAccountName: 'Nova', newAccountKind: 'other' },
+                'upload'
+            )
         ).rejects.toThrow('boom');
 
         expect(imports.undo).toHaveBeenCalledWith('imp-1');
@@ -189,7 +206,9 @@ describe('StatementCommitService', () => {
     it('erro com conta existente não apaga a conta', async () => {
         const { application, accounts } = build(() => Promise.reject(new Error('boom')));
 
-        await expect(application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' })).rejects.toThrow('boom');
+        await expect(application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload')).rejects.toThrow(
+            'boom'
+        );
         expect(accounts.removeFileAccount).not.toHaveBeenCalled();
     });
 
@@ -199,7 +218,7 @@ describe('StatementCommitService', () => {
         accounts.removeFileAccount.mockRejectedValue(new RangeError('y'));
 
         await expect(
-            application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', newAccountName: 'N', newAccountKind: 'other' })
+            application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', newAccountName: 'N', newAccountKind: 'other' }, 'upload')
         ).rejects.toThrow('boom');
         expect(logs.rollbackFailed).toHaveBeenCalledWith('imp-1', 'TypeError');
         expect(logs.rollbackFailed).toHaveBeenCalledWith('acc-new', 'RangeError');
@@ -208,7 +227,7 @@ describe('StatementCommitService', () => {
     it('registra log e métricas do que foi gravado', async () => {
         const { application, logs, metrics } = build();
 
-        await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' });
+        await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload');
 
         expect(logs.record).toHaveBeenCalledWith('committed', expect.objectContaining({ importId: 'imp-1', inserted: 3, duplicates: 1 }));
         expect(metrics.rows).toHaveBeenCalledWith('ofx', { inserted: 3, duplicate: 1, rejected: 0 });
@@ -222,7 +241,7 @@ describe('StatementCommitService.commitPreview', () => {
         );
         imports.record.mockResolvedValue(view({ format: 'model', fileName: 'extrato-outubro.pdf' }));
 
-        const result = await application.commitPreview({ previewId: 'p-1', accountId: 'acc-1' });
+        const result = await application.commitPreview({ previewId: 'p-1', accountId: 'acc-1' }, 'upload');
 
         expect(previews.requireOpen).toHaveBeenCalledWith('p-1');
         expect(previews.consume).toHaveBeenCalledWith('p-1');
@@ -242,7 +261,7 @@ describe('StatementCommitService.commitPreview', () => {
     it('conta nova herda instituição e final do número que o modelo leu', async () => {
         const { application, accounts } = build();
 
-        await application.commitPreview({ previewId: 'p-1', newAccountName: 'Conta', newAccountKind: 'checking' });
+        await application.commitPreview({ previewId: 'p-1', newAccountName: 'Conta', newAccountKind: 'checking' }, 'upload');
 
         expect(accounts.createFileAccount).toHaveBeenCalledWith(
             expect.objectContaining({ institutionName: 'Banco Exemplo', numberLast4: '4321', currency: 'BRL' })
@@ -253,7 +272,9 @@ describe('StatementCommitService.commitPreview', () => {
         const { application, accounts, previews } = build();
         accounts.requireById.mockResolvedValue({ ...ACCOUNT, currency: 'USD' });
 
-        await expect(application.commitPreview({ previewId: 'p-1', accountId: 'acc-1' })).rejects.toBeInstanceOf(CurrencyMismatchError);
+        await expect(application.commitPreview({ previewId: 'p-1', accountId: 'acc-1' }, 'upload')).rejects.toBeInstanceOf(
+            CurrencyMismatchError
+        );
         expect(previews.consume).not.toHaveBeenCalled();
     });
 });

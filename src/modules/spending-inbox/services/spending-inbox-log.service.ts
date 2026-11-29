@@ -11,6 +11,13 @@ export interface ModelReadFacts {
     readonly reason: string | null;
 }
 
+export interface ReviewFacts {
+    readonly itemId: string;
+    readonly action: 'confirmed' | 'discarded';
+    readonly imports: number;
+    readonly inserted: number;
+}
+
 export interface StoredCounts {
     readonly itemId: string;
     readonly senderStatus: string;
@@ -61,6 +68,22 @@ export class SpendingInboxLogService {
 
     public readSkipped(itemId: string, reason: string): void {
         this.logService.info({ message: 'inbox item reading skipped', identifier: LOG_IDENTIFIER, meta: { itemId, reason } });
+    }
+
+    public itemSettled(facts: ModelReadFacts): void {
+        this.logService.info({ message: 'inbox item status settled', identifier: LOG_IDENTIFIER, meta: { ...facts } });
+    }
+
+    public reviewed(facts: ReviewFacts): void {
+        this.logService.info({ message: 'inbox item reviewed', identifier: LOG_IDENTIFIER, meta: { ...facts } });
+    }
+
+    public senderChanged(action: 'accepted' | 'removed', released: number): void {
+        this.logService.info({ message: 'inbox sender changed', identifier: LOG_IDENTIFIER, meta: { action, released } });
+    }
+
+    public acceptanceNotPublished(itemId: string, errorName: string): void {
+        this.logService.warn({ message: 'inbox item acceptance not published', identifier: LOG_IDENTIFIER, meta: { itemId, errorName } });
     }
 
     public settingsChanged(readAttachmentsWithModel: boolean): void {

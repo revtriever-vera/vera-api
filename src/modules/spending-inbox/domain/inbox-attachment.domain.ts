@@ -3,6 +3,8 @@ import { InboxAttachmentsRepository } from '../repositories/inbox-attachments.re
 import { AttachmentReadResult, InboxAttachment, InboxAttachmentSummary, MODEL_KINDS, SealedAttachment } from './spending-inbox.types';
 import { IdUtil } from '../../../shared/utils/id.util';
 
+const MAX_ATTACHMENTS_PER_DELETE: number = 10;
+
 @Injectable()
 export class InboxAttachmentDomain {
     public constructor(private readonly attachments: InboxAttachmentsRepository) {}
@@ -19,6 +21,14 @@ export class InboxAttachmentDomain {
 
     public async modelReadableOf(itemId: string): Promise<InboxAttachment[]> {
         return this.attachments.listOfItem(itemId, [...MODEL_KINDS]);
+    }
+
+    public async allOf(itemId: string): Promise<InboxAttachment[]> {
+        return this.attachments.listAllOfItem(itemId);
+    }
+
+    public async removeOf(itemId: string): Promise<number> {
+        return this.attachments.removeOfItem(itemId, MAX_ATTACHMENTS_PER_DELETE);
     }
 
     public async recordRead(id: string, result: AttachmentReadResult, now: Date): Promise<void> {

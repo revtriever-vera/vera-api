@@ -655,8 +655,10 @@ export interface InboxAttachments {
 export interface InboxItems {
     attachmentsDiscarded: Generated<number>;
     companyId: string;
+    confirmedAt: Timestamp | null;
     createdAt: Generated<Timestamp>;
     expiresAt: Timestamp;
+    forwardingCode: string | null;
     fromEmail: string;
     id: string;
     messageId: string;
@@ -1294,6 +1296,7 @@ export interface Throttles {
 
 export interface TransactionImports {
     accountId: string;
+    channel: Generated<string>;
     companyId: string;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;

@@ -1,11 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { InboxAddressView, InboxAttachmentSummary, InboxSettingsRow, ItemWithAttachments } from '../domain/spending-inbox.types';
+import {
+    InboxAddressView,
+    InboxAttachmentSummary,
+    InboxSender,
+    InboxSettingsRow,
+    ItemWithAttachments,
+    MODEL_KINDS
+} from '../domain/spending-inbox.types';
 import {
     AddressView,
     attachmentReadingSchema,
     AttachmentReadingView,
     InboxItemView,
     inboxItemSchema,
+    InboxSenderView,
     InboxSettingsView,
     itemAttachmentSchema,
     ItemAttachmentView,
@@ -23,7 +31,7 @@ function readingOf(attachment: InboxAttachmentSummary): AttachmentReadingView | 
     return {
         status,
         reason: attachmentReadingSchema.shape.reason.parse(attachment.readReason),
-        preview: stored === null ? null : { origin: 'model', ...stored }
+        preview: stored === null ? null : { origin: MODEL_KINDS.has(attachment.kind) ? 'model' : 'file', ...stored }
     };
 }
 
@@ -52,6 +60,10 @@ export class InboxViewMapper {
         return { readAttachmentsWithModel: row?.readAttachmentsWithModel === true, updatedAt: row?.updatedAt.toISOString() ?? null };
     }
 
+    public sender(sender: InboxSender): InboxSenderView {
+        return { id: sender.id, email: sender.email, acceptedAt: sender.createdAt.toISOString() };
+    }
+
     public item(entry: ItemWithAttachments): InboxItemView {
         const { item } = entry;
         return {
@@ -63,6 +75,8 @@ export class InboxViewMapper {
             senderStatus: inboxItemSchema.shape.senderStatus.parse(item.senderStatus),
             status: inboxItemSchema.shape.status.parse(item.status),
             statusReason: inboxItemSchema.shape.statusReason.parse(item.statusReason),
+            forwardingCode: item.forwardingCode,
+            confirmedAt: item.confirmedAt?.toISOString() ?? null,
             expiresAt: item.expiresAt.toISOString(),
             attachments: entry.attachments.map(attachmentOf),
             attachmentsDiscarded: item.attachmentsDiscarded

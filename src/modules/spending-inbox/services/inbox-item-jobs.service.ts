@@ -31,6 +31,18 @@ export class InboxItemJobs {
         }
     }
 
+    public async announceAcceptance(itemId: string, now: Date): Promise<boolean> {
+        try {
+            await this.publish(MESSAGE_TYPES.spendingInboxItemReceived, itemId, {
+                jobId: `spending-inbox-item-accepted-${itemId}-${String(now.getTime())}`
+            });
+            return true;
+        } catch (error: unknown) {
+            this.logs.acceptanceNotPublished(itemId, error instanceof Error ? error.name : 'unknown');
+            return false;
+        }
+    }
+
     private async publish(type: string, itemId: string, options: PublishOptions): Promise<void> {
         await this.publisher.publish(QUEUES.spendingInbox, type, { itemId }, options);
     }

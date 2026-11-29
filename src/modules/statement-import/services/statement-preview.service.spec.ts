@@ -3,6 +3,7 @@ import { fixture } from '../../../../test/support/statement-fixtures';
 import { FinancialAccountService } from '../../transactions/services/financial-account.service';
 import { TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { TransactionFingerprintService } from '../../transactions/services/transaction-fingerprint.service';
+import { TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
 import { StatementImportLogService } from './statement-import-log.service';
 import { StatementImportMetricsService } from './statement-import-metrics.service';
 import { StatementModelPreviewService } from './statement-model-preview.service';
@@ -17,15 +18,17 @@ function build(previous: { createdAt: string } | null = null) {
     const logs = { record: vi.fn() };
     const metrics = { imported: vi.fn() };
     const models = { accepts: vi.fn().mockReturnValue(false), preview: vi.fn(), expire: vi.fn() };
+    const ingestion = { countUncategorizedOutgoing: vi.fn().mockResolvedValue(1) };
     const application = new StatementPreviewService(
         new StatementParserService(new TransactionFingerprintService()),
         imports as unknown as TransactionImportService,
         accounts as unknown as FinancialAccountService,
         models as unknown as StatementModelPreviewService,
+        ingestion as unknown as TransactionIngestionService,
         logs as unknown as StatementImportLogService,
         metrics as unknown as StatementImportMetricsService
     );
-    return { application, imports, accounts, logs, metrics, models };
+    return { application, imports, accounts, logs, metrics, models, ingestion };
 }
 
 const upload = (name: string, originalname: string = name) => ({ buffer: fixture(name), originalname, size: fixture(name).length });

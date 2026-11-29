@@ -199,6 +199,7 @@ export interface ImportSummary {
     readonly accountId: string;
     readonly accountName: string;
     readonly format: StoredImportFormat;
+    readonly channel: 'upload' | 'email';
     readonly fileName: string;
     readonly rows: number;
     readonly inserted: number;

@@ -4,6 +4,7 @@ import { ConfigType } from '@nestjs/config';
 import PostalMime from 'postal-mime';
 import { spendingInboxConfig } from '../config/spending-inbox.config';
 import { attachmentKindOf, safeFileName } from '../domain/attachment-kind';
+import { forwardingCodeOf } from '../domain/forwarding-confirmation';
 import { normalizeEmail } from '../domain/inbox-code';
 import { InboxInvalidMessageError } from '../domain/spending-inbox.errors';
 import { AttachmentKind, ReceivedAttachment, ReceivedMessage } from '../domain/spending-inbox.types';
@@ -52,14 +53,17 @@ export class MimeMessageReader {
     public async read(raw: Buffer): Promise<ReceivedMessage> {
         const email: PostalMime.Email = await this.parse(raw);
         const selection: Selection = this.select(email.attachments);
+        const fromEmail: string = fromOf(email);
+        const subject: string | null = headerText(email.subject);
         return {
             messageId: messageIdOf(email.messageId, raw),
-            fromEmail: fromOf(email),
-            subject: headerText(email.subject),
+            fromEmail,
+            subject,
             sentAt: dateOf(email.date),
             sizeBytes: raw.length,
             attachments: selection.kept,
-            discarded: selection.discarded
+            discarded: selection.discarded,
+            forwardingCode: forwardingCodeOf(fromEmail, subject, email.text ?? null)
         };
     }
 

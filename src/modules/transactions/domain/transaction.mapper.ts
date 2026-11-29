@@ -7,8 +7,10 @@ import {
     CATEGORY_ORIGINS,
     CategoryOrigin,
     FinancialAccount,
+    IMPORT_CHANNELS,
     IMPORT_FORMATS,
     IMPORT_STATUSES,
+    ImportChannel,
     ImportFormat,
     ImportStatus,
     ImportView,
@@ -37,6 +39,10 @@ export function toCategoryOrigin(value: string): CategoryOrigin {
 
 export function toImportFormat(value: string): ImportFormat {
     return oneOf(Object.values(IMPORT_FORMATS), value, IMPORT_FORMATS.csvGeneric);
+}
+
+export function toImportChannel(value: string): ImportChannel {
+    return oneOf(Object.values(IMPORT_CHANNELS), value, IMPORT_CHANNELS.upload);
 }
 
 export function toImportStatus(value: string): ImportStatus {
@@ -89,6 +95,7 @@ export function toImportView(row: TransactionImport): ImportView {
         id: row.id,
         accountId: row.accountId,
         format: toImportFormat(row.format),
+        channel: toImportChannel(row.channel),
         fileName: row.fileName,
         rows: row.rows,
         inserted: row.inserted,
