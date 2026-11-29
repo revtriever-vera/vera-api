@@ -6,7 +6,8 @@ import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { StudyMaterialList, StudyMaterialsApplication } from '../../application/study-materials.application';
-import { studyMaterialsResponseSchema } from '../../validation/study.schemas';
+import { StudySuggestionList, StudySuggestionsApplication } from '../../application/study-suggestions.application';
+import { studyMaterialsResponseSchema, studySuggestionsResponseSchema } from '../../validation/study.schemas';
 
 @ApiTags('study')
 @ApiBearerAuth()
@@ -14,7 +15,10 @@ import { studyMaterialsResponseSchema } from '../../validation/study.schemas';
 @RequiresRole('viewer')
 @Controller('study')
 export class StudyController {
-    public constructor(private readonly materials: StudyMaterialsApplication) {}
+    public constructor(
+        private readonly materials: StudyMaterialsApplication,
+        private readonly suggestions: StudySuggestionsApplication
+    ) {}
 
     @Get('materials')
     @ApiOperation({
@@ -33,5 +37,26 @@ export class StudyController {
     })
     public async listMaterials(): Promise<StudyMaterialList> {
         return this.materials.list();
+    }
+
+    @Get('suggestions')
+    @ApiOperation({
+        summary: 'Study material picked by the current state of the account',
+        description:
+            'Up to 3 materials of the library, each picked by a state the account shows right now (money above the FGC limit, a fixed ' +
+            'income title maturing within 12 months, an asset class at 30% or more of net worth, an issuer group at 20% or more, the ' +
+            'class furthest from the target portfolio, a spending category 10% or more above its average, savings goal that does not ' +
+            'close, a goal behind schedule), with the reason in one sentence in the account language. The states are read when the ' +
+            'request arrives, from the same readers the screens use; nothing is stored, scheduled or sent to a language model. A module ' +
+            'turned off yields no suggestion, and a state that cannot be read (missing quote, no transactions) is skipped.'
+    })
+    @ApiZodResponse({ status: 200, description: 'Suggestions for the account, possibly empty', schema: studySuggestionsResponseSchema })
+    @ApiProblemResponse({
+        status: 401,
+        description: 'Missing or invalid access token (identity.unauthorized)',
+        example: { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 }
+    })
+    public async listSuggestions(): Promise<StudySuggestionList> {
+        return this.suggestions.list();
     }
 }
