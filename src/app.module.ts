@@ -22,9 +22,11 @@ import { BankConnectionsModule } from './modules/bank-connections/bank-connectio
 import { BillingModule } from './modules/billing/billing.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { ConcentrationModule } from './modules/concentration/concentration.module';
+import { SelfSustainModule } from './modules/self-sustain/self-sustain.module';
 import { ContributionModule } from './modules/contribution/contribution.module';
 import { FixedIncomeModule } from './modules/fixed-income/fixed-income.module';
 import { FixedIncomeCoverageModule } from './modules/fixed-income-coverage/fixed-income-coverage.module';
+import { StudyModule } from './modules/study/study.module';
 import { FixedIncomeScheduleModule } from './modules/fixed-income-schedule/fixed-income-schedule.module';
 import { HealthModule } from './modules/health/health.module';
 import { IntegrationCredentialsModule } from './modules/integration-credentials/integration-credentials.module';
@@ -42,8 +44,10 @@ import { PortfolioEventsModule } from './modules/portfolio-events/portfolio-even
 import { PortfolioWatchModule } from './modules/portfolio-watch/portfolio-watch.module';
 import { PortfolioExportModule } from './modules/portfolio-export/portfolio-export.module';
 import { PortfolioModule } from './modules/portfolio/portfolio.module';
+import { TaxReportModule } from './modules/tax-report/tax-report.module';
 import { GoalNoticesModule } from './modules/goal-notices/goal-notices.module';
 import { GoalsModule } from './modules/goals/goals.module';
+import { NetWorthModule } from './modules/net-worth/net-worth.module';
 import { InvestmentImportModule } from './modules/investment-import/investment-import.module';
 import { PositionsModule } from './modules/positions/positions.module';
 import { RecurringModule } from './modules/recurring/recurring.module';
@@ -112,17 +116,20 @@ const REDACTED_PATHS: string[] = [
         FixedIncomeScheduleModule,
         GoalsModule,
         GoalNoticesModule,
+        NetWorthModule,
         RecurringModule,
         RecurringNoticesModule,
         PositionsModule,
         InvestmentImportModule,
         MarketDataModule,
         PortfolioModule,
+        TaxReportModule,
         PortfolioExportModule,
         PortfolioEventsModule,
         MarketDocumentsModule,
         PortfolioWatchModule,
         ConcentrationModule,
+        SelfSustainModule,
         ContributionModule,
         SpendingCategoriesModule,
         TransactionsModule,
@@ -139,7 +146,8 @@ const REDACTED_PATHS: string[] = [
         WhatsAppChatModule,
         GoogleCalendarModule,
         RemindersModule,
-        NoticesModule
+        NoticesModule,
+        StudyModule
     ],
     providers: [
         { provide: APP_PIPE, useClass: ZodValidationPipe },

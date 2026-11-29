@@ -5,6 +5,8 @@ import { TransactionLimitReachedError, TransactionNotFoundError } from './transa
 import {
     AccountStats,
     CategorizationOutcome,
+    CategoryNet,
+    DateRange,
     MAX_TRANSACTIONS_PER_COMPANY,
     MonthlyCategoryNet,
     MonthRange,
@@ -98,6 +100,10 @@ export class TransactionDomain {
         return this.transactions.countReal();
     }
 
+    public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
+        return this.transactions.companyIdsWithRealAcrossTenants();
+    }
+
     public async countSamples(): Promise<number> {
         return this.transactions.countSamples();
     }
@@ -132,6 +138,14 @@ export class TransactionDomain {
 
     public async monthlyNetByCategory(range: MonthRange): Promise<MonthlyCategoryNet[]> {
         return this.transactions.monthlyNetByCategory(range);
+    }
+
+    public async realNetByCategoryBetween(range: DateRange): Promise<CategoryNet[]> {
+        return this.transactions.realNetByCategoryBetween(range);
+    }
+
+    public async latestRealDateUntil(toDate: string): Promise<string | null> {
+        return this.transactions.latestRealDateUntil(toDate);
     }
 
     public async monthsWithData(range: MonthRange): Promise<string[]> {

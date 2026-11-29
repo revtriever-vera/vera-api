@@ -35,7 +35,8 @@ const schema = z.object({
         blankAsUndefined,
         z.coerce.number().int().positive().max(MAX_RETENTION_DAYS).default(DEFAULT_RETENTION_DAYS)
     ),
-    WHATSAPP_DISPLAY_NUMBER: z.preprocess(blankAsUndefined, z.string().trim().optional())
+    WHATSAPP_DISPLAY_NUMBER: z.preprocess(blankAsUndefined, z.string().trim().optional()),
+    NOTICES_WHATSAPP_ENABLED: flag('false')
 });
 
 export interface WhatsAppSettings {
@@ -49,6 +50,8 @@ export interface WhatsAppSettings {
     readonly WHATSAPP_TEXT_RETENTION_DAYS: number;
     readonly WHATSAPP_DISPLAY_NUMBER: string | null;
     readonly WHATSAPP_DEV_ROUTES: boolean;
+    /** Os templates dos avisos (`vera_aviso`, `vera_resumo`) só entram na sincronização com `NOTICES_WHATSAPP_ENABLED=true`. */
+    readonly WHATSAPP_NOTICE_TEMPLATES: boolean;
 }
 
 export function digitsOf(value: string): string {
@@ -78,7 +81,8 @@ export function parseWhatsAppConfig(env: NodeJS.ProcessEnv): WhatsAppSettings {
         WHATSAPP_TEMPLATES_AUTO_SUBMIT: parsed.WHATSAPP_TEMPLATES_AUTO_SUBMIT === 'true',
         WHATSAPP_TEXT_RETENTION_DAYS: parsed.WHATSAPP_TEXT_RETENTION_DAYS,
         WHATSAPP_DISPLAY_NUMBER: parsed.WHATSAPP_DISPLAY_NUMBER ?? null,
-        WHATSAPP_DEV_ROUTES: isLocal && driver === 'mock'
+        WHATSAPP_DEV_ROUTES: isLocal && driver === 'mock',
+        WHATSAPP_NOTICE_TEMPLATES: parsed.NOTICES_WHATSAPP_ENABLED === 'true'
     };
 }
 

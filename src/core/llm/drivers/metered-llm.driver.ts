@@ -36,6 +36,7 @@ const REPEAT_WINDOW_MS: number = 24 * 3_600_000;
 interface Route {
     readonly driver: LlmDriverName;
     readonly credentials: LlmCredentials;
+    readonly local: boolean;
 }
 
 interface Call {
@@ -78,7 +79,14 @@ export class MeteredLlmDriver extends LlmPort {
 
     private async routeOf(spec: LlmTaskSpec): Promise<Route> {
         if (this.config.LLM_DRIVER === 'mock') {
-            return { driver: 'mock', credentials: { driver: 'gateway', apiKey: '', modelId: this.config.LLM_MODEL_ID } };
+            return { driver: 'mock', credentials: { driver: 'gateway', apiKey: '', modelId: this.config.LLM_MODEL_ID }, local: false };
+        }
+        if (this.config.LLM_DRIVER === 'claude-code') {
+            return {
+                driver: 'claude_code',
+                credentials: { driver: 'gateway', apiKey: '', modelId: this.config.LLM_CLAUDE_CODE_MODEL },
+                local: true
+            };
         }
         const credentials: LlmCredentials | null = await this.credentials.resolve();
         if (credentials === null) {
@@ -86,7 +94,8 @@ export class MeteredLlmDriver extends LlmPort {
         }
         return {
             driver: credentials.driver,
-            credentials: credentialsForRole(credentials, spec.model, this.config.LLM_VISION_MODEL)
+            credentials: credentialsForRole(credentials, spec.model, this.config.LLM_VISION_MODEL),
+            local: false
         };
     }
 
@@ -109,8 +118,16 @@ export class MeteredLlmDriver extends LlmPort {
             spec,
             route,
             requestHash: HashUtil.sha256(body),
-            estimateMicros: await this.pricing.costMicros(route.credentials.modelId, usage)
+            estimateMicros: await this.costOf(route, usage)
         };
+    }
+
+    private async costOf(route: Route, usage: LlmUsage): Promise<number> {
+        return route.local ? 0 : this.pricing.costMicros(route.credentials.modelId, usage);
+    }
+
+    private outsideCap(call: Call): boolean {
+        return call.spec.outsideCap === true || call.route.local;
     }
 
     private fingerprintOf(message: LlmMessage): unknown {
@@ -141,7 +158,7 @@ export class MeteredLlmDriver extends LlmPort {
     }
 
     private async assertRoom(call: Call): Promise<void> {
-        if (call.spec.outsideCap === true) {
+        if (this.outsideCap(call)) {
             return;
         }
         try {
@@ -186,7 +203,7 @@ export class MeteredLlmDriver extends LlmPort {
     }
 
     private async finish(call: Call, result: LlmDriverResult): Promise<LlmGenerationResponse> {
-        const costMicros: number = await this.pricing.costMicros(call.route.credentials.modelId, result.usage);
+        const costMicros: number = await this.costOf(call.route, result.usage);
         const outcome: LlmOutcome = this.readable(call.request, result) ? 'answered' : 'invalid';
         await this.ledger.record({
             ...this.entryOf(call, outcome, result),
@@ -230,7 +247,7 @@ export class MeteredLlmDriver extends LlmPort {
             outcome,
             requestHash: call.requestHash,
             referenceId: call.request.referenceId ?? null,
-            outsideCap: call.spec.outsideCap === true
+            outsideCap: this.outsideCap(call)
         };
     }
 }

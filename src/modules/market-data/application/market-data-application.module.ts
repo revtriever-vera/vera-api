@@ -20,6 +20,7 @@ import { CoinGeckoQuoteDriver } from '../drivers/coingecko-quote.driver';
 import { EmptyHeldAssetsDriver } from '../drivers/empty-held-assets.driver';
 import { FinnhubQuoteDriver } from '../drivers/finnhub-quote.driver';
 import { BrapiIndexDriver } from '../drivers/brapi-index.driver';
+import { MercadoBitcoinQuoteDriver } from '../drivers/mercadobitcoin-quote.driver';
 import { MockExchangeRateDriver } from '../drivers/mock-exchange-rate.driver';
 import { MockIndexDriver } from '../drivers/mock-index.driver';
 import { TesouroQuoteDriver } from '../drivers/tesouro-quote.driver';
@@ -54,6 +55,7 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
     TwelveDataQuoteDriver,
     AlphaVantageQuoteDriver,
     CoinGeckoQuoteDriver,
+    MercadoBitcoinQuoteDriver,
     TesouroQuoteDriver,
     CvmQuoteDriver
 ];
@@ -93,6 +95,7 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
         TwelveDataQuoteDriver,
         AlphaVantageQuoteDriver,
         CoinGeckoQuoteDriver,
+        MercadoBitcoinQuoteDriver,
         TesouroQuoteDriver,
         CvmQuoteDriver,
         BcbPtaxDriver,

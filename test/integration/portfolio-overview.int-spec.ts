@@ -151,7 +151,15 @@ describe('portfolio overview', () => {
         expect(body.dollarExposure.valueMinor).toBe(dollar);
         expect(body.dollarExposure.shareBps).toBe(Math.round((dollar * 10000) / total));
         expect(body.usdRate).toMatchObject({ brlPerUnit: '5.42', source: 'bcb-ptax' });
-        expect(body.quality).toEqual({ missingQuotes: 0, staleQuotes: 0, estimatedFixedIncome: 0, indexDataMissing: 0, missingRates: 0 });
+        expect(body.quality).toEqual({
+            missingQuotes: 0,
+            staleQuotes: 0,
+            estimatedFixedIncome: 0,
+            indexDataMissing: 0,
+            missingRates: 0,
+            manualPrices: 0,
+            manualValueMinor: 0
+        });
         expect(body.largestDeviation?.classId).toBe(
             [...body.classes].sort(
                 (left: OverviewClass, right: OverviewClass) => Math.abs(right.deviationBps) - Math.abs(left.deviationBps)

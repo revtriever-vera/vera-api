@@ -14,6 +14,7 @@ const LIVE_REQUIREMENTS: Readonly<Record<QuoteProviderId, (config: MarketDataSet
     twelvedata: (config: MarketDataSettings): boolean => config.TWELVEDATA_API_KEY !== undefined,
     alphavantage: (config: MarketDataSettings): boolean => config.ALPHAVANTAGE_API_KEY !== undefined,
     coingecko: (config: MarketDataSettings): boolean => config.COINGECKO_API_KEY !== undefined,
+    mercadobitcoin: (config: MarketDataSettings): boolean => config.MERCADOBITCOIN_QUOTES,
     tesouro: (): boolean => true,
     cvm: (): boolean => true
 };
@@ -49,13 +50,14 @@ export class QuoteProviderRegistryService {
         const inGroup: QuoteProviderPort[] = this.providers.filter(
             (port: QuoteProviderPort): boolean => GROUP_BY_PROVIDER[port.provider] === group
         );
-        if (group !== QUOTE_GROUPS.usEquities) {
+        const order: readonly string[] | undefined = this.orderOf(group);
+        if (order === undefined) {
             return inGroup;
         }
         const byId: Map<string, QuoteProviderPort> = new Map<string, QuoteProviderPort>(
             inGroup.map((port: QuoteProviderPort): [string, QuoteProviderPort] => [port.provider, port])
         );
-        return this.config.US_QUOTE_PROVIDERS.flatMap((id: string): QuoteProviderPort[] => {
+        return order.flatMap((id: string): QuoteProviderPort[] => {
             const port: QuoteProviderPort | undefined = byId.get(id);
             return port === undefined ? [] : [port];
         });
@@ -75,5 +77,15 @@ export class QuoteProviderRegistryService {
             return MIN_CHUNK_SPACING_MS;
         }
         return Math.max(MIN_CHUNK_SPACING_MS, Math.ceil((MINUTE_MS * head.maxBatchSize) / perMinute));
+    }
+
+    private orderOf(group: QuoteGroup): readonly string[] | undefined {
+        if (group === QUOTE_GROUPS.usEquities) {
+            return this.config.US_QUOTE_PROVIDERS;
+        }
+        if (group === QUOTE_GROUPS.coingecko) {
+            return this.config.CRYPTO_QUOTE_PROVIDERS;
+        }
+        return undefined;
     }
 }

@@ -2,7 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { InvestmentOperationDomain } from '../domain/investment-operation.domain';
 import { affectsPosition } from '../domain/average-cost';
-import { InvestmentOperation, OPERATION_KINDS, OperationKind } from '../domain/investment-operations.types';
+import {
+    INCOME_KINDS,
+    IncomeKind,
+    InvestmentOperation,
+    OPERATION_KINDS,
+    OperationKind,
+    STORED_UNKNOWN_PRICE
+} from '../domain/investment-operations.types';
 import { normalizeDecimal } from '../domain/quantity';
 
 export interface OperationRecord {
@@ -20,6 +27,57 @@ export interface OperationRecord {
     readonly appliedToPosition: boolean;
 }
 
+export interface LedgerOperation {
+    readonly id: string;
+    readonly assetId: string;
+    readonly holderUserId: string | null;
+    readonly kind: OperationKind;
+    readonly incomeKind: IncomeKind | null;
+    readonly tradeDate: string;
+    readonly settlementDate: string | null;
+    readonly lineNumber: number;
+    readonly quantity: string;
+    readonly unitPrice: string | null;
+    readonly grossMinor: number;
+    readonly feesMinor: number;
+    readonly withheldTaxMinor: number | null;
+    readonly currency: string;
+    readonly grossBrlMinor: number | null;
+    readonly appliedToPosition: boolean;
+}
+
+const OPERATION_KIND_VALUES: ReadonlySet<string> = new Set<string>(Object.values(OPERATION_KINDS));
+const INCOME_KIND_VALUES: ReadonlySet<string> = new Set<string>(Object.values(INCOME_KINDS));
+
+function isOperationKind(value: string): value is OperationKind {
+    return OPERATION_KIND_VALUES.has(value);
+}
+
+function isIncomeKind(value: string): value is IncomeKind {
+    return INCOME_KIND_VALUES.has(value);
+}
+
+function incomeKindOf(value: string | null): IncomeKind | null {
+    return value !== null && isIncomeKind(value) ? value : null;
+}
+
+function knownPrice(stored: string): string | null {
+    const price: string = normalizeDecimal(stored);
+    return price === STORED_UNKNOWN_PRICE ? null : price;
+}
+
+function ledgerOf(operation: InvestmentOperation, kind: OperationKind): LedgerOperation {
+    return {
+        ...recordOf(operation),
+        id: operation.id,
+        holderUserId: operation.holderUserId,
+        kind,
+        incomeKind: incomeKindOf(operation.incomeKind),
+        lineNumber: operation.lineNumber,
+        unitPrice: knownPrice(operation.unitPrice)
+    };
+}
+
 export interface HistoryOperation {
     readonly assetId: string;
     readonly holderUserId: string | null;
@@ -35,12 +93,6 @@ export interface HistoryOperation {
 export interface AllOperations {
     readonly history: HistoryOperation[];
     readonly records: OperationRecord[];
-}
-
-const KNOWN_KINDS: ReadonlySet<string> = new Set<string>(Object.values(OPERATION_KINDS));
-
-function isOperationKind(kind: string): kind is OperationKind {
-    return KNOWN_KINDS.has(kind);
 }
 
 function historyOf(operation: InvestmentOperation): HistoryOperation {
@@ -84,6 +136,24 @@ export class InvestmentOperationsReaderService {
     public async tradedBetween(from: string, to: string): Promise<OperationRecord[]> {
         const rows: InvestmentOperation[] = await this.operations.listTradedBetween(from, to);
         return rows.map(recordOf);
+    }
+
+    public async ledger(): Promise<LedgerOperation[]> {
+        const rows: InvestmentOperation[] = await this.operations.listEverything();
+        return rows.flatMap((row: InvestmentOperation): LedgerOperation[] => (isOperationKind(row.kind) ? [ledgerOf(row, row.kind)] : []));
+    }
+
+    public async incomeTradedBetween(from: string, to: string): Promise<OperationRecord[]> {
+        const rows: InvestmentOperation[] = await this.operations.listKindTradedBetween(OPERATION_KINDS.income, from, to);
+        return rows.map(recordOf);
+    }
+
+    public async firstTradeDate(): Promise<string | null> {
+        return this.operations.firstTradeDate();
+    }
+
+    public async firstIncomeDate(): Promise<string | null> {
+        return this.operations.firstKindTradeDate(OPERATION_KINDS.income);
     }
 
     public async historyOperations(): Promise<HistoryOperation[]> {

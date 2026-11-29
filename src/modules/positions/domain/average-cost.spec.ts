@@ -76,6 +76,13 @@ describe('applyOperations', () => {
         });
     });
 
+    it('adds the cost the company attributed to the bonus shares, per share times the quantity received', () => {
+        expect(balanceOf({ quantity: '100', averagePrice: '10' }, [op('bonus', '25', '2')])).toEqual({
+            quantity: '125',
+            averagePrice: '8.4'
+        });
+    });
+
     it('leaves the position alone on day trade, income and transfer', () => {
         const current: BalanceState = { quantity: '10', averagePrice: '5' };
         const ignored: CostOperation[] = [

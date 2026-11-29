@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
+import { NoticeCenterService } from '../../notices/services/notice-center.service';
 import { RecurringUpcomingService, UpcomingDebit } from '../../recurring/services/recurring-upcoming.service';
 import { RecurringNoticePrefDomain } from '../domain/recurring-notice-pref.domain';
 import { addDays, dueInstant, nextWeekSlot, WeekSlot } from '../domain/notice-dates';
@@ -17,15 +18,15 @@ export class RecurringNoticeSchedulerService {
         private readonly timezones: CompanyTimezoneService,
         private readonly publisher: RecurringNoticePublisherService,
         private readonly logs: RecurringNoticesLogService,
-        private readonly context: AppContext
+        private readonly context: AppContext,
+        private readonly center: NoticeCenterService
     ) {}
 
     public async scheduleCompany(now: Date = new Date()): Promise<void> {
         const timeZone: string = await this.timezones.timezoneOfCompany();
-        const slot: WeekSlot = nextWeekSlot(timeZone, now);
-        await this.publisher.queueWeek({ companyId: this.companyId(), monday: slot.monday }, slot.at, now);
+        const weekQueued: boolean = await this.queueWeek(timeZone, now);
         const due: number = await this.scheduleDues(timeZone, null, now);
-        this.logs.scheduled(true, due);
+        this.logs.scheduled(weekQueued, due);
     }
 
     public async scheduleSeriesForUser(userId: string, seriesId: string, now: Date = new Date()): Promise<number> {
@@ -47,6 +48,15 @@ export class RecurringNoticeSchedulerService {
             dates.map((date: string): string => dueJobId(this.dueOf(pref.userId, pref.seriesId, date)))
         );
         return [...weeks, ...dues];
+    }
+
+    private async queueWeek(timeZone: string, now: Date): Promise<boolean> {
+        if (this.center.delivers()) {
+            return false;
+        }
+        const slot: WeekSlot = nextWeekSlot(timeZone, now);
+        await this.publisher.queueWeek({ companyId: this.companyId(), monday: slot.monday }, slot.at, now);
+        return true;
     }
 
     private async scheduleDues(timeZone: string, only: { userId: string; seriesId: string } | null, now: Date): Promise<number> {

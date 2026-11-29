@@ -302,14 +302,12 @@ describe('company de sistema e admin (hospedada)', () => {
             return { secret: enroll.secret ?? '', setupToken };
         }
 
-        async function activated(admin: Admin): Promise<{ secret: string; codes: readonly string[]; body: StepBody }> {
+        async function activated(admin: Admin): Promise<{ secret: string; code: string; codes: readonly string[]; body: StepBody }> {
             const pending = await enrolled(admin);
-            const response: Response = await post(booted, '/auth/totp/activate', {
-                setupToken: pending.setupToken,
-                code: currentCode(pending.secret)
-            });
+            const code: string = currentCode(pending.secret);
+            const response: Response = await post(booted, '/auth/totp/activate', { setupToken: pending.setupToken, code });
             const body = (await response.json()) as StepBody;
-            return { secret: pending.secret, codes: body.recoveryCodes ?? [], body };
+            return { secret: pending.secret, code, codes: body.recoveryCodes ?? [], body };
         }
 
         async function auditActions(): Promise<string[]> {
@@ -385,7 +383,7 @@ describe('company de sistema e admin (hospedada)', () => {
 
         it('com autenticador ativo o login pede o desafio; o código só vale uma vez e o token do desafio não abre a API', async () => {
             const admin: Admin = await freshAdmin();
-            const { secret } = await activated(admin);
+            const { code } = await activated(admin);
 
             const challenge: StepBody = await step(admin);
             expect(challenge.outcome).toBe('totp_required');
@@ -393,10 +391,7 @@ describe('company de sistema e admin (hospedada)', () => {
             const opened: Response = await get(booted, '/platform/audit', challenge.challengeToken);
             expect(opened.status).toBe(401);
 
-            const replay: Response = await post(booted, '/auth/totp/verify', {
-                challengeToken: challenge.challengeToken,
-                code: currentCode(secret)
-            });
+            const replay: Response = await post(booted, '/auth/totp/verify', { challengeToken: challenge.challengeToken, code });
             expect(replay.status).toBe(401);
             expect(((await replay.json()) as ProblemBody).type).toBe('identity.invalid_totp_code');
         });

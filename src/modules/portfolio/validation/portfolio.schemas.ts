@@ -19,11 +19,13 @@ const VALUE_SOURCE_VALUES = [
     'twelvedata',
     'alphavantage',
     'coingecko',
+    'mercadobitcoin',
     'tesouro_direto',
     'cvm',
     'curve_cdi',
     'curve_pre',
-    'curve_ipca'
+    'curve_ipca',
+    'manual'
 ] as const;
 
 export const holderSchema = z
@@ -54,13 +56,23 @@ export const holdingSchema = z.object({
     unitPrice: z
         .string()
         .nullable()
-        .describe('Latest quote price, decimal string in priceCurrency; null for fixed income or without quote'),
+        .describe(
+            'Price used: the latest quote or the price entered by the account, decimal string in priceCurrency; null for fixed income or without price'
+        ),
     priceCurrency: z.string().nullable().describe('Currency of the quote; null when unitPrice is null'),
     nativeValueMinor: minorSchema('Value in minor units of the native currency'),
     nativeCurrency: z.enum(['BRL', 'USD']).describe('Currency the asset is traded or the title is denominated in'),
     valueMinor: minorSchema('Value in minor units of the base currency; 0 when the quote or the exchange rate is missing'),
-    valueSource: z.enum(VALUE_SOURCE_VALUES).describe('Where the value comes from: the quote provider or the fixed income curve'),
-    priceDate: z.string().nullable().describe('Date of the quote, or the valuation date of the title (YYYY-MM-DD)'),
+    valueSource: z
+        .enum(VALUE_SOURCE_VALUES)
+        .describe(
+            'Where the value comes from: the quote provider, the fixed income curve, or manual for a price entered by the account ' +
+                '(used when there is no provider quote, or the provider quote is stale and older than the entered price)'
+        ),
+    priceDate: z
+        .string()
+        .nullable()
+        .describe('Date of the quote or of the price entered by the account, or the valuation date of the title (YYYY-MM-DD)'),
     dollarExposure: z.boolean().describe('True when the holding is quoted in USD or its asset has exposure to the dollar'),
     sector: z
         .string()
@@ -73,8 +85,12 @@ export const holdingSchema = z.object({
             'Slug of the issuer group: the asset group from the curated profile, or the conglomerate of the title issuer; null when unknown'
         ),
     issuerId: z.string().nullable().describe('Slug of the issuer of a fixed income title; null for positions and titles without issuer'),
-    missingQuote: z.boolean().describe('No quote yet for an asset with quantity: value is 0 and a fetch was requested'),
-    stale: z.boolean().describe('The quote is older than the freshness window of its market'),
+    missingQuote: z.boolean().describe('No quote and no price entered for an asset with quantity: value is 0 and a fetch was requested'),
+    stale: z
+        .boolean()
+        .describe(
+            'The price used is old: a quote past the freshness window of its market, or a price entered more than 30 days ago (US, B3) or 7 days ago (crypto)'
+        ),
     estimated: z.boolean().describe('Fixed income valuation uses projected index days'),
     matured: z.boolean().describe('The fixed income title has matured'),
     missingRate: z.boolean().describe('The exchange rate needed to convert to the base currency is missing: value is 0'),
@@ -141,7 +157,11 @@ export const overviewResponseSchema = z.object({
         staleQuotes: z.number().int().describe('Holdings served with an old quote'),
         estimatedFixedIncome: z.number().int().describe('Fixed income titles valued with projected index days'),
         indexDataMissing: z.number().int().describe('Fixed income titles whose index data is not available yet'),
-        missingRates: z.number().int().describe('Holdings that could not be converted for lack of exchange rate')
+        missingRates: z.number().int().describe('Holdings that could not be converted for lack of exchange rate'),
+        manualPrices: z.number().int().describe('Holdings with quantity valued by a price entered by the account (valueSource manual)'),
+        manualValueMinor: minorSchema(
+            'Part of totalMinor that comes from prices entered by the account, in minor units of the base currency'
+        )
     })
 });
 

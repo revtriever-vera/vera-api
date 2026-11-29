@@ -1,8 +1,9 @@
-import type { ClassSummary, Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
+import { unknownValuesOf } from '../../portfolio/services/portfolio-snapshot.service';
+import type { ClassSummary, Holding, PortfolioSnapshot, UnknownValues } from '../../portfolio/services/portfolio-snapshot.service';
 import { DecimalUtil } from '../../../shared/utils/decimal.util';
 import { allocate, AllocationItem } from './allocate';
 import { approxUnits } from './approx-units';
-import { ContributionTargetsNotSetError } from './contribution.errors';
+import { ContributionTargetsNotSetError, ContributionValuesUnknownError } from './contribution.errors';
 import {
     AssetSuggestion,
     ClassSuggestion,
@@ -10,10 +11,16 @@ import {
     ContributionSuggestion,
     ContributionWarning,
     NO_ASSETS_NOTE,
-    TypeGroup
+    TypeGroup,
+    UnknownClass
 } from './contribution.types';
 
 const BPS_TOTAL: number = 10000;
+
+interface ClassValue {
+    readonly summary: ClassSummary;
+    readonly unknown: UnknownValues | null;
+}
 
 interface Funded<T> {
     readonly item: T;
@@ -100,16 +107,67 @@ function warningsOf(targetsSum: number): ContributionWarning[] {
     return targetsSum === BPS_TOTAL ? [] : [CONTRIBUTION_WARNINGS.classTargetsNot100];
 }
 
+function holdingsByClass(holdings: readonly Holding[]): Map<string, Holding[]> {
+    const byClass: Map<string, Holding[]> = new Map<string, Holding[]>();
+    for (const holding of holdings) {
+        const group: Holding[] = byClass.get(holding.classId ?? '') ?? [];
+        group.push(holding);
+        byClass.set(holding.classId ?? '', group);
+    }
+    return byClass;
+}
+
+function classValuesOf(snapshot: PortfolioSnapshot): ClassValue[] {
+    const byClass: Map<string, Holding[]> = holdingsByClass(snapshot.holdings);
+    return snapshot.classes.map((summary: ClassSummary): ClassValue => ({
+        summary,
+        unknown: unknownValuesOf(byClass.get(summary.classId) ?? [])
+    }));
+}
+
+function unknownClassesOf(values: readonly ClassValue[]): UnknownClass[] {
+    return values.flatMap(({ summary, unknown }: ClassValue): UnknownClass[] =>
+        unknown === null || summary.targetBps === 0
+            ? []
+            : [
+                  {
+                      classId: summary.classId,
+                      systemKey: summary.systemKey,
+                      name: summary.name,
+                      colorKey: summary.colorKey,
+                      targetBps: summary.targetBps,
+                      holdings: unknown.holdings,
+                      reasons: [...unknown.reasons]
+                  }
+              ]
+    );
+}
+
+function knownClassesOf(values: readonly ClassValue[]): ClassSummary[] {
+    const known: ClassSummary[] = values
+        .filter((value: ClassValue): boolean => value.unknown === null)
+        .map((value: ClassValue): ClassSummary => value.summary);
+    if (known.every((summary: ClassSummary): boolean => summary.targetBps === 0)) {
+        throw new ContributionValuesUnknownError();
+    }
+    return known;
+}
+
+function classItemsOf(known: readonly ClassSummary[]): AllocationItem[] {
+    return known.map((summary: ClassSummary): AllocationItem => ({
+        key: summary.classId,
+        currentMinor: summary.valueMinor,
+        targetBps: summary.targetBps
+    }));
+}
+
 export function buildSuggestion(snapshot: PortfolioSnapshot, amountMinor: number): ContributionSuggestion {
     const targetsSum: number = snapshot.classes.reduce((sum: number, summary: ClassSummary): number => sum + summary.targetBps, 0);
     if (targetsSum === 0) {
         throw new ContributionTargetsNotSetError();
     }
-    const items: AllocationItem[] = snapshot.classes.map((summary: ClassSummary): AllocationItem => ({
-        key: summary.classId,
-        currentMinor: summary.valueMinor,
-        targetBps: summary.targetBps
-    }));
+    const values: ClassValue[] = classValuesOf(snapshot);
+    const known: ClassSummary[] = knownClassesOf(values);
     const totalAfter: number = snapshot.totalMinor + amountMinor;
     return {
         baseCurrency: snapshot.baseCurrency === 'USD' ? 'USD' : 'BRL',
@@ -117,8 +175,9 @@ export function buildSuggestion(snapshot: PortfolioSnapshot, amountMinor: number
         totalBeforeMinor: snapshot.totalMinor,
         totalAfterMinor: totalAfter,
         warnings: warningsOf(targetsSum),
-        classes: fundedOnly(snapshot.classes, allocate(amountMinor, items)).map((funded: Funded<ClassSummary>): ClassSuggestion =>
+        classes: fundedOnly(known, allocate(amountMinor, classItemsOf(known))).map((funded: Funded<ClassSummary>): ClassSuggestion =>
             classSuggestion(snapshot, funded, totalAfter)
-        )
+        ),
+        unknownClasses: unknownClassesOf(values)
     };
 }

@@ -14,6 +14,8 @@ const ORDER_BY_DAY: readonly OrderBy[] = [
     { property: 'lineNumber', direction: 'asc' }
 ];
 
+const ORDER_BY_ID: readonly OrderBy[] = [{ property: 'id', direction: 'asc' }];
+
 @Injectable()
 export class InvestmentOperationsRepository extends TenantRepository<'InvestmentOperations'> {
     public constructor(database: DatabaseClient, context: AppContext) {
@@ -58,6 +60,40 @@ export class InvestmentOperationsRepository extends TenantRepository<'Investment
             .orderBy('lineNumber', 'asc')
             .limit(MAX_OPERATIONS_PER_IMPORT)
             .execute();
+    }
+
+    public async listPageAfter(afterId: string | null, limit: number): Promise<InvestmentOperation[]> {
+        return this.findMany(afterId === null ? {} : { id: { '>': afterId } }, { limit, orderBy: ORDER_BY_ID });
+    }
+
+    public async listKindTradedBetween(kind: string, from: string, to: string): Promise<InvestmentOperation[]> {
+        return this.selectScoped()
+            .selectAll()
+            .where('deletedAt', 'is', null)
+            .where('kind', '=', kind)
+            .where('tradeDate', '>=', this.rawSql<Date>`${from}::date`)
+            .where('tradeDate', '<=', this.rawSql<Date>`${to}::date`)
+            .orderBy('tradeDate', 'asc')
+            .orderBy('lineNumber', 'asc')
+            .limit(MAX_OPERATIONS_PER_IMPORT)
+            .execute();
+    }
+
+    public async firstTradeDate(): Promise<string | null> {
+        const row: { first: string | Date | null } | undefined = await this.selectScoped()
+            .select((builder) => builder.fn.min('tradeDate').as('first'))
+            .where('deletedAt', 'is', null)
+            .executeTakeFirst();
+        return row?.first === null || row?.first === undefined ? null : DateUtil.onlyLocalDateString(new Date(row.first));
+    }
+
+    public async firstKindTradeDate(kind: string): Promise<string | null> {
+        const row: { first: string | Date | null } | undefined = await this.selectScoped()
+            .select((builder) => builder.fn.min('tradeDate').as('first'))
+            .where('deletedAt', 'is', null)
+            .where('kind', '=', kind)
+            .executeTakeFirst();
+        return row?.first === null || row?.first === undefined ? null : DateUtil.onlyLocalDateString(new Date(row.first));
     }
 
     public async hasAny(): Promise<boolean> {

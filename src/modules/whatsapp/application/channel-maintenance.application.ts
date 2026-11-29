@@ -18,6 +18,7 @@ import { WhatsAppHousekeepingService } from '../services/whatsapp-housekeeping.s
 import { WhatsAppLogService } from '../services/whatsapp-log.service';
 import { WhatsAppMetricsService } from '../services/whatsapp-metrics.service';
 
+const CATEGORY_CHANGED: string = 'CATEGORY_CHANGED:';
 const REMOTE_TO_LOCAL: Readonly<Record<string, TemplateStatus>> = {
     APPROVED: TEMPLATE_STATUSES.approved,
     PENDING: TEMPLATE_STATUSES.submitted,
@@ -27,6 +28,13 @@ const REMOTE_TO_LOCAL: Readonly<Record<string, TemplateStatus>> = {
     DISABLED: TEMPLATE_STATUSES.paused
 };
 const QUALITY_RANK: Readonly<Record<string, number>> = { RED: 0, YELLOW: 1, GREEN: 2 };
+
+type RegistrationState = {
+    readonly status: TemplateStatus;
+    readonly remoteId: string;
+    readonly rejectedReason: string | null;
+    readonly category: string | null;
+};
 
 function remoteKey(name: string, language: string): string {
     return `${name}:${language}`;
@@ -93,7 +101,7 @@ export class ChannelMaintenanceApplication {
                     entry
                 ])
             );
-            for (const definition of catalogDefinitions()) {
+            for (const definition of catalogDefinitions({ notices: this.config.WHATSAPP_NOTICE_TEMPLATES })) {
                 await this.syncDefinition(channel, key, definition, remote.get(remoteKey(definition.name, definition.language)));
             }
         } catch (error: unknown) {
@@ -108,33 +116,47 @@ export class ChannelMaintenanceApplication {
         remote: RemoteTemplate | undefined
     ): Promise<void> {
         if (remote !== undefined) {
-            const status: TemplateStatus = REMOTE_TO_LOCAL[remote.status] ?? TEMPLATE_STATUSES.submitted;
-            await this.save(key, definition, status, remote.remoteId, remote.rejectedReason);
+            await this.adopt(key, definition, remote);
             return;
         }
         if (this.config.WHATSAPP_TEMPLATES_AUTO_SUBMIT) {
             const submitted: { readonly remoteId: string } = await this.port.submitTemplate(channel, definition);
-            await this.save(key, definition, TEMPLATE_STATUSES.submitted, submitted.remoteId, null);
+            await this.save(key, definition, {
+                status: TEMPLATE_STATUSES.submitted,
+                remoteId: submitted.remoteId,
+                rejectedReason: null,
+                category: null
+            });
         }
     }
 
-    private async save(
-        key: string,
-        definition: TemplateDefinition,
-        status: TemplateStatus,
-        remoteId: string,
-        rejectedReason: string | null
-    ): Promise<void> {
+    private async adopt(key: string, definition: TemplateDefinition, remote: RemoteTemplate): Promise<void> {
+        if (remote.category !== null && remote.category !== definition.category) {
+            await this.save(key, definition, {
+                status: TEMPLATE_STATUSES.rejected,
+                remoteId: remote.remoteId,
+                rejectedReason: `${CATEGORY_CHANGED}${remote.category}`,
+                category: remote.category
+            });
+            return;
+        }
+        await this.save(key, definition, {
+            status: REMOTE_TO_LOCAL[remote.status] ?? TEMPLATE_STATUSES.submitted,
+            remoteId: remote.remoteId,
+            rejectedReason: remote.rejectedReason,
+            category: remote.category
+        });
+    }
+
+    private async save(key: string, definition: TemplateDefinition, state: RegistrationState): Promise<void> {
         await this.registrations.save({
             channelKey: key,
             name: definition.name,
             language: definition.language,
             version: versionOf(definition.name),
-            status,
-            remoteId,
-            rejectedReason
+            ...state
         });
-        this.logs.templateStatus(definition.name, definition.language, status);
+        this.logs.templateStatus(definition.name, definition.language, state.status);
     }
 
     private async onChannelFailure(key: string, error: unknown): Promise<void> {
@@ -144,7 +166,7 @@ export class ChannelMaintenanceApplication {
             this.logs.tokenInvalid(key);
             return;
         }
-        this.logs.syncFailed(key, failure?.errorCode ?? 'unexpected');
+        this.logs.syncFailed(key, failure?.errorCode ?? 'unexpected', failure?.errorSubcode ?? null);
     }
 
     private async healthOf(channel: WhatsAppChannel): Promise<string | null> {
@@ -167,6 +189,6 @@ export class ChannelMaintenanceApplication {
             this.logs.tokenInvalid(key);
             return;
         }
-        this.logs.healthFailed(key, failure?.errorCode ?? 'unexpected');
+        this.logs.healthFailed(key, failure?.errorCode ?? 'unexpected', failure?.errorSubcode ?? null);
     }
 }

@@ -27,7 +27,13 @@ export interface DollarFacts {
     readonly closingQuantity: string | null;
 }
 
-export const FOREIGN_BLOCKS = { equities: 'equities', options: 'options', fixedIncome: 'fixed_income', mutualFund: 'mutual_fund' } as const;
+export const FOREIGN_BLOCKS = {
+    equities: 'equities',
+    options: 'options',
+    fixedIncome: 'fixed_income',
+    mutualFund: 'mutual_fund',
+    crypto: 'crypto'
+} as const;
 export type ForeignBlock = (typeof FOREIGN_BLOCKS)[keyof typeof FOREIGN_BLOCKS];
 
 export interface ForeignPosition {
@@ -35,6 +41,7 @@ export interface ForeignPosition {
     readonly symbol: string;
     readonly quantity: string;
     readonly price: string | null;
+    readonly currency: string | null;
 }
 
 export interface ForeignWithholding {

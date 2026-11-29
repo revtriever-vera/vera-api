@@ -4,6 +4,7 @@ import {
     SourceAsset,
     SourceAssignment,
     SourceClass,
+    SourceManualPrice,
     SourcePosition,
     SourceQuote,
     SourceRate,
@@ -235,6 +236,7 @@ export interface PrototypeOverrides {
     readonly toleranceBps?: number;
     readonly usdRate?: SourceRate | null;
     readonly withoutQuotes?: readonly string[];
+    readonly manualPrices?: readonly SourceManualPrice[];
 }
 
 const ETF_SYMBOLS: ReadonlySet<string> = new Set<string>(['IVVB11', 'VOO', 'VNQ']);
@@ -331,6 +333,7 @@ export function makePrototypeSource(overrides: PrototypeOverrides = {}): Portfol
         positions: positionsOf(),
         assets: assetsOf(),
         quotes: quotesOf(overrides.withoutQuotes ?? []),
+        manualPrices: overrides.manualPrices ?? [],
         titles: titlesOf(),
         classes: makeSourceClasses(),
         assignments: assignmentsOf(),

@@ -56,11 +56,17 @@ export class ObservedWhatsApp extends WhatsAppCloudPort {
         const startedAt: number = Date.now();
         try {
             const sent: SentMessage = await call();
-            this.logs.send({ kind, template, outcome: 'sent', errorCode: null });
+            this.logs.send({ kind, template, outcome: 'sent', errorCode: null, errorSubcode: null });
             return sent;
         } catch (error: unknown) {
             const failure: WhatsAppGraphError | null = error instanceof WhatsAppGraphError ? error : null;
-            this.logs.send({ kind, template, outcome: failure?.kind ?? 'unexpected', errorCode: failure?.errorCode ?? null });
+            this.logs.send({
+                kind,
+                template,
+                outcome: failure?.kind ?? 'unexpected',
+                errorCode: failure?.errorCode ?? null,
+                errorSubcode: failure?.errorSubcode ?? null
+            });
             throw error;
         } finally {
             this.metrics.sendDuration(Date.now() - startedAt);

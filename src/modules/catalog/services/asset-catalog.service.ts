@@ -1,11 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { AssetProfile, profileOf } from '../domain/asset-profiles';
 import { AssetDomain } from '../domain/asset.domain';
+import { B3_ETF_MAP } from '../domain/curated-maps';
 import { AssetNotFoundError } from '../domain/catalog.errors';
 import { escapeLike } from '../../../shared/utils/like.util';
-import { Asset, CatalogMarket } from '../domain/catalog.types';
+import { Asset, CatalogMarket, ClassKey } from '../domain/catalog.types';
 
-export type { Asset, AssetProfile };
+export type { Asset, AssetProfile, ClassKey };
+
+export interface CuratedEtf {
+    readonly symbol: string;
+    readonly cnpj: string;
+    readonly classKey: ClassKey | null;
+}
 
 @Injectable()
 export class AssetCatalogService {
@@ -25,6 +32,19 @@ export class AssetCatalogService {
 
     public async findManyByIds(ids: readonly string[]): Promise<Asset[]> {
         return this.assets.findManyByIds(ids);
+    }
+
+    public async findByIdAcrossCompanies(id: string): Promise<Asset | null> {
+        const found: Asset[] = await this.assets.findManyByIdsAcrossCompanies([id]);
+        return found[0] ?? null;
+    }
+
+    public async findManyByIdsAcrossCompanies(ids: readonly string[]): Promise<Asset[]> {
+        return this.assets.findManyByIdsAcrossCompanies(ids);
+    }
+
+    public async findOwnByMarketAndSymbols(market: CatalogMarket, symbols: readonly string[]): Promise<Asset[]> {
+        return this.assets.findOwnByMarketAndSymbols(market, symbols);
     }
 
     public async findManyByMarketAndExternalIds(market: CatalogMarket, externalIds: readonly string[]): Promise<Asset[]> {
@@ -55,6 +75,11 @@ export class AssetCatalogService {
     public async searchAny(text: string, limit: number): Promise<Asset[]> {
         const lowered: string = text.trim().toLowerCase();
         return this.assets.search({ text: lowered, likeText: escapeLike(lowered), limit });
+    }
+
+    public curatedEtfOf(symbol: string): CuratedEtf | null {
+        const entry: CuratedEtf | undefined = B3_ETF_MAP.get(symbol);
+        return entry === undefined ? null : { symbol: entry.symbol, cnpj: entry.cnpj, classKey: entry.classKey };
     }
 
     public profileOf(asset: Pick<Asset, 'market' | 'symbol'>): AssetProfile {

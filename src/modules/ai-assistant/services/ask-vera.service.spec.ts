@@ -6,6 +6,7 @@ import { AiTextRenderer } from '../domain/context/ai-text-renderer';
 import { AskVeraToolPort } from './ask-vera-tool.port';
 import { AskVeraTurn } from '../domain/ask-vera.types';
 import { AskVeraService } from './ask-vera.service';
+import { HELP_ROUTES } from '../domain/help/help-catalog';
 
 const USAGE = { state: 'ok', usedBps: 100, resetsAt: '2026-12-01T00:00:00Z' };
 
@@ -30,7 +31,7 @@ function build(responses: (LlmGenerationResponse | Error)[], tools: AskVeraToolP
     const context = { get: () => ({ requestId: 'r', locale: 'pt-BR' }), run: (_data: unknown, fn: () => unknown) => fn() };
     const service: AskVeraService = new AskVeraService(
         { generate },
-        { available: () => Promise.resolve(tools) } as never,
+        { available: () => Promise.resolve(tools), linkRoutes: () => HELP_ROUTES } as never,
         access as never,
         { state: () => Promise.resolve(USAGE) } as never,
         { todayInCompany: () => Promise.resolve('2026-11-23') } as never,

@@ -7,6 +7,7 @@ const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 );
 
 const importProposalSchema = z.object({
+    tool: z.string().min(1).max(64).optional(),
     summary: z.string().min(1).max(300),
     payload: z.record(z.string(), jsonValueSchema)
 });

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { FixedIncomeTitleImporterService, TitleProbe } from '../../fixed-income/services/fixed-income-title-importer.service';
+import { NoticeSummaryScheduleService } from '../../notices/services/notice-summary-schedule.service';
 import { ApplyResult, PositionOperationsService } from '../../positions/services/position-operations.service';
 import { FixedIncomeDecision, FixedIncomeOutcome } from '../domain/fixed-income/fixed-income-import.types';
 import { outcomesOf, planTitles, PlannedTitle, probeOfDraft } from '../domain/fixed-income/title-decisions';
@@ -46,7 +47,8 @@ export class InvestmentImportCommitService {
         private readonly titles: FixedIncomeTitleImporterService,
         private readonly context: AppContext,
         private readonly logs: InvestmentImportLogService,
-        private readonly metrics: InvestmentImportMetricsService
+        private readonly metrics: InvestmentImportMetricsService,
+        private readonly summaries: NoticeSummaryScheduleService
     ) {}
 
     public async commit(input: CommitInput): Promise<CommitView> {
@@ -65,7 +67,15 @@ export class InvestmentImportCommitService {
         });
         this.metrics.outcome(committed.source, 'committed', durationMs);
         this.metrics.lines(committed.source, countByStatus(committed.lines));
+        await this.ensureSummary();
         return committed.view;
+    }
+
+    private async ensureSummary(): Promise<void> {
+        const companyId: string | undefined = this.context.getOrNull()?.companyId;
+        if (companyId !== undefined) {
+            await this.summaries.ensure(companyId);
+        }
     }
 
     @UsingTransaction()

@@ -69,6 +69,28 @@ describe('portfolio snapshot', () => {
         expect(snapshot.quality.missingQuotes).toBe(1);
     });
 
+    it('values a position without quote by the price entered by the account and reports it in the quality', () => {
+        const snapshot = buildSnapshot(
+            makePrototypeSource({
+                withoutQuotes: ['AAPL', 'BTC'],
+                manualPrices: [{ assetId: 'asset-AAPL', price: '200', currency: 'USD', priceDate: '2026-10-01', stale: false }]
+            })
+        );
+
+        expect(holdingOf(snapshot, 'AAPL')).toMatchObject({
+            valueSource: 'manual',
+            priceDate: '2026-10-01',
+            missingQuote: false,
+            valueMinor: 6_504_000
+        });
+        expect(holdingOf(snapshot, 'BTC')).toMatchObject({ missingQuote: true, valueMinor: 0 });
+        expect(snapshot.quality).toMatchObject({ missingQuotes: 1, manualPrices: 1, manualValueMinor: 6_504_000 });
+    });
+
+    it('reports no entered price when every holding has a provider quote', () => {
+        expect(buildSnapshot(makePrototypeSource()).quality).toMatchObject({ manualPrices: 0, manualValueMinor: 0 });
+    });
+
     it('flags a stale quote but keeps its value', () => {
         const source: PortfolioSourceData = makePrototypeSource();
         const stale: PortfolioSourceData = {

@@ -18,7 +18,13 @@ function validOf<T>(items: readonly unknown[] | undefined, parse: (item: unknown
 }
 
 function positionOf(item: AnswerPosition): ForeignPosition {
-    return { block: item.block, symbol: item.symbol.toUpperCase(), quantity: item.quantity, price: item.price ?? null };
+    return {
+        block: item.block,
+        symbol: item.symbol.toUpperCase(),
+        quantity: item.quantity,
+        price: item.price ?? null,
+        currency: item.currency?.toUpperCase() ?? null
+    };
 }
 
 function withholdingOf(item: AnswerWithholding): ForeignWithholding {

@@ -1,0 +1,72 @@
+{
+  "id": "print-corretora-eua",
+  "description": "Print da corretora dos EUA em US$ (AAPL e VOO, com data): a leitura vira atualização de preço; na importação, a quantidade sem preço",
+  "file": "test/fixtures/investment-import/generated/prints/tela-corretora-eua.png",
+  "input": "image",
+  "personalData": ["PESSOA EXEMPLO", "123.456.789-00", "9000001", "0001234-5"],
+  "modelAnswer": {
+    "documentType": "screenshot",
+    "currency": "USD",
+    "totalMinor": null,
+    "periodEnd": "2026-11-24",
+    "operations": [],
+    "notes": null,
+    "positions": [
+      {
+        "block": "equities",
+        "symbol": "AAPL",
+        "quantity": "10",
+        "price": "230.10",
+        "currency": "USD"
+      },
+      {
+        "block": "equities",
+        "symbol": "VOO",
+        "quantity": "2",
+        "price": "540.00",
+        "currency": "USD"
+      }
+    ]
+  },
+  "expected": {
+    "lines": [
+      {
+        "ticker": "AAPL",
+        "kind": "buy",
+        "quantity": "10",
+        "unitPrice": null,
+        "grossMinor": null,
+        "feesMinor": 0,
+        "check": "assumed_cost"
+      },
+      {
+        "ticker": "VOO",
+        "kind": "buy",
+        "quantity": "2",
+        "unitPrice": null,
+        "grossMinor": null,
+        "feesMinor": 0,
+        "check": "assumed_cost"
+      }
+    ],
+    "ignored": [],
+    "notes": [],
+    "priceUpdate": {
+      "priceDate": "2026-11-24",
+      "prices": [
+        {
+          "symbol": "AAPL",
+          "kind": "us",
+          "price": "230.10",
+          "currency": "USD"
+        },
+        {
+          "symbol": "VOO",
+          "kind": "us",
+          "price": "540.00",
+          "currency": "USD"
+        }
+      ]
+    }
+  }
+}

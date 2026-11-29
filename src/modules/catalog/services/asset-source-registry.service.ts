@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { catalogConfig } from '../config/catalog.config';
 import { CATALOG_SOURCES, CatalogSource } from '../domain/catalog.types';
+import { CuratedAssetSourceDriver, isCuratedSource } from '../drivers/curated-asset-source.driver';
 import { MOCK_SOURCES, MockAssetSourceDriver } from '../drivers/mock-asset-source.driver';
 import { ASSET_SOURCES, AssetSourcePort } from '../ports/asset-source.port';
 
@@ -19,9 +20,12 @@ export function selectAssetSources(config: CatalogSettings, live: Readonly<Recor
     if (config.CATALOG_DRIVER === 'mock') {
         return MOCK_SOURCES.map((source: CatalogSource): AssetSourcePort => new MockAssetSourceDriver(source));
     }
-    return Object.values(CATALOG_SOURCES)
-        .filter((source: CatalogSource) => LIVE_REQUIREMENTS[source](config))
-        .map((source: CatalogSource): AssetSourcePort => live[source]);
+    return Object.values(CATALOG_SOURCES).flatMap((source: CatalogSource): AssetSourcePort[] => {
+        if (LIVE_REQUIREMENTS[source](config)) {
+            return [live[source]];
+        }
+        return isCuratedSource(source) ? [new CuratedAssetSourceDriver(source)] : [];
+    });
 }
 
 @Injectable()

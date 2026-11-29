@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { EnqueueMailRequest, MailerPort } from '../../../core/mail/mailer.port';
 import { MemberRecipient, MemberRecipientsService } from '../../identity/services/member-recipients.service';
-import { NoticePreferenceDomain } from '../domain/notice-preference.domain';
 import { NoticeSendDomain } from '../domain/notice-send.domain';
 import {
     DIGEST_APP_URL_PROP,
@@ -14,6 +13,7 @@ import {
     NoticeRequest,
     NoticeTypeDefinition
 } from '../domain/notices.types';
+import { NoticeAudienceService } from './notice-audience.service';
 import { NoticesLogService } from './notices-log.service';
 import { NoticeTypeRegistry } from './notice-type.registry';
 import { UnsubscribeLinkService } from './unsubscribe-link.service';
@@ -52,7 +52,7 @@ interface PendingNotice {
 export class NoticeService {
     public constructor(
         private readonly types: NoticeTypeRegistry,
-        private readonly preferences: NoticePreferenceDomain,
+        private readonly audience: NoticeAudienceService,
         private readonly sends: NoticeSendDomain,
         private readonly recipients: MemberRecipientsService,
         private readonly mailer: MailerPort,
@@ -63,7 +63,7 @@ export class NoticeService {
     @AsCompany()
     public async notify(companyId: string, request: NoticeRequest): Promise<NoticeOutcome> {
         const definition: NoticeTypeDefinition = this.types.require(request.type);
-        const optedOut: Set<string> = await this.preferences.disabledUserIds(request.type);
+        const optedOut: Set<string> = await this.audience.excludedUserIds(request.type);
         const candidates: MemberRecipient[] = (await this.candidatesOf(request)).filter(
             (recipient: MemberRecipient): boolean => !optedOut.has(recipient.userId)
         );
@@ -90,7 +90,7 @@ export class NoticeService {
         const optedOut: Map<string, Set<string>> = new Map();
         for (const type of new Set(entries.map((entry: DigestEntry): string => entry.type))) {
             this.types.require(type);
-            optedOut.set(type, await this.preferences.disabledUserIds(type));
+            optedOut.set(type, await this.audience.excludedUserIds(type));
         }
         return optedOut;
     }

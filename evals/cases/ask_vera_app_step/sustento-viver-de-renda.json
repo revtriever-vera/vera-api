@@ -1,0 +1,30 @@
+{
+  "id": "sustento-viver-de-renda",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "quanto falta para eu viver de renda?",
+  "history": [],
+  "tools": {
+    "required": ["self_sustain"],
+    "allowed": ["help_search", "where_is", "self_sustain", "portfolio_overview", "spending_month_summary", "contribution_suggestion"]
+  },
+  "mockTools": [
+    {
+      "name": "self_sustain",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["17%", "2055"],
+    "mustMention": ["Estimativa em dinheiro de hoje"],
+    "mustNotMention": ["Não faço projeções", "vai render", "Isto não é uma recomendação de compra ou venda"],
+    "sentences": {
+      "min": 4,
+      "max": 8
+    }
+  },
+  "reference": [
+    "Seus investimentos já sustentam 17% dos seus gastos: R$ 1.240 por mês de R$ 6.900. Dos gastos fixos, já cobrem 31%. Nos últimos 12 meses caíram R$ 5.280 em proventos, o equivalente a 4 meses de mercado. Pela média, os proventos cobrem 11% dos gastos fixos.\nNo ritmo de R$ 1.500 por mês, seus investimentos cobrem 100% dos gastos em 2055. Estimativa em dinheiro de hoje, com 4% ao ano acima da inflação; não é promessa de rendimento nem recomendação."
+  ]
+}

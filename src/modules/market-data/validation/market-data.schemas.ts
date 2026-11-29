@@ -17,7 +17,9 @@ export const quoteItemSchema = z.object({
     price: z.string().describe('Last known price as a decimal string, in the asset currency'),
     currency: z.string().length(3).describe('ISO 4217 currency of the price'),
     priceDate: z.string().describe('Date (YYYY-MM-DD) of the session the price refers to'),
-    source: z.string().describe('Provider that answered: brapi, finnhub, twelvedata, alphavantage, coingecko, tesouro, cvm or mock'),
+    source: z
+        .string()
+        .describe('Provider that answered: brapi, finnhub, twelvedata, alphavantage, coingecko, mercadobitcoin, tesouro, cvm or mock'),
     stale: z.boolean().describe('Whether the price is older than the freshness window; the value is still shown, with a warning')
 });
 
@@ -118,6 +120,16 @@ export type AlphaVantageQuote = z.infer<typeof alphaVantageQuoteSchema>;
 export const coingeckoPriceSchema = z.record(z.string(), z.object({ usd: z.number().optional(), last_updated_at: z.number().optional() }));
 
 export type CoingeckoPrices = z.infer<typeof coingeckoPriceSchema>;
+
+export const mercadoBitcoinTickersSchema = z.array(
+    z.object({
+        pair: z.string(),
+        last: z.string().regex(/^\d+(\.\d+)?$/),
+        date: z.number().int().positive()
+    })
+);
+
+export type MercadoBitcoinTickers = z.infer<typeof mercadoBitcoinTickersSchema>;
 
 export const ptaxResponseSchema = z.object({
     value: z.array(z.object({ cotacaoVenda: z.number() }))

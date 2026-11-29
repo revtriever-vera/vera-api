@@ -3,7 +3,7 @@ import { MetricsService } from '../../../core/observability/metrics.service';
 
 const SUGGESTIONS: string = 'vera_contribution_suggestions_total';
 
-export type SuggestionResult = 'ok' | 'targets_not_set';
+export type SuggestionResult = 'ok' | 'targets_not_set' | 'values_unknown';
 
 @Injectable()
 export class ContributionMetricsService {

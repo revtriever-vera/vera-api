@@ -12,6 +12,7 @@ export type RegistrationInput = {
     readonly status: TemplateStatus;
     readonly remoteId: string | null;
     readonly rejectedReason: string | null;
+    readonly category: string | null;
 };
 
 @Injectable()
@@ -30,6 +31,7 @@ export class WhatsAppTemplateRegistrationsRepository extends BareGlobalRepositor
                     status: input.status,
                     remoteId: input.remoteId,
                     rejectedReason: input.rejectedReason,
+                    category: input.category,
                     updatedAt: new Date()
                 }
             }

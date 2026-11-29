@@ -12,6 +12,7 @@ import { SpendingSettingsWriterService } from '../services/spending-settings-wri
 import { SpendingSummaryLogService } from '../services/spending-summary-log.service';
 import { SpendingSummaryMetricsService } from '../services/spending-summary-metrics.service';
 import { SpendingSummaryService } from '../services/spending-summary.service';
+import { SpendingWeekSummarySource } from '../services/spending-week-summary.source';
 import { SettingsApplication } from './settings.application';
 import { SummaryApplication } from './summary.application';
 
@@ -33,7 +34,8 @@ import { SummaryApplication } from './summary.application';
         SpendingExpenseAverageService,
         SpendingSettingsAccountExporter,
         SpendingSummaryLogService,
-        SpendingSummaryMetricsService
+        SpendingSummaryMetricsService,
+        SpendingWeekSummarySource
     ],
     exports: [
         SummaryApplication,

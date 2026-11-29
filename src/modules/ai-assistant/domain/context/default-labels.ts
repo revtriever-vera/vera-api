@@ -35,6 +35,20 @@ const BUCKET_LABELS: Dictionary = {
     unmapped: { 'pt-BR': 'Emissor não mapeado', en: 'Unmapped issuer' }
 };
 
+const NET_WORTH_KIND_LABELS: Dictionary = {
+    fgts: { 'pt-BR': 'FGTS', en: 'FGTS' },
+    pension_pgbl: { 'pt-BR': 'Previdência PGBL', en: 'Pension PGBL' },
+    pension_vgbl: { 'pt-BR': 'Previdência VGBL', en: 'Pension VGBL' },
+    real_estate: { 'pt-BR': 'Imóvel', en: 'Real estate' },
+    vehicle: { 'pt-BR': 'Carro', en: 'Car' },
+    other_asset: { 'pt-BR': 'Outro bem', en: 'Other asset' },
+    mortgage: { 'pt-BR': 'Financiamento do imóvel', en: 'Mortgage' },
+    vehicle_loan: { 'pt-BR': 'Financiamento do carro', en: 'Car loan' },
+    personal_loan: { 'pt-BR': 'Empréstimo', en: 'Loan' },
+    card_installments: { 'pt-BR': 'Cartão parcelado', en: 'Card installments' },
+    other_debt: { 'pt-BR': 'Outra dívida', en: 'Other debt' }
+};
+
 function labelOf(dictionary: Dictionary, systemKey: string | null, locale: AppLocale): string | null {
     if (systemKey === null || !Object.hasOwn(dictionary, systemKey)) {
         return null;
@@ -52,4 +66,8 @@ export function defaultClassLabel(systemKey: string | null, locale: AppLocale): 
 
 export function bucketLabel(key: string, locale: AppLocale): string {
     return labelOf(BUCKET_LABELS, key, locale) ?? key;
+}
+
+export function netWorthKindLabel(kind: string, locale: AppLocale): string {
+    return labelOf(NET_WORTH_KIND_LABELS, kind, locale) ?? kind;
 }

@@ -26,6 +26,10 @@ export class NoticePreferencesRepository extends TenantRepository<'NoticePrefere
         return this.findMany({ type, enabled: false }, { limit: 1000 });
     }
 
+    public async listOfType(type: string): Promise<NoticePreference[]> {
+        return this.findMany({ type }, { limit: 1000 });
+    }
+
     public async listAll(offset: number, limit: number): Promise<NoticePreference[]> {
         return this.findMany(
             {},

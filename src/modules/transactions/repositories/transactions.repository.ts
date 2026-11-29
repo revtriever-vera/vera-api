@@ -11,6 +11,8 @@ import {
     AccountStats,
     BASE_CURRENCY,
     CategorizationOutcome,
+    CategoryNet,
+    DateRange,
     DIRECTIONS,
     FILE_SOURCES,
     MonthlyCategoryNet,
@@ -64,6 +66,16 @@ function toMonthlyNet(row: MonthlyCategoryRow): MonthlyCategoryNet {
         outflowCount: numeric(row.outflowCount),
         transactionCount: numeric(row.total)
     };
+}
+
+interface CategoryNetRow {
+    readonly categoryId: string | null;
+    readonly net: unknown;
+    readonly outflow: unknown;
+}
+
+function toCategoryNet(row: CategoryNetRow): CategoryNet {
+    return { categoryId: row.categoryId, netMinor: numeric(row.net), outflowMinor: numeric(row.outflow) };
 }
 
 type CountRow = { total: string | number | bigint };
@@ -158,6 +170,16 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
 
     public async countReal(): Promise<number> {
         return this.countBySample(false);
+    }
+
+    public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
+        const rows: { companyId: string }[] = await this.selectSkipConstraint()
+            .select('companyId')
+            .distinct()
+            .where('isSample', '=', false)
+            .where('deletedAt', 'is', null)
+            .execute();
+        return rows.map((row: { companyId: string }): string => row.companyId);
     }
 
     public async countSamples(): Promise<number> {
@@ -272,6 +294,30 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
     public async monthlyNetByCategory(range: MonthRange): Promise<MonthlyCategoryNet[]> {
         const rows: MonthlyCategoryRow[] = await this.monthlyFlowRows(range);
         return rows.map(toMonthlyNet);
+    }
+
+    public async realNetByCategoryBetween(range: DateRange): Promise<CategoryNet[]> {
+        const rows: CategoryNetRow[] = await this.inDateRange(this.scopedSelect(), range.fromDate, range.toDate)
+            .select((eb) => [
+                'categoryId',
+                eb.fn.sum('amountMinor').as('net'),
+                eb.fn.sum('amountMinor').filterWhere('amountMinor', '<', '0').as('outflow')
+            ])
+            .where('currency', '=', BASE_CURRENCY)
+            .where('isSample', '=', false)
+            .groupBy('categoryId')
+            .execute();
+        return rows.map(toCategoryNet);
+    }
+
+    public async latestRealDateUntil(toDate: string): Promise<string | null> {
+        const row: { lastDate: Date | null } | undefined = await this.scopedSelect()
+            .select((eb) => eb.fn.max('date').as('lastDate'))
+            .where('isSample', '=', false)
+            .where((eb) => eb('date', '<=', this.day(eb, toDate)))
+            .executeTakeFirst();
+        const lastDate: Date | null = row?.lastDate ?? null;
+        return lastDate === null ? null : toDateString(lastDate);
     }
 
     public async monthsWithData(range: MonthRange): Promise<string[]> {

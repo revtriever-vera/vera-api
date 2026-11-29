@@ -3,9 +3,9 @@ import { EnqueueMailRequest } from '../../../core/mail/mailer.port';
 import { AppContext } from '../../../core/context/app-context.port';
 import { ContextHolder } from '../../../core/context/as-company.decorator';
 import { MemberRecipient, MemberRecipientsService } from '../../identity/services/member-recipients.service';
-import { NoticePreferenceDomain } from '../domain/notice-preference.domain';
 import { NoticeSendDomain } from '../domain/notice-send.domain';
 import { NoticeOutcome } from '../domain/notices.types';
+import { NoticeAudienceService } from './notice-audience.service';
 import { NoticeService } from './notice.service';
 import { NoticeTypeRegistry } from './notice-type.registry';
 import { NoticesLogService } from './notices-log.service';
@@ -18,8 +18,8 @@ function setup(
     options: { disabled?: string[]; disabledByType?: Record<string, string[]>; claimed?: (string | null)[]; enqueueFails?: boolean } = {}
 ) {
     const types: NoticeTypeRegistry = new NoticeTypeRegistry();
-    types.register({ type: 'goal_behind', template: 'goal-behind' });
-    types.register({ type: 'goal_late', template: 'goal-behind' });
+    types.register({ type: 'goal_behind', template: 'goal-behind', group: 'goals', priority: 4 });
+    types.register({ type: 'goal_late', template: 'goal-behind', group: 'goals', priority: 4 });
     const claims: (string | null)[] = [...(options.claimed ?? [])];
     const sends = {
         claim: vi.fn().mockImplementation(() => Promise.resolve(claims.shift() ?? null)),
@@ -39,8 +39,8 @@ function setup(
             .fn()
             .mockImplementation((subject: { type: string }) => `https://api.vera.example/notifications/unsubscribe/${subject.type}`)
     };
-    const preferences = {
-        disabledUserIds: vi
+    const audience = {
+        excludedUserIds: vi
             .fn()
             .mockImplementation((type: string) => Promise.resolve(new Set(options.disabledByType?.[type] ?? options.disabled ?? [])))
     };
@@ -51,7 +51,7 @@ function setup(
     ContextHolder.set(context as unknown as AppContext);
     const service: NoticeService = new NoticeService(
         types,
-        preferences as unknown as NoticePreferenceDomain,
+        audience as unknown as NoticeAudienceService,
         sends as unknown as NoticeSendDomain,
         recipients as unknown as MemberRecipientsService,
         mailer,

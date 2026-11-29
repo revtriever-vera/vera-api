@@ -83,6 +83,18 @@ export const classSuggestionSchema = z.object({
         .describe('Holdings that receive money, by amount descending; the amounts add up to the class amount')
 });
 
+export const unknownClassSchema = z.object({
+    classId: z.string().uuid().describe('Asset class id'),
+    systemKey: z.string().nullable().describe('Key of a default class; null for a user class'),
+    name: z.string().nullable().describe('Name chosen by the user; null when the default name of the key applies'),
+    colorKey: z.string().describe('Color token of the class'),
+    targetBps: bpsSchema('Target share of the class, in basis points'),
+    holdings: z.number().int().describe('Holdings of the class whose value is unknown'),
+    reasons: z
+        .array(z.enum(['missing_quote', 'missing_rate']))
+        .describe('missing_quote: a holding has no quote; missing_rate: a holding has no exchange rate to the base currency')
+});
+
 export const suggestResponseSchema = z.object({
     baseCurrency: z.enum(['BRL', 'USD']).describe('Base currency of the portfolio; every amount is expressed in its minor unit'),
     amountMinor: minorSchema('The contribution that was distributed'),
@@ -95,7 +107,12 @@ export const suggestResponseSchema = z.object({
         .array(classSuggestionSchema)
         .describe(
             'Only classes that receive money, by amount descending; the amounts add up to amountMinor minus goalsAmountMinor. ' +
-                'The value and share before already count what the goals receive'
+                'The value and share before already count what the goals receive. A class in unknownClasses never appears here'
+        ),
+    unknownClasses: z
+        .array(unknownClassSchema)
+        .describe(
+            'Classes with a target left out of the suggestion because the value of some holding is unknown, so the gap to the target cannot be computed; empty when every value is known'
         )
 });
 

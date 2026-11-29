@@ -63,6 +63,10 @@ export class TransactionReaderService {
         return (await this.transactions.listByIds(ids)).map(toRecurrenceTransaction);
     }
 
+    public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
+        return this.transactions.companyIdsWithRealAcrossTenants();
+    }
+
     public async countForExport(filter: TransactionFilter): Promise<number> {
         return (await this.transactions.totals(filter)).count;
     }

@@ -5,6 +5,7 @@ import { noteCaseSchema } from './note-case.schemas';
 import { ParsedInvestmentStatement, ParsedOperation } from '../../src/modules/investment-import/domain/investment-statement.types';
 import { specsOfModelAnswers, statementOfModelAnswers } from '../../src/modules/investment-import/domain/model/model-statement';
 import { parseSecuritySpec, pickBySecuritySpec, SpecCandidate } from '../../src/modules/investment-import/domain/model/security-spec';
+import { PriceReading, ReadPrice, priceReadingOf } from '../../src/modules/investment-import/domain/price-update/price-reading';
 
 export const NOTE_CASES_TODAY: string = '2026-11-25';
 
@@ -65,8 +66,33 @@ function lineOf(operation: ParsedOperation): Record<string, unknown> {
     };
 }
 
+function priceUpdateOf(statement: ParsedInvestmentStatement): NoteCase['expected']['priceUpdate'] {
+    const reading: PriceReading | null = priceReadingOf(statement, {
+        today: NOTE_CASES_TODAY,
+        maxAgeDays: 365,
+        pricePattern: /^\d{1,16}(\.\d{1,10})?$/,
+        currencies: new Set(['BRL', 'USD'])
+    });
+    if (reading === null) {
+        return undefined;
+    }
+    return {
+        priceDate: reading.priceDate,
+        prices: reading.prices.map((price: ReadPrice) => ({
+            symbol: price.symbol,
+            kind: price.kind,
+            price: price.price,
+            currency: price.currency
+        }))
+    };
+}
+
 export function problemsOfNoteStatement(item: NoteCase, statement: ParsedInvestmentStatement): string[] {
     const problems: string[] = [];
+    const priceUpdate: string = JSON.stringify(priceUpdateOf(statement));
+    if (priceUpdate !== JSON.stringify(item.expected.priceUpdate)) {
+        problems.push(`price update differs: got ${priceUpdate}`);
+    }
     const lines: string = JSON.stringify(statement.operations.map(lineOf));
     if (lines !== JSON.stringify(item.expected.lines)) {
         problems.push(`lines differ: got ${lines}`);
