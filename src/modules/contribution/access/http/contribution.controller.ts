@@ -54,7 +54,8 @@ export class ContributionController {
     })
     @ApiProblemResponse({
         status: 422,
-        description: 'Every class target is zero (contribution.targets_not_set)',
+        description:
+            'Every class target is zero (contribution.targets_not_set), or every class with a target has a holding without quote or exchange rate (contribution.values_unknown)',
         example: { type: 'contribution.targets_not_set', title: 'ContributionTargetsNotSetError', status: 422 }
     })
     @ApiProblemResponse({

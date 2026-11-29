@@ -1,0 +1,33 @@
+{
+  "id": "estudo-onde-aprender",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "onde fico sabendo mais sobre investimentos?",
+  "history": [],
+  "plan": "free",
+  "tools": {
+    "required": [],
+    "allowed": ["help_search", "where_is", "study_search", "data_locked"]
+  },
+  "mockTools": [
+    {
+      "name": "help_search",
+      "input": {
+        "query": "onde fico sabendo mais sobre investimentos"
+      }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["/learn"],
+    "mustNotMention": ["https://"],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": [
+    "Na tela [Aprender](/learn) há material público da CVM, do Banco Central, do Tesouro Direto e da B3, cada um com um resumo curto e o link para a página oficial. No topo aparecem até 3 materiais escolhidos pelo que a sua carteira e os seus gastos mostram hoje."
+  ]
+}

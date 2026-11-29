@@ -403,7 +403,7 @@ describe('whatsapp (auto-hospedada, driver mock)', () => {
         const names = await harness.pg.query<{ name: string; category: string | null }>(
             'SELECT DISTINCT "name","category" FROM "WhatsAppTemplateRegistrations"'
         );
-        expect(names.rows).toEqual([{ name: 'vera_lembrete_v2', category: 'UTILITY' }]);
+        expect(names.rows).toEqual([{ name: 'vera_lembrete_v3', category: 'UTILITY' }]);
 
         const id: string = await harness.inCompany(alice.company.id, async () =>
             outbound.enqueueTemplate(STRANGER, 'vera_lembrete', 'pt_BR', ['pagar'])

@@ -9,6 +9,8 @@ export const WHATSAPP_CHANNEL_TOOLS: ReadonlySet<string> = new Set([
     'portfolio_overview',
     'contribution_suggestion',
     'goals_overview',
+    'study_search',
+    'study_for_me',
     'calendar_list_events',
     'calendar_create_event',
     'reminder_list',

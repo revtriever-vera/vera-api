@@ -22,6 +22,19 @@ function build(): {
 }
 
 describe('OnboardingLogService', () => {
+    it('registra a fala do sustento e a falha dela, sem valores', () => {
+        const { service, info, warn } = build();
+        const error: Error = new Error('boom');
+        service.sustainTold('full');
+        service.sustainFailed(error);
+        expect(info).toHaveBeenCalledWith({
+            message: 'onboarding conversation sustain told',
+            identifier: 'onboarding-wizard',
+            meta: { told: 'full' }
+        });
+        expect(warn).toHaveBeenCalledWith({ message: 'onboarding conversation sustain failed', identifier: 'onboarding-wizard', error });
+    });
+
     it('registra início', () => {
         const { service, info } = build();
         service.started();

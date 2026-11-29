@@ -12,6 +12,7 @@ import { ClassAssignmentService } from '../services/class-assignment.service';
 import { ClassDisplayNameService } from '../services/class-display-name.service';
 import { ClassReaderService } from '../services/class-reader.service';
 import { ClassResolverService } from '../services/class-resolver.service';
+import { MonthlyContributionService } from '../services/monthly-contribution.service';
 import { PortfolioSettingsReaderService } from '../services/portfolio-settings-reader.service';
 import { AssetClassApplication } from './asset-class.application';
 import { ClassAssignmentApplication } from './class-assignment.application';
@@ -35,6 +36,7 @@ import { PortfolioSettingsApplication } from './portfolio-settings.application';
         ClassResolverService,
         ClassReaderService,
         ClassDisplayNameService,
+        MonthlyContributionService,
         PortfolioSettingsReaderService
     ],
     exports: [
@@ -46,6 +48,7 @@ import { PortfolioSettingsApplication } from './portfolio-settings.application';
         ClassResolverService,
         ClassReaderService,
         ClassDisplayNameService,
+        MonthlyContributionService,
         PortfolioSettingsReaderService
     ]
 })

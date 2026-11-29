@@ -1,7 +1,7 @@
 import type { InvestmentFileFormat, InvestmentFileOutcome } from '../../../investment-import/services/investment-file-intake.service';
 import type { StatementFileFormat, StatementFileOutcome } from '../../../statement-import/services/statement-file-intake.service';
 import { moduleChips } from './script-chips';
-import { MODULE_NAMES, offeredOf } from './script-modules';
+import { MODULE_NAMES } from './script-modules';
 import { me, say, startTurn, withState } from './script-turn';
 import { SCRIPT_STATUSES, ScriptChip, ScriptFlow, ScriptModule, ScriptState, ScriptTurn } from './script.types';
 
@@ -139,10 +139,10 @@ export class ScriptFileRouter {
         if (state.status !== SCRIPT_STATUSES.active) {
             return say(received, 'Recebi. Para usar esse arquivo, volto à configuração rapidinho.', { chips: [RESUME_CHIP] });
         }
-        return say(
+        const told: ScriptTurn = say(
             received,
-            `Recebi ${file.name}, mas agora estamos em outra etapa (${this.flow.labelOf(state.step)}). Termina esta que eu te peço o arquivo na hora certa.`,
-            offeredOf(state)
+            `Recebi ${file.name}, mas agora estamos em outra etapa (${this.flow.labelOf(state.step)}). Termina esta que eu te peço o arquivo na hora certa.`
         );
+        return this.flow.enter(told, state.step);
     }
 }

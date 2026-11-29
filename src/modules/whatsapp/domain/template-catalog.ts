@@ -19,9 +19,12 @@ type CatalogEntry = {
 export const TEMPLATE_CATALOG: readonly CatalogEntry[] = [
     {
         key: REMINDER_TEMPLATE_KEY,
-        version: 2,
+        version: 3,
         gate: null,
-        bodies: { pt_BR: 'Lembrete da Vera: {{1}}', en: 'Vera reminder: {{1}}' },
+        bodies: {
+            pt_BR: 'Você pediu para a Vera te lembrar: {{1}}. Toque num botão para responder.',
+            en: 'You asked Vera to remind you: {{1}}. Tap a button to reply.'
+        },
         examples: { pt_BR: ['Pagar a fatura do cartao'], en: ['Pay the card bill'] },
         quickReplies: { pt_BR: ['Feito', 'Adiar 1h', 'Amanhã'], en: ['Done', 'Snooze 1h', 'Tomorrow'] }
     },
@@ -29,7 +32,7 @@ export const TEMPLATE_CATALOG: readonly CatalogEntry[] = [
         key: NOTICE_TEMPLATE_KEY,
         version: 1,
         gate: 'notices',
-        bodies: { pt_BR: 'Aviso da Vera: {{1}}', en: 'Vera notice: {{1}}' },
+        bodies: { pt_BR: 'Aviso da Vera: {{1}} Toque num botão para responder.', en: 'Vera notice: {{1}} Tap a button to reply.' },
         examples: { pt_BR: ['Amanhã vence Conta de luz: R$ 189,90.'], en: ['Electricity bill is due tomorrow: R$ 189.90.'] },
         quickReplies: { pt_BR: ['Ver detalhes', 'Não avisar mais'], en: ['See details', 'Stop these notices'] }
     },
@@ -37,7 +40,10 @@ export const TEMPLATE_CATALOG: readonly CatalogEntry[] = [
         key: SUMMARY_TEMPLATE_KEY,
         version: 1,
         gate: 'notices',
-        bodies: { pt_BR: 'Seu resumo da semana na Vera: {{1}}', en: 'Your week on Vera: {{1}}' },
+        bodies: {
+            pt_BR: 'Seu resumo da semana na Vera: {{1}} Toque num botão para ver mais.',
+            en: 'Your week on Vera: {{1}} Tap a button to see more.'
+        },
         examples: { pt_BR: ['2 proventos e 3 contas a pagar nesta semana.'], en: ['2 dividends and 3 bills to pay this week.'] },
         quickReplies: { pt_BR: ['Ver resumo', 'Pausar resumos'], en: ['See summary', 'Pause summaries'] }
     }

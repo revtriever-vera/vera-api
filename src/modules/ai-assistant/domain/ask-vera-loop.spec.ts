@@ -53,6 +53,7 @@ function build(responses: (LlmGenerationResponse | Error)[], tools: AskVeraTool[
         task: 'ask_vera_step',
         feature: 'whatsapp',
         knownAssets: new Set<string>(),
+        acceptsLink: false,
         messageId: 'm1',
         maxSteps,
         generate,

@@ -1,3 +1,5 @@
+import type { UnknownValueReason } from '../../portfolio/services/portfolio-snapshot.service';
+
 export const CONTRIBUTION_WARNINGS = {
     classTargetsNot100: 'class_targets_not_100'
 } as const;
@@ -42,6 +44,16 @@ export interface ClassSuggestion {
     readonly assets: AssetSuggestion[];
 }
 
+export interface UnknownClass {
+    readonly classId: string;
+    readonly systemKey: string | null;
+    readonly name: string | null;
+    readonly colorKey: string;
+    readonly targetBps: number;
+    readonly holdings: number;
+    readonly reasons: UnknownValueReason[];
+}
+
 export interface ContributionSuggestion {
     readonly baseCurrency: BaseCurrency;
     readonly amountMinor: number;
@@ -49,6 +61,7 @@ export interface ContributionSuggestion {
     readonly totalAfterMinor: number;
     readonly warnings: ContributionWarning[];
     readonly classes: ClassSuggestion[];
+    readonly unknownClasses: UnknownClass[];
 }
 
 export type GoalKindKey = 'emergency_reserve' | 'travel' | 'home_down_payment' | 'other';

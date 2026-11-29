@@ -18,6 +18,7 @@ import { WhatsAppHousekeepingService } from '../services/whatsapp-housekeeping.s
 import { WhatsAppLogService } from '../services/whatsapp-log.service';
 import { WhatsAppMetricsService } from '../services/whatsapp-metrics.service';
 
+const CATEGORY_CHANGED: string = 'CATEGORY_CHANGED:';
 const REMOTE_TO_LOCAL: Readonly<Record<string, TemplateStatus>> = {
     APPROVED: TEMPLATE_STATUSES.approved,
     PENDING: TEMPLATE_STATUSES.submitted,
@@ -115,13 +116,7 @@ export class ChannelMaintenanceApplication {
         remote: RemoteTemplate | undefined
     ): Promise<void> {
         if (remote !== undefined) {
-            const status: TemplateStatus = REMOTE_TO_LOCAL[remote.status] ?? TEMPLATE_STATUSES.submitted;
-            await this.save(key, definition, {
-                status,
-                remoteId: remote.remoteId,
-                rejectedReason: remote.rejectedReason,
-                category: remote.category
-            });
+            await this.adopt(key, definition, remote);
             return;
         }
         if (this.config.WHATSAPP_TEMPLATES_AUTO_SUBMIT) {
@@ -133,6 +128,24 @@ export class ChannelMaintenanceApplication {
                 category: null
             });
         }
+    }
+
+    private async adopt(key: string, definition: TemplateDefinition, remote: RemoteTemplate): Promise<void> {
+        if (remote.category !== null && remote.category !== definition.category) {
+            await this.save(key, definition, {
+                status: TEMPLATE_STATUSES.rejected,
+                remoteId: remote.remoteId,
+                rejectedReason: `${CATEGORY_CHANGED}${remote.category}`,
+                category: remote.category
+            });
+            return;
+        }
+        await this.save(key, definition, {
+            status: REMOTE_TO_LOCAL[remote.status] ?? TEMPLATE_STATUSES.submitted,
+            remoteId: remote.remoteId,
+            rejectedReason: remote.rejectedReason,
+            category: remote.category
+        });
     }
 
     private async save(key: string, definition: TemplateDefinition, state: RegistrationState): Promise<void> {

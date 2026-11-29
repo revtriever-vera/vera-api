@@ -191,7 +191,7 @@ export class CloudWhatsAppDriver extends WhatsAppCloudPort {
                 path: `${channel.wabaId ?? ''}/message_templates`,
                 accessToken: channel.accessToken,
                 query: {
-                    fields: 'id,name,language,status,category,rejected_reason',
+                    fields: 'id,name,language,status,rejected_reason,category',
                     limit: PAGE_SIZE,
                     ...(after === undefined ? {} : { after })
                 }

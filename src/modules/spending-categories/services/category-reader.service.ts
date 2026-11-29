@@ -18,7 +18,7 @@ export class CategoryReaderService {
 
     /** O nome que a pessoa vê: o gravado, ou o da categoria padrão no idioma pedido. */
     public displayName(category: Pick<SpendingCategory, 'name' | 'systemKey'>, locale: AppLocale): string | null {
-        return categoryDisplayName(category.name, category.systemKey, locale);
+        return categoryDisplayName(category.systemKey, category.name, locale);
     }
 
     public async requireById(id: string): Promise<SpendingCategory> {

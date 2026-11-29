@@ -1,6 +1,5 @@
 import { AppLocale } from '../../../shared/i18n/locale';
 import { SYSTEM_CATEGORY_KEYS, SystemCategoryKey } from './categories.types';
-import { isSystemCategoryKey } from './system-categories';
 
 /** Display names of the default categories (stored name is null; the label comes from the locale), so uniqueness can be checked against what people see. */
 const SYSTEM_CATEGORY_NAMES: Readonly<Record<SystemCategoryKey, readonly [string, string]>> = {
@@ -23,15 +22,6 @@ const SYSTEM_CATEGORY_NAMES: Readonly<Record<SystemCategoryKey, readonly [string
     [SYSTEM_CATEGORY_KEYS.investments]: ['Investimentos', 'Investments']
 };
 
-const LABEL_INDEX: Readonly<Record<AppLocale, 0 | 1>> = { 'pt-BR': 0, en: 1 };
-
-export function categoryDisplayName(name: string | null, systemKey: string | null, locale: AppLocale): string | null {
-    if (name !== null) {
-        return name;
-    }
-    return systemKey !== null && isSystemCategoryKey(systemKey) ? SYSTEM_CATEGORY_NAMES[systemKey][LABEL_INDEX[locale]] : null;
-}
-
 export function foldCategoryName(name: string): string {
     return name
         .normalize('NFD')
@@ -46,4 +36,20 @@ export function isSystemCategoryName(name: string, exceptKey: string | null): bo
         ([key, labels]: [SystemCategoryKey, readonly [string, string]]): boolean =>
             key !== exceptKey && labels.some((label: string): boolean => foldCategoryName(label) === folded)
     );
+}
+
+function isSystemCategoryKey(value: string): value is SystemCategoryKey {
+    return Object.hasOwn(SYSTEM_CATEGORY_NAMES, value);
+}
+
+const LOCALE_INDEX: Readonly<Record<AppLocale, 0 | 1>> = { 'pt-BR': 0, en: 1 };
+
+export function categoryDisplayName(systemKey: string | null, name: string | null, locale: AppLocale): string | null {
+    if (name !== null) {
+        return name;
+    }
+    if (systemKey === null || !isSystemCategoryKey(systemKey)) {
+        return null;
+    }
+    return SYSTEM_CATEGORY_NAMES[systemKey][LOCALE_INDEX[locale]];
 }

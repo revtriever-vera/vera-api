@@ -19,8 +19,8 @@ describe('template-catalog', () => {
 
         expect(TEMPLATE_CATALOG.map((entry) => entry.key)).toEqual([REMINDER_TEMPLATE_KEY, NOTICE_TEMPLATE_KEY, SUMMARY_TEMPLATE_KEY]);
         expect(closed.map((definition) => `${definition.name}:${definition.language}`)).toEqual([
-            'vera_lembrete_v2:pt_BR',
-            'vera_lembrete_v2:en'
+            'vera_lembrete_v3:pt_BR',
+            'vera_lembrete_v3:en'
         ]);
         expect(new Set(keys).size).toBe(keys.length);
         expect(keys).toEqual(expect.arrayContaining(['vera_aviso:pt_BR', 'vera_aviso:en', 'vera_resumo:pt_BR', 'vera_resumo:en']));
@@ -34,9 +34,15 @@ describe('template-catalog', () => {
         }
     });
 
+    it('nenhum texto começa ou termina numa variável, que a Meta recusa (subcódigo 2388299)', () => {
+        for (const definition of catalogDefinitions({ notices: true })) {
+            expect(definition.body.trim()).not.toMatch(/^\{\{\d+\}\}|\{\{\d+\}\}[\s.!?]*$/);
+        }
+    });
+
     it('declara os botões de resposta rápida: três no lembrete, dois no aviso e no resumo, até 25 caracteres', () => {
         const byName: Map<string, number> = new Map([
-            ['vera_lembrete_v2', 3],
+            ['vera_lembrete_v3', 3],
             ['vera_aviso', 2],
             ['vera_resumo', 2]
         ]);
@@ -54,7 +60,7 @@ describe('template-catalog', () => {
     });
 
     it('resolve o nome atual pela chave', () => {
-        expect(currentTemplateName(REMINDER_TEMPLATE_KEY)).toBe('vera_lembrete_v2');
+        expect(currentTemplateName(REMINDER_TEMPLATE_KEY)).toBe('vera_lembrete_v3');
         expect(currentTemplateName(NOTICE_TEMPLATE_KEY)).toBe('vera_aviso');
         expect(currentTemplateName('outro')).toBeNull();
     });

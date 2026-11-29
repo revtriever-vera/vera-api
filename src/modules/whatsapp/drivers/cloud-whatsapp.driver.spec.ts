@@ -77,7 +77,7 @@ describe('CloudWhatsAppDriver', () => {
     it('lista os templates paginando pelo cursor', async () => {
         const fetchMock = stubFetch(
             reply(200, {
-                data: [{ id: '1', name: 'vera_lembrete', language: 'pt_BR', status: 'APPROVED', category: 'UTILITY' }],
+                data: [{ id: '1', name: 'vera_lembrete', language: 'pt_BR', status: 'APPROVED', category: 'MARKETING' }],
                 paging: { next: 'https://graph.example.com/next?after=abc' }
             }),
             reply(200, { data: [{ id: '2', name: 'vera_lembrete', language: 'en', status: 'ESTRANHO', rejected_reason: 'X' }] })
@@ -86,7 +86,7 @@ describe('CloudWhatsAppDriver', () => {
         const templates = await driver.listTemplates(CHANNEL);
 
         expect(templates).toEqual([
-            { name: 'vera_lembrete', language: 'pt_BR', status: 'APPROVED', remoteId: '1', rejectedReason: null, category: 'UTILITY' },
+            { name: 'vera_lembrete', language: 'pt_BR', status: 'APPROVED', remoteId: '1', rejectedReason: null, category: 'MARKETING' },
             { name: 'vera_lembrete', language: 'en', status: 'PENDING', remoteId: '2', rejectedReason: 'X', category: null }
         ]);
         expect(lastCall(fetchMock, 0).url).toContain('/waba-1/message_templates');

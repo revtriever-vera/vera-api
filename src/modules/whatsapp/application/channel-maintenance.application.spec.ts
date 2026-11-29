@@ -26,9 +26,9 @@ function remote(
     language: string,
     status: RemoteTemplate['status'],
     reason: string | null = null,
-    category: string = 'UTILITY'
+    category: string | null = 'UTILITY'
 ): RemoteTemplate {
-    return { name: 'vera_lembrete_v2', language, status, remoteId: `r-${language}`, rejectedReason: reason, category };
+    return { name: 'vera_lembrete_v3', language, status, remoteId: `r-${language}`, rejectedReason: reason, category };
 }
 
 function build(
@@ -78,15 +78,23 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
         expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'rejected', rejectedReason: 'INVALID' }));
     });
 
-    it('guarda a categoria que a Meta devolve, e a submissão nasce sem categoria', async () => {
-        const submit = vi.fn().mockResolvedValue({ remoteId: 'new' });
-        const port = { listTemplates: vi.fn().mockResolvedValue([remote('pt_BR', 'APPROVED', null, 'MARKETING')]), submitTemplate: submit };
+    it('template que a Meta passou para outra categoria fica recusado, mesmo aprovado', async () => {
+        const port = {
+            listTemplates: vi.fn().mockResolvedValue([remote('pt_BR', 'APPROVED', null, 'MARKETING'), remote('en', 'APPROVED', null, null)])
+        };
         const { application, save } = build([channelOf()], port);
 
         await application.syncTemplates();
 
-        expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'pt_BR', status: 'approved', category: 'MARKETING' }));
-        expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'submitted', category: null }));
+        expect(save).toHaveBeenCalledWith(
+            expect.objectContaining({
+                language: 'pt_BR',
+                status: 'rejected',
+                rejectedReason: 'CATEGORY_CHANGED:MARKETING',
+                category: 'MARKETING'
+            })
+        );
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'approved' }));
     });
 
     it('os templates dos avisos só entram na sincronização com NOTICES_WHATSAPP_ENABLED ligada', async () => {
@@ -96,11 +104,11 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
         const namesOf = (): string[] => submit.mock.calls.map((call: unknown[]) => (call[1] as { name: string }).name);
 
         await off.application.syncTemplates();
-        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v2']));
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v3']));
 
         submit.mockClear();
         await on.application.syncTemplates();
-        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v2', 'vera_aviso', 'vera_resumo']));
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v3', 'vera_aviso', 'vera_resumo']));
         expect(submit).toHaveBeenCalledTimes(6);
     });
 
