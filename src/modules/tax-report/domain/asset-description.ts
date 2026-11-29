@@ -50,12 +50,24 @@ function subjectOf(asset: ReportedAsset): string {
     return asset.name === asset.symbol ? asset.symbol : `${asset.name} (${asset.symbol})`;
 }
 
-export function descriptionOf(asset: ReportedAsset, current: DatedHolding | null, year: number): string | null {
+function closedInYear(previous: DatedHolding | null, year: number): string | null {
+    if (previous === null || DecimalUtil.of(previous.quantity).isZero()) {
+        return null;
+    }
+    return `Posição encerrada em ${String(year)}.`;
+}
+
+export function descriptionOf(
+    asset: ReportedAsset,
+    previous: DatedHolding | null,
+    current: DatedHolding | null,
+    year: number
+): string | null {
     if (current === null) {
         return null;
     }
     if (DecimalUtil.of(current.quantity).isZero()) {
-        return `Posição encerrada em ${String(year)}.`;
+        return closedInYear(previous, year);
     }
     const parts: string[] = [`${quantityOf(asset, current.quantity)} de ${subjectOf(asset)}`];
     if (asset.issuerCnpj !== null) {

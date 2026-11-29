@@ -140,7 +140,7 @@ function declaredOf(asset: ReportedAsset, report: HoldingReport, input: ReportIn
         group: code?.group ?? null,
         code: code?.code ?? null,
         issuerCnpj: asset.issuerCnpj,
-        description: descriptionOf(asset, report.current, input.window.year)
+        description: descriptionOf(asset, report.previous, report.current, input.window.year)
     };
 }
 

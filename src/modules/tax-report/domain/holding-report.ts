@@ -94,12 +94,7 @@ function tradedInYear(operations: readonly LedgerOperation[], window: ReportWind
 }
 
 function belongsToYear(input: HoldingInput, positionOperations: readonly LedgerOperation[], replayed: Replayed): boolean {
-    return (
-        isHeld(input.current) ||
-        isHeld(replayed.previous.balance) ||
-        isHeld(replayed.current.balance) ||
-        tradedInYear(positionOperations, input.window)
-    );
+    return isHeld(replayed.previous.balance) || isHeld(replayed.current.balance) || tradedInYear(positionOperations, input.window);
 }
 
 function identityOf(asset: ReportedAsset): Pick<HoldingReport, 'assetId' | 'symbol' | 'name' | 'kind'> {

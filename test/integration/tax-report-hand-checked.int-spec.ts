@@ -361,7 +361,7 @@ describe('GET /tax-report against a hand-checked B3 portfolio (#449)', () => {
         expect(holder.saleMonths).toEqual([]);
     });
 
-    it.fails('leaves out of 2024 an asset first bought in 2025 (bug revtriever-vera/vera#526)', async () => {
+    it('leaves out of 2024 an asset first bought in 2025 (revtriever-vera/vera#526)', async () => {
         const holder: HolderBody = await reportOf(2024);
 
         expect(assetOf(holder, 'AAPL34')).toBeUndefined();
