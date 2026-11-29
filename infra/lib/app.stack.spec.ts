@@ -106,6 +106,14 @@ describe('a task do serviço', () => {
         expect(JSON.stringify(api.Secrets)).toContain('parameter/vera/ai-gateway-api-key');
     });
 
+    it('liga a cotação de cripto do Mercado Bitcoin só em prod', () => {
+        const prodApi: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
+        const devApi: ContainerResource = container(taskContainers(appTemplate('dev'), 'vera-api-dev'), 'api');
+
+        expect(prodApi.Environment).toContainEqual({ Name: 'MERCADOBITCOIN_QUOTES', Value: 'on' });
+        expect(devApi.Environment).toContainEqual({ Name: 'MERCADOBITCOIN_QUOTES', Value: 'unset' });
+    });
+
     it('entrega JWT_SECRET pelo SSM e marca o cookie de sessão como seguro', () => {
         const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
         const plainNames: string[] = (api.Environment ?? []).map((entry): string => entry.Name);

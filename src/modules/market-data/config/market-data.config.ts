@@ -29,17 +29,24 @@ const US_PROVIDER_IDS: ReadonlySet<string> = new Set<string>([
     QUOTE_PROVIDER_IDS.alphavantage
 ]);
 
-const usProviderList = withDefault('finnhub,twelvedata,alphavantage').transform((value: string): string[] =>
-    value
-        .split(',')
-        .map((entry: string): string => entry.trim().toLowerCase())
-        .filter((entry: string): boolean => US_PROVIDER_IDS.has(entry))
-);
+const CRYPTO_PROVIDER_IDS: ReadonlySet<string> = new Set<string>([QUOTE_PROVIDER_IDS.coingecko, QUOTE_PROVIDER_IDS.mercadobitcoin]);
+
+function providerList(fallback: string, allowed: ReadonlySet<string>): z.ZodType<string[], z.ZodTypeDef, string | undefined> {
+    return withDefault(fallback).transform((value: string): string[] =>
+        value
+            .split(',')
+            .map((entry: string): string => entry.trim().toLowerCase())
+            .filter((entry: string): boolean => allowed.has(entry))
+    );
+}
+
+const switchedOn = optionalText.transform((value: string | undefined): boolean => value?.toLowerCase() === 'on');
 
 const schema = z.object({
     MARKET_DATA_DRIVER: optionalText.pipe(z.enum(['live', 'mock']).optional()),
     MARKET_DATA_HTTP_TIMEOUT_MS: withDefault('8000').pipe(positiveInteger),
-    US_QUOTE_PROVIDERS: usProviderList,
+    US_QUOTE_PROVIDERS: providerList('finnhub,twelvedata,alphavantage', US_PROVIDER_IDS),
+    CRYPTO_QUOTE_PROVIDERS: providerList('coingecko,mercadobitcoin', CRYPTO_PROVIDER_IDS),
     BRAPI_TOKEN: optionalText,
     BRAPI_BASE_URL: withDefault('https://brapi.dev/api').pipe(z.string().url()),
     BRAPI_INDEX_HISTORY_RANGE: withDefault('3mo').pipe(z.enum(MARKET_INDEX_RANGES)),
@@ -52,6 +59,8 @@ const schema = z.object({
     ALPHAVANTAGE_BASE_URL: withDefault('https://www.alphavantage.co').pipe(z.string().url()),
     COINGECKO_API_KEY: optionalText,
     COINGECKO_BASE_URL: withDefault('https://api.coingecko.com/api/v3').pipe(z.string().url()),
+    MERCADOBITCOIN_QUOTES: switchedOn,
+    MERCADOBITCOIN_BASE_URL: withDefault('https://api.mercadobitcoin.net/api/v4').pipe(z.string().url()),
     BCB_PTAX_BASE_URL: withDefault('https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata').pipe(z.string().url())
 });
 
@@ -61,6 +70,7 @@ const DEFAULT_LIMITS: Readonly<Record<QuoteProviderId, BudgetLimits>> = {
     twelvedata: { minute: 8, day: 800 },
     alphavantage: { day: 25 },
     coingecko: { minute: 100, month: 10_000 },
+    mercadobitcoin: { minute: 60 },
     tesouro: {},
     cvm: { day: 200 }
 };

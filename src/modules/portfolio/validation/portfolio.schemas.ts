@@ -19,6 +19,7 @@ const VALUE_SOURCE_VALUES = [
     'twelvedata',
     'alphavantage',
     'coingecko',
+    'mercadobitcoin',
     'tesouro_direto',
     'cvm',
     'curve_cdi',
