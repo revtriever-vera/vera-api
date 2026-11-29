@@ -30,12 +30,57 @@ export interface YearRange {
     readonly maxYear: number;
 }
 
+export const ETF_CLASSES = { fixedIncome: 'fixed_income', variableIncome: 'variable_income' } as const;
+export type EtfClass = (typeof ETF_CLASSES)[keyof typeof ETF_CLASSES];
+
 export interface ReportedAsset {
     readonly id: string;
     readonly symbol: string;
     readonly name: string;
     readonly kind: ReportedAssetKind;
     readonly currency: string;
+    readonly issuerCnpj: string | null;
+    readonly etfClass: EtfClass | null;
+}
+
+export interface DeclarationCode {
+    readonly group: string;
+    readonly code: string;
+}
+
+export interface DeclarationCodesTable {
+    readonly exercise: number;
+    readonly checkedOn: string;
+    readonly stock: DeclarationCode;
+    readonly fii: DeclarationCode;
+    readonly bdr: DeclarationCode;
+    readonly variableIncomeEtf: DeclarationCode;
+    readonly fixedIncomeEtf: DeclarationCode;
+}
+
+export interface CodesFrom {
+    readonly exercise: number;
+    readonly checkedOn: string;
+    readonly declarationExercise: number;
+}
+
+export const STATEMENT_REASONS = {
+    fixedIncome: 'fixed_income',
+    treasury: 'treasury',
+    fund: 'fund',
+    crypto: 'crypto',
+    foreign: 'foreign'
+} as const;
+export type StatementReason = (typeof STATEMENT_REASONS)[keyof typeof STATEMENT_REASONS];
+
+export interface FromStatementItem {
+    readonly label: string;
+    readonly institution: string | null;
+    readonly reason: StatementReason;
+}
+
+export interface HeldElsewhere extends FromStatementItem {
+    readonly holderUserId: string | null;
 }
 
 export interface DatedHolding {
@@ -55,7 +100,7 @@ export interface HoldingOrigin {
     readonly lastTradeDate: string | null;
 }
 
-export interface TaxReportAsset extends HoldingOrigin {
+export interface HoldingReport extends HoldingOrigin {
     readonly assetId: string;
     readonly symbol: string;
     readonly name: string;
@@ -67,13 +112,24 @@ export interface TaxReportAsset extends HoldingOrigin {
     readonly reason: StatusReason | null;
 }
 
+export interface AssetDeclaration {
+    readonly group: string | null;
+    readonly code: string | null;
+    readonly issuerCnpj: string | null;
+    readonly description: string | null;
+}
+
+export type TaxReportAsset = HoldingReport & AssetDeclaration;
+
 export interface TaxReportHolder {
     readonly holderUserId: string | null;
     readonly assets: TaxReportAsset[];
+    readonly fromStatements: FromStatementItem[];
 }
 
 export interface TaxReport {
     readonly year: number;
     readonly partial: boolean;
+    readonly codesFrom: CodesFrom;
     readonly holders: TaxReportHolder[];
 }

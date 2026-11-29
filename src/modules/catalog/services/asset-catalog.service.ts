@@ -1,11 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { AssetProfile, profileOf } from '../domain/asset-profiles';
 import { AssetDomain } from '../domain/asset.domain';
+import { B3_ETF_MAP } from '../domain/curated-maps';
 import { AssetNotFoundError } from '../domain/catalog.errors';
 import { escapeLike } from '../../../shared/utils/like.util';
-import { Asset, CatalogMarket } from '../domain/catalog.types';
+import { Asset, CatalogMarket, ClassKey } from '../domain/catalog.types';
 
-export type { Asset, AssetProfile };
+export type { Asset, AssetProfile, ClassKey };
+
+export interface CuratedEtf {
+    readonly symbol: string;
+    readonly cnpj: string;
+    readonly classKey: ClassKey | null;
+}
 
 @Injectable()
 export class AssetCatalogService {
@@ -55,6 +62,11 @@ export class AssetCatalogService {
     public async searchAny(text: string, limit: number): Promise<Asset[]> {
         const lowered: string = text.trim().toLowerCase();
         return this.assets.search({ text: lowered, likeText: escapeLike(lowered), limit });
+    }
+
+    public curatedEtfOf(symbol: string): CuratedEtf | null {
+        const entry: CuratedEtf | undefined = B3_ETF_MAP.get(symbol);
+        return entry === undefined ? null : { symbol: entry.symbol, cnpj: entry.cnpj, classKey: entry.classKey };
     }
 
     public profileOf(asset: Pick<Asset, 'market' | 'symbol'>): AssetProfile {

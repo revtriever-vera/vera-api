@@ -5,17 +5,17 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { InvestmentOperationsReaderService, LedgerOperation } from '../../positions/services/investment-operations-reader.service';
 import { PositionHistoryService } from '../../positions/services/position-history.service';
 import { Position, PositionReaderService } from '../../positions/services/position-reader.service';
+import { codesFromOf, codesTableFor } from '../domain/declaration-codes';
+import { CatalogAsset, heldElsewhereOf, IssuerFacts, linkedAssetIds, reportedAssetOf } from '../domain/reported-assets';
 import { isWithin, windowOf, yearRangeOf } from '../domain/report-window';
 import { TaxReportYearOutOfRangeError } from '../domain/tax-report.errors';
 import { HeldPosition, holdersOf } from '../domain/tax-report';
 import {
+    DeclarationCodesTable,
+    HeldElsewhere,
     HOLDING_STATUSES,
     HoldingStatus,
-    REPORTED_ASSET_KINDS,
-    REPORTED_CURRENCY,
-    REPORTED_MARKET,
     ReportedAsset,
-    ReportedAssetKind,
     ReportWindow,
     TaxReport,
     TaxReportAsset,
@@ -23,19 +23,12 @@ import {
     YearRange
 } from '../domain/tax-report.types';
 import { TaxReportClockPort } from '../ports/tax-report-clock.port';
+import { TaxReportFactsPort } from '../ports/tax-report-facts.port';
 import { TaxReportLogService } from '../services/tax-report-log.service';
 
-const REPORTED_KINDS: ReadonlySet<string> = new Set<string>(Object.values(REPORTED_ASSET_KINDS));
-
-function isReportedKind(kind: string): kind is ReportedAssetKind {
-    return REPORTED_KINDS.has(kind);
-}
-
-function reportedAssetOf(asset: Asset): ReportedAsset | null {
-    if (asset.market !== REPORTED_MARKET || asset.currency !== REPORTED_CURRENCY || !isReportedKind(asset.kind)) {
-        return null;
-    }
-    return { id: asset.id, symbol: asset.symbol, name: asset.name, kind: asset.kind, currency: asset.currency };
+interface Subjects {
+    readonly assets: Map<string, ReportedAsset>;
+    readonly elsewhere: HeldElsewhere[];
 }
 
 function firstTradeDateOf(operations: readonly LedgerOperation[]): string | null {
@@ -70,6 +63,7 @@ export class TaxReportApplication {
         private readonly catalog: AssetCatalogService,
         private readonly timezone: CompanyTimezoneService,
         private readonly clock: TaxReportClockPort,
+        private readonly facts: TaxReportFactsPort,
         private readonly log: TaxReportLogService
     ) {}
 
@@ -88,18 +82,40 @@ export class TaxReportApplication {
         const positions: HeldPosition[] = (await this.positions.listForCompany(filter))
             .filter((position: Position): boolean => !position.isSample)
             .map(heldOf);
-        const assets: Map<string, ReportedAsset> = await this.reportedAssets([...operations, ...positions]);
-        const holders: TaxReportHolder[] = holdersOf(this.history, { window, assets, operations, positions });
+        const subjects: Subjects = await this.subjectsOf(operations, positions, filter);
+        const codes: DeclarationCodesTable = codesTableFor(year);
+        const holders: TaxReportHolder[] = holdersOf(this.history, { window, operations, positions, codes, ...subjects });
         this.logBuilt(window, holders, ledger.length, startedAt);
-        return { year, partial: window.partial, holders };
+        return { year, partial: window.partial, codesFrom: codesFromOf(year, codes), holders };
     }
 
-    private async reportedAssets(subjects: readonly { readonly assetId: string }[]): Promise<Map<string, ReportedAsset>> {
+    private async subjectsOf(
+        operations: readonly LedgerOperation[],
+        positions: readonly HeldPosition[],
+        filter: HolderFilter
+    ): Promise<Subjects> {
+        const catalog: Map<string, CatalogAsset> = await this.catalogOf([...operations, ...positions]);
+        const [assets, titles]: [Map<string, ReportedAsset>, HeldElsewhere[]] = await Promise.all([
+            this.reportedAssets([...catalog.values()]),
+            this.facts.fixedIncomeTitles(filter)
+        ]);
+        return { assets, elsewhere: [...heldElsewhereOf(positions, catalog), ...titles] };
+    }
+
+    private async catalogOf(subjects: readonly { readonly assetId: string }[]): Promise<Map<string, CatalogAsset>> {
         const ids: string[] = [...new Set(subjects.map((subject: { readonly assetId: string }): string => subject.assetId))];
         const assets: Asset[] = ids.length === 0 ? [] : await this.catalog.findManyByIds(ids);
+        return new Map(assets.map((asset: Asset): [string, CatalogAsset] => [asset.id, asset]));
+    }
+
+    private async reportedAssets(catalog: readonly CatalogAsset[]): Promise<Map<string, ReportedAsset>> {
+        const facts: IssuerFacts = {
+            cnpjs: await this.facts.issuerCnpjs(linkedAssetIds(catalog)),
+            etfOf: (symbol: string) => this.catalog.curatedEtfOf(symbol)
+        };
         return new Map(
-            assets
-                .map(reportedAssetOf)
+            catalog
+                .map((asset: CatalogAsset): ReportedAsset | null => reportedAssetOf(asset, facts))
                 .filter((asset: ReportedAsset | null): asset is ReportedAsset => asset !== null)
                 .map((asset: ReportedAsset): [string, ReportedAsset] => [asset.id, asset])
         );

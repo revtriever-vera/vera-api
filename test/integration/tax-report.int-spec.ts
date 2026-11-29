@@ -23,12 +23,27 @@ interface AssetBody {
     readonly operationsCount: number;
     readonly firstTradeDate: string | null;
     readonly lastTradeDate: string | null;
+    readonly group: string | null;
+    readonly code: string | null;
+    readonly issuerCnpj: string | null;
+    readonly description: string | null;
+}
+
+interface FromStatementBody {
+    readonly label: string;
+    readonly institution: string | null;
+    readonly reason: string;
 }
 
 interface ReportBody {
     readonly year: number;
     readonly partial: boolean;
-    readonly holders: { readonly holderUserId: string | null; readonly assets: AssetBody[] }[];
+    readonly codesFrom: { readonly exercise: number; readonly checkedOn: string; readonly declarationExercise: number };
+    readonly holders: {
+        readonly holderUserId: string | null;
+        readonly assets: AssetBody[];
+        readonly fromStatements: FromStatementBody[];
+    }[];
 }
 
 interface ProblemBody {
@@ -37,6 +52,9 @@ interface ProblemBody {
 }
 
 const NOW: Date = new Date('2026-11-28T15:00:00Z');
+const CODES_2025: ReportBody['codesFrom'] = { exercise: 2026, checkedOn: '2026-11-28', declarationExercise: 2026 };
+const CODES_2026: ReportBody['codesFrom'] = { exercise: 2026, checkedOn: '2026-11-28', declarationExercise: 2027 };
+const PETROBRAS_CNPJ: string = '33000167000101';
 
 describe('GET /tax-report', () => {
     let harness: AllocationHarness;
@@ -51,7 +69,10 @@ describe('GET /tax-report', () => {
         const catalog: [string, string, string, string, string][] = [
             ['PETR4', 'B3', 'stock', 'acoes_br', 'BRL'],
             ['HGLG11', 'B3', 'fii', 'fii', 'BRL'],
-            ['AAPL', 'US', 'stock', 'acoes_eua', 'USD']
+            ['BOVA11', 'B3', 'etf', 'acoes_br', 'BRL'],
+            ['AAPL', 'US', 'stock', 'acoes_eua', 'USD'],
+            ['IPCA2035', 'TESOURO', 'treasury', 'rf_ipca', 'BRL'],
+            ['BTC', 'CRYPTO', 'crypto', 'cripto', 'BRL']
         ];
         for (const [symbol, market, kind, group, currency] of catalog) {
             const id: string = crypto.randomUUID();
@@ -62,6 +83,10 @@ describe('GET /tax-report', () => {
             );
             assetIds[symbol] = id;
         }
+        await harness.pg.query(
+            `INSERT INTO "AssetIssuerLinks" ("id","assetId","issuerKind","cnpj","source") VALUES (gen_random_uuid(), $1, 'company', $2, 'cvm_fca')`,
+            [assetIds['PETR4'], PETROBRAS_CNPJ]
+        );
     });
 
     afterEach(() => {
@@ -149,6 +174,7 @@ describe('GET /tax-report', () => {
         expect(response.body).toEqual({
             year: 2025,
             partial: false,
+            codesFrom: CODES_2025,
             holders: [
                 {
                     holderUserId: null,
@@ -165,9 +191,14 @@ describe('GET /tax-report', () => {
                             reason: null,
                             operationsCount: 3,
                             firstTradeDate: '2024-03-10',
-                            lastTradeDate: '2025-08-05'
+                            lastTradeDate: '2025-08-05',
+                            group: '03',
+                            code: '01',
+                            issuerCnpj: PETROBRAS_CNPJ,
+                            description: '150 ações de PETR4, CNPJ 33.000.167/0001-01, custo médio de R$ 35,00 por unidade.'
                         }
-                    ]
+                    ],
+                    fromStatements: [{ label: 'AAPL', institution: null, reason: 'foreign' }]
                 }
             ]
         });
@@ -261,12 +292,13 @@ describe('GET /tax-report', () => {
 
         expect(everyone.body.holders.map((holder) => holder.holderUserId).sort()).toEqual([null, ana.user.id, owner.user.id].sort());
         expect(mine.body.holders).toEqual([
-            { holderUserId: owner.user.id, assets: [expect.objectContaining({ symbol: 'PETR4', status: 'verified' })] }
+            { holderUserId: owner.user.id, assets: [expect.objectContaining({ symbol: 'PETR4', status: 'verified' })], fromStatements: [] }
         ]);
         expect(whole.body.holders).toEqual([
             {
                 holderUserId: null,
-                assets: [expect.objectContaining({ symbol: 'PETR4', current: expect.objectContaining({ quantity: '7' }) })]
+                assets: [expect.objectContaining({ symbol: 'PETR4', current: expect.objectContaining({ quantity: '7' }) })],
+                fromStatements: []
             }
         ]);
     });
@@ -283,7 +315,7 @@ describe('GET /tax-report', () => {
         const future: ApiResponse<ProblemBody> = await harness.call<ProblemBody>(withHistory.token, 'GET', '/tax-report?year=2027');
         const missing: ApiResponse<ProblemBody> = await harness.call<ProblemBody>(withHistory.token, 'GET', '/tax-report');
 
-        expect(current).toEqual({ status: 200, body: { year: 2026, partial: true, holders: [] } });
+        expect(current).toEqual({ status: 200, body: { year: 2026, partial: true, codesFrom: CODES_2026, holders: [] } });
         expect([past.status, past.body.type, past.body.meta]).toEqual([
             400,
             'tax_report.year_out_of_range',
@@ -304,6 +336,78 @@ describe('GET /tax-report', () => {
         );
 
         expect((await report(account, 'year=2026')).body.holders).toEqual([]);
+    });
+
+    async function addTitle(account: Account, overrides: Record<string, unknown>): Promise<void> {
+        const response = await harness.call(account.token, 'POST', '/fixed-income/titles', {
+            kind: 'cdb',
+            name: 'CDB Daycoval 2027',
+            indexer: 'prefixed',
+            rateBps: 1200,
+            appliedMinor: 1_000_000,
+            appliedAt: '2025-03-10',
+            maturityDate: '2027-03-10',
+            ...overrides
+        });
+        expect(response.status).toBe(201);
+    }
+
+    it('gives each asset its code, CNPJ and description, and lists what to fetch from the statements', async () => {
+        fixClock(NOW);
+        const owner: Account = await harness.signUp('declaration');
+        const ana: Account = await asRole(harness, owner, 'editor');
+        await importAll(owner, null, [
+            operation('HGLG11', 'buy', '90', '100', '2025-01-02', 1),
+            operation('BOVA11', 'buy', '10', '120', '2025-01-02', 2),
+            operation('PETR4', 'buy', '10', '20', '2024-01-02', 3),
+            operation('PETR4', 'sell', '10', '25', '2025-03-02', 4)
+        ]);
+        await importAll(owner, ana.user.id, [operation('BTC', 'buy', '1', '100', '2025-01-02', 1)]);
+        await addPosition(owner, 'IPCA2035', '2', '3000');
+        await addTitle(owner, { issuerId: 'banco-daycoval' });
+        await addTitle(owner, { name: 'CDB sem emissor', holderUserId: ana.user.id });
+        await harness.pg.query(
+            `INSERT INTO "FixedIncomeTitles" ("id","companyId","kind","name","indexer","rateBps","appliedMinor","appliedAt","maturityDate","taxRegime","isSample")
+             VALUES (gen_random_uuid(), $1, 'cdb', 'CDB de exemplo', 'prefixed', 1000, 100000, '2025-01-02', '2027-01-02', 'regressive', true)`,
+            [owner.company.id]
+        );
+
+        const response: ApiResponse<ReportBody> = await report(owner, 'year=2025');
+
+        expect(response.body.codesFrom).toEqual(CODES_2025);
+        expect(
+            response.body.holders[0]?.assets.map((asset) => [asset.symbol, asset.group, asset.code, asset.issuerCnpj, asset.description])
+        ).toEqual([
+            ['BOVA11', '07', '06', '10406511000161', '10 cotas de BOVA11, CNPJ 10.406.511/0001-61, custo médio de R$ 120,00 por unidade.'],
+            ['HGLG11', '07', '03', null, '90 cotas de HGLG11, custo médio de R$ 100,00 por unidade.'],
+            ['PETR4', '03', '01', PETROBRAS_CNPJ, 'Posição encerrada em 2025.']
+        ]);
+        expect(response.body.holders.map((holder) => [holder.holderUserId, holder.fromStatements])).toEqual([
+            [
+                null,
+                [
+                    { label: 'CDB Daycoval 2027', institution: 'Banco Daycoval', reason: 'fixed_income' },
+                    { label: 'IPCA2035', institution: null, reason: 'treasury' }
+                ]
+            ],
+            [
+                ana.user.id,
+                [
+                    { label: 'BTC', institution: null, reason: 'crypto' },
+                    { label: 'CDB sem emissor', institution: null, reason: 'fixed_income' }
+                ]
+            ]
+        ]);
+        expect((await report(owner, `year=2025&holder=${ana.user.id}`)).body.holders).toEqual([
+            {
+                holderUserId: ana.user.id,
+                assets: [],
+                fromStatements: [
+                    { label: 'BTC', institution: null, reason: 'crypto' },
+                    { label: 'CDB sem emissor', institution: null, reason: 'fixed_income' }
+                ]
+            }
+        ]);
     });
 
     it('asks for a session', async () => {

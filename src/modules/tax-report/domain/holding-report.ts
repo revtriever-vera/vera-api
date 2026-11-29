@@ -10,7 +10,7 @@ import {
     ReportWindow,
     STATUS_REASONS,
     StatusReason,
-    TaxReportAsset
+    HoldingReport
 } from './tax-report.types';
 
 export type PositionHistory = Pick<PositionHistoryService, 'replay' | 'matches' | 'changesPosition'>;
@@ -102,11 +102,11 @@ function belongsToYear(input: HoldingInput, positionOperations: readonly LedgerO
     );
 }
 
-function identityOf(asset: ReportedAsset): Pick<TaxReportAsset, 'assetId' | 'symbol' | 'name' | 'kind'> {
+function identityOf(asset: ReportedAsset): Pick<HoldingReport, 'assetId' | 'symbol' | 'name' | 'kind'> {
     return { assetId: asset.id, symbol: asset.symbol, name: asset.name, kind: asset.kind };
 }
 
-function withoutHistory(input: HoldingInput): TaxReportAsset | null {
+function withoutHistory(input: HoldingInput): HoldingReport | null {
     if (!isHeld(input.current)) {
         return null;
     }
@@ -123,7 +123,7 @@ function withoutHistory(input: HoldingInput): TaxReportAsset | null {
     };
 }
 
-function brokenHistory(input: HoldingInput, positionOperations: readonly LedgerOperation[]): TaxReportAsset {
+function brokenHistory(input: HoldingInput, positionOperations: readonly LedgerOperation[]): HoldingReport {
     return {
         ...identityOf(input.asset),
         previous: null,
@@ -140,7 +140,7 @@ function replayedHolding(
     positionOperations: readonly LedgerOperation[],
     replayed: Replayed,
     reason: StatusReason | null
-): TaxReportAsset {
+): HoldingReport {
     const currency: string = input.asset.currency;
     return {
         ...identityOf(input.asset),
@@ -153,7 +153,7 @@ function replayedHolding(
     };
 }
 
-export function holdingReportOf(history: PositionHistory, input: HoldingInput): TaxReportAsset | null {
+export function holdingReportOf(history: PositionHistory, input: HoldingInput): HoldingReport | null {
     const positionOperations: LedgerOperation[] = input.operations.filter((operation: LedgerOperation): boolean =>
         history.changesPosition(operation)
     );
