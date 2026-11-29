@@ -1,5 +1,6 @@
 import {
     InteractiveChoices,
+    MediaDownload,
     PhoneHealth,
     RemoteTemplate,
     SentMessage,
@@ -50,6 +51,10 @@ export class ObservedWhatsApp extends WhatsAppCloudPort {
 
     public async markRead(channel: WhatsAppChannel, wamid: string): Promise<void> {
         await this.inner.markRead(channel, wamid);
+    }
+
+    public async downloadMedia(channel: WhatsAppChannel, mediaId: string, maxBytes: number): Promise<MediaDownload> {
+        return this.inner.downloadMedia(channel, mediaId, maxBytes);
     }
 
     private async track(kind: string, template: string | null, call: () => Promise<SentMessage>): Promise<SentMessage> {

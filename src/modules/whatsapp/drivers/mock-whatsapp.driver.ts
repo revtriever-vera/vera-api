@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { IdUtil } from '../../../shared/utils/id.util';
 import {
     InteractiveChoices,
+    MediaDownload,
     PhoneHealth,
     RemoteTemplate,
     SentMessage,
@@ -9,17 +10,22 @@ import {
     TemplateSend,
     WhatsAppChannel
 } from '../domain/whatsapp.types';
-import { WhatsAppCloudPort } from '../ports/whatsapp-cloud.port';
+import { WhatsAppCloudPort, WhatsAppGraphError } from '../ports/whatsapp-cloud.port';
+import { MockMedia, MockMediaStore } from '../services/mock-media.service';
 import { MockOutbox } from '../services/mock-outbox.service';
 
 export const MOCK_DISPLAY_NUMBER: string = '+55 11 4000-0000';
 const REFUSED_WORDS: RegExp = /desconto|promo|oferta/i;
+const HTTP_NOT_FOUND: number = 404;
 
 @Injectable()
 export class MockWhatsAppDriver extends WhatsAppCloudPort {
     private readonly templates: Map<string, RemoteTemplate[]> = new Map<string, RemoteTemplate[]>();
 
-    public constructor(private readonly outbox: MockOutbox) {
+    public constructor(
+        private readonly outbox: MockOutbox,
+        private readonly media: MockMediaStore
+    ) {
         super();
     }
 
@@ -63,6 +69,17 @@ export class MockWhatsAppDriver extends WhatsAppCloudPort {
 
     public markRead(): Promise<void> {
         return Promise.resolve();
+    }
+
+    public downloadMedia(_channel: WhatsAppChannel, mediaId: string, maxBytes: number): Promise<MediaDownload> {
+        const media: MockMedia | null = this.media.get(mediaId);
+        if (media === null) {
+            return Promise.reject(new WhatsAppGraphError('rejected', 'media_not_found', HTTP_NOT_FOUND));
+        }
+        if (media.bytes.length > maxBytes) {
+            return Promise.resolve({ state: 'too_large' });
+        }
+        return Promise.resolve({ state: 'downloaded', bytes: media.bytes, mimeType: media.mimeType });
     }
 
     private sent(to: string, kind: 'text' | 'template' | 'interactive', body: string): SentMessage {

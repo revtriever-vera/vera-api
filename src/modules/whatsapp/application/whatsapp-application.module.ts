@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigType } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
 import { ContextModule } from '../../../core/context/context.module';
+import { LlmModule } from '../../../core/llm/llm.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
 import { IntegrationCredentialsApplicationModule } from '../../integration-credentials/application/integration-credentials-application.module';
@@ -13,16 +14,19 @@ import { MockWhatsAppDriver } from '../drivers/mock-whatsapp.driver';
 import { ObservedWhatsApp } from '../drivers/observed-whatsapp';
 import { WhatsAppCloudPort } from '../ports/whatsapp-cloud.port';
 import { InboundDispatchRegistry } from '../services/inbound-dispatch.registry';
+import { MockMediaStore } from '../services/mock-media.service';
 import { MockOutbox } from '../services/mock-outbox.service';
 import { OutboundFailureRegistry } from '../services/outbound-failure.registry';
 import { SignatureVerifier } from '../services/signature.verifier';
 import { WebhookBodyService } from '../services/webhook-body.service';
 import { WhatsAppAccountEraser } from '../services/whatsapp-account.eraser';
 import { WhatsAppAccountExporter } from '../services/whatsapp-account.exporter';
+import { WhatsAppDevSandbox } from '../services/whatsapp-dev-sandbox.service';
 import { WhatsAppConversationEraser } from '../services/whatsapp-conversation-eraser.service';
 import { WhatsAppConversationReader } from '../services/whatsapp-conversation-reader.service';
 import { WhatsAppDirectReply } from '../services/whatsapp-direct-reply.service';
 import { WhatsAppDisplayNumber } from '../services/whatsapp-display-number.service';
+import { WhatsAppAudioService } from '../services/whatsapp-audio.service';
 import { WhatsAppAvailability } from '../services/whatsapp-availability';
 import { WhatsAppChannelService } from '../services/whatsapp-channel.service';
 import { WhatsAppEventProcessor } from '../services/whatsapp-event-processor.service';
@@ -45,7 +49,8 @@ import { WebhookApplication } from './webhook.application';
         PlansApplicationModule,
         ContextModule,
         QueueModule,
-        ObservabilityModule
+        ObservabilityModule,
+        LlmModule
     ],
     providers: [
         WebhookApplication,
@@ -71,6 +76,9 @@ import { WebhookApplication } from './webhook.application';
         WhatsAppLogService,
         WhatsAppMetricsService,
         MockOutbox,
+        MockMediaStore,
+        WhatsAppAudioService,
+        WhatsAppDevSandbox,
         CloudWhatsAppDriver,
         MockWhatsAppDriver,
         {
@@ -96,7 +104,8 @@ import { WebhookApplication } from './webhook.application';
         WhatsAppConversationEraser,
         WhatsAppConversationReader,
         WhatsAppDirectReply,
-        WhatsAppDisplayNumber
+        WhatsAppDisplayNumber,
+        WhatsAppAudioService
     ]
 })
 export class WhatsAppApplicationModule {}

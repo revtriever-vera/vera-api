@@ -2,10 +2,14 @@ import { Injectable, Module } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
+import { MockTranscriptionDriver } from '../../src/core/llm/drivers/mock-transcription.driver';
+import { PaidUsageMeter } from '../../src/core/usage/services/paid-usage-meter.service';
+import { CapReachedError } from '../../src/core/usage/usage.errors';
 import { JsonObject } from '../../src/core/llm/llm.types';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
 import { AskVeraToolKind } from '../../src/modules/ai-assistant/domain/ask-vera.types';
 import { AskVeraToolPort, AskVeraToolOutput, PaidFeature } from '../../src/modules/ai-assistant/services/ask-vera-tool.port';
+import { AiConsentService } from '../../src/modules/ai-assistant/services/ai-consent.service';
 import { AskVeraService } from '../../src/modules/ai-assistant/services/ask-vera.service';
 import { UserDomain } from '../../src/modules/identity/domain/user.domain';
 import { User } from '../../src/modules/identity/domain/identity.types';
@@ -15,10 +19,16 @@ import { PlanGateService } from '../../src/modules/plans/services/plan-gate.serv
 import { InboundMessageHandler } from '../../src/modules/whatsapp/access/queue/inbound.handler';
 import { MessageSendHandler } from '../../src/modules/whatsapp/access/queue/send.handler';
 import { WebhookReceivedHandler } from '../../src/modules/whatsapp/access/queue/webhook.handler';
+import { syntheticVoiceNote } from '../../src/modules/whatsapp/domain/ogg';
+import { MockWhatsAppDriver } from '../../src/modules/whatsapp/drivers/mock-whatsapp.driver';
+import { MockMediaStore } from '../../src/modules/whatsapp/services/mock-media.service';
 import { MockOutbox, MockSentMessage } from '../../src/modules/whatsapp/services/mock-outbox.service';
+import { WhatsAppAudioService } from '../../src/modules/whatsapp/services/whatsapp-audio.service';
 import { SignatureVerifier } from '../../src/modules/whatsapp/services/signature.verifier';
 import { WhatsAppDirectReply } from '../../src/modules/whatsapp/services/whatsapp-direct-reply.service';
 import { TurnAnsweredHandler } from '../../src/modules/whatsapp-chat/access/queue/answer.handler';
+import { TranscriptionRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/transcription.handler';
+import { ChatLimitsService } from '../../src/modules/whatsapp-chat/services/chat-limits.service';
 import { TurnRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/turn.handler';
 import { CalendarCreateEventTool } from '../../src/modules/google-calendar/services/calendar-ask-vera.tools';
 import { CalendarCreateExecutor } from '../../src/modules/google-calendar/services/calendar-pending-actions';
@@ -170,6 +180,11 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         if (message.type === 'whatsapp.turn.answered') {
             await harness.inCompany(companyId, async () => harness.app.get(TurnAnsweredHandler, { strict: false }).handle(envelope));
         }
+        if (message.type === 'whatsapp.transcription.requested') {
+            await harness.inCompany(companyId, async () =>
+                harness.app.get(TranscriptionRequestedHandler, { strict: false }).handle(envelope)
+            );
+        }
     }
 
     async function drain(): Promise<void> {
@@ -207,6 +222,16 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         counter += 1;
         const wamid: string = `wamid.chat.${String(counter)}`;
         await post(textBody(from, wamid, text));
+        return wamid;
+    }
+
+    async function speak(from: string, transcript: string, seconds: number = 3): Promise<string> {
+        counter += 1;
+        const wamid: string = `wamid.voice.${String(counter)}`;
+        const bytes: Uint8Array = syntheticVoiceNote(seconds, new TextEncoder().encode(wamid));
+        harness.app.get(MockTranscriptionDriver, { strict: false }).answerFor(bytes, transcript);
+        const mediaId: string = harness.app.get(MockMediaStore, { strict: false }).put(bytes, 'audio/ogg; codecs=opus');
+        await post(bodyOf(from, wamid, { type: 'audio', audio: { id: mediaId, mime_type: 'audio/ogg; codecs=opus', voice: true } }));
         return wamid;
     }
 
@@ -366,7 +391,7 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         calls.mockRestore();
     });
 
-    it('ajuda e unsupported respondem sem modelo', async () => {
+    it('ajuda e unsupported respondem sem modelo e, com o áudio ligado, convidam a mandar áudio', async () => {
         const phone: string = PHONES[0] as string;
         const calls = vi.spyOn(llm, 'generate');
 
@@ -375,8 +400,9 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         await post(bodyOf(phone, `wamid.chat.${String(counter)}`, { type: 'image', image: { id: 'm1' } }));
 
         expect(bodiesTo(phone).slice(-2)).toEqual([
-            'Pergunte sobre a carteira ou os gastos, peça para marcar uma reunião ou criar um lembrete.',
-            'Por enquanto a Vera lê só texto.'
+            'Pergunte sobre a carteira ou os gastos, peça para marcar uma reunião ou criar um lembrete. ' +
+                'Pode mandar por áudio também, como "gastei 80 no mercado".',
+            'Por enquanto a Vera lê texto e áudio.'
         ]);
         expect(calls).not.toHaveBeenCalled();
         calls.mockRestore();
@@ -604,5 +630,228 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
     it('os logs e as mensagens gravadas não vazam o texto fora de WhatsAppMessages', async () => {
         const rows = await harness.pg.query<{ payload: unknown }>('SELECT "payload" FROM "WhatsAppPendingActions"');
         expect(JSON.stringify(rows.rows)).not.toContain('Quanto gastei');
+    });
+    describe('áudio (transcrição mock)', () => {
+        const VOICE: readonly string[] = [
+            '5511999994001',
+            '5511999994002',
+            '5511999994003',
+            '5511999994004',
+            '5511999994005',
+            '5511999994006',
+            '5511999994007',
+            '5511999994008'
+        ];
+
+        function downloads() {
+            return vi.spyOn(harness.app.get(MockWhatsAppDriver, { strict: false }), 'downloadMedia');
+        }
+
+        async function messageRow(wamid: string): Promise<{ kind: string; body: string | null; payload: unknown } | undefined> {
+            const rows = await harness.pg.query<{ kind: string; body: string | null; payload: unknown }>(
+                'SELECT "kind","body","payload" FROM "WhatsAppMessages" WHERE "externalId" = $1',
+                [wamid]
+            );
+            return rows.rows[0];
+        }
+
+        it('"quanto gastei este mês?" por áudio recebe a mesma resposta que o texto igual, e a transcrição custa na cota do WhatsApp', async () => {
+            const phone: string = VOICE[0] as string;
+            const account: Account = await linked('voice-ask', phone);
+            const ask = vi.spyOn(harness.app.get(AskVeraService, { strict: false }), 'ask');
+            llm.enqueue('Você ainda não tem gastos este mês.');
+            const wamid: string = await speak(phone, 'quanto gastei este mês?', 4);
+            const byVoice: string | null | undefined = bodiesTo(phone).at(-1);
+            llm.enqueue('Você ainda não tem gastos este mês.');
+
+            await say(phone, 'quanto gastei este mês?');
+
+            expect(byVoice).toBe('Você ainda não tem gastos este mês.');
+            expect(bodiesTo(phone).at(-1)).toBe(byVoice);
+            expect(ask.mock.calls.map((call) => call[0].text)).toEqual(['quanto gastei este mês?', 'quanto gastei este mês?']);
+            expect(ask.mock.calls[0]?.[0].messageId).toBe(wamid);
+            const row = await messageRow(wamid);
+            expect(row).toMatchObject({ kind: 'audio', body: 'quanto gastei este mês?' });
+            expect(JSON.stringify(row?.payload)).toContain('mock-media-');
+            expect(JSON.stringify(row?.payload)).not.toContain('OggS');
+            const job: PublishedMessage | undefined = publisher.ofType('whatsapp.transcription.requested').at(-1);
+            expect(job?.options).toMatchObject({ jobId: `wa-transcribe-${wamid}` });
+            expect(JSON.stringify(job?.payload)).not.toContain('quanto gastei');
+            const usage = await harness.pg.query<{ feature: string; task: string; detail: { audioMs?: number } }>(
+                'SELECT "feature","task","detail" FROM "PaidUsageEntries" WHERE "companyId" = $1 ORDER BY "createdAt"',
+                [account.company.id]
+            );
+            expect(new Set(usage.rows.map((entry) => entry.feature))).toEqual(new Set(['whatsapp']));
+            expect(usage.rows.filter((entry) => entry.task !== 'audio_transcribe').length).toBeGreaterThanOrEqual(2);
+            expect(usage.rows.filter((entry) => entry.task === 'audio_transcribe')).toMatchObject([{ detail: { audioMs: 4000 } }]);
+            ask.mockRestore();
+        });
+
+        it('"não, pix 50 para o João" por áudio recebe a recusa fixa, sem o modelo de conversa', async () => {
+            const phone: string = VOICE[0] as string;
+            const calls = vi.spyOn(llm, 'generate');
+
+            await speak(phone, 'não, pix 50 para o João');
+
+            expect(bodiesTo(phone).at(-1)).toBe(
+                'A Vera não faz Pix, pagamentos nem transferências: ela só lê seus dados. Use o app do seu banco.'
+            );
+            expect(calls).not.toHaveBeenCalled();
+            calls.mockRestore();
+        });
+
+        it('"ajuda" e "sim" funcionam por áudio como por texto', async () => {
+            const phone: string = VOICE[5] as string;
+            await linked('voice-help', phone);
+            executed.length = 0;
+            llm.enqueue({ text: '', toolUses: [{ toolUseId: 'v1', name: 'calendar_create_event', input: { title: 'Contador' } }] });
+            llm.enqueue('Preciso da sua confirmação.');
+
+            await speak(phone, 'ajuda');
+            const help: string | null | undefined = bodiesTo(phone).at(-1);
+            await speak(phone, 'marca reunião com o contador sexta às 10');
+            await speak(phone, 'sim');
+
+            expect(help).toContain('Pode mandar por áudio também');
+            expect(executed).toEqual([{ kind: 'calendar_create', payload: { title: 'Contador' } }]);
+            expect(bodiesTo(phone).at(-1)).toBe('Feito.');
+        });
+
+        it('dois áudios na janela de agrupamento formam um turno só, como dois textos', async () => {
+            const phone: string = VOICE[1] as string;
+            await linked('voice-burst', phone);
+            const ask = vi.spyOn(harness.app.get(AskVeraService, { strict: false }), 'ask');
+            const before: number = bodiesTo(phone).length;
+            holdTurns = true;
+
+            await speak(phone, 'quanto gastei com mercado?');
+            await speak(phone, 'e com transporte?');
+            await release();
+
+            expect(ask).toHaveBeenCalledTimes(1);
+            expect(ask.mock.calls[0]?.[0].text).toBe('quanto gastei com mercado?\ne com transporte?');
+            expect(bodiesTo(phone)).toHaveLength(before + 1);
+            ask.mockRestore();
+        });
+
+        it('sem permissão de envio, com a cota pausada, sem folga ou acima do limite: a resposta fixa e nada é baixado', async () => {
+            const phone: string = VOICE[2] as string;
+            await linked('voice-gates', phone);
+            const download = downloads();
+            const transcribe = vi.spyOn(harness.app.get(MockTranscriptionDriver, { strict: false }), 'transcribe');
+
+            const consent = vi.spyOn(harness.app.get(AiConsentService, { strict: false }), 'isGranted').mockResolvedValue(false);
+            await speak(phone, 'quanto gastei?');
+            const noConsent: string | null | undefined = bodiesTo(phone).at(-1);
+            consent.mockRestore();
+
+            const gate = vi.spyOn(harness.app.get(PlanGateService, { strict: false }), 'stateOf').mockResolvedValue('paused');
+            await speak(phone, 'quanto gastei?');
+            const paused: string | null | undefined = bodiesTo(phone).at(-1);
+            gate.mockRestore();
+
+            const limits = vi
+                .spyOn(harness.app.get(ChatLimitsService, { strict: false }), 'allowQuestion')
+                .mockResolvedValue('limited_notice');
+            await speak(phone, 'quanto gastei?');
+            const limited: string | null | undefined = bodiesTo(phone).at(-1);
+            limits.mockRestore();
+
+            const room = vi
+                .spyOn(harness.app.get(PaidUsageMeter, { strict: false }), 'assertRoom')
+                .mockRejectedValue(new CapReachedError('whatsapp', null, null));
+            const before: number = bodiesTo(phone).length;
+            await speak(phone, 'quanto gastei?');
+            room.mockRestore();
+
+            expect(noConsent).toContain('precisa da sua permissão');
+            expect(paused).toMatch(/^Cota do mês esgotada/);
+            expect(limited).toBe('Muitas perguntas seguidas. Tente de novo em alguns minutos.');
+            expect(bodiesTo(phone)).toHaveLength(before);
+            expect(download).not.toHaveBeenCalled();
+            expect(transcribe).not.toHaveBeenCalled();
+            download.mockRestore();
+            transcribe.mockRestore();
+        });
+
+        it('áudio acima de 2 minutos ou sem fala: resposta fixa, sem o modelo de conversa', async () => {
+            const phone: string = VOICE[3] as string;
+            await linked('voice-long', phone);
+            const transcribe = vi.spyOn(harness.app.get(MockTranscriptionDriver, { strict: false }), 'transcribe');
+            const calls = vi.spyOn(llm, 'generate');
+
+            await speak(phone, 'quanto gastei?', 130);
+            const tooLong: string | null | undefined = bodiesTo(phone).at(-1);
+            await speak(phone, '');
+
+            expect(tooLong).toBe('Mande áudios de até 2 minutos.');
+            expect(transcribe).toHaveBeenCalledTimes(1);
+            expect(bodiesTo(phone).at(-1)).toBe('Não entendi o áudio. Pode repetir ou escrever?');
+            expect(calls).not.toHaveBeenCalled();
+            transcribe.mockRestore();
+            calls.mockRestore();
+        });
+
+        it('com a chave do áudio desligada: "Por enquanto a Vera lê só texto." e nada é baixado', async () => {
+            const phone: string = VOICE[4] as string;
+            const account: Account = await linked('voice-off', phone);
+            const audio = vi.spyOn(harness.app.get(WhatsAppAudioService, { strict: false }), 'availability').mockResolvedValue('off');
+            const download = downloads();
+
+            await speak(phone, 'quanto gastei?');
+            await say(phone, 'ajuda');
+            const view = await harness.call<{ audioEnabled: boolean }>(account.token, 'GET', '/whatsapp/link');
+
+            expect(bodiesTo(phone).slice(-2)).toEqual([
+                'Por enquanto a Vera lê só texto.',
+                'Pergunte sobre a carteira ou os gastos, peça para marcar uma reunião ou criar um lembrete.'
+            ]);
+            expect(download).not.toHaveBeenCalled();
+            expect(view.body.audioEnabled).toBe(false);
+            audio.mockRestore();
+            download.mockRestore();
+            const on = await harness.call<{ audioEnabled: boolean }>(account.token, 'GET', '/whatsapp/link');
+            expect(on.body.audioEnabled).toBe(true);
+        });
+
+        it('a instalação que não transcreve responde que não transcreve, sem baixar', async () => {
+            const phone: string = VOICE[4] as string;
+            const audio = vi
+                .spyOn(harness.app.get(WhatsAppAudioService, { strict: false }), 'availability')
+                .mockResolvedValue('untranscribable');
+            const download = downloads();
+
+            await speak(phone, 'quanto gastei?');
+
+            expect(bodiesTo(phone).at(-1)).toBe('Esta instalação não transcreve áudio. Mande por texto.');
+            expect(download).not.toHaveBeenCalled();
+            audio.mockRestore();
+            download.mockRestore();
+        });
+
+        it('o mesmo áudio entregue duas vezes é transcrito uma vez só', async () => {
+            const phone: string = VOICE[6] as string;
+            await linked('voice-dedup', phone);
+            const transcribe = vi.spyOn(harness.app.get(MockTranscriptionDriver, { strict: false }), 'transcribe');
+            const wamid: string = await speak(phone, 'ajuda');
+            const job: PublishedMessage = publisher.ofType('whatsapp.transcription.requested').at(-1) as PublishedMessage;
+
+            await run(job);
+
+            expect(transcribe).toHaveBeenCalledTimes(1);
+            expect((await messageRow(wamid))?.body).toBe('ajuda');
+            transcribe.mockRestore();
+        });
+
+        it('a rota de dev simula um áudio com o texto que a transcrição mock devolve', async () => {
+            const phone: string = VOICE[7] as string;
+            await linked('voice-dev', phone);
+
+            const response = await harness.call(null, 'POST', '/whatsapp/_dev/inbound', { from: phone, audio: { transcript: 'ajuda' } });
+            await drain();
+
+            expect(response.status).toBe(202);
+            expect(bodiesTo(phone).at(-1)).toContain('Pode mandar por áudio também');
+        });
     });
 });

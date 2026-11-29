@@ -13,6 +13,11 @@ export class WhatsAppInboundRecorder {
     }
 
     @AsCompany()
+    public async transcribed(_companyId: string, wamid: string, text: string): Promise<boolean> {
+        return this.messages.recordTranscript(wamid, text);
+    }
+
+    @AsCompany()
     public async discard(_companyId: string, wamid: string): Promise<void> {
         await this.messages.discardInbound(wamid);
     }

@@ -209,4 +209,23 @@ describe('MeteredTranscriptionDriver', () => {
         expect(recorded).not.toContain('oitenta');
         expect(recorded).not.toContain('"audio"');
     });
+    it('availability diz se a instalação transcreve, sem chamar o provedor nem a cota', async () => {
+        expect(await build({ mode: 'mock' }).metered.availability()).toBe('available');
+        expect(await build().metered.availability()).toBe('available');
+        expect(await build({ credentials: SELF_HOSTED }).metered.availability()).toBe('unsupported');
+        expect(await build({ mode: 'claude-code' }).metered.availability()).toBe('unsupported');
+        expect(await build({ priced: false }).metered.availability()).toBe('unavailable');
+        expect(await build({ credentials: null }).metered.availability()).toBe('unavailable');
+        const { metered, ledger, gateway } = build();
+        await metered.availability();
+        expect(ledger.assertRoom).not.toHaveBeenCalled();
+        expect(gateway.transcribe).not.toHaveBeenCalled();
+    });
+
+    it('availability deixa subir um erro inesperado das credenciais', async () => {
+        const { metered, credentials } = build();
+        credentials.resolve.mockRejectedValueOnce(new Error('db down'));
+
+        await expect(metered.availability()).rejects.toThrow('db down');
+    });
 });

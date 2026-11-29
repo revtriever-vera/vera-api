@@ -25,6 +25,13 @@ function messageOf(message: WebhookMessage, phoneNumberId: string): InboundMessa
     if (message.type === 'text' && message.text !== undefined) {
         return { ...base, kind: 'text', text: message.text.body };
     }
+    if (message.type === 'audio' && message.audio !== undefined) {
+        return {
+            ...base,
+            kind: 'audio',
+            media: { id: message.audio.id, mimeType: message.audio.mime_type ?? null, voice: message.audio.voice ?? false }
+        };
+    }
     const payload: string | undefined = payloadOf(message);
     return payload === undefined ? { ...base, kind: 'unsupported' } : { ...base, kind: 'button', buttonPayload: payload };
 }

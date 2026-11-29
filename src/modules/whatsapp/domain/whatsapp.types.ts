@@ -40,7 +40,8 @@ export const MESSAGE_KINDS = {
     template: 'template',
     interactive: 'interactive',
     button: 'button',
-    unsupported: 'unsupported'
+    unsupported: 'unsupported',
+    audio: 'audio'
 } as const;
 
 export type MessageKind = (typeof MESSAGE_KINDS)[keyof typeof MESSAGE_KINDS];
@@ -96,6 +97,17 @@ export type RemoteTemplate = {
 
 export type SentMessage = { readonly wamid: string };
 
+export type MediaDownload =
+    { readonly state: 'downloaded'; readonly bytes: Uint8Array; readonly mimeType: string | null } | { readonly state: 'too_large' };
+
+export type AudioDownload =
+    | { readonly state: 'ready'; readonly bytes: Uint8Array; readonly durationSeconds: number }
+    | { readonly state: 'too_long' }
+    | { readonly state: 'unreadable' }
+    | { readonly state: 'failed' };
+
+export type AudioAvailability = 'on' | 'off' | 'untranscribable' | 'unavailable';
+
 export type InteractiveChoice = { readonly id: string; readonly title: string };
 
 export type InteractiveChoices = { readonly body: string; readonly choices: readonly InteractiveChoice[] };
@@ -108,7 +120,13 @@ export type PhoneHealth = {
     readonly status: string;
 };
 
-export type InboundKind = 'text' | 'button' | 'unsupported';
+export type InboundKind = 'text' | 'button' | 'audio' | 'unsupported';
+
+export type InboundMedia = {
+    readonly id: string;
+    readonly mimeType: string | null;
+    readonly voice: boolean;
+};
 
 export type InboundMessage = {
     readonly wamid: string;
@@ -117,6 +135,7 @@ export type InboundMessage = {
     readonly kind: InboundKind;
     readonly text?: string;
     readonly buttonPayload?: string;
+    readonly media?: InboundMedia;
     readonly contextWamid?: string;
     readonly timestamp: Date;
 };
@@ -151,3 +170,4 @@ export const WEBHOOK_BODY_LIMIT_BYTES: number = 3 * 1024 * 1024;
 export const WINDOW_HOURS: number = 24;
 export const EVENT_RETENTION_DAYS: number = 7;
 export const RETENTION_BATCH: number = 500;
+export const VOICE_MIME_TYPE: string = 'audio/ogg; codecs=opus';

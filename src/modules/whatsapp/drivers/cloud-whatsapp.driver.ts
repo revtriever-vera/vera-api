@@ -4,6 +4,7 @@ import { whatsappConfig } from '../config/whatsapp.config';
 import { interactivePayloadOf } from '../domain/interactive';
 import {
     InteractiveChoices,
+    MediaDownload,
     PhoneHealth,
     QualityRating,
     RemoteTemplate,
@@ -17,12 +18,14 @@ import { WhatsAppCloudPort } from '../ports/whatsapp-cloud.port';
 import {
     DisplayNumberResponse,
     HealthResponse,
+    MediaResponse,
     SendResponse,
     SubmitResponse,
     TemplateEntry,
     TemplatesResponse,
     displayNumberResponseSchema,
     healthResponseSchema,
+    mediaResponseSchema,
     sendResponseSchema,
     submitResponseSchema,
     successSchema,
@@ -181,6 +184,18 @@ export class CloudWhatsAppDriver extends WhatsAppCloudPort {
             },
             successSchema
         );
+    }
+
+    public async downloadMedia(channel: WhatsAppChannel, mediaId: string, maxBytes: number): Promise<MediaDownload> {
+        const media: MediaResponse = await this.http.request(
+            { method: 'GET', path: mediaId, accessToken: channel.accessToken, query: { phone_number_id: channel.phoneNumberId } },
+            mediaResponseSchema
+        );
+        if ((media.file_size ?? 0) > maxBytes) {
+            return { state: 'too_large' };
+        }
+        const bytes: Uint8Array | null = await this.http.download(media.url, channel.accessToken, maxBytes);
+        return bytes === null ? { state: 'too_large' } : { state: 'downloaded', bytes, mimeType: media.mime_type ?? null };
     }
 
     private async templatesPage(channel: WhatsAppChannel, after: string | undefined): Promise<TemplatesResponse> {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
+import { WhatsAppAudioService } from '../../whatsapp/services/whatsapp-audio.service';
 import type { WhatsAppChannel } from '../../whatsapp/services/whatsapp-channel.service';
 import { WhatsAppDisplayNumber } from '../../whatsapp/services/whatsapp-display-number.service';
 import { LinkCodeDomain } from '../domain/link-code.domain';
@@ -15,7 +16,8 @@ export class LinkViewService {
         private readonly codes: LinkCodeDomain,
         private readonly displayNumber: WhatsAppDisplayNumber,
         private readonly consent: AiConsentService,
-        private readonly vault: PhoneVault
+        private readonly vault: PhoneVault,
+        private readonly audio: WhatsAppAudioService
     ) {}
 
     public async build(userId: string, channel: WhatsAppChannel): Promise<LinkView> {
@@ -28,7 +30,8 @@ export class LinkViewService {
             veraNumber: await this.displayNumber.digitsOf(channel),
             pending: pending === null ? null : { expiresAt: pending.expiresAt.toISOString() },
             lastUnlinkReason: live === null ? await this.lastReasonOf(userId) : null,
-            consentRequired: !(await this.consent.isGranted())
+            consentRequired: !(await this.consent.isGranted()),
+            audioEnabled: await this.audio.invited()
         };
     }
 

@@ -27,6 +27,29 @@ describe('inboundMessagesOf', () => {
         expect(messages[2]?.buttonPayload).toBe('cal:confirm:t');
         expect(messages[0]?.timestamp.toISOString()).toBe('2023-11-14T22:13:20.000Z');
     });
+
+    it('mapeia o áudio com o id da mídia, o tipo e a marca de voz, sem texto', () => {
+        const body: WebhookBody = bodyOf({
+            messages: [
+                {
+                    from: '1',
+                    id: 'w5',
+                    timestamp: '1700000004',
+                    type: 'audio',
+                    audio: { id: 'media-1', mime_type: 'audio/ogg; codecs=opus', voice: true, sha256: 'x' }
+                },
+                { from: '1', id: 'w6', timestamp: '1700000005', type: 'audio', audio: { id: 'media-2' } },
+                { from: '1', id: 'w7', timestamp: '1700000006', type: 'audio' }
+            ]
+        });
+
+        const messages = inboundMessagesOf(body);
+
+        expect(messages[0]).toMatchObject({ kind: 'audio', media: { id: 'media-1', mimeType: 'audio/ogg; codecs=opus', voice: true } });
+        expect(messages[0]?.text).toBeUndefined();
+        expect(messages[1]).toMatchObject({ kind: 'audio', media: { id: 'media-2', mimeType: null, voice: false } });
+        expect(messages[2]?.kind).toBe('unsupported');
+    });
 });
 
 describe('statusUpdatesOf', () => {

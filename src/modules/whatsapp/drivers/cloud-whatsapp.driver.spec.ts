@@ -202,4 +202,58 @@ describe('CloudWhatsAppDriver', () => {
         expect(call.url).toContain('/v21.0/phone-1?');
         expect(call.url).toContain('fields=display_phone_number');
     });
+    describe('downloadMedia', () => {
+        function binary(bytes: Uint8Array, headers: Record<string, string> = {}): Response {
+            return new Response(bytes, { status: 200, headers });
+        }
+
+        it('pega a URL da mídia e baixa com o mesmo bearer', async () => {
+            const audio: Uint8Array = new Uint8Array([1, 2, 3, 4]);
+            const fetchMock = stubFetch(
+                reply(200, { url: 'https://lookaside.example.com/m/1', mime_type: 'audio/ogg; codecs=opus', file_size: 4 }),
+                binary(audio)
+            );
+
+            const media = await driver.downloadMedia(CHANNEL, 'media-1', 100);
+
+            expect(media).toEqual({ state: 'downloaded', bytes: audio, mimeType: 'audio/ogg; codecs=opus' });
+            expect(lastCall(fetchMock, 0).url).toBe('https://graph.example.com/v21.0/media-1?phone_number_id=phone-1');
+            expect(lastCall(fetchMock, 1).url).toBe('https://lookaside.example.com/m/1');
+            expect((lastCall(fetchMock, 1).init.headers as Record<string, string>)['authorization']).toBe('Bearer token-for-spec');
+        });
+
+        it('não baixa quando o tamanho declarado passa do limite', async () => {
+            const fetchMock = stubFetch(reply(200, { url: 'https://lookaside.example.com/m/2', file_size: 5000 }));
+
+            expect(await driver.downloadMedia(CHANNEL, 'media-2', 100)).toEqual({ state: 'too_large' });
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('para o download no limite de bytes mesmo sem tamanho declarado', async () => {
+            stubFetch(reply(200, { url: 'https://lookaside.example.com/m/3' }), binary(new Uint8Array(300)));
+
+            expect(await driver.downloadMedia(CHANNEL, 'media-3', 100)).toEqual({ state: 'too_large' });
+        });
+
+        it('recusa pelo content-length antes de ler', async () => {
+            stubFetch(reply(200, { url: 'https://lookaside.example.com/m/4' }), binary(new Uint8Array(10), { 'content-length': '999' }));
+
+            expect(await driver.downloadMedia(CHANNEL, 'media-4', 100)).toEqual({ state: 'too_large' });
+        });
+
+        it('falha do download vira erro da Graph', async () => {
+            stubFetch(reply(200, { url: 'https://lookaside.example.com/m/5' }), new Response(null, { status: 503 }));
+
+            await expect(driver.downloadMedia(CHANNEL, 'media-5', 100)).rejects.toMatchObject({ kind: 'transient' });
+        });
+
+        it('erro de rede no download vira erro transitório', async () => {
+            const fetchMock: ReturnType<typeof vi.fn> = vi.fn();
+            fetchMock.mockResolvedValueOnce(reply(200, { url: 'https://lookaside.example.com/m/6' }));
+            fetchMock.mockRejectedValueOnce(new Error('socket'));
+            vi.stubGlobal('fetch', fetchMock);
+
+            await expect(driver.downloadMedia(CHANNEL, 'media-6', 100)).rejects.toBeInstanceOf(WhatsAppGraphError);
+        });
+    });
 });

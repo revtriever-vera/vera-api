@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppContext } from '../../src/core/context/app-context.port';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
+import { MockTranscriptionDriver } from '../../src/core/llm/drivers/mock-transcription.driver';
 import { JsonObject } from '../../src/core/llm/llm.types';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
 import { UserDomain } from '../../src/modules/identity/domain/user.domain';
@@ -13,9 +14,12 @@ import { TransactionCreateExecutor } from '../../src/modules/transactions/servic
 import { InboundMessageHandler } from '../../src/modules/whatsapp/access/queue/inbound.handler';
 import { MessageSendHandler } from '../../src/modules/whatsapp/access/queue/send.handler';
 import { WebhookReceivedHandler } from '../../src/modules/whatsapp/access/queue/webhook.handler';
+import { syntheticVoiceNote } from '../../src/modules/whatsapp/domain/ogg';
+import { MockMediaStore } from '../../src/modules/whatsapp/services/mock-media.service';
 import { MockOutbox, MockSentMessage } from '../../src/modules/whatsapp/services/mock-outbox.service';
 import { SignatureVerifier } from '../../src/modules/whatsapp/services/signature.verifier';
 import { TurnAnsweredHandler } from '../../src/modules/whatsapp-chat/access/queue/answer.handler';
+import { TranscriptionRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/transcription.handler';
 import { TurnRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/turn.handler';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
@@ -81,6 +85,22 @@ function bodyOf(from: string, wamid: string, message: Record<string, unknown>): 
     });
 }
 
+function nextFridayAtTen(): { readonly local: string; readonly dayMonth: string } {
+    const parts: Intl.DateTimeFormatPart[] = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        weekday: 'short'
+    }).formatToParts(new Date());
+    const part = (type: string): string => parts.find((entry) => entry.type === type)?.value ?? '';
+    const weekday: number = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(part('weekday'));
+    const ahead: number = (5 - weekday + 7) % 7 || 7;
+    const date: Date = new Date(Date.UTC(Number(part('year')), Number(part('month')) - 1, Number(part('day')) + ahead));
+    const iso: string = date.toISOString().slice(0, 10);
+    return { local: `${iso}T10:00`, dayMonth: `${iso.slice(8, 10)}/${iso.slice(5, 7)}` };
+}
+
 function monthOfToday(): string {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).format(new Date());
 }
@@ -143,6 +163,11 @@ describe('gasto lançado pela conversa do WhatsApp (hospedada, drivers mock)', (
         if (message.type === 'whatsapp.turn.answered') {
             await harness.inCompany(companyId, async () => harness.app.get(TurnAnsweredHandler, { strict: false }).handle(envelope));
         }
+        if (message.type === 'whatsapp.transcription.requested') {
+            await harness.inCompany(companyId, async () =>
+                harness.app.get(TranscriptionRequestedHandler, { strict: false }).handle(envelope)
+            );
+        }
     }
 
     async function drain(): Promise<void> {
@@ -167,6 +192,15 @@ describe('gasto lançado pela conversa do WhatsApp (hospedada, drivers mock)', (
     async function say(from: string, text: string): Promise<void> {
         counter += 1;
         await post(bodyOf(from, `wamid.expense.${String(counter)}`, { type: 'text', text: { body: text } }));
+    }
+
+    async function speak(from: string, transcript: string): Promise<void> {
+        counter += 1;
+        const wamid: string = `wamid.expense.voice.${String(counter)}`;
+        const bytes: Uint8Array = syntheticVoiceNote(3, new TextEncoder().encode(wamid));
+        harness.app.get(MockTranscriptionDriver, { strict: false }).answerFor(bytes, transcript);
+        const mediaId: string = harness.app.get(MockMediaStore, { strict: false }).put(bytes, 'audio/ogg; codecs=opus');
+        await post(bodyOf(from, wamid, { type: 'audio', audio: { id: mediaId, mime_type: 'audio/ogg; codecs=opus', voice: true } }));
     }
 
     async function tap(from: string, id: string): Promise<void> {
@@ -423,5 +457,63 @@ describe('gasto lançado pela conversa do WhatsApp (hospedada, drivers mock)', (
             harness.app.get(TransactionAggregatesService, { strict: false }).monthlyNetByCategory({ fromMonth: month, toMonth: month })
         );
         expect(totals.reduce((sum: number, entry: MonthlyCategoryNet): number => sum + entry.outflowMinor, 0)).toBe(-2000);
+    });
+    describe('por áudio (transcrição mock)', () => {
+        it('o áudio "gastei 80 reais no mercado" vira a mesma proposta, e o "sim" falado lança na conta Dinheiro', async () => {
+            const phone: string = '5511999993101';
+            const account: Account = await linked('expense-voice', phone);
+            proposeCall({ amount: 80, description: 'mercado' });
+
+            await speak(phone, 'gastei 80 reais no mercado');
+
+            expect(bodiesTo(phone).at(-1)).toMatch(/^Lançar R\$ 80,00 em Mercado( \([^)]+\))?, hoje, na conta Dinheiro\?$/);
+            expect(await transactionsOf(account)).toEqual([]);
+
+            await speak(phone, 'sim');
+
+            expect(bodiesTo(phone)).toContain('Lançado: R$ 80,00 em Mercado, hoje.');
+            const rows: TransactionRow[] = await transactionsOf(account);
+            expect(rows).toMatchObject([{ source: 'manual', amountMinor: '-8000', description: 'Mercado' }]);
+            const voice = await harness.pg.query<{ kind: string; body: string }>(
+                'SELECT "kind","body" FROM "WhatsAppMessages" WHERE "companyId" = $1 AND "kind" = \'audio\' ORDER BY "createdAt"',
+                [account.company.id]
+            );
+            expect(voice.rows).toEqual([
+                { kind: 'audio', body: 'gastei 80 reais no mercado' },
+                { kind: 'audio', body: 'sim' }
+            ]);
+        });
+
+        it('o áudio "marca reunião com o contador sexta às 10" propõe a reunião da Agenda na próxima sexta às 10:00, com os botões', async () => {
+            const phone: string = '5511999993102';
+            const account: Account = await linked('expense-voice-calendar', phone);
+            const start = await harness.call<{ url: string }>(account.token, 'GET', '/calendar/google/start');
+            const state: string = new URL(start.body.url).searchParams.get('state') ?? '';
+            const connected = await harness.callRedirect(
+                `/calendar/google/callback?code=${encodeURIComponent('mock:contador@exemplo.test')}&state=${encodeURIComponent(state)}`
+            );
+            expect(connected.location).toContain('connected=1');
+            const friday = nextFridayAtTen();
+            llm.enqueue({
+                text: '',
+                toolUses: [{ toolUseId: 'cal-voice', name: 'calendar_create_event', input: { title: 'Contador', start: friday.local } }]
+            });
+            llm.enqueue('Aguardo a sua confirmação.');
+
+            await speak(phone, 'marca reunião com o contador sexta às 10');
+
+            const last: MockSentMessage | undefined = outbox
+                .list()
+                .filter((entry: MockSentMessage) => entry.to === phone)
+                .at(-1);
+            expect(last?.kind).toBe('interactive');
+            expect(last?.body).toBe(`Criar a reunião "Contador" no Google Agenda, sex ${friday.dayMonth} às 10:00?`);
+            const choices = await harness.pg.query<{ payload: { choices: { id: string; title: string }[] } }>(
+                'SELECT "payload" FROM "WhatsAppMessages" WHERE "peer" = $1 AND "kind" = \'interactive\' ORDER BY "createdAt" DESC LIMIT 1',
+                [phone]
+            );
+            expect(choices.rows[0]?.payload.choices.map((choice) => choice.title)).toEqual(['Confirmar', 'Cancelar']);
+            expect(await yesButtonOf(phone)).toMatch(/^act:yes:/);
+        });
     });
 });

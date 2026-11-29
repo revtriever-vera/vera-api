@@ -140,6 +140,8 @@ export interface LlmTranscriptionRequest {
     readonly referenceId?: string;
 }
 
+export type TranscriptionAvailability = 'available' | 'unsupported' | 'unavailable';
+
 export interface LlmTranscriptionResponse {
     readonly text: string;
     readonly durationSeconds: number;

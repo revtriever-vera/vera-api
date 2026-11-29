@@ -44,6 +44,7 @@ import { DataLockedTool } from '../../src/modules/ai-assistant/services/tools/da
 import type { PlanGateService } from '../../src/modules/plans/services/plan-gate.service';
 import type { AiConsentService } from '../../src/modules/ai-assistant/services/ai-consent.service';
 import { WhereIsTool } from '../../src/modules/ai-assistant/services/tools/where-is.tool';
+import { WhatsAppAudioService } from '../../src/modules/whatsapp/services/whatsapp-audio.service';
 import type { CurrentUserService } from '../../src/modules/identity/services/current-user.service';
 import type { ConcentrationResponse } from '../../src/modules/concentration/services/concentration-reader.service';
 import type { LookupEntry } from '../../src/modules/market-benchmarks/services/asset-lookup.service';
@@ -522,7 +523,8 @@ export function helpToolsOf(locale: AppLocale, role: HelpRole): readonly AskVera
     const users: CurrentUserService = {
         require: (): Promise<{ role: HelpRole }> => Promise.resolve({ role })
     } as unknown as CurrentUserService;
-    return [new HelpSearchTool(context), new WhereIsTool(context, users)];
+    const audio: WhatsAppAudioService = { invited: (): Promise<boolean> => Promise.resolve(false) } as unknown as WhatsAppAudioService;
+    return [new HelpSearchTool(context, audio), new WhereIsTool(context, users, audio)];
 }
 
 export function freeToolsOf(locale: AppLocale, role: HelpRole): readonly AskVeraTool[] {
