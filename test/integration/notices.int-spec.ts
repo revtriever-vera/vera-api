@@ -19,8 +19,8 @@ class ProbeNoticeTypes implements OnModuleInit {
     public constructor(private readonly registry: NoticeTypeRegistry) {}
 
     public onModuleInit(): void {
-        this.registry.register({ type: TYPE, template: 'probe-notice' });
-        this.registry.register({ type: OTHER_TYPE, template: 'probe-other' });
+        this.registry.register({ type: TYPE, template: 'probe-notice', group: 'goals', priority: 4 });
+        this.registry.register({ type: OTHER_TYPE, template: 'probe-other', group: 'bills', priority: 1 });
     }
 }
 

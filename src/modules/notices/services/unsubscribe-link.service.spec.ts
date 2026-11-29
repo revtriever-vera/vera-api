@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { HmacPort } from '../../../core/crypto/hmac.port';
 import { InvalidUnsubscribeTokenError } from '../domain/notices.errors';
+import { parseNoticesConfig } from '../config/notices.config';
 import { UnsubscribeLinkService, UnsubscribeSubject } from './unsubscribe-link.service';
 
 class FakeHmac extends HmacPort {
@@ -22,6 +23,7 @@ const SUBJECT: UnsubscribeSubject = {
 
 function service(salt: string = 'a'): UnsubscribeLinkService {
     return new UnsubscribeLinkService(new FakeHmac(salt), {
+        ...parseNoticesConfig({}),
         PUBLIC_API_URL: 'https://api.vera.example',
         APP_URL: 'https://app.vera.example'
     });

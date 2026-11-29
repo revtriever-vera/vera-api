@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { LogService } from '../../../core/observability/log.service';
 
 const LOG_IDENTIFIER: string = 'notices';
+const CENTER_IDENTIFIER: string = 'notices-center';
 
 @Injectable()
 export class NoticesLogService {
@@ -17,5 +18,29 @@ export class NoticesLogService {
 
     public unsubscribed(type: string): void {
         this.logService.info({ message: 'notice unsubscribed', identifier: LOG_IDENTIFIER, meta: { type } });
+    }
+
+    public raised(type: string, raised: number, skipped: number): void {
+        this.logService.info({ message: 'center notice raised', identifier: CENTER_IDENTIFIER, meta: { type, raised, skipped } });
+    }
+
+    public settled(userId: string, outcome: Readonly<Record<string, number>>): void {
+        this.logService.info({ message: 'center delivery settled', identifier: CENTER_IDENTIFIER, meta: { userId, ...outcome } });
+    }
+
+    public delivered(userId: string, messageId: string, channel: string, lines: number): void {
+        this.logService.info({
+            message: 'center message delivered',
+            identifier: CENTER_IDENTIFIER,
+            meta: { userId, messageId, channel, lines }
+        });
+    }
+
+    public deferred(userId: string, date: string, reason: string): void {
+        this.logService.info({ message: 'center delivery deferred', identifier: CENTER_IDENTIFIER, meta: { userId, date, reason } });
+    }
+
+    public abandoned(userId: string, date: string, error: unknown): void {
+        this.logService.error({ message: 'center delivery abandoned', identifier: CENTER_IDENTIFIER, meta: { userId, date }, error });
     }
 }

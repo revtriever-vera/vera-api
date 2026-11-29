@@ -9,8 +9,8 @@ import { NoticesLogService } from './notices-log.service';
 
 function setup() {
     const types: NoticeTypeRegistry = new NoticeTypeRegistry();
-    types.register({ type: 'goal_behind', template: 'goal-behind' });
-    types.register({ type: 'goal_late', template: 'goal-behind' });
+    types.register({ type: 'goal_behind', template: 'goal-behind', group: 'goals', priority: 4 });
+    types.register({ type: 'goal_late', template: 'goal-behind', group: 'goals', priority: 4 });
     const preferences = { set: vi.fn().mockResolvedValue(undefined) };
     const recipients = { find: vi.fn().mockResolvedValue({ userId: 'ana' }) };
     const logs = { unsubscribed: vi.fn() };

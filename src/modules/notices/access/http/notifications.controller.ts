@@ -7,8 +7,12 @@ import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { NoticePreferencesApplication } from '../../application/notice-preferences.application';
-import { NoticeUnsubscribeApplication } from '../../application/notice-unsubscribe.application';
+import { NoticeFeedApplication } from '../../application/notice-feed.application';
 import {
+    NoticeFeedSeenView,
+    noticeFeedSeenSchema,
+    NoticeFeedView,
+    noticeFeedSchema,
     NoticePreferencesView,
     NoticeSettingView,
     noticePreferencesSchema,
@@ -37,7 +41,7 @@ const TOO_MANY_EXAMPLE: Record<string, unknown> = { type: 'core.too_many_attempt
 export class NotificationsController {
     public constructor(
         private readonly preferences: NoticePreferencesApplication,
-        private readonly unsubscribing: NoticeUnsubscribeApplication
+        private readonly feed: NoticeFeedApplication
     ) {}
 
     @Get('preferences')
@@ -100,6 +104,65 @@ export class NotificationsController {
         return this.preferences.update(body.type, body.enabled);
     }
 
+    @Get('feed')
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @RequiresRole('viewer')
+    @ApiBearerAuth()
+    @Header('Cache-Control', NO_STORE)
+    @ApiOperation({
+        summary: 'Notices of the signed-in person in the last 30 days',
+        description:
+            'Lists the notices the notice center raised for the signed-in person in the last 30 days, newest first: the line already ' +
+            'written in their language, the path in the app it points to, when it was raised, whether it went out in a message and whether ' +
+            'the person already marked the list as seen. A notice that did not fit the daily or weekly limit is listed here with sent false.'
+    })
+    @ApiZodResponse({
+        status: 200,
+        description: 'The notices and how many were not seen yet',
+        schema: noticeFeedSchema,
+        example: {
+            items: [
+                {
+                    id: '01936f4e-8d3a-7b2c-9f10-2a4b6c8d0e1f',
+                    type: 'recurring_due',
+                    text: 'Amanhã vence Netflix: R$ 55,90.',
+                    path: '/spending/recurring',
+                    createdAt: '2026-11-28T12:00:00.000Z',
+                    sent: true,
+                    seen: false
+                }
+            ],
+            unseen: 1
+        }
+    })
+    @ApiProblemResponse({
+        status: 401,
+        description: 'Missing or invalid access token (identity.unauthorized)',
+        example: UNAUTHORIZED_EXAMPLE
+    })
+    public async listFeed(): Promise<NoticeFeedView> {
+        return this.feed.list();
+    }
+
+    @Post('feed/seen')
+    @HttpCode(HttpStatus.OK)
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @RequiresRole('viewer')
+    @ApiBearerAuth()
+    @ApiOperation({
+        summary: 'Mark every notice of the signed-in person as seen',
+        description: 'Marks as seen every notice of the signed-in person that was not seen yet. Idempotent; any role, including viewer.'
+    })
+    @ApiZodResponse({ status: 200, description: 'How many notices changed', schema: noticeFeedSeenSchema, example: { seen: 2 } })
+    @ApiProblemResponse({
+        status: 401,
+        description: 'Missing or invalid access token (identity.unauthorized)',
+        example: UNAUTHORIZED_EXAMPLE
+    })
+    public async markFeedSeen(): Promise<NoticeFeedSeenView> {
+        return this.feed.markSeen();
+    }
+
     @Post('unsubscribe/:token')
     @HttpCode(HttpStatus.OK)
     @RateLimit({
@@ -124,7 +187,7 @@ export class NotificationsController {
     @ApiProblemResponse({ status: 404, description: 'The link is not valid (notices.invalid_token)', example: INVALID_TOKEN_EXAMPLE })
     @ApiProblemResponse({ status: 429, description: 'Too many calls from this IP (core.too_many_attempts)', example: TOO_MANY_EXAMPLE })
     public async unsubscribe(@Param() params: UnsubscribeParamsDto): Promise<UnsubscribeResult> {
-        return this.unsubscribing.unsubscribe(params.token);
+        return this.preferences.unsubscribe(params.token);
     }
 
     @Get('unsubscribe/:token')
@@ -138,6 +201,6 @@ export class NotificationsController {
     })
     @ApiExcludeEndpoint()
     public confirmation(@Param() params: UnsubscribeParamsDto): { url: string } {
-        return { url: this.unsubscribing.confirmationPageOf(params.token) };
+        return { url: this.preferences.confirmationPageOf(params.token) };
     }
 }

@@ -8,6 +8,6 @@ describe('GoalBehindNoticeRegistrar', () => {
 
         new GoalBehindNoticeRegistrar(registry).onModuleInit();
 
-        expect(registry.require('goal_behind')).toEqual({ type: 'goal_behind', template: 'goal-behind' });
+        expect(registry.require('goal_behind')).toEqual({ type: 'goal_behind', template: 'goal-behind', group: 'goals', priority: 4 });
     });
 });
