@@ -30,11 +30,12 @@ describe('searchHelp', () => {
     });
 
     it('acha a página Patrimônio para bens, dívidas e patrimônio, e a visão geral para o total investido', () => {
-        expect(idsOf('onde informo meu FGTS')[0]).toBe('net-worth');
-        expect(idsOf('cadastrar carro')[0]).toBe('net-worth');
-        expect(idsOf('quanto eu devo do financiamento')[0]).toBe('net-worth');
+        expect(idsOf('onde informo meu FGTS')[0]).toBe('net-worth-items');
+        expect(idsOf('cadastrar carro')[0]).toBe('net-worth-items');
+        expect(idsOf('vendi o carro, como tiro da soma')[0]).toBe('net-worth-items');
+        expect(idsOf('quanto eu devo')[0]).toBe('net-worth');
         expect(idsOf('qual o meu patrimônio')[0]).toBe('net-worth');
-        expect(idsOf('where do I add my mortgage', 'en')[0]).toBe('net-worth');
+        expect(idsOf('where do I add my mortgage', 'en')[0]).toBe('net-worth-items');
         expect(idsOf('quanto tenho investido')[0]).toBe('portfolio-overview');
     });
 

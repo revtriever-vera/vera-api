@@ -30,6 +30,7 @@ describe('HELP_CATALOG', () => {
         const ids: ReadonlySet<string> = new Set(HELP_CATALOG.map((entry: HelpEntry): string => entry.id));
         for (const id of [
             'net-worth',
+            'net-worth-items',
             'portfolio-overview',
             'portfolio-assets',
             'portfolio-targets',
