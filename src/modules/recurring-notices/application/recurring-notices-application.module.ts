@@ -11,6 +11,7 @@ import { recurringNoticesConfig } from '../config/recurring-notices.config';
 import { RecurringNoticesDomainModule } from '../domain/recurring-notices-domain.module';
 import { RecurringNoticePublisherService } from '../services/recurring-notice-publisher.service';
 import { RecurringNoticeSchedulerService } from '../services/recurring-notice-scheduler.service';
+import { RecurringNoticeSenderService } from '../services/recurring-notice-sender.service';
 import { RecurringNoticesAccountEraser } from '../services/recurring-notices-account.eraser';
 import { RecurringNoticesAccountExporter } from '../services/recurring-notices-account.exporter';
 import { RecurringNoticesLogService } from '../services/recurring-notices-log.service';
@@ -36,6 +37,7 @@ import { RecurringNoticePrefsApplication } from './recurring-notice-prefs.applic
         RecurringNoticeDeliveryApplication,
         RecurringNoticePrefsApplication,
         RecurringNoticeSchedulerService,
+        RecurringNoticeSenderService,
         RecurringNoticePublisherService,
         RecurringNoticesRegistrar,
         RecurringNoticeTemplates,

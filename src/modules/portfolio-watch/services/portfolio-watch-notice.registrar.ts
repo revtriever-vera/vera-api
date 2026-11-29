@@ -3,6 +3,7 @@ import type { NoticeGroup } from '../../notices/services/notice-type.registry';
 import { NoticeTypeRegistry } from '../../notices/services/notice-type.registry';
 import { WATCH_DIGEST_TEMPLATE, WATCH_NOTICE_TYPES } from '../domain/portfolio-agenda.types';
 import { MONTHLY_REVIEW_NOTICE_TYPE, MONTHLY_REVIEW_TEMPLATE } from '../domain/monthly-review-notice';
+import { WATCH_NOTICE_LINES } from '../domain/watch-notice-lines';
 import { WEEKLY_CHANGES_NOTICE_TYPE, WEEKLY_CHANGES_TEMPLATE } from '../domain/weekly-changes';
 
 interface WatchTypeOrder {
@@ -24,7 +25,7 @@ export class PortfolioWatchNoticeRegistrar implements OnModuleInit {
 
     public onModuleInit(): void {
         for (const { type, group, priority } of WATCH_TYPE_ORDER) {
-            this.registry.register({ type, template: WATCH_DIGEST_TEMPLATE, group, priority });
+            this.registry.register({ type, template: WATCH_DIGEST_TEMPLATE, group, priority, line: WATCH_NOTICE_LINES[type] });
         }
         this.registry.register({
             type: WEEKLY_CHANGES_NOTICE_TYPE,

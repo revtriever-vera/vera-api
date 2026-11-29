@@ -20,6 +20,8 @@ import { NoticeMoment, NoticeScheduleService } from './notice-schedule.service';
 import { NoticesLogService } from './notices-log.service';
 import { NoticeTypeRegistry } from './notice-type.registry';
 
+export type { RaiseNoticeRequest, RaiseOutcome } from '../domain/notices.types';
+
 const LOCAL_DATE: RegExp = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 interface RaiseMoment extends NoticeMoment {
@@ -38,6 +40,11 @@ export class NoticeCenterService {
         private readonly schedule: NoticeScheduleService,
         private readonly logs: NoticesLogService
     ) {}
+
+    /** Com a entrega desligada a central só guarda o aviso na lista, sem reservar a chave: o caminho antigo do aviso segue valendo. */
+    public delivers(): boolean {
+        return this.schedule.settings.enabled;
+    }
 
     @AsCompany()
     public async raise(companyId: string, request: RaiseNoticeRequest): Promise<RaiseOutcome> {
@@ -61,8 +68,10 @@ export class NoticeCenterService {
 
     @UsingTransaction()
     public async store(userId: string, request: RaiseNoticeRequest, values: NoticeInsert): Promise<NoticeRow | null> {
-        const claimed: string | null = await this.sends.claim(userId, request.type, request.key);
-        return claimed === null ? null : this.items.insertOnce(values);
+        if (this.delivers() && (await this.sends.claim(userId, request.type, request.key)) === null) {
+            return null;
+        }
+        return this.items.insertOnce(values);
     }
 
     private async raiseFor(
