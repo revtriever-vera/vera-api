@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CuratedEtf } from '../../catalog/services/asset-catalog.service';
-import { CatalogAsset, heldElsewhereOf, IssuerFacts, linkedAssetIds, reportedAssetOf } from './reported-assets';
+import { CatalogAsset, heldElsewhereOf, IssuerFacts, linkedAssetIds, payersOf, reportedAssetOf } from './reported-assets';
+import { ReportedAsset } from './tax-report.types';
 
 function asset(id: string, extra: Partial<CatalogAsset> = {}): CatalogAsset {
     return { id, symbol: id.toUpperCase(), name: `Name ${id}`, kind: 'stock', market: 'B3', currency: 'BRL', ...extra };
@@ -91,6 +92,22 @@ describe('heldElsewhereOf', () => {
             { holderUserId: null, label: 'Tesouro IPCA+ 2035', institution: null, reason: 'treasury' },
             { holderUserId: 'person', label: 'Fundo X', institution: null, reason: 'fund' },
             { holderUserId: null, label: 'Bitcoin', institution: null, reason: 'crypto' }
+        ]);
+    });
+});
+
+describe('payersOf', () => {
+    it('gives every catalog asset a payer, with kind and CNPJ only for the assets this report covers', () => {
+        const catalog: Map<string, CatalogAsset> = new Map([
+            ['petr4', asset('petr4')],
+            ['btc', asset('btc', { kind: 'crypto', market: 'CRYPTO' })]
+        ]);
+        const petr4: ReportedAsset | null = reportedAssetOf(asset('petr4'), FACTS);
+        const reported: Map<string, ReportedAsset> = new Map(petr4 === null ? [] : [['petr4', petr4]]);
+
+        expect([...payersOf(catalog, reported).values()]).toEqual([
+            { id: 'petr4', symbol: 'PETR4', name: 'Name petr4', kind: 'stock', issuerCnpj: '33000167000101' },
+            { id: 'btc', symbol: 'BTC', name: 'Name btc', kind: null, issuerCnpj: null }
         ]);
     });
 });

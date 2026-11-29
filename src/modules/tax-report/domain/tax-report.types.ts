@@ -48,6 +48,12 @@ export interface DeclarationCode {
     readonly code: string;
 }
 
+export interface IncomeCodes {
+    readonly dividend: string;
+    readonly jcp: string;
+    readonly fiiIncome: string;
+}
+
 export interface DeclarationCodesTable {
     readonly exercise: number;
     readonly checkedOn: string;
@@ -56,6 +62,7 @@ export interface DeclarationCodesTable {
     readonly bdr: DeclarationCode;
     readonly variableIncomeEtf: DeclarationCode;
     readonly fixedIncomeEtf: DeclarationCode;
+    readonly income: IncomeCodes;
 }
 
 export interface CodesFrom {
@@ -121,10 +128,60 @@ export interface AssetDeclaration {
 
 export type TaxReportAsset = HoldingReport & AssetDeclaration;
 
+export const INCOME_SHEETS = { exempt: 'exempt', exclusive: 'exclusive', review: 'review' } as const;
+export type IncomeSheet = (typeof INCOME_SHEETS)[keyof typeof INCOME_SHEETS];
+
+export const INCOME_REVIEW_REASONS = {
+    bdrIncome: 'bdr_income',
+    etfIncome: 'etf_income',
+    stockOtherIncome: 'stock_other_income',
+    fiiOtherIncome: 'fii_other_income',
+    interestOrStaking: 'interest_or_staking',
+    outsideB3: 'outside_b3'
+} as const;
+export type IncomeReviewReason = (typeof INCOME_REVIEW_REASONS)[keyof typeof INCOME_REVIEW_REASONS];
+
+export const INCOME_SOURCES = { statement: 'statement', none: 'none' } as const;
+export type IncomeSource = (typeof INCOME_SOURCES)[keyof typeof INCOME_SOURCES];
+
+export interface PayerAsset {
+    readonly id: string;
+    readonly symbol: string;
+    readonly name: string;
+    readonly kind: ReportedAssetKind | null;
+    readonly issuerCnpj: string | null;
+}
+
+export interface IncomeLine {
+    readonly sheet: IncomeSheet;
+    readonly code: string | null;
+    readonly reason: IncomeReviewReason | null;
+    readonly label: string;
+}
+
+export interface IncomePayer {
+    readonly assetId: string;
+    readonly symbol: string;
+    readonly name: string;
+    readonly issuerCnpj: string | null;
+    readonly amountMinor: number;
+    readonly withholdingLikely: boolean;
+}
+
+export interface IncomeGroup extends IncomeLine {
+    readonly payers: IncomePayer[];
+}
+
+export interface HolderIncome {
+    readonly source: IncomeSource;
+    readonly groups: IncomeGroup[];
+}
+
 export interface TaxReportHolder {
     readonly holderUserId: string | null;
     readonly assets: TaxReportAsset[];
     readonly fromStatements: FromStatementItem[];
+    readonly income: HolderIncome;
 }
 
 export interface TaxReport {

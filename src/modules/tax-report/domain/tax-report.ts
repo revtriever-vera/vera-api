@@ -3,12 +3,15 @@ import type { BalanceState } from '../../positions/services/position-history.ser
 import { descriptionOf } from './asset-description';
 import { declarationCodeOf } from './declaration-codes';
 import { holdingReportOf, PositionHistory } from './holding-report';
+import { incomeByHolder, NO_INCOME } from './income-report';
 import {
     DeclarationCode,
     DeclarationCodesTable,
     FromStatementItem,
     HeldElsewhere,
+    HolderIncome,
     HoldingReport,
+    PayerAsset,
     ReportedAsset,
     ReportWindow,
     TaxReportAsset,
@@ -29,6 +32,7 @@ export interface ReportInput {
     readonly positions: readonly HeldPosition[];
     readonly codes: DeclarationCodesTable;
     readonly elsewhere: readonly HeldElsewhere[];
+    readonly payers: ReadonlyMap<string, PayerAsset>;
 }
 
 interface Subject {
@@ -88,26 +92,33 @@ function itemOf(held: HeldElsewhere): FromStatementItem {
     return { label: held.label, institution: held.institution, reason: held.reason };
 }
 
-function grouped(entries: readonly Entry[], elsewhere: readonly HeldElsewhere[]): TaxReportHolder[] {
+function grouped(entries: readonly Entry[], input: ReportInput): TaxReportHolder[] {
+    const incomes: Map<string | null, HolderIncome> = incomeByHolder({ ...input, codes: input.codes.income });
     const byHolder: Map<string | null, TaxReportHolder> = new Map();
     const holderOf = (holderUserId: string | null): TaxReportHolder => {
-        const known: TaxReportHolder = byHolder.get(holderUserId) ?? { holderUserId, assets: [], fromStatements: [] };
+        const known: TaxReportHolder = byHolder.get(holderUserId) ?? { holderUserId, assets: [], fromStatements: [], income: NO_INCOME };
         byHolder.set(holderUserId, known);
         return known;
     };
     for (const entry of entries) {
         holderOf(entry.holderUserId).assets.push(entry.asset);
     }
-    for (const held of elsewhere) {
+    for (const held of input.elsewhere) {
         holderOf(held.holderUserId).fromStatements.push(itemOf(held));
     }
-    return [...byHolder.values()]
-        .map((holder: TaxReportHolder): TaxReportHolder => ({
-            holderUserId: holder.holderUserId,
-            assets: holder.assets.toSorted(compareAssets),
-            fromStatements: holder.fromStatements.toSorted(compareItems)
-        }))
-        .toSorted(compareHolders);
+    for (const holderUserId of incomes.keys()) {
+        holderOf(holderUserId);
+    }
+    return [...byHolder.values()].map((holder: TaxReportHolder): TaxReportHolder => finished(holder, incomes)).toSorted(compareHolders);
+}
+
+function finished(holder: TaxReportHolder, incomes: ReadonlyMap<string | null, HolderIncome>): TaxReportHolder {
+    return {
+        holderUserId: holder.holderUserId,
+        assets: holder.assets.toSorted(compareAssets),
+        fromStatements: holder.fromStatements.toSorted(compareItems),
+        income: incomes.get(holder.holderUserId) ?? NO_INCOME
+    };
 }
 
 function declaredOf(asset: ReportedAsset, report: HoldingReport, input: ReportInput): TaxReportAsset {
@@ -149,5 +160,5 @@ export function holdersOf(history: PositionHistory, input: ReportInput): TaxRepo
             entries.push({ holderUserId: subject.holderUserId, asset: declaredOf(asset, report, input) });
         }
     }
-    return grouped(entries, input.elsewhere);
+    return grouped(entries, input);
 }

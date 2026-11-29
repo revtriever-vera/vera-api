@@ -12,6 +12,7 @@ export interface BuildLogFields {
     readonly incompleteHistory: number;
     readonly noHistory: number;
     readonly operations: number;
+    readonly incomePayers: number;
     readonly durationMs: number;
 }
 

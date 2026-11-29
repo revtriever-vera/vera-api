@@ -4,7 +4,7 @@ import { PositionHistoryService } from '../../positions/services/position-histor
 import { codesTableFor } from './declaration-codes';
 import { HeldPosition, holdersOf, ReportInput } from './tax-report';
 import { windowOf } from './report-window';
-import { HeldElsewhere, ReportedAsset, TaxReportAsset, TaxReportHolder } from './tax-report.types';
+import { HeldElsewhere, PayerAsset, ReportedAsset, TaxReportAsset, TaxReportHolder } from './tax-report.types';
 
 const history: PositionHistoryService = new PositionHistoryService();
 const PETR4: ReportedAsset = {
@@ -30,6 +30,12 @@ const ASSETS: ReadonlyMap<string, ReportedAsset> = new Map([
     [HGLG11.id, HGLG11]
 ]);
 const PERSON: string = 'person-a';
+const PAYERS: ReadonlyMap<string, PayerAsset> = new Map(
+    [...ASSETS.values()].map((asset: ReportedAsset): [string, PayerAsset] => [
+        asset.id,
+        { id: asset.id, symbol: asset.symbol, name: asset.name, kind: asset.kind, issuerCnpj: asset.issuerCnpj }
+    ])
+);
 
 let line: number = 0;
 
@@ -79,7 +85,8 @@ function report(
         operations,
         positions,
         codes: codesTableFor(year),
-        elsewhere
+        elsewhere,
+        payers: PAYERS
     };
     return holdersOf(history, input);
 }
@@ -339,5 +346,35 @@ describe('holdersOf', () => {
         expect(
             report([op('buy', '1', '10', '2025-01-02', { assetId: 'asset-btc' })], [position('1', '10', { assetId: 'asset-btc' })])
         ).toEqual([]);
+    });
+
+    it('gives each holder only its own income, and a holder with income only gets an entry', () => {
+        const income = (holderUserId: string | null, grossMinor: number): LedgerOperation =>
+            op('income', '100', null, '2025-05-20', { holderUserId, incomeKind: 'dividend', grossMinor, appliedToPosition: false });
+        const holders: TaxReportHolder[] = report(
+            [op('buy', '100', '30', '2024-03-10'), income(null, 15000), income(PERSON, 4000)],
+            [position('100', '30')]
+        );
+
+        expect(
+            holders.map((holder: TaxReportHolder) => [
+                holder.holderUserId,
+                holder.assets.length,
+                holder.income.source,
+                holder.income.groups.map((group) => group.payers.map((payer) => payer.amountMinor))
+            ])
+        ).toEqual([
+            [null, 1, 'statement', [[15000]]],
+            [PERSON, 0, 'statement', [[4000]]]
+        ]);
+    });
+
+    it('answers income none, with no group, for a holder with B3 assets and no income in the year', () => {
+        const holders: TaxReportHolder[] = report(
+            [op('buy', '100', '30', '2024-03-10'), op('income', '100', null, '2024-05-20', { incomeKind: 'dividend', grossMinor: 9000 })],
+            [position('100', '30')]
+        );
+
+        expect(holders.map((holder: TaxReportHolder) => holder.income)).toEqual([{ source: 'none', groups: [] }]);
     });
 });
