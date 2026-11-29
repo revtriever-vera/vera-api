@@ -37,10 +37,6 @@ export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'Portf
         );
     }
 
-    public async liveKeys(): Promise<{ month: string; assetId: string }[]> {
-        return this.selectScoped().select(['month', 'assetId']).where('source', '=', SNAPSHOT_SOURCES.live).execute();
-    }
-
     public async listBySource(source: SnapshotSource): Promise<MonthlySnapshotRow[]> {
         return this.findMany({ source }, { limit: SNAPSHOT_HISTORY_LIMIT, orderBy: [{ property: 'month', direction: 'asc' }] });
     }

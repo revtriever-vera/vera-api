@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { PortfolioMonthlySnapshotsRepository } from '../repositories/portfolio-monthly-snapshots.repository';
-import { completeLiveEntries, monthsBefore, priceQualityOf, snapshotSourceOf } from './monthly-snapshot-entries';
+import {
+    completeLiveEntries,
+    monthsBefore,
+    photographedMonthEntriesOf,
+    priceQualityOf,
+    snapshotSourceOf
+} from './monthly-snapshot-entries';
 import { DatedPrice } from './history-rebuild.types';
 import { MonthlySnapshotEntry, MonthlySnapshotRow, SNAPSHOT_RETENTION_MONTHS, SNAPSHOT_SOURCES } from './portfolio-watch.types';
 
@@ -22,16 +28,14 @@ function entryOf(row: MonthlySnapshotRow): MonthlySnapshotEntry {
     };
 }
 
-function liveKeysByMonth(rows: readonly { month: string; assetId: string }[]): Map<string, Set<string>> {
-    const byMonth: Map<string, Set<string>> = new Map<string, Set<string>>();
+function entriesByMonthOf(rows: readonly MonthlySnapshotRow[]): Map<string, MonthlySnapshotEntry[]> {
+    const byMonth: Map<string, MonthlySnapshotEntry[]> = new Map<string, MonthlySnapshotEntry[]>();
     for (const row of rows) {
-        byMonth.set(row.month, (byMonth.get(row.month) ?? new Set<string>()).add(row.assetId));
+        const entries: MonthlySnapshotEntry[] = byMonth.get(row.month) ?? [];
+        entries.push(entryOf(row));
+        byMonth.set(row.month, entries);
     }
     return byMonth;
-}
-
-function absentFrom(entries: readonly MonthlySnapshotEntry[], photographed: ReadonlySet<string>): MonthlySnapshotEntry[] {
-    return entries.filter((entry: MonthlySnapshotEntry): boolean => !photographed.has(entry.assetId));
 }
 
 @Injectable()
@@ -46,17 +50,17 @@ export class PortfolioMonthlySnapshotDomain {
 
     @UsingTransaction()
     public async replaceHistory(byMonth: ReadonlyMap<string, readonly MonthlySnapshotEntry[]>): Promise<string[]> {
-        const live: Map<string, Set<string>> = liveKeysByMonth(await this.snapshots.liveKeys());
+        const live: Map<string, MonthlySnapshotEntry[]> = entriesByMonthOf(await this.snapshots.listBySource(SNAPSHOT_SOURCES.live));
         const written: string[] = [];
         const completed: string[] = [];
         for (const [month, entries] of byMonth) {
-            const photographed: Set<string> | undefined = live.get(month);
+            const photographed: MonthlySnapshotEntry[] | undefined = live.get(month);
             if (photographed === undefined) {
                 await this.snapshots.replaceMonth(month, entries);
                 written.push(month);
                 continue;
             }
-            await this.snapshots.replaceDerivedOfMonth(month, absentFrom(entries, photographed));
+            await this.snapshots.replaceDerivedOfMonth(month, photographedMonthEntriesOf(entries, photographed));
             completed.push(month);
         }
         await this.snapshots.removeDerivedMonthsExcept([...written, ...completed]);
@@ -78,14 +82,7 @@ export class PortfolioMonthlySnapshotDomain {
     }
 
     public async history(): Promise<Map<string, MonthlySnapshotEntry[]>> {
-        const rows: MonthlySnapshotRow[] = await this.snapshots.listHistory();
-        const byMonth: Map<string, MonthlySnapshotEntry[]> = new Map<string, MonthlySnapshotEntry[]>();
-        for (const row of rows) {
-            const entries: MonthlySnapshotEntry[] = byMonth.get(row.month) ?? [];
-            entries.push(entryOf(row));
-            byMonth.set(row.month, entries);
-        }
-        return byMonth;
+        return entriesByMonthOf(await this.snapshots.listHistory());
     }
 
     public async entriesOf(month: string): Promise<MonthlySnapshotEntry[]> {
