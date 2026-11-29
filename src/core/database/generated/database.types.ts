@@ -777,12 +777,50 @@ export interface MonthlyReviews {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface NoticeMessages {
+    body: string;
+    channel: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    kind: string;
+    localDate: string;
+    noticeIds: Generated<Json>;
+    slot: Generated<number>;
+    status: string;
+    title: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
 export interface NoticePreferences {
     companyId: string;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
     enabled: boolean;
     id: string;
+    type: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
+export interface Notices {
+    channel: string | null;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    data: Generated<Json>;
+    deletedAt: Timestamp | null;
+    deliverOn: string | null;
+    expiresOn: string;
+    id: string;
+    key: string;
+    messageId: string | null;
+    priority: number;
+    reason: string | null;
+    seenAt: Timestamp | null;
+    sentOn: string | null;
+    status: string;
     type: string;
     updatedAt: Generated<Timestamp>;
     userId: string;
@@ -1471,7 +1509,9 @@ export interface DB {
     MarketDocumentSummaries: MarketDocumentSummaries;
     MarketIndexPoints: MarketIndexPoints;
     MonthlyReviews: MonthlyReviews;
+    NoticeMessages: NoticeMessages;
     NoticePreferences: NoticePreferences;
+    Notices: Notices;
     NoticeSends: NoticeSends;
     OnboardingStates: OnboardingStates;
     PaidUsageEntries: PaidUsageEntries;

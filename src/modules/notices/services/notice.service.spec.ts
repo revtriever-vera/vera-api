@@ -18,8 +18,8 @@ function setup(
     options: { disabled?: string[]; disabledByType?: Record<string, string[]>; claimed?: (string | null)[]; enqueueFails?: boolean } = {}
 ) {
     const types: NoticeTypeRegistry = new NoticeTypeRegistry();
-    types.register({ type: 'goal_behind', template: 'goal-behind' });
-    types.register({ type: 'goal_late', template: 'goal-behind' });
+    types.register({ type: 'goal_behind', template: 'goal-behind', group: 'goals', priority: 4 });
+    types.register({ type: 'goal_late', template: 'goal-behind', group: 'goals', priority: 4 });
     const claims: (string | null)[] = [...(options.claimed ?? [])];
     const sends = {
         claim: vi.fn().mockImplementation(() => Promise.resolve(claims.shift() ?? null)),

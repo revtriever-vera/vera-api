@@ -19,6 +19,7 @@ export const VIEWER_WRITE_ALLOWLIST: readonly string[] = [
     'POST /portfolio/fgc/simulate',
     'PATCH /auth/me/preferences',
     'PATCH /notifications/preferences',
+    'POST /notifications/feed/seen',
     'POST /members/me/leave',
     'POST /whatsapp/link/code',
     'DELETE /whatsapp/link',

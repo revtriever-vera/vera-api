@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { MemberDeparturePort } from '../../identity/services/member-departure.port';
+import { NoticeItemDomain } from '../domain/notice-item.domain';
+import { NoticeMessageDomain } from '../domain/notice-message.domain';
 import { NoticePreferenceDomain } from '../domain/notice-preference.domain';
 import { NoticeSendDomain } from '../domain/notice-send.domain';
 
@@ -9,7 +11,9 @@ export class NoticesMemberLifecycle extends MemberDeparturePort {
 
     public constructor(
         private readonly preferences: NoticePreferenceDomain,
-        private readonly sends: NoticeSendDomain
+        private readonly sends: NoticeSendDomain,
+        private readonly items: NoticeItemDomain,
+        private readonly messages: NoticeMessageDomain
     ) {
         super();
     }
@@ -17,5 +21,7 @@ export class NoticesMemberLifecycle extends MemberDeparturePort {
     public async onMemberRemoved(userId: string): Promise<void> {
         await this.preferences.removeOfUser(userId);
         await this.sends.removeOfUser(userId);
+        await this.items.removeOfUser(userId);
+        await this.messages.removeOfUser(userId);
     }
 }
