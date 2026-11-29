@@ -31,7 +31,7 @@ import { PortfolioWatchLogService } from '../services/portfolio-watch-log.servic
 import { PortfolioWatchNoticeRegistrar } from '../services/portfolio-watch-notice.registrar';
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
 import { PortfolioNewsTool } from '../services/portfolio-news.tool';
-import { PortfolioSummarySource } from '../services/portfolio-summary.source';
+import { PortfolioActivitySummarySource, PortfolioSummarySource } from '../services/portfolio-summary.source';
 import { PortfolioChangesReaderService } from '../services/portfolio-changes-reader.service';
 import { MonthlyReviewBenchmarksService } from '../services/monthly-review-benchmarks.service';
 import { MonthlyReviewConcentrationService } from '../services/monthly-review-concentration.service';
@@ -97,6 +97,7 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioAgendaService,
         PortfolioWatchNoticeRegistrar,
         PortfolioSummarySource,
+        PortfolioActivitySummarySource,
         PortfolioWatchDigestTemplates,
         PortfolioWeeklyChangesTemplates,
         PortfolioIncomeLedgerService,

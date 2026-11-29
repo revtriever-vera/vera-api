@@ -25,6 +25,7 @@ import { PortfolioChangesReaderService } from './portfolio-changes-reader.servic
 const WEEK_DAYS: number = 7;
 const MATURITY_DAYS: number = 30;
 const SUMMARY_ORDER: number = 10;
+const ACTIVITY_ORDER: number = 30;
 const MAX_CHANGES: number = 2;
 const DAY_MS: number = 86_400_000;
 const MATURITY_KINDS: ReadonlySet<string> = new Set<string>([AGENDA_FIXED_INCOME_MATURITY, AGENDA_TREASURY_MATURITY]);
@@ -68,8 +69,6 @@ export class PortfolioSummarySource extends WeeklySummarySourcePort {
     public constructor(
         private readonly ledger: PortfolioIncomeLedgerDomain,
         private readonly agenda: PortfolioAgendaService,
-        private readonly operations: InvestmentOperationsReaderService,
-        private readonly changes: PortfolioChangesReaderService,
         private readonly positions: PositionReaderService,
         private readonly fixedIncome: FixedIncomeCompaniesService
     ) {
@@ -90,10 +89,31 @@ export class PortfolioSummarySource extends WeeklySummarySourcePort {
         const expected: Map<string, number> = sumByCurrency(expectedIncomeOf(items, request.date, shift(request.date, WEEK_DAYS - 1)));
         const lines: (SummaryLine | null)[] = [
             incomeLine(request.locale, received, expected),
-            maturityLine(request.locale, maturityOf(items)),
-            await this.contribution(request),
-            await this.changesOf(request)
+            maturityLine(request.locale, maturityOf(items))
         ];
+        return lines.filter((line: SummaryLine | null): line is SummaryLine => line !== null);
+    }
+}
+
+/** O aporte do mês e o que mudou na carteira, depois das linhas de gastos (ordem 30). As contas do backfill vêm de `PortfolioSummarySource`. */
+@Injectable()
+export class PortfolioActivitySummarySource extends WeeklySummarySourcePort {
+    public readonly module: SummaryModule = 'portfolio';
+    public readonly order: number = ACTIVITY_ORDER;
+
+    public constructor(
+        private readonly operations: InvestmentOperationsReaderService,
+        private readonly changes: PortfolioChangesReaderService
+    ) {
+        super();
+    }
+
+    public companyIdsWithData(): Promise<readonly string[]> {
+        return Promise.resolve([]);
+    }
+
+    public async linesFor(request: SummaryRequest): Promise<SummaryLine[]> {
+        const lines: (SummaryLine | null)[] = [await this.contribution(request), await this.changesOf(request)];
         return lines.filter((line: SummaryLine | null): line is SummaryLine => line !== null);
     }
 

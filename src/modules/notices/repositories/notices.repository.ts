@@ -47,6 +47,9 @@ export class NoticesRepository extends TenantRepository<'Notices'> {
     }
 
     public async markSent(ids: readonly string[], patch: SentPatch): Promise<number> {
+        if (ids.length === 0) {
+            return 0;
+        }
         const rows: NoticeRow[] = await this.updateManyRows(
             { id: ids, status: NOTICE_STATUSES.pending },
             { ...patch, status: NOTICE_STATUSES.sent, reason: null, updatedAt: new Date() }

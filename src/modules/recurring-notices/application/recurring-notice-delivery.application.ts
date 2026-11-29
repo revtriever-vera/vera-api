@@ -4,24 +4,13 @@ import { DateUtil } from '../../../shared/utils/date.util';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
 import { RecentAlert, RecurringUpcomingService, UpcomingDebit } from '../../recurring/services/recurring-upcoming.service';
 import { addDays } from '../domain/notice-dates';
-import { weekPropsOf, DueProps, WeekAlert, WeekEntry } from '../domain/notice-props';
+import { weekAlertOf, weekEntryOf, weekPropsOf, DueProps } from '../domain/notice-props';
 import { RecurringNoticePrefDomain } from '../domain/recurring-notice-pref.domain';
 import { ALERT_LOOKBACK_DAYS, NOTICE_TYPES, WEEK_SPAN_DAYS } from '../domain/recurring-notices.types';
 import { RecurringNoticePublisherService } from '../services/recurring-notice-publisher.service';
 import { RecurringNoticeSchedulerService } from '../services/recurring-notice-scheduler.service';
 import { RecurringNoticeSenderService } from '../services/recurring-notice-sender.service';
 import { RecurringNoticesLogService } from '../services/recurring-notices-log.service';
-
-function entryOf(debit: UpcomingDebit): WeekEntry {
-    return {
-        date: debit.date,
-        name: debit.name,
-        amountMinor: debit.amountMinor,
-        estimate: debit.isEstimate,
-        card: debit.onCreditCard,
-        account: debit.accountName
-    };
-}
 
 function dueOf(debit: UpcomingDebit): DueProps {
     return {
@@ -32,10 +21,6 @@ function dueOf(debit: UpcomingDebit): DueProps {
         account: debit.accountName,
         lastDate: debit.lastDate
     };
-}
-
-function alertOf(alert: RecentAlert): WeekAlert {
-    return { kind: alert.kind, name: alert.seriesName, values: alert.data };
 }
 
 @Injectable()
@@ -67,6 +52,10 @@ export class RecurringNoticeDeliveryApplication {
 
     @AsCompany()
     public async sendWeek(companyId: string, monday: string): Promise<void> {
+        if (this.sender.replacedBySummary()) {
+            this.logs.skipped(NOTICE_TYPES.week, 'weekly_summary');
+            return;
+        }
         const today: string = await this.timezones.todayInCompany();
         const debits: UpcomingDebit[] = today === monday ? await this.upcoming.debitsFrom(today, WEEK_SPAN_DAYS) : [];
         if (debits.length === 0) {
@@ -74,7 +63,7 @@ export class RecurringNoticeDeliveryApplication {
             return;
         }
         const alerts: RecentAlert[] = await this.upcoming.recentAlerts(today, ALERT_LOOKBACK_DAYS);
-        const props: Record<string, string> = weekPropsOf(debits.map(entryOf), alerts.map(alertOf));
+        const props: Record<string, string> = weekPropsOf(debits.map(weekEntryOf), alerts.map(weekAlertOf));
         await this.sender.sendWeek(companyId, `week-${monday}`, props);
     }
 

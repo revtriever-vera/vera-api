@@ -15,6 +15,11 @@ import { NoticeTypeRegistry } from '../../src/modules/notices/services/notice-ty
 import { UnsubscribeLinkService } from '../../src/modules/notices/services/unsubscribe-link.service';
 import { NOTICES_DAILY_LINES_PROP, NOTICES_DAILY_TEMPLATE } from '../../src/modules/notices/templates/notices-daily.templates';
 import { PortfolioChangesApplication } from '../../src/modules/portfolio-watch/application/portfolio-changes.application';
+import { RecurringNoticeDeliveryApplication } from '../../src/modules/recurring-notices/application/recurring-notice-delivery.application';
+import { CategoryReaderService } from '../../src/modules/spending-categories/services/category-reader.service';
+import { IncomingTransaction } from '../../src/modules/transactions/domain/transactions.types';
+import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
+import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { TransactionsChangedService } from '../../src/modules/transactions/services/transactions-changed.service';
 import { MESSAGE_TYPES } from '../../src/shared/constants/queues.constants';
 import { Account, AllocationHarness } from './support/allocation-harness';
@@ -45,6 +50,22 @@ class ProbeSummaryTypes implements OnModuleInit {
 
 @Module({ imports: [NoticesApplicationModule], providers: [ProbeSummaryTypes] })
 class ProbeSummaryModule {}
+
+interface SpendingSeed {
+    readonly externalId: string;
+    readonly date: string;
+    readonly amountMinor: number;
+    readonly description: string;
+    readonly category: string;
+}
+
+const SPENDING_HISTORY: readonly SpendingSeed[] = ['2026-08', '2026-09', '2026-10'].map((month: string): SpendingSeed => ({
+    externalId: `ifood-${month}`,
+    date: `${month}-12`,
+    amountMinor: -65_000,
+    description: 'PEDIDO DELIVERY',
+    category: 'eating_out'
+}));
 
 interface ChainRow {
     readonly emptyWeeks: number;
@@ -331,6 +352,129 @@ describe('resumo semanal único pela central', () => {
         expect((await harness.call(null, 'POST', `/notifications/unsubscribe/${token}`)).status).toBe(200);
         const after = await harness.call<{ items: { type: string; enabled: boolean }[] }>(
             reader.token,
+            'GET',
+            '/notifications/preferences'
+        );
+        expect(after.body.items.find((item) => item.type === 'weekly_summary')?.enabled).toBe(false);
+    });
+
+    async function withSpending(label: string, closedWeek: readonly SpendingSeed[]): Promise<Account> {
+        const account: Account = await harness.signUp(label);
+        const company: string = account.company.id;
+        const bank = await harness.inCompany(company, async () =>
+            harness.app.get(FinancialAccountService, { strict: false }).upsertProviderAccount({
+                provider: 'pluggy',
+                externalId: `checking-${company}`,
+                kind: 'checking',
+                name: 'Conta corrente',
+                currency: 'BRL'
+            })
+        );
+        const rent: SpendingSeed = {
+            externalId: 'rent',
+            date: '2026-11-01',
+            amountMinor: -150_000,
+            description: 'ALUGUEL APTO',
+            category: 'housing'
+        };
+        const seeds: SpendingSeed[] = [...SPENDING_HISTORY, rent, ...closedWeek];
+        const items: IncomingTransaction[] = seeds.map((seed: SpendingSeed): IncomingTransaction => ({
+            externalId: seed.externalId,
+            date: seed.date,
+            amountMinor: seed.amountMinor,
+            currency: 'BRL',
+            description: seed.description
+        }));
+        await harness.inCompany(company, async () => {
+            await harness.app.get(CategoryReaderService, { strict: false }).listForCompany();
+            await harness.app.get(TransactionIngestionService, { strict: false }).ingest({ accountId: bank.id, source: 'pluggy', items });
+        });
+        for (const seed of seeds) {
+            await harness.pg.query(
+                `UPDATE "Transactions" SET "categoryId" = (SELECT id FROM "SpendingCategories" WHERE "companyId" = $1 AND "systemKey" = $2)
+                 WHERE "companyId" = $1 AND "externalId" = $3`,
+                [company, seed.category, seed.externalId]
+            );
+        }
+        const rentRow = await harness.pg.query<{ id: string }>(
+            `SELECT id FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = 'rent'`,
+            [company]
+        );
+        const series = await harness.call(account.token, 'POST', '/spending/recurring', {
+            fromTransactionId: rentRow.rows[0]?.id,
+            name: 'Aluguel'
+        });
+        expect(series.status).toBe(201);
+        return account;
+    }
+
+    it('com Gastos na conta, o resumo leva as contas da semana, o gasto contra a média e o que fugiu, nesta ordem; sem extrato em dia, só as contas', async () => {
+        const fresh: Account = await withSpending('spending-fresh', [
+            { externalId: 'week-ifood', date: '2026-11-28', amountMinor: -31_000, description: 'PEDIDO DELIVERY', category: 'eating_out' },
+            { externalId: 'week-market', date: '2026-11-24', amountMinor: -20_000, description: 'SUPERMERCADO', category: 'groceries' }
+        ]);
+        const stale: Account = await withSpending('spending-stale', [
+            {
+                externalId: 'week-thursday',
+                date: '2026-11-26',
+                amountMinor: -31_000,
+                description: 'PEDIDO DELIVERY',
+                category: 'eating_out'
+            }
+        ]);
+        at(FRIDAY);
+        await ensure(fresh);
+        await ensure(stale);
+
+        at(MONDAY_RUN);
+        await runSummary(fresh);
+        await runSummary(stale);
+
+        expect(sent.map((mail: EnqueueMailRequest) => mail.template)).toEqual([SUMMARY_TEMPLATE, SUMMARY_TEMPLATE]);
+        expect(linesOf(sent[0])).toEqual([
+            'Conta desta semana: Aluguel, R$ 1.500,00, na terça.',
+            'Você gastou R$ 510,00 na semana passada. Sua média por semana é R$ 149,60.',
+            'Delivery e restaurantes foi o que mais fugiu: R$ 310,00, contra R$ 149,60 de costume.'
+        ]);
+        expect(linesOf(sent[1])).toEqual(['Conta desta semana: Aluguel, R$ 1.500,00, na terça.']);
+        expect(llm).not.toHaveBeenCalled();
+    });
+
+    it('com Gastos desligado nenhuma linha de gastos aparece; as contas da semana não têm mais e-mail próprio nem interruptor', async () => {
+        const account: Account = await withSpending('spending-off', [
+            { externalId: 'week-ifood', date: '2026-11-28', amountMinor: -31_000, description: 'PEDIDO DELIVERY', category: 'eating_out' }
+        ]);
+        await harness.pg.query(`UPDATE "Companies" SET "spendingModuleEnabled" = false WHERE id = $1`, [account.company.id]);
+        at(FRIDAY);
+        await ensure(account);
+        publisher.published.length = 0;
+        const recurring: RecurringNoticeDeliveryApplication = harness.app.get(RecurringNoticeDeliveryApplication, { strict: false });
+        await harness.app
+            .get(AppContext)
+            .run({ requestId: 'worker', locale: 'pt-BR' }, async () => recurring.scheduleCompany(account.company.id));
+        await harness.app
+            .get(AppContext)
+            .run({ requestId: 'worker', locale: 'pt-BR' }, async () => recurring.sendWeek(account.company.id, MONDAY));
+
+        at(MONDAY_RUN);
+        await runSummary(account);
+
+        expect(sent).toEqual([]);
+        expect(publisher.ofType(MESSAGE_TYPES.recurringWeekDue)).toEqual([]);
+        const preferences = await harness.call<{ items: { type: string }[]; groups: { key: string; types: string[] }[] }>(
+            account.token,
+            'GET',
+            '/notifications/preferences'
+        );
+        expect(preferences.body.items.map((item) => item.type)).not.toContain('recurring_week');
+        expect(preferences.body.groups.find((group) => group.key === 'weekly_summary')?.types).toEqual(['weekly_summary']);
+
+        const url: string = harness.app
+            .get(UnsubscribeLinkService, { strict: false })
+            .urlFor({ companyId: account.company.id, userId: account.user.id, type: 'recurring_week' });
+        expect((await harness.call(null, 'POST', `/notifications/unsubscribe/${url.split('/').at(-1) ?? ''}`)).status).toBe(200);
+        const after = await harness.call<{ items: { type: string; enabled: boolean }[] }>(
+            account.token,
             'GET',
             '/notifications/preferences'
         );

@@ -8,7 +8,7 @@ import { ChangeItem } from '../domain/portfolio-changes.types';
 import { PortfolioIncomeLedgerDomain } from '../domain/portfolio-income-ledger.domain';
 import { PortfolioAgendaService } from './portfolio-agenda.service';
 import { PortfolioChangesReaderService } from './portfolio-changes-reader.service';
-import { PortfolioSummarySource } from './portfolio-summary.source';
+import { PortfolioActivitySummarySource, PortfolioSummarySource } from './portfolio-summary.source';
 
 const REQUEST: SummaryRequest = {
     companyId: 'c1',
@@ -58,11 +58,11 @@ function change(relevance: number, title: string): ChangeItem {
 }
 
 function build(operations: (from: string) => { kind: string }[]): {
-    source: PortfolioSummarySource;
+    source: { linesFor: (request: SummaryRequest) => Promise<SummaryLine[]>; companyIdsWithData: () => Promise<readonly string[]> };
     paidBetween: ReturnType<typeof vi.fn>;
 } {
     const paidBetween = vi.fn().mockResolvedValue([{ assetId: 'a', amountMinor: 21_240, currency: 'BRL' }]);
-    const source: PortfolioSummarySource = new PortfolioSummarySource(
+    const glance: PortfolioSummarySource = new PortfolioSummarySource(
         { paidBetween } as unknown as PortfolioIncomeLedgerDomain,
         {
             build: vi.fn().mockResolvedValue([
@@ -78,13 +78,26 @@ function build(operations: (from: string) => { kind: string }[]): {
                 })
             ])
         } as unknown as PortfolioAgendaService,
-        { tradedBetween: vi.fn((from: string) => Promise.resolve(operations(from))) } as unknown as InvestmentOperationsReaderService,
-        {
-            items: vi.fn().mockResolvedValue([change(3, 'Fato relevante.'), change(1, 'Baixo'), change(2, 'Comunicado')])
-        } as unknown as PortfolioChangesReaderService,
         { companyIdsWithRealPositions: vi.fn().mockResolvedValue(['c1', 'c2']) } as unknown as PositionReaderService,
         { companyIdsWithRealTitles: vi.fn().mockResolvedValue(['c2', 'c3']) } as unknown as FixedIncomeCompaniesService
     );
+    const activity: PortfolioActivitySummarySource = new PortfolioActivitySummarySource(
+        { tradedBetween: vi.fn((from: string) => Promise.resolve(operations(from))) } as unknown as InvestmentOperationsReaderService,
+        {
+            items: vi.fn().mockResolvedValue([change(3, 'Fato relevante.'), change(1, 'Baixo'), change(2, 'Comunicado')])
+        } as unknown as PortfolioChangesReaderService
+    );
+    const source = {
+        linesFor: async (request: SummaryRequest): Promise<SummaryLine[]> => [
+            ...(await glance.linesFor(request)),
+            ...(await activity.linesFor(request))
+        ],
+        companyIdsWithData: async (): Promise<readonly string[]> => [
+            ...(await glance.companyIdsWithData()),
+            ...(await activity.companyIdsWithData())
+        ]
+    };
+    expect([glance.order, activity.order]).toEqual([10, 30]);
     return { source, paidBetween };
 }
 

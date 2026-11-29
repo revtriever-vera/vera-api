@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { CategoryNotFoundError } from '../domain/categories.errors';
 import { SpendingCategory } from '../domain/categories.types';
 import { SpendingCategoryDomain } from '../domain/spending-category.domain';
+import { categoryDisplayName } from '../domain/system-category-names';
+import { AppLocale } from '../../../shared/i18n/locale';
 
 export type { SpendingCategory };
 
@@ -12,6 +14,11 @@ export class CategoryReaderService {
     public async listForCompany(): Promise<readonly SpendingCategory[]> {
         await this.categories.ensureDefaults();
         return this.categories.listActive();
+    }
+
+    /** O nome que a pessoa vê: o gravado, ou o da categoria padrão no idioma pedido. */
+    public displayName(category: Pick<SpendingCategory, 'name' | 'systemKey'>, locale: AppLocale): string | null {
+        return categoryDisplayName(category.name, category.systemKey, locale);
     }
 
     public async requireById(id: string): Promise<SpendingCategory> {
