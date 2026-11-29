@@ -177,11 +177,20 @@ export interface HolderIncome {
     readonly groups: IncomeGroup[];
 }
 
+export interface SaleMonth {
+    readonly month: string;
+    readonly stocksSoldMinor: number;
+    readonly otherSoldMinor: number;
+    readonly review: boolean;
+    readonly unknownAmount: boolean;
+}
+
 export interface TaxReportHolder {
     readonly holderUserId: string | null;
     readonly assets: TaxReportAsset[];
     readonly fromStatements: FromStatementItem[];
     readonly income: HolderIncome;
+    readonly saleMonths: SaleMonth[];
 }
 
 export interface TaxReport {
