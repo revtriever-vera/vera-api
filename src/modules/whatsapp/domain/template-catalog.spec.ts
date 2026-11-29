@@ -26,6 +26,12 @@ describe('template-catalog', () => {
         }
     });
 
+    it('nenhum texto começa ou termina numa variável, que a Meta recusa (subcódigo 2388299)', () => {
+        for (const definition of catalogDefinitions()) {
+            expect(definition.body.trim()).not.toMatch(/^\{\{\d+\}\}|\{\{\d+\}\}[\s.!?]*$/);
+        }
+    });
+
     it('declara os três botões de resposta rápida do lembrete em cada idioma', () => {
         for (const definition of catalogDefinitions()) {
             expect(definition.quickReplies).toHaveLength(3);

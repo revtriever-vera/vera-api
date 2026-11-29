@@ -15,7 +15,10 @@ export const TEMPLATE_CATALOG: readonly CatalogEntry[] = [
     {
         key: REMINDER_TEMPLATE_KEY,
         version: 2,
-        bodies: { pt_BR: 'Lembrete da Vera: {{1}}', en: 'Vera reminder: {{1}}' },
+        bodies: {
+            pt_BR: 'Lembrete da Vera: {{1}}. Toque num botão para responder.',
+            en: 'Vera reminder: {{1}}. Tap a button to reply.'
+        },
         examples: { pt_BR: ['Pagar a fatura do cartao'], en: ['Pay the card bill'] },
         quickReplies: { pt_BR: ['Feito', 'Adiar 1h', 'Amanhã'], en: ['Done', 'Snooze 1h', 'Tomorrow'] }
     }
