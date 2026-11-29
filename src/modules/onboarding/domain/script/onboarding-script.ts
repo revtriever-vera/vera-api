@@ -335,15 +335,24 @@ export class OnboardingScript implements ScriptFlow {
         if (intent !== undefined) {
             return this.runSkeleton(turn, intent);
         }
+        return this.offScript(me(turn, text));
+    }
+
+    private offScript(turn: ScriptTurn): ScriptTurn {
         const offered: ScriptTurn['state']['offered'] = turn.state.offered;
-        return say(
-            me(turn, text),
+        const said: ScriptTurn = say(
+            turn,
             [
                 'Aqui eu sigo um roteiro curto para montar a conta, então ainda não respondo perguntas soltas.',
                 'Escolhe uma das opções acima ou manda o arquivo. Sua pergunta eu respondo no Perguntar à Vera, depois da configuração.'
             ],
             offered === null ? {} : { chips: offered }
         );
+        return offered === null && this.isRunning(turn.state) ? this.enter(said, turn.state.step) : said;
+    }
+
+    private isRunning(state: ScriptState): boolean {
+        return state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP;
     }
 
     private finish(turn: ScriptTurn): ScriptTurn {

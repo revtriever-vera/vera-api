@@ -24,10 +24,13 @@ export function withState(turn: ScriptTurn, patch: Partial<ScriptState>): Script
 
 export function say(turn: ScriptTurn, text: string | readonly string[], payload: ScriptPayload = {}): ScriptTurn {
     const pushed: ScriptTurn = push(turn, SCRIPT_ROLES.vera, text, payload);
-    if (payload.chips === undefined) {
-        return pushed;
+    if (payload.chips !== undefined) {
+        return withState(pushed, { offered: payload.chips });
     }
-    return withState(pushed, { offered: payload.chips });
+    if (payload.card !== undefined) {
+        return withState(pushed, { offered: null });
+    }
+    return pushed;
 }
 
 export function me(turn: ScriptTurn, text: string): ScriptTurn {
