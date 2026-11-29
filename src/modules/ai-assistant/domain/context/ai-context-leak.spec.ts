@@ -191,7 +191,8 @@ const CONTRIBUTION: ContributionSuggestion = {
             note: null,
             assets: []
         }
-    ]
+    ],
+    unknownClasses: []
 };
 
 function keysOf(value: unknown): string[] {

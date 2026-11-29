@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PortfolioSourceData, snapshotOf, SourceAssignment, SourceClass } from '../../../../test/support/contribution-fixtures';
 import { classIdOf, makePrototypeSource } from '../../../../test/support/portfolio-fixtures';
-import { ContributionTargetsNotSetError } from './contribution.errors';
+import { ContributionTargetsNotSetError, ContributionValuesUnknownError } from './contribution.errors';
 import { AssetSuggestion, ClassSuggestion, ContributionSuggestion } from './contribution.types';
 import { buildSuggestion } from './suggestion-builder';
 
@@ -152,19 +152,58 @@ describe('buildSuggestion', () => {
         expect(petr?.approxUnits).toBe(String(Math.floor((petr?.amountMinor ?? 0) / 3690)));
     });
 
-    it('leaves the units null when the quote is missing', () => {
+    it('refuses when every class with a target has an unknown value', () => {
         const source: PortfolioSourceData = prototype();
-        const result = suggest(
-            {
-                ...source,
-                classes: withClassTargets({ acoes_br: 10_000 }),
-                quotes: source.quotes.filter((quote) => quote.assetId !== 'asset-PETR4')
-            },
-            100_000
-        );
 
-        const petr: AssetSuggestion | undefined = classOf(result, 'acoes_br')?.assets.find((asset) => asset.symbol === 'PETR4');
-        expect(petr).toMatchObject({ approxUnits: null, unitPrice: null });
+        expect(() =>
+            suggest(
+                {
+                    ...source,
+                    classes: withClassTargets({ acoes_br: 10_000 }),
+                    quotes: source.quotes.filter((quote) => quote.assetId !== 'asset-PETR4')
+                },
+                100_000
+            )
+        ).toThrow(ContributionValuesUnknownError);
+    });
+
+    it('leaves out of the suggestion a class whose value is unknown for lack of an exchange rate', () => {
+        const source: PortfolioSourceData = prototype({ usdRate: null, classes: withClassTargets({ cripto: 5000, acoes_br: 5000 }) });
+
+        const result = suggest(source, 100_000);
+
+        expect(classOf(result, 'cripto')).toBeUndefined();
+        expect(classOf(result, 'acoes_br')?.amountMinor).toBe(100_000);
+        expect(result.unknownClasses).toEqual([
+            {
+                classId: classIdOf('cripto'),
+                systemKey: 'cripto',
+                name: null,
+                colorKey: expect.any(String),
+                targetBps: 5000,
+                holdings: 2,
+                reasons: ['missing_rate']
+            }
+        ]);
+    });
+
+    it('leaves out of the suggestion a class with a holding without quote', () => {
+        const source: PortfolioSourceData = prototype({
+            classes: withClassTargets({ acoes_br: 5000, fii: 5000 }),
+            quotes: makePrototypeSource({ withoutQuotes: ['PETR4'] }).quotes
+        });
+
+        const result = suggest(source, 100_000);
+
+        expect(classOf(result, 'acoes_br')).toBeUndefined();
+        expect(classOf(result, 'fii')?.amountMinor).toBe(100_000);
+        expect(result.unknownClasses.map((item) => [item.systemKey, item.holdings, item.reasons])).toEqual([
+            ['acoes_br', 1, ['missing_quote']]
+        ]);
+    });
+
+    it('reports no unknown class when every value is known', () => {
+        expect(suggest(prototype(), 1_000_000).unknownClasses).toEqual([]);
     });
 
     it('refuses when every class target is zero', () => {
