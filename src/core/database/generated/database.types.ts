@@ -894,6 +894,18 @@ export interface PortfolioEvents {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface PortfolioHistoryRebuilds {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    finishedAt: Timestamp | null;
+    id: string;
+    monthsWritten: Generated<number>;
+    requestedAt: Timestamp;
+    startedAt: Timestamp | null;
+    status: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface PortfolioIncomeLedger {
     amountMinor: Int8;
     assetId: string;
@@ -918,9 +930,12 @@ export interface PortfolioMonthlySnapshots {
     holdingKind: string;
     id: string;
     month: string;
+    notClosing: Generated<boolean>;
     price: Numeric | null;
     priceDate: Timestamp | null;
+    priceQuality: Generated<string>;
     quantity: Numeric | null;
+    source: Generated<string>;
     updatedAt: Generated<Timestamp>;
     valueMinor: Int8;
 }
@@ -1466,6 +1481,7 @@ export interface DB {
     PlatformAuditLog: PlatformAuditLog;
     PluggyCredentials: PluggyCredentials;
     PortfolioEvents: PortfolioEvents;
+    PortfolioHistoryRebuilds: PortfolioHistoryRebuilds;
     PortfolioIncomeLedger: PortfolioIncomeLedger;
     PortfolioMonthlySnapshots: PortfolioMonthlySnapshots;
     PortfolioSettings: PortfolioSettings;

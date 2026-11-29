@@ -1,8 +1,10 @@
+export const EVAL_MODES = ['mock', 'live', 'claude-code'] as const;
+
 const DEFAULT_MAX_USD: number = 1.5;
 
 export const CLI_OPTIONS = {
     task: { type: 'string', default: 'all' },
-    mode: { type: 'string', default: 'mock' },
+    mode: { type: 'string' },
     judge: { type: 'boolean', default: false },
     reps: { type: 'string', default: '1' },
     'base-url': { type: 'string' },

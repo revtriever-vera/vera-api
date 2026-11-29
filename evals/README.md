@@ -20,9 +20,10 @@ Nos casos de `ask_vera_app_step`, `plan: free` simula a conta em que o gate não
 ## Comandos
 
 ```
-npm run eval -- --task <tarefa|all> [--mode mock|live] [--judge] [--reps 3] [--reasoning minimal|provider-default] [--max-usd 1.5]
+npm run eval -- --task <tarefa|all> [--mode mock|live|claude-code] [--judge] [--reps 3] [--reasoning minimal|provider-default] [--max-usd 1.5]
 npm run eval -- --task all --mode mock --judge
 EVALS_SECRETS_FILE=<arquivo local> npm run eval:live -- --task all --reps 3 --judge
+LLM_DRIVER=claude-code npm run eval -- --task ask_vera_app_step --judge
 ```
 
 Notas de corretagem (`investment_extract`): `cases/investment_extract/*.json` traz o arquivo sintético (`test/fixtures/investment-import/generated/notes`), a resposta de referência do modelo e o gabarito de cada linha (ticker resolvido, quantidade, preço, valor, taxa rateada, `check`), das linhas ignoradas e dos avisos da nota. O gerador de fixtures escreve esses arquivos (`npm run fixtures:investment-import`); não edite à mão. Em mock (specs, sem chave) a resposta de referência passa pelo pós-processamento e pelo `ModelReaderService` e tem de dar o gabarito. Ao vivo: `EVALS_SECRETS_FILE=<arquivo local> npm run eval:notes [-- <id do caso>]` manda cada nota ao modelo pelo `ModelReaderService` de verdade (texto mascarado ou PDF escaneado, prompt e schema do catálogo) e compara com o gabarito.
@@ -61,6 +62,12 @@ O mock devolve a referência do caso. Prova que os casos, o formato e as checage
 Só com `EVALS_SECRETS_FILE` apontando para um arquivo local, fora do repositório, com `AI_GATEWAY_API_KEY` (ou `VERCEL_AI_GATEWAY_API_KEY`), e com `LLM_DRIVER=live` (o `evals/local.sh` já define). A chave é lida dentro do comando e nunca é impressa. `--base-url` e `--model` testam um provedor compatível com OpenAI (chave em `EVALS_API_KEY`, ou a do gateway). `--max-usd` interrompe a rodada quando o gasto reportado pelo gateway passa do teto. `EVALS_USD_BRL` ajusta a cotação do custo (padrão 5,5).
 
 O juiz roda no mesmo modelo, com raciocínio mínimo, sobre os casos que passaram nas checagens duras. Nota de 1 a 5 sobre fidelidade aos números, clareza, tom e idioma.
+
+## Modo claude-code
+
+Roda o modelo pelo Claude Code instalado na máquina (`claude -p`), sem chave e sem gasto do AI Gateway: `--mode claude-code`, ou `LLM_DRIVER=claude-code` no ambiente (o `evals/local.sh` também aceita). O modelo é `--model`, ou `LLM_CLAUDE_CODE_MODEL`, ou `sonnet`; `LLM_CLAUDE_CODE_TIMEOUT_MS` é o tempo limite de cada chamada (padrão 180 s). O juiz, com `--judge`, roda no mesmo driver.
+
+O resultado não é o do modelo de produção: serve para comparar prompts e casos, nunca como nota de produção. A rodada imprime um aviso no começo, não compara com a baseline e nunca a grava (`--update-baseline` só vale com `--mode live`). O custo sai zero, porque o Claude Code não cobra pelo gateway. As ferramentas do copiloto chegam ao modelo por uma ponte MCP local que só registra o pedido: o modelo pede a ferramenta, o runner a executa como no produto e devolve o resultado na chamada seguinte. Não manda imagem nem PDF (`ai.unsupported_content`), não respeita `temperature` nem `maxOutputTokens` da tarefa, e cada chamada sobe um processo do `claude` (alguns segundos a mais por passo).
 
 ## Mudou o prompt, o raciocínio ou o teto de tokens
 

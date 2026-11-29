@@ -57,7 +57,8 @@ export const SCRIPT_CARD_TYPES = [
     'fixedIncome',
     'credentials',
     'pluggyConnect',
-    'summary'
+    'summary',
+    'evolutionPreview'
 ] as const;
 export type ScriptCardType = (typeof SCRIPT_CARD_TYPES)[number];
 

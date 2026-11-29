@@ -39,8 +39,9 @@ import {
 import { ACTIVE_ASSET_STATUS, MAX_POSITIONS_PER_COMPANY, POSITION_SUBJECT_TYPE, Position } from '../domain/positions.types';
 import { fitsDecimals, normalizeDecimal } from '../domain/quantity';
 import { positionSnapshotsSchema } from '../validation/position-snapshots.schema';
-import { Evaluation, evaluateOperations, OperationFailure, ResolvedOperation } from './operation-evaluation';
+import { Evaluation, evaluateOperations, LaterMove, OperationFailure, ResolvedOperation } from './operation-evaluation';
 import { assertValidOperations } from './operation-validation';
+import { PositionsHoldingsEventsService } from './positions-holdings-events.service';
 
 interface PlannedAsset {
     readonly effect: PositionEffect;
@@ -73,7 +74,8 @@ export class PositionOperationsService {
         private readonly catalog: AssetCatalogService,
         private readonly assignments: ClassAssignmentService,
         private readonly resolver: ClassResolverService,
-        private readonly members: MemberDirectoryService
+        private readonly members: MemberDirectoryService,
+        private readonly events: PositionsHoldingsEventsService
     ) {}
 
     public async createImport(input: NewImportInput): Promise<InvestmentImport> {
@@ -122,6 +124,7 @@ export class PositionOperationsService {
         await this.store(importId, holderUserId, planned);
         const after: PositionSnapshotEntry[] = await this.write(holderUserId, planned);
         await this.imports.saveSnapshots(importId, before, after);
+        await this.events.changed();
         return {
             applied: fresh.length,
             skippedDuplicates: operations.length - fresh.length,
@@ -144,6 +147,7 @@ export class PositionOperationsService {
         }
         await this.operations.softDeleteByImport(importId);
         await this.imports.markUndone(importId);
+        await this.events.changed();
     }
 
     private async assertHolder(holderUserId: string | null): Promise<void> {
@@ -208,7 +212,27 @@ export class PositionOperationsService {
     ): Promise<PlannedAsset> {
         const position: Position | null = await this.positions.findByAssetAndHolder(assetId, holderUserId);
         const before: BalanceState | null = position === null ? null : balanceOfPosition(position);
-        return asset === null ? unavailable(assetId, position, before, group) : planKnown(asset, position, before, group);
+        if (asset === null) {
+            return unavailable(assetId, position, before, group);
+        }
+        return planKnown(asset, position, before, group, await this.laterMoves(assetId, holderUserId, group));
+    }
+
+    private async laterMoves(assetId: string, holderUserId: string | null, group: readonly OperationInput[]): Promise<LaterMove[]> {
+        const firstEvent: string | undefined = group
+            .filter((operation: OperationInput): boolean => operation.direction !== null)
+            .map((operation: OperationInput): string => operation.tradeDate)
+            .sort((left: string, right: string): number => left.localeCompare(right))[0];
+        if (firstEvent === undefined) {
+            return [];
+        }
+        const stored: InvestmentOperation[] = await this.operations.listMovesTradedAfter(assetId, holderUserId, firstEvent);
+        return stored.map((operation: InvestmentOperation): LaterMove => ({
+            kind: operation.kind,
+            tradeDate: DateUtil.onlyLocalDateString(operation.tradeDate),
+            lineNumber: operation.lineNumber,
+            quantity: normalizeDecimal(operation.quantity)
+        }));
     }
 
     private async assertRoom(planned: readonly PlannedAsset[]): Promise<void> {
@@ -355,11 +379,17 @@ export class PositionOperationsService {
     }
 }
 
-function planKnown(asset: Asset, position: Position | null, before: BalanceState | null, group: readonly OperationInput[]): PlannedAsset {
+function planKnown(
+    asset: Asset,
+    position: Position | null,
+    before: BalanceState | null,
+    group: readonly OperationInput[],
+    later: readonly LaterMove[]
+): PlannedAsset {
     const rejected: OperationFailure[] = quantityFailures(asset, group);
     const rejectedLines: ReadonlySet<number> = new Set(rejected.map((failure: OperationFailure): number => failure.lineNumber));
     const accepted: OperationInput[] = group.filter((operation: OperationInput): boolean => !rejectedLines.has(operation.lineNumber));
-    const evaluation: Evaluation = evaluateOperations(before, accepted);
+    const evaluation: Evaluation = evaluateOperations(before, accepted, later);
     const inactive: boolean = position === null && evaluation.balance !== null && asset.status !== ACTIVE_ASSET_STATUS;
     if (inactive) {
         return unavailable(asset.id, position, before, group);

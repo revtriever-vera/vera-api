@@ -30,8 +30,8 @@ import {
     ScriptState,
     ScriptTurn
 } from '../domain/script/script.types';
+import { OnboardingInsightsService } from '../services/onboarding-insights.service';
 import { OnboardingLogService } from '../services/onboarding-log.service';
-import { OnboardingSustainService } from '../services/onboarding-sustain.service';
 import { SpendingScriptService } from '../services/spending-script.service';
 import { OnboardingConversationView } from '../validation/onboarding-conversation.schemas';
 import { conversationViewOf } from './onboarding-conversation.view';
@@ -49,6 +49,19 @@ interface ScriptSession {
     readonly record: OnboardingState;
     readonly conversationId: string;
     readonly script: ScriptState;
+}
+
+interface InsertedMessage {
+    readonly at: number;
+    readonly message: ScriptMessage;
+}
+
+function withInserted(messages: readonly ScriptMessage[], inserts: readonly InsertedMessage[]): ScriptMessage[] {
+    const merged: ScriptMessage[] = [...messages];
+    for (const insert of [...inserts].reverse()) {
+        merged.splice(insert.at, 0, insert.message);
+    }
+    return merged;
 }
 
 function inputOf(message: ScriptMessage): ScriptedMessageInput {
@@ -76,7 +89,7 @@ export class OnboardingConversationApplication {
         private readonly currentUser: CurrentUserService,
         private readonly investmentFiles: InvestmentFileIntakeService,
         private readonly spending: SpendingScriptService,
-        private readonly sustain: OnboardingSustainService,
+        private readonly insights: OnboardingInsightsService,
         private readonly log: OnboardingLogService
     ) {}
 
@@ -184,26 +197,32 @@ export class OnboardingConversationApplication {
         turn: ScriptTurn,
         cue: SustainCue | null
     ): Promise<ScriptSession> {
+        const inserts: InsertedMessage[] = [];
         for (const effect of turn.effects) {
-            await this.apply(effect);
+            inserts.push(...(await this.apply(effect)));
         }
-        const said: ScriptTurn = await this.sustain.told(cue, turn);
-        await this.conversations.append(conversationId, said.messages.map(inputOf), new Date());
+        const said: ScriptTurn = await this.insights.sustainTold(cue, turn);
+        await this.conversations.append(conversationId, withInserted(said.messages, inserts).map(inputOf), new Date());
         const finished: boolean = said.state.status === SCRIPT_STATUSES.done;
         const saved: OnboardingState = await this.onboarding.saveScript(record, said.state, finished);
         return { record: saved, conversationId, script: said.state };
     }
 
-    private async apply(effect: ScriptEffect): Promise<void> {
+    private async apply(effect: ScriptEffect): Promise<InsertedMessage[]> {
+        if (effect.type === 'evolutionPreview') {
+            const message: ScriptMessage | null = await this.insights.evolutionMessage();
+            return message === null ? [] : [{ at: effect.at, message }];
+        }
         if (effect.type === 'portfolioImport') {
             await this.investmentFiles.commit(effect.previewId);
-            return;
+            return [];
         }
         if (effect.type === 'savingsGoal') {
             await this.spending.saveGoal(effect.goalBps);
-            return;
+            return [];
         }
         await this.modules.change(effect.modules);
+        return [];
     }
 
     private async viewOf(session: ScriptSession): Promise<OnboardingConversationView> {

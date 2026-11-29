@@ -3,6 +3,12 @@ import { COVERAGE_REASONS, ClassReturn, ReviewOperation } from './monthly-review
 import { ReturnsInput, dietzReturn, returnsOf } from './monthly-review-returns';
 import { MonthlySnapshotEntry } from './portfolio-watch.types';
 
+const LIVE: Pick<MonthlySnapshotEntry, 'source' | 'priceQuality' | 'notClosing'> = {
+    source: 'live',
+    priceQuality: 'exact',
+    notClosing: false
+};
+
 const EQUITY: string = '0199b5b8-1c2d-7000-8000-0000000000a1';
 const FIXED: string = '0199b5b8-1c2d-7000-8000-0000000000a2';
 const ITUB: string = '0199b5b8-1c2d-7000-8000-0000000000b1';
@@ -16,7 +22,7 @@ function entry(
     valueMinor: number,
     kind: string = 'position'
 ): MonthlySnapshotEntry {
-    return { assetId, holdingKind: kind, classId, quantity, price: null, priceDate: null, valueMinor, currency: 'BRL' };
+    return { assetId, holdingKind: kind, classId, quantity, price: null, priceDate: null, valueMinor, currency: 'BRL', ...LIVE };
 }
 
 function operation(overrides: Partial<ReviewOperation>): ReviewOperation {

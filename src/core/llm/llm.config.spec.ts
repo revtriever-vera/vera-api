@@ -6,6 +6,8 @@ const PRICED: string = JSON.stringify({ 'meta/muse-spark-1.3-contributor': { inp
 const MANAGED: readonly string[] = [
     'IS_LOCAL',
     'LLM_DRIVER',
+    'LLM_CLAUDE_CODE_MODEL',
+    'LLM_CLAUDE_CODE_TIMEOUT_MS',
     'AI_GATEWAY_API_KEY',
     'LLM_MODEL_ID',
     'LLM_MODEL',
@@ -52,6 +54,26 @@ describe('llm.config', () => {
         expect(config.LLM_TIMEOUT_MS).toBe(30_000);
         expect(config.LLM_MAX_RETRIES).toBe(2);
         expect(config.LLM_REPEAT_LIMIT).toBe(3);
+    });
+
+    it('claude-code vale só no local, com o modelo da configuração (sonnet por padrão)', () => {
+        const config = load({ IS_LOCAL: 'true', DEPLOY_ENV: 'local', LLM_DRIVER: 'claude-code' });
+
+        expect(config.LLM_DRIVER).toBe('claude-code');
+        expect(config.LLM_CLAUDE_CODE_MODEL).toBe('sonnet');
+        expect(config.LLM_CLAUDE_CODE_TIMEOUT_MS).toBe(180_000);
+        expect(load({ IS_LOCAL: 'true', LLM_DRIVER: 'claude-code', LLM_CLAUDE_CODE_MODEL: 'opus' }).LLM_CLAUDE_CODE_MODEL).toBe('opus');
+        expect(load({ IS_LOCAL: 'true', LLM_DRIVER: 'claude-code', LLM_CLAUDE_CODE_MODEL: '' }).LLM_CLAUDE_CODE_MODEL).toBe('sonnet');
+    });
+
+    it('fora do local a configuração recusa claude-code', () => {
+        const envs: readonly Record<string, string>[] = [
+            { LLM_DRIVER: 'claude-code' },
+            { IS_LOCAL: 'false', LLM_DRIVER: 'claude-code', DEPLOYMENT_MODE: 'self_hosted' }
+        ];
+        for (const env of envs) {
+            expect(() => load(env)).toThrow('LLM_DRIVER=claude-code só vale com IS_LOCAL=true');
+        }
     });
 
     it('hospedada com chave e modelo sem preço falha no boot', () => {

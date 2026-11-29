@@ -8,6 +8,7 @@ import { PortfolioIncomeHistoryService } from './portfolio-income-history.servic
 function income(tradeDate: string, grossMinor: number, withheldTaxMinor: number | null = null): OperationRecord {
     return {
         assetId: 'a1',
+        holderUserId: null,
         kind: 'income',
         tradeDate,
         settlementDate: null,

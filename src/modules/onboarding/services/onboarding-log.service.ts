@@ -49,6 +49,14 @@ export class OnboardingLogService {
         this.metrics.count(SCRIPT_ACTION_METRIC, { action: 'FILE', outcome: to });
     }
 
+    public evolutionPreview(meta: { status: string; operations: number; sent: boolean; card: boolean }): void {
+        this.logService.info({ message: 'onboarding evolution previewed', identifier: LOG_IDENTIFIER, meta });
+    }
+
+    public evolutionPreviewFailed(error: unknown): void {
+        this.logService.warn({ message: 'onboarding evolution preview unavailable', identifier: LOG_IDENTIFIER, error });
+    }
+
     public summaryAreaFailed(area: OnboardingArea, error: unknown): void {
         this.logService.warn({ message: 'onboarding summary area failed', identifier: LOG_IDENTIFIER, meta: { area }, error });
     }

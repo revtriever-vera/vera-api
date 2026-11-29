@@ -11,8 +11,11 @@ import {
     SCRIPT_VERSION,
     SIMPLE_ACTION_TYPES
 } from '../domain/script/script.types';
+import { EVOLUTION_PREVIEW_HREF } from '../domain/script/portfolio/portfolio.types';
 import { PORTFOLIO_REQUIRED_FIELDS, portfolioActionFields, portfolioActionSchemas, portfolioStateSchema } from './portfolio-script.schemas';
 import { SPENDING_REQUIRED_FIELDS, spendingActionFields, spendingActionSchemas, spendingStateSchema } from './spending-script.schemas';
+
+const EVOLUTION_PREVIEW_CARD = 'evolutionPreview' as const;
 
 const moduleFlagsSchema = z.object({
     portfolio: z.boolean().describe('Investments module on'),
@@ -47,9 +50,35 @@ const chipSchema = z.object({
     action: scriptActionSchema.describe('Body to send to POST /onboarding/conversation/actions when the button is pressed')
 });
 
-const cardSchema = z
-    .object({ type: z.enum(SCRIPT_CARD_TYPES).describe('Which card the front draws under the message') })
+const genericCardSchema = z
+    .object({
+        type: z.enum(SCRIPT_CARD_TYPES).exclude([EVOLUTION_PREVIEW_CARD]).describe('Which card the front draws under the message')
+    })
     .passthrough()
+    .describe('Card drawn under the message; the fields besides `type` depend on the card');
+
+const evolutionPreviewCardSchema = z
+    .object({
+        type: z.literal(EVOLUTION_PREVIEW_CARD).describe('The evolution preview, sent once, right after the B3 files of the script'),
+        firstMonth: z
+            .string()
+            .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+            .describe('Month of the first contribution (YYYY-MM), from the operations and titles, without prices'),
+        operationCount: z.number().int().nonnegative().describe('Operations recorded for the positions of the account'),
+        contributionMinor: z
+            .number()
+            .int()
+            .describe('Net contribution since `firstMonth`, in the minor unit of `currency`; exact, it does not depend on prices'),
+        currency: z.enum(['BRL', 'USD']).describe('Base currency of the account, the currency of `contributionMinor`'),
+        status: z
+            .enum(['ready', 'building', 'empty'])
+            .describe('Status of GET /portfolio/evolution at that moment: `building` while the months are being rebuilt'),
+        href: z.literal(EVOLUTION_PREVIEW_HREF).describe('Screen opened by "Ver a evolução"')
+    })
+    .describe('Evolution preview card: only sent with ONBOARDING_EVOLUTION_CARD_ENABLED on');
+
+const cardSchema = z
+    .union([evolutionPreviewCardSchema, genericCardSchema])
     .describe('Card drawn under the message; the fields besides `type` depend on the card');
 
 export const storedPayloadSchema = z.object({

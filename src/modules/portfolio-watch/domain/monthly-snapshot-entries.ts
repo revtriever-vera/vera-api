@@ -1,8 +1,41 @@
 import { DecimalUtil } from '../../../shared/utils/decimal.util';
 import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
-import { MonthlySnapshotEntry } from './portfolio-watch.types';
+import { MonthlySnapshotEntry, PRICE_QUALITIES, PriceQuality, SNAPSHOT_SOURCES, SnapshotSource } from './portfolio-watch.types';
 
 const FIXED_INCOME_KIND: string = 'fixed_income';
+
+const QUALITY_RANK: Readonly<Record<PriceQuality, number>> = {
+    [PRICE_QUALITIES.exact]: 0,
+    [PRICE_QUALITIES.estimated]: 1,
+    [PRICE_QUALITIES.missing]: 2
+};
+
+export function isSnapshotSource(value: string): value is SnapshotSource {
+    return value === SNAPSHOT_SOURCES.live || value === SNAPSHOT_SOURCES.rebuilt || value === SNAPSHOT_SOURCES.report;
+}
+
+export function isPriceQuality(value: string): value is PriceQuality {
+    return value === PRICE_QUALITIES.exact || value === PRICE_QUALITIES.estimated || value === PRICE_QUALITIES.missing;
+}
+
+export function snapshotSourceOf(value: string): SnapshotSource {
+    return isSnapshotSource(value) ? value : SNAPSHOT_SOURCES.rebuilt;
+}
+
+export function priceQualityOf(value: string): PriceQuality {
+    return isPriceQuality(value) ? value : PRICE_QUALITIES.missing;
+}
+
+function liveQualityOf(holding: Holding): PriceQuality {
+    if (holding.missingQuote) {
+        return PRICE_QUALITIES.missing;
+    }
+    return holding.estimated ? PRICE_QUALITIES.estimated : PRICE_QUALITIES.exact;
+}
+
+function worstQuality(left: PriceQuality, right: PriceQuality): PriceQuality {
+    return QUALITY_RANK[right] > QUALITY_RANK[left] ? right : left;
+}
 
 function keyOf(holding: Holding): string {
     return holding.kind === FIXED_INCOME_KIND ? holding.id : (holding.assetId ?? holding.id);
@@ -16,6 +49,7 @@ function sumQuantity(left: string | null, right: string | null): string | null {
 }
 
 function entryOf(holding: Holding, currency: string): MonthlySnapshotEntry {
+    const priceQuality: PriceQuality = liveQualityOf(holding);
     return {
         assetId: keyOf(holding),
         holdingKind: holding.kind,
@@ -23,8 +57,11 @@ function entryOf(holding: Holding, currency: string): MonthlySnapshotEntry {
         quantity: holding.kind === FIXED_INCOME_KIND ? null : holding.quantity,
         price: holding.unitPrice,
         priceDate: holding.priceDate,
-        valueMinor: holding.valueMinor,
-        currency
+        valueMinor: priceQuality === PRICE_QUALITIES.missing ? 0 : holding.valueMinor,
+        currency,
+        source: SNAPSHOT_SOURCES.live,
+        priceQuality,
+        notClosing: false
     };
 }
 
@@ -34,7 +71,8 @@ function merged(kept: MonthlySnapshotEntry, folded: MonthlySnapshotEntry): Month
         quantity: sumQuantity(kept.quantity, folded.quantity),
         valueMinor: kept.valueMinor + folded.valueMinor,
         price: kept.price ?? folded.price,
-        priceDate: kept.priceDate ?? folded.priceDate
+        priceDate: kept.priceDate ?? folded.priceDate,
+        priceQuality: worstQuality(kept.priceQuality, folded.priceQuality)
     };
 }
 
@@ -51,9 +89,14 @@ export function monthlySnapshotEntriesOf(snapshot: PortfolioSnapshot): MonthlySn
     return [...byKey.values()];
 }
 
-export function missingQuoteCountOf(snapshot: PortfolioSnapshot): number {
-    return snapshot.holdings.filter((holding: Holding): boolean => !holding.isSample && !holding.isZeroQuantity && holding.missingQuote)
-        .length;
+export function missingPriceCountOf(entries: readonly MonthlySnapshotEntry[]): number {
+    return entries.filter((entry: MonthlySnapshotEntry): boolean => entry.priceQuality === PRICE_QUALITIES.missing).length;
+}
+
+export function completeLiveEntries(entries: readonly MonthlySnapshotEntry[]): MonthlySnapshotEntry[] {
+    const live: MonthlySnapshotEntry[] = entries.filter((entry: MonthlySnapshotEntry): boolean => entry.source === SNAPSHOT_SOURCES.live);
+    const complete: boolean = live.every((entry: MonthlySnapshotEntry): boolean => entry.priceQuality !== PRICE_QUALITIES.missing);
+    return complete ? live : [];
 }
 
 export function monthOf(today: string): string {

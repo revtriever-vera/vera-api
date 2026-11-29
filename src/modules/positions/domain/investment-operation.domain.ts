@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CreateOperationData, InvestmentOperationsRepository } from '../repositories/investment-operations.repository';
-import { InvestmentOperation } from './investment-operations.types';
+import { InvestmentOperation, MAX_OPERATIONS_PER_IMPORT } from './investment-operations.types';
 
 @Injectable()
 export class InvestmentOperationDomain {
@@ -23,6 +23,16 @@ export class InvestmentOperationDomain {
         return this.operations.listAll();
     }
 
+    public async listEvery(): Promise<InvestmentOperation[]> {
+        const rows: InvestmentOperation[] = [];
+        let page: InvestmentOperation[] = await this.operations.listPage(0, MAX_OPERATIONS_PER_IMPORT);
+        while (page.length > 0) {
+            rows.push(...page);
+            page = page.length < MAX_OPERATIONS_PER_IMPORT ? [] : await this.operations.listPage(rows.length, MAX_OPERATIONS_PER_IMPORT);
+        }
+        return rows;
+    }
+
     public async listTradedBetween(from: string, to: string): Promise<InvestmentOperation[]> {
         return this.operations.listTradedBetween(from, to);
     }
@@ -37,6 +47,10 @@ export class InvestmentOperationDomain {
 
     public async hasAny(): Promise<boolean> {
         return this.operations.hasAny();
+    }
+
+    public async listMovesTradedAfter(assetId: string, holderUserId: string | null, after: string): Promise<InvestmentOperation[]> {
+        return this.operations.listMovesTradedAfter(assetId, holderUserId, after);
     }
 
     public async listCreatedAfter(assetIds: readonly string[], after: Date): Promise<InvestmentOperation[]> {
