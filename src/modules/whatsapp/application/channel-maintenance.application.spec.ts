@@ -22,8 +22,13 @@ function channelOf(overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel {
     };
 }
 
-function remote(language: string, status: RemoteTemplate['status'], reason: string | null = null): RemoteTemplate {
-    return { name: 'vera_lembrete_v2', language, status, remoteId: `r-${language}`, rejectedReason: reason };
+function remote(
+    language: string,
+    status: RemoteTemplate['status'],
+    reason: string | null = null,
+    category: string | null = 'UTILITY'
+): RemoteTemplate {
+    return { name: 'vera_lembrete_v3', language, status, remoteId: `r-${language}`, rejectedReason: reason, category };
 }
 
 function build(channels: WhatsAppChannel[], port: Partial<WhatsAppCloudPort>, autoSubmit: boolean = true) {
@@ -66,6 +71,20 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
             expect.objectContaining({ channelKey: 'hosted', language: 'pt_BR', status: 'approved', remoteId: 'r-pt_BR' })
         );
         expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'rejected', rejectedReason: 'INVALID' }));
+    });
+
+    it('template que a Meta passou para outra categoria fica recusado, mesmo aprovado', async () => {
+        const port = {
+            listTemplates: vi.fn().mockResolvedValue([remote('pt_BR', 'APPROVED', null, 'MARKETING'), remote('en', 'APPROVED', null, null)])
+        };
+        const { application, save } = build([channelOf()], port);
+
+        await application.syncTemplates();
+
+        expect(save).toHaveBeenCalledWith(
+            expect.objectContaining({ language: 'pt_BR', status: 'rejected', rejectedReason: 'CATEGORY_CHANGED:MARKETING' })
+        );
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'approved' }));
     });
 
     it('PENDING e IN_APPEAL ficam submitted; PAUSED e DISABLED viram paused', async () => {

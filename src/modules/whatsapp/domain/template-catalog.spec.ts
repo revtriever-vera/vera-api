@@ -46,7 +46,7 @@ describe('template-catalog', () => {
     });
 
     it('resolve o nome atual pela chave', () => {
-        expect(currentTemplateName(REMINDER_TEMPLATE_KEY)).toBe('vera_lembrete_v2');
+        expect(currentTemplateName(REMINDER_TEMPLATE_KEY)).toBe('vera_lembrete_v3');
         expect(currentTemplateName('outro')).toBeNull();
     });
 });
