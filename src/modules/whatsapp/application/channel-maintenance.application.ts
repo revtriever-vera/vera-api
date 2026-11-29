@@ -18,6 +18,7 @@ import { WhatsAppHousekeepingService } from '../services/whatsapp-housekeeping.s
 import { WhatsAppLogService } from '../services/whatsapp-log.service';
 import { WhatsAppMetricsService } from '../services/whatsapp-metrics.service';
 
+const CATEGORY_CHANGED: string = 'CATEGORY_CHANGED:';
 const REMOTE_TO_LOCAL: Readonly<Record<string, TemplateStatus>> = {
     APPROVED: TEMPLATE_STATUSES.approved,
     PENDING: TEMPLATE_STATUSES.submitted,
@@ -108,14 +109,22 @@ export class ChannelMaintenanceApplication {
         remote: RemoteTemplate | undefined
     ): Promise<void> {
         if (remote !== undefined) {
-            const status: TemplateStatus = REMOTE_TO_LOCAL[remote.status] ?? TEMPLATE_STATUSES.submitted;
-            await this.save(key, definition, status, remote.remoteId, remote.rejectedReason);
+            await this.adopt(key, definition, remote);
             return;
         }
         if (this.config.WHATSAPP_TEMPLATES_AUTO_SUBMIT) {
             const submitted: { readonly remoteId: string } = await this.port.submitTemplate(channel, definition);
             await this.save(key, definition, TEMPLATE_STATUSES.submitted, submitted.remoteId, null);
         }
+    }
+
+    private async adopt(key: string, definition: TemplateDefinition, remote: RemoteTemplate): Promise<void> {
+        if (remote.category !== null && remote.category !== definition.category) {
+            await this.save(key, definition, TEMPLATE_STATUSES.rejected, remote.remoteId, `${CATEGORY_CHANGED}${remote.category}`);
+            return;
+        }
+        const status: TemplateStatus = REMOTE_TO_LOCAL[remote.status] ?? TEMPLATE_STATUSES.submitted;
+        await this.save(key, definition, status, remote.remoteId, remote.rejectedReason);
     }
 
     private async save(
