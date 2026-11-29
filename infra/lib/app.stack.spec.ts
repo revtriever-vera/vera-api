@@ -114,6 +114,24 @@ describe('a task do serviço', () => {
         expect(devApi.Environment).toContainEqual({ Name: 'MERCADOBITCOIN_QUOTES', Value: 'unset' });
     });
 
+    it('liga a entrega dos avisos e o WhatsApp dos avisos só em prod', () => {
+        const prodApi: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
+        const devApi: ContainerResource = container(taskContainers(appTemplate('dev'), 'vera-api-dev'), 'api');
+
+        expect(prodApi.Environment).toContainEqual({ Name: 'NOTICES_DELIVERY_ENABLED', Value: 'true' });
+        expect(prodApi.Environment).toContainEqual({ Name: 'NOTICES_WHATSAPP_ENABLED', Value: 'true' });
+        expect(devApi.Environment).toContainEqual({ Name: 'NOTICES_DELIVERY_ENABLED', Value: 'false' });
+        expect(devApi.Environment).toContainEqual({ Name: 'NOTICES_WHATSAPP_ENABLED', Value: 'false' });
+    });
+
+    it('entrega a URL pública da API, para o link de descadastro e o webhook não apontarem para localhost', () => {
+        const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
+        const url: string = String(api.Environment?.find((entry) => entry.Name === 'PUBLIC_API_URL')?.Value);
+
+        expect(url).toMatch(/^https:\/\//);
+        expect(url).not.toContain('localhost');
+    });
+
     it('liga o cartão da evolução no onboarding', () => {
         const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
 

@@ -352,15 +352,21 @@ export class AppStack extends Stack {
             LLM_DRIVER: 'live',
             LLM_MODEL: props.config.llm.model,
             LLM_PRICE_TABLE: props.config.llm.priceTable,
-            APP_URL: `https://${props.config.appHost}`,
+            ...this.urlEnvironment(props),
             ...this.channelEnvironment(props),
             CORS_ORIGINS: this.corsOrigins(props.config)
         };
     }
 
+    private urlEnvironment(props: AppStackProps): Record<string, string> {
+        return { APP_URL: `https://${props.config.appHost}`, PUBLIC_API_URL: `https://${props.config.apiHost}` };
+    }
+
     private featureEnvironment(props: AppStackProps): Record<string, string> {
         return {
             MERCADOBITCOIN_QUOTES: props.config.mercadoBitcoinQuotes ? 'on' : 'unset',
+            NOTICES_DELIVERY_ENABLED: String(props.config.proactiveNotices),
+            NOTICES_WHATSAPP_ENABLED: String(props.config.proactiveNotices),
             ONBOARDING_EVOLUTION_CARD_ENABLED: 'true'
         };
     }
