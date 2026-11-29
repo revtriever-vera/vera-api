@@ -29,6 +29,13 @@ export interface ModelReadLogFields {
     readonly documentType: string | null;
 }
 
+export interface PriceUpdateLogFields {
+    readonly previewId: string;
+    readonly prices: number;
+    readonly fresh?: number;
+    readonly converted?: number;
+}
+
 @Injectable()
 export class InvestmentImportLogService {
     public constructor(private readonly logService: LogService) {}
@@ -38,6 +45,22 @@ export class InvestmentImportLogService {
             message: `investment import ${action}`,
             identifier: IDENTIFIER,
             meta: { action, ...fields }
+        });
+    }
+
+    public priceUpdateProposed(fields: PriceUpdateLogFields): void {
+        this.logService.info({
+            message: 'price update proposed',
+            identifier: IDENTIFIER,
+            meta: { action: 'price_update_proposed', ...fields }
+        });
+    }
+
+    public priceUpdateConfirmed(fields: PriceUpdateLogFields): void {
+        this.logService.info({
+            message: 'price update confirmed',
+            identifier: IDENTIFIER,
+            meta: { action: 'price_update_confirmed', ...fields }
         });
     }
 

@@ -26,7 +26,7 @@ export class NoticeUnsubscribeService {
         if (person === null) {
             return;
         }
-        for (const type of types) {
+        for (const type of this.types.sameGroupAs(types)) {
             await this.preferences.set(subject.userId, type, false);
             this.logs.unsubscribed(type);
         }

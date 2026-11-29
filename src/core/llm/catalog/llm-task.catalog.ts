@@ -62,7 +62,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 45_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v6'
+        promptVersion: 'v10'
     },
     {
         task: LLM_TASKS.askVeraAppStep,
@@ -74,7 +74,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 45_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v7'
+        promptVersion: 'v11'
     },
     {
         task: LLM_TASKS.investmentExtract,
@@ -87,7 +87,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 90_000,
         maxRetries: 1,
         evalThreshold: 0.8,
-        promptVersion: 'v4'
+        promptVersion: 'v5'
     },
     {
         task: LLM_TASKS.statementExtract,

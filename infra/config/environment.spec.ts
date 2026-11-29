@@ -121,6 +121,12 @@ describe('fromEnvironment', () => {
     });
     describe('agenda do Google', () => {
         it('em branco desliga a agenda, lê google e recusa o mock e driver desconhecido', () => {
+            expect(fromEnvironment('prod', fakeEnvironment()).whatsapp).toEqual({ driver: null });
+            expect(fromEnvironment('prod', fakeEnvironment({ WHATSAPP_DRIVER: 'cloud' })).whatsapp).toEqual({ driver: 'cloud' });
+            expect(() => fromEnvironment('prod', fakeEnvironment({ WHATSAPP_DRIVER: 'mock' }))).toThrow(
+                'WHATSAPP_DRIVER=mock não é aceito'
+            );
+            expect(() => fromEnvironment('prod', fakeEnvironment({ WHATSAPP_DRIVER: 'twilio' }))).toThrow('WHATSAPP_DRIVER inválida');
             expect(fromEnvironment('prod', fakeEnvironment()).calendar).toEqual({ driver: null });
             expect(fromEnvironment('prod', fakeEnvironment({ GOOGLE_CALENDAR_DRIVER: 'google' })).calendar).toEqual({ driver: 'google' });
             for (const environment of ['dev', 'prod'] as const) {

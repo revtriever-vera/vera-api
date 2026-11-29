@@ -1,4 +1,6 @@
 import { loadEnvFile } from 'node:process';
+import { ClaudeCodeCli } from '../../src/core/llm/drivers/claude-code-cli';
+import { ClaudeCodeLlmDriver } from '../../src/core/llm/drivers/claude-code-llm.driver';
 import { GatewayLlmDriver } from '../../src/core/llm/drivers/gateway-llm.driver';
 import { LlmDriver } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
@@ -6,7 +8,9 @@ import { OpenAiCompatibleLlmDriver } from '../../src/core/llm/drivers/openai-com
 import { LlmCredentials } from '../../src/core/llm/llm.types';
 import { LogService } from '../../src/core/observability/log.service';
 
-export type EvalMode = 'mock' | 'live';
+import { EVAL_MODES } from './cli.schemas';
+
+export type EvalMode = (typeof EVAL_MODES)[number];
 
 export interface EngineOptions {
     readonly mode: EvalMode;
@@ -23,7 +27,13 @@ export class BudgetExceededError extends Error {
 
 const DEFAULT_MODEL_ID: string = 'meta/muse-spark-1.3-contributor';
 const DEFAULT_USD_BRL: number = 5.5;
-const SILENT_LOG: Pick<LogService, 'warn' | 'error'> = { warn: (): void => undefined, error: (): void => undefined };
+const DEFAULT_CLAUDE_CODE_MODEL: string = 'sonnet';
+const DEFAULT_CLAUDE_CODE_TIMEOUT_MS: number = 180_000;
+const SILENT_LOG: Pick<LogService, 'info' | 'warn' | 'error'> = {
+    info: (): void => undefined,
+    warn: (): void => undefined,
+    error: (): void => undefined
+};
 
 export class Engine {
     public spentUsd: number = 0;
@@ -78,10 +88,24 @@ function gatewayKey(): string {
     return key;
 }
 
+function claudeCodeEngine(options: EngineOptions, usdBrl: number): Engine {
+    const modelId: string = options.model ?? process.env['LLM_CLAUDE_CODE_MODEL'] ?? DEFAULT_CLAUDE_CODE_MODEL;
+    const timeoutMs: number = Number(process.env['LLM_CLAUDE_CODE_TIMEOUT_MS'] ?? DEFAULT_CLAUDE_CODE_TIMEOUT_MS);
+    const driver: ClaudeCodeLlmDriver = new ClaudeCodeLlmDriver(
+        { LLM_CLAUDE_CODE_TIMEOUT_MS: timeoutMs },
+        new ClaudeCodeCli(),
+        SILENT_LOG as LogService
+    );
+    return new Engine('claude-code', driver, { driver: 'gateway', apiKey: '', modelId }, usdBrl, options.maxUsd);
+}
+
 export function engineOf(options: EngineOptions): Engine {
     const usdBrl: number = Number(process.env['EVALS_USD_BRL'] ?? DEFAULT_USD_BRL);
     if (options.mode === 'live') {
         return liveEngine(options, usdBrl);
+    }
+    if (options.mode === 'claude-code') {
+        return claudeCodeEngine(options, usdBrl);
     }
     return new Engine('mock', new MockLlmDriver(), { driver: 'gateway', apiKey: '', modelId: 'mock' }, usdBrl, options.maxUsd);
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FORBIDDEN_VOICE_TERMS } from '../../../../../test/support/voice-of-vera';
 import { APP_LOCALES, AppLocale } from '../../../../shared/i18n/locale';
 import { HELP_CATALOG, HELP_ROUTES } from './help-catalog';
 import { HELP_MAX_BODY_CHARS, HelpEntry, HelpText } from './help.types';
@@ -6,10 +7,6 @@ import { HELP_MAX_BODY_CHARS, HelpEntry, HelpText } from './help.types';
 const ROUTE: RegExp = /^\/[a-z0-9]+(?:[-/][a-z0-9]+)*$|^\/$/;
 const MAX_TITLE_CHARS: number = 60;
 const MAX_STEP_CHARS: number = 120;
-const FORBIDDEN: Readonly<Record<AppLocale, RegExp>> = {
-    'pt-BR': /(?<![\p{L}\p{N}_])(?:IA|inteligente|inteligência|jornada|assistente|copiloto)(?![\p{L}\p{N}_])|!/iu,
-    en: /(?<![\p{L}\p{N}_])(?:AI|smart|intelligent|journey|assistant|copilot)(?![\p{L}\p{N}_])|!/iu
-};
 
 interface Case {
     readonly entry: HelpEntry;
@@ -29,6 +26,8 @@ describe('HELP_CATALOG', () => {
     it('cobre a primeira leva de assuntos', () => {
         const ids: ReadonlySet<string> = new Set(HELP_CATALOG.map((entry: HelpEntry): string => entry.id));
         for (const id of [
+            'net-worth',
+            'net-worth-items',
             'portfolio-overview',
             'portfolio-assets',
             'portfolio-targets',
@@ -105,7 +104,7 @@ describe('HELP_CATALOG', () => {
     it('não usa termo proibido do tom de voz nem exclamação', () => {
         const offenders: string[] = CASES.flatMap((item: Case): string[] =>
             textsOf(item)
-                .filter((text: string): boolean => FORBIDDEN[item.locale].test(text))
+                .filter((text: string): boolean => FORBIDDEN_VOICE_TERMS[item.locale].test(text))
                 .map((text: string): string => `${item.entry.id} ${item.locale}: ${text}`)
         );
         expect(offenders).toEqual([]);

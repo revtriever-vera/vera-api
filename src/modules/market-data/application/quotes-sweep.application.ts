@@ -43,7 +43,7 @@ export class QuotesSweepApplication {
 
     public async handleTick(): Promise<number> {
         const heldIds: string[] = await this.held.listHeldAssetIds();
-        const assets: QuotableAsset[] = await this.catalog.findManyByIds(heldIds);
+        const assets: QuotableAsset[] = await this.catalog.findManyByIdsAcrossCompanies(heldIds);
         const jobs: ChunkJob[] = SWEEP_GROUPS.flatMap((group: QuoteGroup): ChunkJob[] => this.jobsOf(group, assets));
         const day: string = DateUtil.todayInBrazil();
         for (const job of jobs) {

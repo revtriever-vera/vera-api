@@ -36,7 +36,7 @@ export class ReferenceDataApplication {
     }
 
     private async refreshGroups(groups: readonly QuoteGroup[]): Promise<void> {
-        const assets: QuotableAsset[] = await this.catalog.findManyByIds(await this.held.listHeldAssetIds());
+        const assets: QuotableAsset[] = await this.catalog.findManyByIdsAcrossCompanies(await this.held.listHeldAssetIds());
         const byGroup: Map<string, QuotableAsset[]> = new Map<string, QuotableAsset[]>();
         for (const asset of assets) {
             byGroup.set(asset.quotesProvider, [...(byGroup.get(asset.quotesProvider) ?? []), asset]);

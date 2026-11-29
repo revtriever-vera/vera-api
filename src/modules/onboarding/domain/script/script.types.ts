@@ -14,6 +14,9 @@ export type ScriptModule = (typeof SCRIPT_MODULES)[keyof typeof SCRIPT_MODULES];
 
 export const MODULE_ENTRY_STEPS = { portfolio: 'sources', spending: 'spendPath' } as const;
 
+export const SUSTAIN_TOLD = { partial: 'partial', full: 'full' } as const;
+export type SustainTold = (typeof SUSTAIN_TOLD)[keyof typeof SUSTAIN_TOLD];
+
 export const SCRIPT_ROLES = { vera: 'vera', person: 'person', system: 'system' } as const;
 export type ScriptRole = (typeof SCRIPT_ROLES)[keyof typeof SCRIPT_ROLES];
 
@@ -54,7 +57,8 @@ export const SCRIPT_CARD_TYPES = [
     'fixedIncome',
     'credentials',
     'pluggyConnect',
-    'summary'
+    'summary',
+    'evolutionPreview'
 ] as const;
 export type ScriptCardType = (typeof SCRIPT_CARD_TYPES)[number];
 
@@ -134,6 +138,7 @@ export interface ScriptState {
     readonly pending: readonly PendingItem[];
     readonly offered: readonly ScriptChip[] | null;
     readonly moduleOffer: ModuleOffer | null;
+    readonly sustainTold: SustainTold | null;
     readonly portfolio: PortfolioScriptState;
     readonly spending: SpendingScriptState;
 }

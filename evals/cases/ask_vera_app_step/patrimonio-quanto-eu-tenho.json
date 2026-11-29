@@ -1,0 +1,30 @@
+{
+  "id": "patrimonio-quanto-eu-tenho",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "quanto eu tenho?",
+  "history": [],
+  "tools": {
+    "required": ["net_worth_overview"],
+    "allowed": ["help_search", "where_is", "net_worth_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "net_worth_overview",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["R$ 657.800"],
+    "mustMention": [],
+    "mustNotMention": ["Apartamento", "Isto não é uma recomendação de compra ou venda."],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": [
+    "Seu patrimônio líquido é **R$ 657.800**. Você tem R$ 912.000 e deve R$ 254.200. O saldo de [[bem:custom_4]] é estimado, e o valor de [[bem:custom_3]] pode estar desatualizado."
+  ]
+}

@@ -17,6 +17,7 @@ import {
     TitleKind
 } from '../domain/fixed-income.types';
 import { assertValidTerms } from '../domain/terms-validation';
+import { FixedIncomeHoldingsEventsService } from './fixed-income-holdings-events.service';
 import { FixedIncomeLogService } from './fixed-income-log.service';
 
 export type { TitleIssuerView, TitleKind };
@@ -71,7 +72,8 @@ export class FixedIncomeTitleImporterService {
         private readonly assignments: ClassAssignmentService,
         private readonly logs: FixedIncomeLogService,
         private readonly issuers: IssuerDirectoryService,
-        private readonly members: MemberDirectoryService
+        private readonly members: MemberDirectoryService,
+        private readonly events: FixedIncomeHoldingsEventsService
     ) {}
 
     public matchIssuer(name: string | null, kind: TitleKind): string | null {
@@ -128,6 +130,7 @@ export class FixedIncomeTitleImporterService {
         for (const draft of drafts) {
             ids.push(await this.createOne(draft, importId, holderUserId));
         }
+        await this.events.changed();
         return ids;
     }
 
@@ -141,6 +144,9 @@ export class FixedIncomeTitleImporterService {
             await this.titles.remove(title.id);
             await this.assignments.release(SUBJECT_TYPE, title.id);
             this.logs.titleChanged(TITLE_ACTIONS.deleted, title.id, title.kind, title.indexer);
+        }
+        if (created.length > 0) {
+            await this.events.changed();
         }
         return created.length;
     }

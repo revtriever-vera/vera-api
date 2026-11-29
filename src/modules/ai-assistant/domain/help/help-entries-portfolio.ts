@@ -6,17 +6,27 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'portfolio-overview',
         pt: {
             title: 'Visão geral da carteira',
-            body: 'Mostra quanto você tem em cada classe de ativo e quanto isso se afasta da carteira-alvo. Classes fora da faixa de tolerância aparecem em alerta. Com duas pessoas ou mais na conta, dá para filtrar por titular.'
+            body: 'Mostra o total investido e quanto você tem em cada classe de ativo, e quanto isso se afasta da carteira-alvo. Classes fora da faixa de tolerância aparecem em alerta. Com duas pessoas ou mais na conta, dá para filtrar por titular.'
         },
         en: {
             title: 'Portfolio overview',
-            body: 'Shows how much you hold in each asset class and how far that is from your target portfolio. Classes outside the tolerance band show an alert. With two or more people on the account, you can filter by holder.'
+            body: 'Shows the total invested and how much you hold in each asset class, and how far that is from your target portfolio. Classes outside the tolerance band show an alert. With two or more people on the account, you can filter by holder.'
         },
         screen: { path: '/portfolio', pt: 'Visão geral', en: 'Overview' },
-        keywords: ['visão geral', 'overview', 'patrimônio', 'net worth', 'carteira', 'portfolio', 'distribuição', 'alocação', 'allocation'],
+        keywords: [
+            'visão geral',
+            'overview',
+            'total investido',
+            'total invested',
+            'carteira',
+            'portfolio',
+            'distribuição',
+            'alocação',
+            'allocation'
+        ],
         synonyms: [
-            'quanto tenho',
-            'how much do i have',
+            'quanto tenho investido',
+            'how much have i invested',
             'resumo da carteira',
             'classes de ativo',
             'asset classes',
@@ -48,6 +58,34 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
             'income tax'
         ],
         synonyms: ['declarar ações', 'declarar investimentos', 'como declaro', 'rendimentos isentos', 'tax return']
+    }),
+    helpEntry({
+        id: 'portfolio-evolution',
+        pt: {
+            title: 'Evolução do patrimônio',
+            body: 'Mostra o patrimônio mês a mês desde a primeira operação, a evolução por classe, quanto veio de aporte e quanto veio de valorização, e as classes que mais e menos cresceram. O histórico é montado a partir da Negociação e da Movimentação da B3. Meses com preço estimado aparecem marcados; exterior e cripto ainda não entram no histórico.',
+            steps: ['Abra Carteira e escolha a aba Evolução.', 'Escolha o período.', 'Toque num mês para ver valor, aporte e valorização.']
+        },
+        en: {
+            title: 'Net worth evolution',
+            body: 'Shows your net worth month by month since the first trade, the evolution by class, how much came from contributions and how much from appreciation, and the classes that grew the most and the least. The history is built from the B3 trading and movement statements. Months with an estimated price are marked; foreign assets and crypto are not in the history yet.',
+            steps: [
+                'Open Portfolio and choose the Evolution tab.',
+                'Pick the period.',
+                'Tap a month to see value, contributions and appreciation.'
+            ]
+        },
+        screen: { path: '/portfolio/evolution', pt: 'Evolução', en: 'Evolution' },
+        keywords: ['evolução', 'evolution', 'histórico', 'history', 'mês a mês', 'aportes', 'contributions', 'valorização', 'appreciation'],
+        synonyms: [
+            'quanto cresceu',
+            'how much did it grow',
+            'quanto aportei',
+            'how much did i invest',
+            'patrimônio no tempo',
+            'gráfico do patrimônio',
+            'net worth chart'
+        ]
     }),
     helpEntry({
         id: 'portfolio-assets',

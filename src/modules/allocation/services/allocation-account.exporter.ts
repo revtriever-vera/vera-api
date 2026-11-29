@@ -32,9 +32,14 @@ export interface AllocationAssetTargetExport {
 }
 
 export interface AllocationExport {
-    readonly settings: { readonly baseCurrency: string; readonly toleranceBps: number };
+    readonly settings: { readonly baseCurrency: string; readonly toleranceBps: number; readonly monthlyContributionMinor: number | null };
     readonly classes: AllocationClassExport[];
     readonly assetTargets: AllocationAssetTargetExport[];
+}
+
+function contributionOf(settings: PortfolioSettingsRow | null): number | null {
+    const stored: string | null = settings?.monthlyContributionMinor ?? null;
+    return stored === null ? null : Number(stored);
 }
 
 @Injectable()
@@ -56,7 +61,8 @@ export class AllocationAccountExporter extends AccountDataExporterPort {
         return {
             settings: {
                 baseCurrency: settings?.baseCurrency ?? DEFAULT_BASE_CURRENCY,
-                toleranceBps: settings?.toleranceBps ?? DEFAULT_TOLERANCE_BPS
+                toleranceBps: settings?.toleranceBps ?? DEFAULT_TOLERANCE_BPS,
+                monthlyContributionMinor: contributionOf(settings)
             },
             classes: classes.map((item: AssetClass): AllocationClassExport => this.classOf(item)),
             assetTargets: assignments

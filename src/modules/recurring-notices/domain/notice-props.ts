@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RecentAlert, UpcomingDebit } from '../../recurring/services/recurring-upcoming.service';
 import { alertSchema, entrySchema } from '../validation/notice-props.schemas';
 
 export type WeekEntry = z.infer<typeof entrySchema>;
@@ -17,6 +18,30 @@ export interface DueProps {
     readonly card: boolean;
     readonly account: string;
     readonly lastDate: string;
+}
+
+export function weekEntryOf(debit: UpcomingDebit): WeekEntry {
+    return {
+        date: debit.date,
+        name: debit.name,
+        amountMinor: debit.amountMinor,
+        estimate: debit.isEstimate,
+        card: debit.onCreditCard,
+        account: debit.accountName
+    };
+}
+
+export function weekAlertOf(alert: RecentAlert): WeekAlert {
+    return { kind: alert.kind, name: alert.seriesName, values: alert.data };
+}
+
+export function latestAlertOf(alerts: readonly RecentAlert[]): WeekAlert | null {
+    const latest: RecentAlert | undefined = alerts.reduce<RecentAlert | undefined>(
+        (best: RecentAlert | undefined, alert: RecentAlert): RecentAlert =>
+            best === undefined || alert.occurredOn > best.occurredOn ? alert : best,
+        undefined
+    );
+    return latest === undefined ? null : weekAlertOf(latest);
 }
 
 export function weekPropsOf(entries: readonly WeekEntry[], alerts: readonly WeekAlert[]): Record<string, string> {

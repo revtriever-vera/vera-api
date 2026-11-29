@@ -15,6 +15,13 @@ export interface OperationFailure {
     readonly reason: FailureReason;
 }
 
+export interface LaterMove {
+    readonly kind: string;
+    readonly tradeDate: string;
+    readonly lineNumber: number;
+    readonly quantity: string;
+}
+
 export interface Evaluation {
     readonly resolved: readonly ResolvedOperation[];
     readonly balance: BalanceState | null;
@@ -67,21 +74,55 @@ interface Cursor {
     readonly resolved: ResolvedOperation[];
     readonly failures: OperationFailure[];
     readonly resolvedEvents: Set<string>;
+    readonly stored: readonly LaterMove[];
 }
 
-function resolveEvent(cursor: Cursor, operation: OperationInput, nets: ReadonlyMap<string, Decimal>): OperationInput | null {
+interface ResolvedEvent {
+    readonly applied: OperationInput;
+    readonly stored: OperationInput;
+}
+
+type Undo = (quantity: Decimal, amount: Decimal) => Decimal;
+
+const UNDO: Readonly<Partial<Record<string, Undo>>> = {
+    [OPERATION_KINDS.buy]: (quantity: Decimal, amount: Decimal): Decimal => quantity.sub(amount),
+    [OPERATION_KINDS.sell]: (quantity: Decimal, amount: Decimal): Decimal => quantity.add(amount),
+    [OPERATION_KINDS.bonus]: (quantity: Decimal, amount: Decimal): Decimal => quantity.sub(amount),
+    [OPERATION_KINDS.split]: (quantity: Decimal, amount: Decimal): Decimal => (amount.isZero() ? quantity : quantity.div(amount)),
+    [OPERATION_KINDS.reverseSplit]: (quantity: Decimal, amount: Decimal): Decimal => (amount.isZero() ? quantity : quantity.mul(amount))
+};
+
+function undoMove(quantity: Decimal, move: LaterMove): Decimal {
+    const undo: Undo | undefined = UNDO[move.kind];
+    return undo === undefined ? quantity : undo(quantity, DecimalUtil.of(move.quantity));
+}
+
+function heldOnEventDate(held: Decimal, stored: readonly LaterMove[], tradeDate: string): Decimal {
+    const later: LaterMove[] = sortOperations(stored.filter((move: LaterMove): boolean => move.tradeDate > tradeDate)).reverse();
+    const before: Decimal = later.reduce((quantity: Decimal, move: LaterMove): Decimal => undoMove(quantity, move), held);
+    return before.gt(0) ? before : held;
+}
+
+function rounded(factor: Decimal): string {
+    return factor.toDecimalPlaces(FACTOR_PRECISION, Decimal.ROUND_HALF_UP).toFixed();
+}
+
+function resolveEvent(cursor: Cursor, operation: OperationInput, nets: ReadonlyMap<string, Decimal>): ResolvedEvent | null {
     const key: string = eventKey(operation);
     if (cursor.resolvedEvents.has(key)) {
-        return withQuantity(operation, NO_FACTOR);
+        const neutral: OperationInput = withQuantity(operation, NO_FACTOR);
+        return { applied: neutral, stored: neutral };
     }
     const held: Decimal = DecimalUtil.of(cursor.balance?.quantity ?? 0);
-    const factor: Decimal | null = factorOf(operation.kind, held, nets.get(key) ?? DecimalUtil.of(0));
+    const net: Decimal = nets.get(key) ?? DecimalUtil.of(0);
+    const factor: Decimal | null = factorOf(operation.kind, held, net);
+    const onEventDate: Decimal | null = factorOf(operation.kind, heldOnEventDate(held, cursor.stored, operation.tradeDate), net);
     if (factor === null) {
         cursor.failures.push(failureOf(operation, FAILURE_REASONS.eventFactor));
         return null;
     }
     cursor.resolvedEvents.add(key);
-    return withQuantity(operation, factor.toDecimalPlaces(FACTOR_PRECISION, Decimal.ROUND_HALF_UP).toFixed());
+    return { applied: withQuantity(operation, rounded(factor)), stored: withQuantity(operation, rounded(onEventDate ?? factor)) };
 }
 
 function storedAs(effective: OperationInput, original: OperationInput): OperationInput {
@@ -92,22 +133,30 @@ function storedAs(effective: OperationInput, original: OperationInput): Operatio
     return { ...effective, quantity: rounded };
 }
 
+function resolvedOf(cursor: Cursor, operation: OperationInput, nets: ReadonlyMap<string, Decimal>): ResolvedEvent | null {
+    return operation.direction === null ? { applied: operation, stored: operation } : resolveEvent(cursor, operation, nets);
+}
+
 function step(cursor: Cursor, operation: OperationInput, nets: ReadonlyMap<string, Decimal>): void {
-    const effective: OperationInput | null = operation.direction === null ? operation : resolveEvent(cursor, operation, nets);
-    if (effective === null) {
+    const event: ResolvedEvent | null = resolvedOf(cursor, operation, nets);
+    if (event === null) {
         return;
     }
-    const result: ReturnType<typeof applyOperations> = applyOperations(cursor.balance, [effective]);
+    const result: ReturnType<typeof applyOperations> = applyOperations(cursor.balance, [event.applied]);
     if (!result.ok) {
         cursor.failures.push(failureOf(operation, FAILURE_REASONS.sellExceedsPosition));
         return;
     }
     cursor.balance = result.balance;
-    cursor.resolved.push({ raw: operation, effective: storedAs(effective, operation) });
+    cursor.resolved.push({ raw: operation, effective: storedAs(event.stored, operation) });
 }
 
-export function evaluateOperations(before: BalanceState | null, group: readonly OperationInput[]): Evaluation {
-    const cursor: Cursor = { balance: before, resolved: [], failures: [], resolvedEvents: new Set() };
+export function evaluateOperations(
+    before: BalanceState | null,
+    group: readonly OperationInput[],
+    stored: readonly LaterMove[]
+): Evaluation {
+    const cursor: Cursor = { balance: before, resolved: [], failures: [], resolvedEvents: new Set(), stored };
     const nets: Map<string, Decimal> = netOfEvents(group);
     for (const operation of sortOperations(group)) {
         step(cursor, operation, nets);

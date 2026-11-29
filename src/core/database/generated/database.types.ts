@@ -135,6 +135,7 @@ export interface AssetQuotes {
 }
 
 export interface Assets {
+    companyId: string | null;
     createdAt: Generated<Timestamp>;
     currency: string;
     dollarExposure: Generated<boolean>;
@@ -726,6 +727,23 @@ export interface LlmCalls {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface ManualPrices {
+    assetId: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    createdBy: string | null;
+    currency: string;
+    deletedAt: Timestamp | null;
+    enteredCurrency: string | null;
+    enteredPrice: Numeric | null;
+    exchangeRate: Numeric | null;
+    exchangeRateDate: Timestamp | null;
+    id: string;
+    price: Numeric;
+    priceDate: Timestamp;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface MarketDocuments {
     assetIds: Generated<string[]>;
     attempts: Generated<number>;
@@ -777,12 +795,98 @@ export interface MonthlyReviews {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface NetWorthItems {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    endedOn: Timestamp | null;
+    holderUserId: string | null;
+    id: string;
+    installmentMinor: Int8 | null;
+    kind: string;
+    name: string | null;
+    recurringSeriesId: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface NetWorthItemValues {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    installmentsLeft: number | null;
+    itemId: string;
+    updatedAt: Generated<Timestamp>;
+    valueDate: Timestamp;
+    valueMinor: Int8;
+}
+
+export interface NoticeChannelChoices {
+    channel: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
+export interface NoticeMessages {
+    body: string;
+    channel: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    format: string | null;
+    id: string;
+    kind: string;
+    localDate: string;
+    noticeIds: Generated<Json>;
+    providerMessageId: string | null;
+    slot: Generated<number>;
+    status: string;
+    title: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
+export interface NoticePauses {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    pausedUntil: Timestamp | null;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
 export interface NoticePreferences {
     companyId: string;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
     enabled: boolean;
     id: string;
+    type: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
+export interface Notices {
+    channel: string | null;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    data: Generated<Json>;
+    deletedAt: Timestamp | null;
+    deliverOn: string | null;
+    expiresOn: string;
+    id: string;
+    key: string;
+    messageId: string | null;
+    priority: number;
+    reason: string | null;
+    seenAt: Timestamp | null;
+    sentOn: string | null;
+    status: string;
     type: string;
     updatedAt: Generated<Timestamp>;
     userId: string;
@@ -797,6 +901,17 @@ export interface NoticeSends {
     type: string;
     updatedAt: Generated<Timestamp>;
     userId: string;
+}
+
+export interface NoticeSummaryChains {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    emptyWeeks: Generated<number>;
+    id: string;
+    lastRunOn: string | null;
+    scheduledFor: string | null;
+    updatedAt: Generated<Timestamp>;
 }
 
 export interface OnboardingStates {
@@ -894,6 +1009,18 @@ export interface PortfolioEvents {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface PortfolioHistoryRebuilds {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    finishedAt: Timestamp | null;
+    id: string;
+    monthsWritten: Generated<number>;
+    requestedAt: Timestamp;
+    startedAt: Timestamp | null;
+    status: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface PortfolioIncomeLedger {
     amountMinor: Int8;
     assetId: string;
@@ -918,9 +1045,12 @@ export interface PortfolioMonthlySnapshots {
     holdingKind: string;
     id: string;
     month: string;
+    notClosing: Generated<boolean>;
     price: Numeric | null;
     priceDate: Timestamp | null;
+    priceQuality: Generated<string>;
     quantity: Numeric | null;
+    source: Generated<string>;
     updatedAt: Generated<Timestamp>;
     valueMinor: Int8;
 }
@@ -931,6 +1061,7 @@ export interface PortfolioSettings {
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
     id: string;
+    monthlyContributionMinor: Int8 | null;
     toleranceBps: Generated<number>;
     updatedAt: Generated<Timestamp>;
 }
@@ -1376,6 +1507,7 @@ export interface WhatsAppPendingActions {
 }
 
 export interface WhatsAppTemplateRegistrations {
+    category: string | null;
     channelKey: string;
     createdAt: Generated<Timestamp>;
     id: string;
@@ -1452,12 +1584,20 @@ export interface DB {
     InvestmentImports: InvestmentImports;
     InvestmentOperations: InvestmentOperations;
     LlmCalls: LlmCalls;
+    ManualPrices: ManualPrices;
     MarketDocuments: MarketDocuments;
     MarketDocumentSummaries: MarketDocumentSummaries;
     MarketIndexPoints: MarketIndexPoints;
     MonthlyReviews: MonthlyReviews;
+    NetWorthItems: NetWorthItems;
+    NetWorthItemValues: NetWorthItemValues;
+    NoticeChannelChoices: NoticeChannelChoices;
+    NoticeMessages: NoticeMessages;
+    NoticePauses: NoticePauses;
     NoticePreferences: NoticePreferences;
+    Notices: Notices;
     NoticeSends: NoticeSends;
+    NoticeSummaryChains: NoticeSummaryChains;
     OnboardingStates: OnboardingStates;
     PaidUsageEntries: PaidUsageEntries;
     PaidUsageNotices: PaidUsageNotices;
@@ -1465,6 +1605,7 @@ export interface DB {
     PlatformAuditLog: PlatformAuditLog;
     PluggyCredentials: PluggyCredentials;
     PortfolioEvents: PortfolioEvents;
+    PortfolioHistoryRebuilds: PortfolioHistoryRebuilds;
     PortfolioIncomeLedger: PortfolioIncomeLedger;
     PortfolioMonthlySnapshots: PortfolioMonthlySnapshots;
     PortfolioSettings: PortfolioSettings;

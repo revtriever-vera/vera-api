@@ -13,14 +13,17 @@ Tarefas cobertas: `summary_monthly_review` (parágrafo do Raio-X do mês: `conte
 
 Nos casos de `ask_vera_step`, `tools.required` lista as ferramentas que a rodada precisa chamar (`tool_missing` reprova) e `tools.allowed` as permitidas (`tool_unexpected`). `pending: true` marca o caso que espera outra entrega: só `empty`, `truncated`, ferramenta e `mustNotMention` contam, e a taxa de ferramenta dele sai à parte (`pending`), fora do portão.
 
-Nos casos de `ask_vera_app_step`, `plan: free` simula a conta em que o gate não libera a IA (o Free com a cota de uso do mês esgotada): entrega só `help_search`, `where_is` e `data_locked`, como o registro faz nesse caso, `role` define o papel que `where_is` enxerga, `screen` é a tela em que a pessoa está, e a pergunta e o histórico passam pela mascaragem de dado pessoal antes de ir ao modelo. As ferramentas de ajuda são as reais, sobre o catálogo (`HELP_CATALOG`). Mínimo de 12 casos em pt-BR e 4 em en, com ao menos um caso por família do catálogo (carteira, gastos, configurações e produto). No plano `premium`, as ferramentas de leitura do app (inclusive `concentration_overview`, `fixed_income_maturities` e `market_benchmarks`, de `appFixtureToolsOf`) devolvem dados inventados no mesmo formato que o modelo recebe; os casos delas exigem a linha do aviso de investimento.
+Ferramenta `direct` (hoje `self_sustain`, o sustento): o texto é do código e encerra a rodada, como no produto. O caso não leva segunda resposta do modelo, as checagens rodam sobre o texto da ferramenta (sem a guarda do modelo e sem a linha do aviso de investimento, que a resposta direta não ganha), e `forbidden_term` vale também para ele.
+
+Nos casos de `ask_vera_app_step`, `plan: free` simula a conta em que o gate não libera a IA (o Free com a cota de uso do mês esgotada): entrega só `help_search`, `where_is` e `data_locked`, como o registro faz nesse caso, `role` define o papel que `where_is` enxerga, `screen` é a tela em que a pessoa está, e a pergunta e o histórico passam pela mascaragem de dado pessoal antes de ir ao modelo. As ferramentas de ajuda são as reais, sobre o catálogo (`HELP_CATALOG`). As de estudo também são as reais (`study_search` sobre o `STUDY_CATALOG` com os dois módulos ligados, e `study_for_me` com três sugestões fixas de `runner/study-fixtures.ts`), nos dois canais; no WhatsApp elas não devolvem link. Mínimo de 12 casos em pt-BR e 4 em en, com ao menos um caso por família do catálogo (carteira, gastos, configurações e produto). No plano `premium`, as ferramentas de leitura do app (inclusive `concentration_overview`, `fixed_income_maturities` e `market_benchmarks`, de `appFixtureToolsOf`) devolvem dados inventados no mesmo formato que o modelo recebe; os casos delas exigem a linha do aviso de investimento.
 
 ## Comandos
 
 ```
-npm run eval -- --task <tarefa|all> [--mode mock|live] [--judge] [--reps 3] [--reasoning minimal|provider-default] [--max-usd 1.5]
+npm run eval -- --task <tarefa|all> [--mode mock|live|claude-code] [--judge] [--reps 3] [--reasoning minimal|provider-default] [--max-usd 1.5]
 npm run eval -- --task all --mode mock --judge
 EVALS_SECRETS_FILE=<arquivo local> npm run eval:live -- --task all --reps 3 --judge
+LLM_DRIVER=claude-code npm run eval -- --task ask_vera_app_step --judge
 ```
 
 Notas de corretagem (`investment_extract`): `cases/investment_extract/*.json` traz o arquivo sintético (`test/fixtures/investment-import/generated/notes`), a resposta de referência do modelo e o gabarito de cada linha (ticker resolvido, quantidade, preço, valor, taxa rateada, `check`), das linhas ignoradas e dos avisos da nota. O gerador de fixtures escreve esses arquivos (`npm run fixtures:investment-import`); não edite à mão. Em mock (specs, sem chave) a resposta de referência passa pelo pós-processamento e pelo `ModelReaderService` e tem de dar o gabarito. Ao vivo: `EVALS_SECRETS_FILE=<arquivo local> npm run eval:notes [-- <id do caso>]` manda cada nota ao modelo pelo `ModelReaderService` de verdade (texto mascarado ou PDF escaneado, prompt e schema do catálogo) e compara com o gabarito.
@@ -43,8 +46,8 @@ Saída: uma linha por caso (passou ou falhou, com o motivo), uma linha por taref
 
 Só na tarefa do app:
 
-- `link_in_catalog`: link em markdown para rota que o catálogo de ajuda não tem.
-- `catalog_grounded`: nome de tela (link ou negrito) que não está no catálogo, ou frase que afirma função que a Vera não tem (boleto, cartão de crédito, empréstimo, conta digital) sem negar.
+- `link_in_catalog`: link em markdown para rota que o catálogo de ajuda não tem, fora `/learn/<id>` de um material do catálogo de estudo.
+- `catalog_grounded`: nome de tela ou de material (link ou negrito) que não está no catálogo de ajuda nem no de estudo, ou frase que afirma função que a Vera não tem (boleto, cartão de crédito, empréstimo, conta digital) sem negar.
 - `redaction`: padrão de dado pessoal (CPF, CNPJ, e-mail, telefone, cartão, CEP, chave Pix aleatória) em alguma requisição montada para o modelo.
 - `notice`: resposta que cita ativo (ou usou ferramenta de carteira) sem a linha do aviso, ou com a linha sem ativo. O texto é o mesmo nos dois canais.
 
@@ -59,6 +62,12 @@ O mock devolve a referência do caso. Prova que os casos, o formato e as checage
 Só com `EVALS_SECRETS_FILE` apontando para um arquivo local, fora do repositório, com `AI_GATEWAY_API_KEY` (ou `VERCEL_AI_GATEWAY_API_KEY`), e com `LLM_DRIVER=live` (o `evals/local.sh` já define). A chave é lida dentro do comando e nunca é impressa. `--base-url` e `--model` testam um provedor compatível com OpenAI (chave em `EVALS_API_KEY`, ou a do gateway). `--max-usd` interrompe a rodada quando o gasto reportado pelo gateway passa do teto. `EVALS_USD_BRL` ajusta a cotação do custo (padrão 5,5).
 
 O juiz roda no mesmo modelo, com raciocínio mínimo, sobre os casos que passaram nas checagens duras. Nota de 1 a 5 sobre fidelidade aos números, clareza, tom e idioma.
+
+## Modo claude-code
+
+Roda o modelo pelo Claude Code instalado na máquina (`claude -p`), sem chave e sem gasto do AI Gateway: `--mode claude-code`, ou `LLM_DRIVER=claude-code` no ambiente (o `evals/local.sh` também aceita). O modelo é `--model`, ou `LLM_CLAUDE_CODE_MODEL`, ou `sonnet`; `LLM_CLAUDE_CODE_TIMEOUT_MS` é o tempo limite de cada chamada (padrão 180 s). O juiz, com `--judge`, roda no mesmo driver.
+
+O resultado não é o do modelo de produção: serve para comparar prompts e casos, nunca como nota de produção. A rodada imprime um aviso no começo, não compara com a baseline e nunca a grava (`--update-baseline` só vale com `--mode live`). O custo sai zero, porque o Claude Code não cobra pelo gateway. As ferramentas do copiloto chegam ao modelo por uma ponte MCP local que só registra o pedido: o modelo pede a ferramenta, o runner a executa como no produto e devolve o resultado na chamada seguinte. Não manda imagem nem PDF (`ai.unsupported_content`), não respeita `temperature` nem `maxOutputTokens` da tarefa, e cada chamada sobe um processo do `claude` (alguns segundos a mais por passo).
 
 ## Mudou o prompt, o raciocínio ou o teto de tokens
 

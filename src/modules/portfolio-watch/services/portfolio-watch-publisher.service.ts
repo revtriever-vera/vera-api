@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { QueuePublisherPort } from '../../../core/queue/queue.types';
 import { MESSAGE_TYPES, QUEUES } from '../../../shared/constants/queues.constants';
 import { MonthlyReviewPayload } from '../validation/monthly-review.schemas';
-import { DailyPayload, SnapshotPayload, WeeklyPayload } from '../validation/portfolio-watch.schemas';
+import { HISTORY_REBUILD_DEBOUNCE_MS } from '../domain/history-rebuild.types';
+import { DailyPayload, HistoryRebuildPayload, SnapshotPayload, WeeklyPayload } from '../validation/portfolio-watch.schemas';
 
 export function monthlySnapshotJobId(companyId: string, month: string): string {
     return `portfolio-watch-snapshot-${companyId}-${month}`;
@@ -20,6 +21,14 @@ export function weeklyJobId(companyId: string, week: string): string {
     return `portfolio-watch-weekly-${companyId}-${week}`;
 }
 
+export function historyRebuildJobId(companyId: string): string {
+    return `portfolio-history-rebuild-${companyId}`;
+}
+
+export function historyFollowUpJobId(companyId: string, startedAt: Date): string {
+    return `portfolio-history-rebuild-${companyId}-after-${String(startedAt.getTime())}`;
+}
+
 @Injectable()
 export class PortfolioWatchPublisherService {
     public constructor(private readonly publisher: QueuePublisherPort) {}
@@ -29,6 +38,23 @@ export class PortfolioWatchPublisherService {
         await this.publisher.publish(QUEUES.portfolioWatch, MESSAGE_TYPES.portfolioWatchMonthlySnapshotCompanyRequested, payload, {
             jobId: monthlySnapshotJobId(companyId, month),
             replaceExisting: true
+        });
+    }
+
+    public async requestHistoryRebuild(companyId: string): Promise<void> {
+        const payload: HistoryRebuildPayload = { companyId };
+        await this.publisher.publish(QUEUES.portfolioHistory, MESSAGE_TYPES.portfolioHistoryRebuildRequested, payload, {
+            jobId: historyRebuildJobId(companyId),
+            delayMs: HISTORY_REBUILD_DEBOUNCE_MS,
+            replaceExisting: true
+        });
+    }
+
+    public async requestHistoryFollowUp(companyId: string, startedAt: Date): Promise<void> {
+        const payload: HistoryRebuildPayload = { companyId };
+        await this.publisher.publish(QUEUES.portfolioHistory, MESSAGE_TYPES.portfolioHistoryRebuildRequested, payload, {
+            jobId: historyFollowUpJobId(companyId, startedAt),
+            delayMs: HISTORY_REBUILD_DEBOUNCE_MS
         });
     }
 

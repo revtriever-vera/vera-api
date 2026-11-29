@@ -1,5 +1,7 @@
 import {
+    DONE_STEP,
     PendingItem,
+    SCRIPT_STATUSES,
     SCRIPT_ROLES,
     ScriptEffect,
     ScriptMessage,
@@ -11,6 +13,8 @@ import {
 } from './script.types';
 
 const PARAGRAPH_SEPARATOR: string = '\n\n';
+const MINOR_UNIT_BASE: number = 10;
+const DEFAULT_FRACTION_DIGITS: number = 2;
 
 export function startTurn(state: ScriptState): ScriptTurn {
     return { state, messages: [], effects: [] };
@@ -22,10 +26,13 @@ export function withState(turn: ScriptTurn, patch: Partial<ScriptState>): Script
 
 export function say(turn: ScriptTurn, text: string | readonly string[], payload: ScriptPayload = {}): ScriptTurn {
     const pushed: ScriptTurn = push(turn, SCRIPT_ROLES.vera, text, payload);
-    if (payload.chips === undefined) {
-        return pushed;
+    if (payload.chips !== undefined) {
+        return withState(pushed, { offered: payload.chips });
     }
-    return withState(pushed, { offered: payload.chips });
+    if (payload.card !== undefined) {
+        return withState(pushed, { offered: null });
+    }
+    return pushed;
 }
 
 export function me(turn: ScriptTurn, text: string): ScriptTurn {
@@ -56,11 +63,24 @@ export function plural(count: number, one: string, many: string): string {
     return `${String(count)} ${count === 1 ? one : many}`;
 }
 
+export function moneyText(minor: number, currency: string): string {
+    const format: Intl.NumberFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency });
+    const digits: number = format.resolvedOptions().maximumFractionDigits ?? DEFAULT_FRACTION_DIGITS;
+    return format.format(minor / MINOR_UNIT_BASE ** digits);
+}
+
 export function isWelcomeStep(step: string): boolean {
     return step === WELCOME_STEPS.modules || step === WELCOME_STEPS.explain;
 }
 
+export function isRunningStep(state: ScriptState): boolean {
+    return state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP;
+}
+
+export function messageOf(role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptMessage {
+    return { role, text: ([] as string[]).concat(text).join(PARAGRAPH_SEPARATOR), payload };
+}
+
 function push(turn: ScriptTurn, role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptTurn {
-    const message: ScriptMessage = { role, text: ([] as string[]).concat(text).join(PARAGRAPH_SEPARATOR), payload };
-    return { ...turn, messages: [...turn.messages, message] };
+    return { ...turn, messages: [...turn.messages, messageOf(role, text, payload)] };
 }

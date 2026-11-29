@@ -7,25 +7,32 @@ import { UsageModule } from '../../../core/usage/usage.module';
 import { CatalogApplicationModule } from '../../catalog/application/catalog-application.module';
 import { marketDataConfig } from '../config/market-data.config';
 import { MarketDataDomainModule } from '../domain/market-data-domain.module';
-import { QuoteProviderId } from '../domain/market-data.types';
+import { QUOTE_GROUPS, QuoteGroup, QuoteProviderId } from '../domain/market-data.types';
 import { AlphaVantageQuoteDriver } from '../drivers/alphavantage-quote.driver';
 import { BcbPtaxDriver } from '../drivers/bcb-ptax.driver';
+import { BrapiHistoryDriver } from '../drivers/brapi-history.driver';
 import { BrapiQuoteDriver } from '../drivers/brapi-quote.driver';
+import { CvmHistoryDriver } from '../drivers/cvm-history.driver';
+import { MockHistoryDriver } from '../drivers/mock-history.driver';
+import { TesouroHistoryDriver } from '../drivers/tesouro-history.driver';
 import { CvmQuoteDriver } from '../drivers/cvm-quote.driver';
 import { CoinGeckoQuoteDriver } from '../drivers/coingecko-quote.driver';
 import { EmptyHeldAssetsDriver } from '../drivers/empty-held-assets.driver';
 import { FinnhubQuoteDriver } from '../drivers/finnhub-quote.driver';
 import { BrapiIndexDriver } from '../drivers/brapi-index.driver';
+import { MercadoBitcoinQuoteDriver } from '../drivers/mercadobitcoin-quote.driver';
 import { MockExchangeRateDriver } from '../drivers/mock-exchange-rate.driver';
 import { MockIndexDriver } from '../drivers/mock-index.driver';
 import { TesouroQuoteDriver } from '../drivers/tesouro-quote.driver';
 import { TwelveDataQuoteDriver } from '../drivers/twelvedata-quote.driver';
 import { ExchangeRatePort } from '../ports/exchange-rate.port';
+import { HISTORICAL_PRICE_SOURCES, HistoricalPriceSourcePort } from '../ports/historical-price-source.port';
 import { MarketIndexSourcePort } from '../ports/market-index-source.port';
 import { QUOTE_PROVIDERS, QuoteProviderPort } from '../ports/quote-provider.port';
 import { ExchangeRateReaderService } from '../services/exchange-rate-reader.service';
 import { FundQuoteHistoryService } from '../services/fund-quote-history.service';
 import { HeldAssetsService } from '../services/held-assets.service';
+import { HistoricalPriceService } from '../services/historical-price.service';
 import { MarketDataLogService } from '../services/market-data-log.service';
 import { MarketDataPruneService } from '../services/market-data-prune.service';
 import { MarketDataMetricsService } from '../services/market-data-metrics.service';
@@ -48,6 +55,7 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
     TwelveDataQuoteDriver,
     AlphaVantageQuoteDriver,
     CoinGeckoQuoteDriver,
+    MercadoBitcoinQuoteDriver,
     TesouroQuoteDriver,
     CvmQuoteDriver
 ];
@@ -87,12 +95,32 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
         TwelveDataQuoteDriver,
         AlphaVantageQuoteDriver,
         CoinGeckoQuoteDriver,
+        MercadoBitcoinQuoteDriver,
         TesouroQuoteDriver,
         CvmQuoteDriver,
         BcbPtaxDriver,
         MockExchangeRateDriver,
         BrapiIndexDriver,
         MockIndexDriver,
+        TesouroHistoryDriver,
+        CvmHistoryDriver,
+        BrapiHistoryDriver,
+        HistoricalPriceService,
+        {
+            provide: HISTORICAL_PRICE_SOURCES,
+            inject: [marketDataConfig.KEY, BrapiHistoryDriver, TesouroHistoryDriver, CvmHistoryDriver],
+            useFactory: (
+                config: ConfigType<typeof marketDataConfig>,
+                brapi: BrapiHistoryDriver,
+                tesouro: TesouroHistoryDriver,
+                cvm: CvmHistoryDriver
+            ): HistoricalPriceSourcePort[] =>
+                config.DRIVER === 'mock'
+                    ? [QUOTE_GROUPS.brapi, QUOTE_GROUPS.tesouro, QUOTE_GROUPS.cvm].map(
+                          (group: QuoteGroup): HistoricalPriceSourcePort => new MockHistoryDriver(group)
+                      )
+                    : [brapi, tesouro, cvm]
+        },
         {
             provide: QUOTE_PROVIDERS,
             inject: [marketDataConfig.KEY, ...LIVE_QUOTE_DRIVERS],
@@ -134,6 +162,7 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
         MarketIndexReaderService,
         ProviderBudgetService,
         HeldAssetsService,
+        HistoricalPriceService,
         ProviderHttpService
     ]
 })

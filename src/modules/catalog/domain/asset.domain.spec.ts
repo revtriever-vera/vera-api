@@ -40,7 +40,8 @@ describe('AssetDomain.applySnapshot', () => {
         const result = await domain.applySnapshot(
             'B3',
             [write('SAME', 'h1'), write('CHANGED', 'new'), write('BACK', 'h3'), write('NEW', 'h4')],
-            seenAt
+            seenAt,
+            true
         );
 
         expect(result).toEqual({ upserted: 3, delisted: 3 });
@@ -51,7 +52,17 @@ describe('AssetDomain.applySnapshot', () => {
     it('reports nothing upserted when every asset is unchanged', async () => {
         const { domain } = rig([{ externalId: 'SAME', sourceHash: 'h1', status: 'active' }]);
 
-        expect((await domain.applySnapshot('B3', [write('SAME', 'h1')], seenAt)).upserted).toBe(0);
+        expect((await domain.applySnapshot('B3', [write('SAME', 'h1')], seenAt, true)).upserted).toBe(0);
+    });
+
+    it('upserts without delisting anything when the source does not delist', async () => {
+        const { domain, upsertAll, delistUnseen } = rig([{ externalId: 'KEPT', sourceHash: 'h1', status: 'active' }]);
+
+        const result = await domain.applySnapshot('US', [write('AAPL', 'h2')], seenAt, false);
+
+        expect(result).toEqual({ upserted: 1, delisted: 0 });
+        expect(upsertAll).toHaveBeenCalledWith([expect.objectContaining({ externalId: 'AAPL' })], seenAt);
+        expect(delistUnseen).not.toHaveBeenCalled();
     });
 
     it('delegates lookups to the repository', async () => {

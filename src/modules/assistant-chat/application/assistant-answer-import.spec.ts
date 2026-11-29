@@ -43,7 +43,7 @@ function build(responses: LlmGenerationResponse[], allowed: boolean = true) {
     const context = { get: () => ({ requestId: 'r', locale: 'pt-BR' }), run: (_data: unknown, fn: () => unknown) => fn() };
     const ask: AskVeraService = new AskVeraService(
         { generate },
-        { available } as never,
+        { available, linkRoutes: () => new Set<string>() } as never,
         { assertAllowed: vi.fn().mockResolvedValue(undefined) } as never,
         { state: () => Promise.resolve({ state: 'ok', usedBps: 1, resetsAt: '2026-12-01T00:00:00Z' }) } as never,
         { todayInCompany: () => Promise.resolve('2026-11-25') } as never,

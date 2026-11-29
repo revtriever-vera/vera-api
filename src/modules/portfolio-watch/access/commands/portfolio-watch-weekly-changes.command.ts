@@ -11,6 +11,14 @@ export class PortfolioWatchWeeklyChangesCommand extends BaseCommand {
     public readonly queue: QueueName = QUEUES.portfolioWatch;
     public readonly type: string = MESSAGE_TYPES.portfolioWatchWeeklyChangesRequested;
     public readonly pattern: string = CRON.everyMondayAtEightAm;
+
+    public constructor(private readonly application: PortfolioChangesApplication) {
+        super();
+    }
+
+    public override get enabled(): boolean {
+        return this.application.sendsWeeklyEmail();
+    }
 }
 
 @Injectable()

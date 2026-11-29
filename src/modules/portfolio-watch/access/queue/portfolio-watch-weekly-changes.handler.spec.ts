@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { QueueEnvelope } from '../../../../core/queue/queue.types';
 import { RedisConnection } from '../../../../core/queue/redis.connection';
 import { PortfolioChangesApplication } from '../../application/portfolio-changes.application';
-import { PortfolioWatchWeeklyChangesTickHandler } from '../commands/portfolio-watch-weekly-changes.command';
+import {
+    PortfolioWatchWeeklyChangesCommand,
+    PortfolioWatchWeeklyChangesTickHandler
+} from '../commands/portfolio-watch-weekly-changes.command';
 import { PortfolioWatchWeeklyChangesHandler } from './portfolio-watch-weekly-changes.handler';
 
 const COMPANY: string = '0199b5b8-1c2d-7000-8000-000000000001';
@@ -42,5 +45,16 @@ describe('handlers do e-mail semanal "O que mudou"', () => {
         await new PortfolioWatchWeeklyChangesTickHandler({ fanOutWeekly } as unknown as PortfolioChangesApplication).handle(envelope({}));
 
         expect(fanOutWeekly).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        { sends: true, enabled: true },
+        { sends: false, enabled: false }
+    ])('o comando de segunda às 8h só fica no agendador enquanto o e-mail semanal sai (sai: $sends)', ({ sends, enabled }) => {
+        const sendsWeeklyEmail = vi.fn().mockReturnValue(sends);
+
+        const command = new PortfolioWatchWeeklyChangesCommand({ sendsWeeklyEmail } as unknown as PortfolioChangesApplication);
+
+        expect(command.enabled).toBe(enabled);
     });
 });

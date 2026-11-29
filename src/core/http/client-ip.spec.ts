@@ -24,6 +24,12 @@ describe('clientIp', () => {
         expect(clientIp(req({ 'cf-connecting-ip': '   ' }, '10.0.0.5'))).toBe('10.0.0.5');
     });
 
+    it('só aceita o header quando o pedido vem do túnel, no loopback da tarefa', () => {
+        expect(clientIp(req({ 'cf-connecting-ip': '198.51.100.9' }, '10.0.0.5'))).toBe('10.0.0.5');
+        expect(clientIp(req({ 'cf-connecting-ip': '198.51.100.9' }, '::1'))).toBe('198.51.100.9');
+        expect(clientIp(req({ 'cf-connecting-ip': '198.51.100.9' }, '::ffff:127.0.0.1'))).toBe('198.51.100.9');
+    });
+
     it('usa a primeira entrada quando o header vem duplicado', () => {
         expect(clientIp(req({ 'cf-connecting-ip': ['203.0.113.7', '203.0.113.8'] }, '127.0.0.1'))).toBe('203.0.113.7');
     });

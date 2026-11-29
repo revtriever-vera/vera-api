@@ -17,6 +17,7 @@ import { SpendingSummaryLogService } from './spending-summary-log.service';
 import { SpendingSummaryMetricsService } from './spending-summary-metrics.service';
 
 export type { MonthlySummary };
+export type { SummaryCategoryRow } from '../domain/spending-summary.types';
 
 type LoadedData = [readonly MonthlyCategoryNet[], readonly string[], readonly SpendingCategory[], SpendingSettingsView, number];
 

@@ -12,6 +12,8 @@ import { Concentration, ConcentrationRow, IssuerRow } from '../domain/concentrat
 import { ConcentrationResponse } from '../validation/concentration.schemas';
 
 export type { ConcentrationResponse };
+export type { Concentration, IssuerRow };
+export { SOVEREIGN_BR_GROUP } from '../domain/concentration.types';
 
 export interface ConcentrationReading {
     readonly response: ConcentrationResponse;

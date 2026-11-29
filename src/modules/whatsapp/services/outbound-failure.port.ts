@@ -1,5 +1,6 @@
 export type OutboundFailure = {
     readonly messageId: string;
+    readonly companyId: string;
     readonly kind: string;
     readonly errorCode: string;
 };

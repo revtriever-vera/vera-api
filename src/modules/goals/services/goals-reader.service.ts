@@ -9,6 +9,8 @@ import { GoalsList, GoalView } from '../validation/goals.schemas';
 import { GoalPriority, prioritiesOf } from './goal-priority';
 import { HoldingIndex, indexHoldings, toGoalsList, toGoalView } from './goal-view.mapper';
 
+export type { GoalView };
+
 export interface GoalsNeed {
     readonly monthlyNeededMinor: number;
     readonly behindCount: number;

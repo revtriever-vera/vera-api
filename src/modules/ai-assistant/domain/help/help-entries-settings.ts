@@ -146,13 +146,13 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'settings-preferences',
         pt: {
             title: 'Preferências',
-            body: 'Aqui você troca o idioma dos textos da interface e das respostas, entre português e inglês, e escolhe quais avisos recebe por e-mail.',
-            steps: ['Abra Preferências, em Configurações.', 'Escolha o idioma ou os avisos.']
+            body: 'Aqui você troca o idioma dos textos da interface e das respostas, entre português e inglês, e cuida dos avisos da Vera: liga ou desliga cada grupo de aviso, pausa tudo por 7 dias e, no Premium com o número vinculado, escolhe receber pelo WhatsApp ou por e-mail. A Vera escreve no máximo uma vez por dia, entre 9h e 21h, e manda um resumo na segunda.',
+            steps: ['Abra Preferências, em Configurações.', 'Escolha o idioma, ou ligue, desligue e pause os avisos no cartão Avisos.']
         },
         en: {
             title: 'Preferences',
-            body: 'Here you change the language of the interface texts and of the answers, between Portuguese and English, and choose which notices you receive by email.',
-            steps: ['Open Preferences, in Settings.', 'Choose the language or the notices.']
+            body: 'Here you change the language of the interface texts and of the answers, between Portuguese and English, and manage the notices from Vera: turn each group of notices on or off, pause everything for 7 days and, on Premium with the number linked, choose WhatsApp or email. Vera writes at most once a day, between 9am and 9pm, and sends a summary on Monday.',
+            steps: ['Open Preferences, in Settings.', 'Choose the language, or turn notices on, off or pause them in the Notices card.']
         },
         screen: { path: '/settings/preferences', pt: 'Preferências', en: 'Preferences' },
         keywords: [
@@ -164,6 +164,8 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
             'notices',
             'notificações',
             'notifications',
+            'pausar avisos',
+            'pause notices',
             'perfil',
             'profile'
         ],

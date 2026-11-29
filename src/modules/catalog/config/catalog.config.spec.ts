@@ -54,6 +54,18 @@ describe('catalogConfig', () => {
         expect(config.FINNHUB_BASE_URL).toBe('https://finnhub.io/api/v1');
     });
 
+    it('treats unset, in any case, like an absent key', () => {
+        vi.stubEnv('FINNHUB_API_KEY', 'unset');
+        vi.stubEnv('COINGECKO_API_KEY', 'UNSET');
+        vi.stubEnv('TESOURO_PRICES_CSV_URL', ' Unset ');
+
+        const config = catalogConfig();
+
+        expect(config.FINNHUB_API_KEY).toBeUndefined();
+        expect(config.COINGECKO_API_KEY).toBeUndefined();
+        expect(config.TESOURO_PRICES_CSV_URL).toBeUndefined();
+    });
+
     it('reads the live configuration', () => {
         vi.stubEnv('CATALOG_DRIVER', 'live');
         vi.stubEnv('CVM_DATA_BASE_URL', 'https://cvm.example/dados');

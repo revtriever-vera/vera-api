@@ -22,11 +22,21 @@ function channelOf(overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel {
     };
 }
 
-function remote(language: string, status: RemoteTemplate['status'], reason: string | null = null): RemoteTemplate {
-    return { name: 'vera_lembrete_v2', language, status, remoteId: `r-${language}`, rejectedReason: reason };
+function remote(
+    language: string,
+    status: RemoteTemplate['status'],
+    reason: string | null = null,
+    category: string | null = 'UTILITY'
+): RemoteTemplate {
+    return { name: 'vera_lembrete_v3', language, status, remoteId: `r-${language}`, rejectedReason: reason, category };
 }
 
-function build(channels: WhatsAppChannel[], port: Partial<WhatsAppCloudPort>, autoSubmit: boolean = true) {
+function build(
+    channels: WhatsAppChannel[],
+    port: Partial<WhatsAppCloudPort>,
+    autoSubmit: boolean = true,
+    noticeTemplates: boolean = false
+) {
     const save = vi.fn().mockResolvedValue(undefined);
     const health = { record: vi.fn().mockResolvedValue(undefined), markTokenInvalid: vi.fn().mockResolvedValue(undefined) };
     const logs = {
@@ -50,7 +60,7 @@ function build(channels: WhatsAppChannel[], port: Partial<WhatsAppCloudPort>, au
         port as unknown as WhatsAppCloudPort,
         logs as unknown as WhatsAppLogService,
         metrics as unknown as WhatsAppMetricsService,
-        { WHATSAPP_TEMPLATES_AUTO_SUBMIT: autoSubmit } as never
+        { WHATSAPP_TEMPLATES_AUTO_SUBMIT: autoSubmit, WHATSAPP_NOTICE_TEMPLATES: noticeTemplates } as never
     );
     return { application, save, health, logs, metrics, housekeeping };
 }
@@ -66,6 +76,40 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
             expect.objectContaining({ channelKey: 'hosted', language: 'pt_BR', status: 'approved', remoteId: 'r-pt_BR' })
         );
         expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'rejected', rejectedReason: 'INVALID' }));
+    });
+
+    it('template que a Meta passou para outra categoria fica recusado, mesmo aprovado', async () => {
+        const port = {
+            listTemplates: vi.fn().mockResolvedValue([remote('pt_BR', 'APPROVED', null, 'MARKETING'), remote('en', 'APPROVED', null, null)])
+        };
+        const { application, save } = build([channelOf()], port);
+
+        await application.syncTemplates();
+
+        expect(save).toHaveBeenCalledWith(
+            expect.objectContaining({
+                language: 'pt_BR',
+                status: 'rejected',
+                rejectedReason: 'CATEGORY_CHANGED:MARKETING',
+                category: 'MARKETING'
+            })
+        );
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'approved' }));
+    });
+
+    it('os templates dos avisos só entram na sincronização com NOTICES_WHATSAPP_ENABLED ligada', async () => {
+        const submit = vi.fn().mockResolvedValue({ remoteId: 'new' });
+        const off = build([channelOf()], { listTemplates: vi.fn().mockResolvedValue([]), submitTemplate: submit });
+        const on = build([channelOf()], { listTemplates: vi.fn().mockResolvedValue([]), submitTemplate: submit }, true, true);
+        const namesOf = (): string[] => submit.mock.calls.map((call: unknown[]) => (call[1] as { name: string }).name);
+
+        await off.application.syncTemplates();
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v3']));
+
+        submit.mockClear();
+        await on.application.syncTemplates();
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v3', 'vera_aviso', 'vera_resumo']));
+        expect(submit).toHaveBeenCalledTimes(6);
     });
 
     it('PENDING e IN_APPEAL ficam submitted; PAUSED e DISABLED viram paused', async () => {
@@ -105,7 +149,17 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
 
         expect(noWaba.logs.channelSkipped).toHaveBeenCalledWith('waba_missing');
         expect(token.health.markTokenInvalid).toHaveBeenCalledWith('hosted');
-        expect(down.logs.syncFailed).toHaveBeenCalledWith('hosted', 'unexpected');
+        expect(down.logs.syncFailed).toHaveBeenCalledWith('hosted', 'unexpected', null);
+    });
+
+    it('registra o subcódigo da Meta junto do código quando a sincronização é recusada', async () => {
+        const rejected = build([channelOf()], {
+            listTemplates: vi.fn().mockRejectedValue(new WhatsAppGraphError('rejected', '100', 400, '2388299'))
+        });
+
+        await rejected.application.syncTemplates();
+
+        expect(rejected.logs.syncFailed).toHaveBeenCalledWith('hosted', '100', '2388299');
     });
 });
 
@@ -136,7 +190,7 @@ describe('ChannelMaintenanceApplication.checkHealth', () => {
         await other.application.checkHealth();
 
         expect(token.health.markTokenInvalid).toHaveBeenCalledWith('hosted');
-        expect(other.logs.healthFailed).toHaveBeenCalledWith('hosted', '500');
+        expect(other.logs.healthFailed).toHaveBeenCalledWith('hosted', '500', null);
         expect(other.metrics.quality).not.toHaveBeenCalled();
     });
 });

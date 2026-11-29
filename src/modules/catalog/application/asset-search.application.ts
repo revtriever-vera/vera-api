@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { profileOf } from '../domain/asset-profiles';
 import { AssetDomain } from '../domain/asset.domain';
 import { AssetNotFoundError } from '../domain/catalog.errors';
 import { escapeLike } from '../../../shared/utils/like.util';
 import { Asset, AssetSearchCriteria, SEARCH_MAX_LIMIT } from '../domain/catalog.types';
+import { toAssetItem } from '../services/asset-item.mapper';
 import { CatalogLogService } from '../services/catalog-log.service';
 import { AssetItem, AssetSearchQuery, AssetSearchResponse } from '../validation/catalog.schemas';
 
@@ -18,25 +18,6 @@ export function searchTextOf(raw: string): string {
     const digits: string = text.replaceAll(/\D/g, '');
     const isCnpj: boolean = digits !== '' && (digits.length >= CNPJ_MIN_BARE_DIGITS || /[./-]/.test(text));
     return isCnpj ? digits : text;
-}
-
-export function toAssetItem(asset: Asset): AssetItem {
-    const profile: ReturnType<typeof profileOf> = profileOf(asset.market, asset.symbol);
-    return {
-        id: asset.id,
-        symbol: asset.symbol,
-        name: asset.name,
-        market: asset.market as AssetItem['market'],
-        kind: asset.kind as AssetItem['kind'],
-        typeGroup: asset.typeGroup as AssetItem['typeGroup'],
-        currency: asset.currency as AssetItem['currency'],
-        suggestedClassKey: asset.suggestedClassKey,
-        dollarExposure: asset.dollarExposure,
-        quantityDecimals: asset.quantityDecimals,
-        maturityDate: asset.maturityDate,
-        sector: profile.sector,
-        issuerGroupId: profile.issuerGroupId
-    };
 }
 
 @Injectable()

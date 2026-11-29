@@ -17,6 +17,7 @@ import {
 } from '../domain/positions.errors';
 import { Position } from '../domain/positions.types';
 import { PositionsLogService } from '../services/positions-log.service';
+import { PositionsHoldingsEventsService } from '../services/positions-holdings-events.service';
 import { PositionsMetricsService } from '../services/positions-metrics.service';
 import { PositionApplication } from './position.application';
 
@@ -60,6 +61,7 @@ interface Doubles {
     readonly logs: Record<string, Mock>;
     readonly metrics: Mock;
     readonly requireActive: Mock;
+    readonly changed: Mock;
 }
 
 function build(asset: Asset = makeAsset(), domainOverrides: Record<string, Mock> = {}): Doubles {
@@ -80,6 +82,7 @@ function build(asset: Asset = makeAsset(), domainOverrides: Record<string, Mock>
     const resolveBySystemKey: Mock = vi.fn().mockResolvedValue({ id: 'class-suggested' });
     const logs: Record<string, Mock> = { written: vi.fn(), duplicate: vi.fn() };
     const metrics: Mock = vi.fn();
+    const changed: Mock = vi.fn().mockResolvedValue(undefined);
     const requireActive: Mock = vi
         .fn()
         .mockImplementation((userId: string) =>
@@ -92,9 +95,10 @@ function build(asset: Asset = makeAsset(), domainOverrides: Record<string, Mock>
         { resolveBySystemKey } as unknown as ClassResolverService,
         { requireActive } as unknown as MemberDirectoryService,
         logs as unknown as PositionsLogService,
-        { action: metrics } as unknown as PositionsMetricsService
+        { action: metrics } as unknown as PositionsMetricsService,
+        { changed } as unknown as PositionsHoldingsEventsService
     );
-    return { application, domain, assignments, resolveBySystemKey, logs, metrics, requireActive };
+    return { application, domain, assignments, resolveBySystemKey, logs, metrics, requireActive, changed };
 }
 
 describe('PositionApplication.create', () => {
@@ -108,6 +112,7 @@ describe('PositionApplication.create', () => {
         expect(view).toMatchObject({ id: 'position-1', quantity: '40', classId: 'class-suggested', averagePrice: null });
         expect(doubles.logs['written']).toHaveBeenCalledWith('created', 'position-1', 'asset-1');
         expect(doubles.metrics).toHaveBeenCalledWith('created');
+        expect(doubles.changed).toHaveBeenCalledTimes(1);
     });
 
     it('com classId usa a classe pedida sem consultar a sugerida', async () => {

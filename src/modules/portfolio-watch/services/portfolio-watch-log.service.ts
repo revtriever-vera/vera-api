@@ -2,6 +2,29 @@ import { Injectable } from '@nestjs/common';
 import { LogService } from '../../../core/observability/log.service';
 
 const LOG_IDENTIFIER: string = 'portfolio-watch';
+const HISTORY_IDENTIFIER: string = 'portfolio-history-rebuild';
+const EVOLUTION_IDENTIFIER: string = 'portfolio-evolution';
+
+export interface EvolutionReadSummary {
+    readonly status: string;
+    readonly points: number;
+    readonly months: number;
+    readonly flows: number;
+    readonly rebuildRequested: boolean;
+    readonly durationMs: number;
+}
+
+export interface HistorySummary {
+    readonly months: number;
+    readonly skippedLive: number;
+    readonly assets: number;
+    readonly titles: number;
+    readonly estimated: number;
+    readonly missing: number;
+    readonly notClosing: number;
+    readonly durationMs: number;
+    readonly followUp: boolean;
+}
 
 @Injectable()
 export class PortfolioWatchLogService {
@@ -11,16 +34,40 @@ export class PortfolioWatchLogService {
         this.logService.info({ message: 'portfolio monthly snapshot fan-out queued', identifier: LOG_IDENTIFIER, meta: { companies } });
     }
 
-    public snapshotSaved(month: string, assets: number): void {
-        this.logService.info({ message: 'portfolio monthly snapshot saved', identifier: LOG_IDENTIFIER, meta: { month, assets } });
+    public snapshotSaved(month: string, assets: number, missingQuotes: number): void {
+        this.logService.info({
+            message: 'portfolio monthly snapshot saved',
+            identifier: LOG_IDENTIFIER,
+            meta: { month, assets, missingQuotes }
+        });
     }
 
-    public snapshotSkippedMissingQuotes(month: string, missingQuotes: number): void {
+    public evolutionRead(summary: EvolutionReadSummary): void {
+        this.logService.info({ message: 'portfolio evolution read', identifier: EVOLUTION_IDENTIFIER, meta: { ...summary } });
+    }
+
+    public historyQueued(): void {
+        this.logService.info({ message: 'portfolio history rebuild queued', identifier: HISTORY_IDENTIFIER });
+    }
+
+    public historyStarted(): void {
+        this.logService.info({ message: 'portfolio history rebuild started', identifier: HISTORY_IDENTIFIER });
+    }
+
+    public historyFinished(summary: HistorySummary): void {
+        this.logService.info({ message: 'portfolio history rebuild finished', identifier: HISTORY_IDENTIFIER, meta: { ...summary } });
+    }
+
+    public historyNotClosing(assetId: string, months: number): void {
         this.logService.warn({
-            message: 'portfolio monthly snapshot skipped: holdings without quote',
-            identifier: LOG_IDENTIFIER,
-            meta: { month, missingQuotes }
+            message: 'portfolio history asset does not close',
+            identifier: HISTORY_IDENTIFIER,
+            meta: { assetId, months }
         });
+    }
+
+    public historyFailed(error: unknown): void {
+        this.logService.error({ message: 'portfolio history rebuild exhausted', identifier: HISTORY_IDENTIFIER, error });
     }
 
     public incomeRecorded(recorded: boolean): void {
@@ -35,8 +82,16 @@ export class PortfolioWatchLogService {
         this.logService.info({ message: 'portfolio daily notices evaluated', identifier: LOG_IDENTIFIER, meta: { entries, emails } });
     }
 
+    public dailyRaised(notices: number, raised: number): void {
+        this.logService.info({ message: 'portfolio daily notices raised', identifier: LOG_IDENTIFIER, meta: { notices, raised } });
+    }
+
     public weeklyFanOut(companies: number): void {
         this.logService.info({ message: 'portfolio weekly changes fan-out queued', identifier: LOG_IDENTIFIER, meta: { companies } });
+    }
+
+    public weeklyReplacedBySummary(): void {
+        this.logService.info({ message: 'portfolio weekly changes replaced by the weekly summary', identifier: LOG_IDENTIFIER });
     }
 
     public weeklyEvaluated(items: number, emails: number): void {

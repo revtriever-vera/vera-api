@@ -14,6 +14,11 @@ import { requestJson } from './provider-http';
 
 const MAX_BATCH: number = 250;
 const UTC_TIMEZONE: string = 'UTC';
+const COINGECKO_ID_PATTERN: RegExp = /^[a-z0-9-]+$/;
+
+function hasCoinGeckoId(asset: ProviderAsset): boolean {
+    return COINGECKO_ID_PATTERN.test(asset.externalId);
+}
 
 @Injectable()
 export class CoinGeckoQuoteDriver extends QuoteProviderPort {
@@ -28,6 +33,18 @@ export class CoinGeckoQuoteDriver extends QuoteProviderPort {
     }
 
     public async fetchBatch(assets: readonly ProviderAsset[]): Promise<ProviderBatchResult> {
+        const known: readonly ProviderAsset[] = assets.filter(hasCoinGeckoId);
+        const unknown: ProviderFailure[] = assets
+            .filter((asset: ProviderAsset): boolean => !hasCoinGeckoId(asset))
+            .map((asset: ProviderAsset): ProviderFailure => failureOf(asset, FAILURE_STAGES.notFound, FAILURE_REASONS.symbolUnknown));
+        if (known.length === 0) {
+            return { quotes: [], failures: unknown };
+        }
+        const result: ProviderBatchResult = await this.fetchKnown(known);
+        return { quotes: result.quotes, failures: [...result.failures, ...unknown] };
+    }
+
+    private async fetchKnown(assets: readonly ProviderAsset[]): Promise<ProviderBatchResult> {
         if (!(await this.budget.reserve(this.provider, 1))) {
             return { quotes: [], failures: budgetFailures(assets) };
         }

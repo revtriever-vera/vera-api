@@ -3,11 +3,19 @@ import { LlmDriverCall } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { JsonObject, LlmContentBlock, LlmMessage, LlmToolUse } from '../../src/core/llm/llm.types';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
+import { moneyText } from '../../src/modules/ai-assistant/domain/context/money-text';
+import { AskVeraToolPort } from '../../src/modules/ai-assistant/services/ask-vera-tool.port';
+import { AskVeraToolRegistry } from '../../src/modules/ai-assistant/services/ask-vera-tool.registry';
 import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/access/queue/assistant-turn.handler';
+import { WHATSAPP_CHANNEL_TOOLS } from '../../src/modules/whatsapp-chat/domain/channel-tools';
 import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
 import { MarketIndexSyncService } from '../../src/modules/market-data/services/market-index-sync.service';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
+import { forbiddenTermIn } from '../../src/modules/ai-assistant/domain/forbidden-terms';
+import type { Sustain } from '../../src/modules/self-sustain/services/sustain-reader.service';
+import type { SustainProjection } from '../../src/modules/self-sustain/services/sustain-projection.service';
+import { SustainTextService } from '../../src/modules/self-sustain/services/sustain-text.service';
 import { IncomingTransaction } from '../../src/modules/transactions/domain/transactions.types';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { SpendingDataset, SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
@@ -34,6 +42,7 @@ const TODAY: string = DateUtil.todayInBrazil();
 const POISON_TITLE: string = 'CDB do Joao da Silva';
 const POISON_TITLE_EMAIL: string = 'LCI maria@example.test';
 const POISON_OTHER_COMPANY: string = 'CDB Concorrente Confidencial';
+const POISON_ITEM_NAME: string = 'Apto da Rua Joao da Silva 302';
 const POISON_UUID_PATTERN: RegExp = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
 const READ_TOOLS: readonly string[] = [
@@ -47,12 +56,16 @@ const READ_TOOLS: readonly string[] = [
     'help_search',
     'list_categories',
     'market_benchmarks',
+    'net_worth_overview',
     'portfolio_news',
     'portfolio_overview',
     'recurring_overview',
+    'self_sustain',
     'spending_by_category',
     'spending_cuts',
     'spending_month_summary',
+    'study_for_me',
+    'study_search',
     'where_is'
 ];
 
@@ -66,6 +79,25 @@ interface StartedBody {
 interface TurnBody {
     readonly status: string;
     readonly answer?: { readonly text: string; readonly source: string; readonly sentAvailable: boolean; readonly notice: string | null };
+}
+
+interface NetWorthBody {
+    readonly baseCurrency: string;
+    readonly netMinor: number;
+    readonly assetsMinor: number;
+    readonly debtsMinor: number;
+    readonly investments: { readonly valueMinor: number };
+}
+
+interface NetWorthPayload {
+    readonly patrimonio_liquido: string;
+    readonly o_que_tem: string;
+    readonly total_investido: string | null;
+    readonly bens_informados: string;
+    readonly o_que_deve: string;
+    readonly sem_itens: boolean;
+    readonly onde_informar: { readonly link: string };
+    readonly itens: { readonly chave: string; readonly tipo: string; readonly lado: string; readonly estimado: boolean }[];
 }
 
 interface SentBody {
@@ -251,8 +283,8 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         await askWithTools(withConsent, 'como vejo meus números?', [toolUse('help_search', { query: 'números' })]);
         const withTools: string[] = toolNamesOf(requests[0] as LlmDriverCall);
 
-        expect(freeTools).toEqual(['data_locked', 'help_search', 'where_is']);
-        expect(withoutTools).toEqual(['data_locked', 'help_search', 'where_is']);
+        expect(freeTools).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
+        expect(withoutTools).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
         expect(withTools).toEqual([...READ_TOOLS, ...OWNER_ACTION_TOOLS].sort());
     });
 
@@ -398,6 +430,54 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         expect(payloads).not.toContain('Bradesco');
     });
 
+    it('estudo no modo ai: study_search e study_for_me levam o link interno, sem a URL da fonte nem o nome do título, e a pergunta conta na cota', async () => {
+        const owner: Account = await richAccount('tools-study');
+        llm.enqueue({ text: '', toolUses: [toolUse('study_search', { query: 'FGC' }), toolUse('study_for_me')] });
+        llm.enqueue(
+            'O FGC cobre parte do que você tem em títulos bancários. Veja [Fundo Garantidor de Créditos (FGC)](/learn/b3-fgc) em [Aprender](/learn).'
+        );
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'quero entender o FGC' });
+        expect(started.status).toBe(202);
+        await drain(owner);
+
+        const answered: TurnBody = await turn(owner, started.body.turnId);
+        expect(answered).toMatchObject({ status: 'done', answer: { source: 'ai', sentAvailable: true } });
+        expect(answered.answer?.text).toContain('[Fundo Garantidor de Créditos (FGC)](/learn/b3-fgc)');
+        const sent = await sentOf(owner, started.body.turnId);
+        expect(sent.body.sent.map((item) => item.tool)).toEqual(['study_search', 'study_for_me']);
+        const search = sent.body.sent[0]?.payload as { materiais: { link: string; fonte: string }[] };
+        const forMe = sent.body.sent[1]?.payload as { sugestoes: { motivo: string; link: string }[] };
+        expect(search.materiais[0]).toMatchObject({ link: '/learn/b3-fgc', fonte: 'Bora Investir, da B3' });
+        expect(forMe.sugestoes.length).toBeGreaterThan(0);
+        expect(forMe.sugestoes.every((item) => item.link.startsWith('/learn/'))).toBe(true);
+        expect(forMe.sugestoes.map((item) => item.motivo)).toContain(
+            `Um título de renda fixa da carteira vence em ${new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${addDays(TODAY, 120)}T00:00:00Z`))}.`
+        );
+        const everything: string = requests.map((call: LlmDriverCall): string => JSON.stringify(call.request)).join('\n');
+        expect(everything).not.toContain('https://');
+        expect(everything).not.toContain(POISON_TITLE);
+        expect(everything).not.toContain('maria@example.test');
+        const used = await harness.pg.query<{ feature: string }>('SELECT "feature" FROM "PaidUsageEntries" WHERE "companyId" = $1', [
+            owner.company.id
+        ]);
+        expect(used.rows.length).toBeGreaterThan(0);
+        expect(new Set(used.rows.map((row) => row.feature))).toEqual(new Set(['ai']));
+    });
+
+    it('estudo: um /learn/<id> que a ferramenta não devolveu não chega à pessoa', async () => {
+        const owner: Account = await premium('tools-study-guard');
+        llm.enqueue({ text: '', toolUses: [toolUse('study_search', { query: 'FGC' })] });
+        llm.enqueue('Veja [Material](/learn/inventado).');
+        llm.enqueue('Veja [Material](https://borainvestir.b3.com.br/glossario/fundo-garantidor-de-credito-fgc/).');
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'quero entender o FGC' });
+        await drain(owner);
+
+        const answered: TurnBody = await turn(owner, started.body.turnId);
+        expect(answered.status).toBe('done');
+        expect(answered.answer?.text).not.toContain('/learn/inventado');
+        expect(answered.answer?.text).not.toContain('https://');
+    });
+
     it('desligar a permissão no meio da conversa: o sent é apagado e o próximo turno volta a help, sem ferramenta de número', async () => {
         const owner: Account = await richAccount('tools-revoke');
         const first: StartedBody = await askWithTools(owner, 'como está minha carteira?', [toolUse('portfolio_overview')]);
@@ -411,7 +491,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         requests = [];
         const second: StartedBody = await askWithTools(owner, 'e agora?', [toolUse('help_search', { query: 'carteira' })]);
         expect((await turn(owner, second.turnId)).answer?.source).toBe('help');
-        expect(toolNamesOf(requests[0] as LlmDriverCall)).toEqual(['data_locked', 'help_search', 'where_is']);
+        expect(toolNamesOf(requests[0] as LlmDriverCall)).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
         const features = await harness.pg.query<{ feature: string }>(
             'SELECT DISTINCT "feature" FROM "LlmCalls" WHERE "companyId" = $1 ORDER BY "feature"',
             [owner.company.id]
@@ -438,6 +518,126 @@ describe('assistant chat: ferramentas de leitura no app', () => {
             (await sentOf(owner, started.turnId)).body.sent[0]?.payload as { por_emissor: { emissor: string }[] }
         ).por_emissor.map((row) => row.emissor);
         expect(mine).not.toContain('Bradesco');
+    });
+
+    it('patrimônio líquido: net_worth_overview devolve os mesmos totais de GET /net-worth, sem o nome livre do item, e está no app e no WhatsApp', async () => {
+        const owner: Account = await premium('tools-net-worth');
+        await addPrototypePositions(harness, owner, assetIds);
+        const items: Record<string, unknown>[] = [
+            { kind: 'real_estate', valueMinor: 40_000_000, name: POISON_ITEM_NAME },
+            { kind: 'fgts', valueMinor: 3_800_000 },
+            { kind: 'mortgage', valueMinor: 25_000_000 }
+        ];
+        for (const body of items) {
+            expect((await harness.call(owner.token, 'POST', '/net-worth/items', body)).status).toBe(201);
+        }
+        const page: NetWorthBody = (await harness.call<NetWorthBody>(owner.token, 'GET', '/net-worth')).body;
+
+        const started: StartedBody = await askWithTools(owner, 'quanto eu tenho?', [toolUse('net_worth_overview')], '/net-worth');
+
+        expect((await turn(owner, started.turnId)).answer?.notice).toBeNull();
+        const sent = await sentOf(owner, started.turnId);
+        expect(sent.body.sent.map((item) => item.tool)).toEqual(['net_worth_overview']);
+        const payload = sent.body.sent[0]?.payload as NetWorthPayload;
+        const money = (minor: number): string => moneyText(minor, page.baseCurrency, 'pt-BR');
+        expect(page.netMinor).toBe(page.investments.valueMinor + page.assetsMinor - page.debtsMinor);
+        expect(payload).toMatchObject({
+            patrimonio_liquido: money(page.netMinor),
+            bens_informados: money(page.assetsMinor),
+            o_que_deve: money(page.debtsMinor),
+            total_investido: money(page.investments.valueMinor),
+            o_que_tem: money(page.investments.valueMinor + page.assetsMinor),
+            sem_itens: false,
+            onde_informar: { link: '/net-worth' }
+        });
+        expect(payload.itens.map((item) => [item.tipo, item.lado, item.estimado])).toEqual([
+            ['FGTS', 'tem', false],
+            ['Imóvel', 'tem', false],
+            ['Financiamento do imóvel', 'deve', false]
+        ]);
+        const everything: string = requests.map((call: LlmDriverCall): string => JSON.stringify(call.request)).join('\n');
+        expect(everything).not.toContain(POISON_ITEM_NAME);
+        expect(everything).not.toContain('Joao da Silva');
+        expect(POISON_UUID_PATTERN.test(resultsOf((requests.at(-1) as LlmDriverCall).request).join('\n'))).toBe(false);
+
+        const registry: AskVeraToolRegistry = harness.app.get(AskVeraToolRegistry, { strict: false });
+        const whatsapp: readonly AskVeraToolPort[] = await harness.inCompany(owner.company.id, async () =>
+            registry.available(WHATSAPP_CHANNEL_TOOLS, { channel: 'whatsapp', feature: 'whatsapp' })
+        );
+        expect(whatsapp.map((tool: AskVeraToolPort): string => tool.name)).toContain('net_worth_overview');
+    });
+
+    it('patrimônio sem itens: diz sem_itens, com o total investido e a página para informar', async () => {
+        const owner: Account = await premium('tools-net-worth-empty');
+        await addPrototypePositions(harness, owner, assetIds);
+        const page: NetWorthBody = (await harness.call<NetWorthBody>(owner.token, 'GET', '/net-worth')).body;
+
+        const started: StartedBody = await askWithTools(owner, 'qual o meu patrimônio?', [toolUse('net_worth_overview')]);
+
+        const payload = (await sentOf(owner, started.turnId)).body.sent[0]?.payload as NetWorthPayload;
+        expect(payload).toMatchObject({
+            sem_itens: true,
+            itens: [],
+            total_investido: moneyText(page.investments.valueMinor, page.baseCurrency, 'pt-BR'),
+            patrimonio_liquido: moneyText(page.netMinor, page.baseCurrency, 'pt-BR'),
+            onde_informar: { link: '/net-worth' }
+        });
+    });
+
+    async function askSustain(account: Account, text: string): Promise<TurnBody> {
+        llm.enqueue({ text: '', toolUses: [toolUse('self_sustain')] });
+        const started = await harness.call<StartedBody>(account.token, 'POST', '/assistant/turns', {
+            text,
+            screen: { path: '/portfolio' }
+        });
+        expect(started.status).toBe(202);
+        await drain(account);
+        return turn(account, started.body.turnId);
+    }
+
+    async function sustainTextOf(account: Account): Promise<string> {
+        const response = await harness.call<Sustain & { projection: SustainProjection }>(account.token, 'GET', '/sustain');
+        expect(response.status).toBe(200);
+        return harness.app.get(SustainTextService, { strict: false }).answer(response.body, response.body.projection, 'pt-BR');
+    }
+
+    it('sustento: a resposta sai pronta do mesmo cálculo do GET /sustain, sem segunda chamada ao modelo, e conta na cota de IA', async () => {
+        const owner: Account = await richAccount('tools-sustain');
+        const sustain = await harness.call<Sustain>(owner.token, 'GET', '/sustain');
+        expect(sustain.body.state).toBe('ready');
+
+        const answered: TurnBody = await askSustain(owner, 'quanto falta para eu viver de renda?');
+
+        const text: string = answered.answer?.text ?? '';
+        expect(answered.status).toBe('done');
+        expect(text).toBe(await sustainTextOf(owner));
+        expect(text).toContain(`${String(Math.floor((sustain.body.coverage?.totalBps ?? 0) / 100))}%`);
+        expect(text).toContain('Estimativa em dinheiro de hoje, com 4% ao ano acima da inflação');
+        expect(forbiddenTermIn(text)).toBe(false);
+        expect(requests).toHaveLength(1);
+        const calls = await harness.pg.query<{ feature: string }>('SELECT "feature" FROM "LlmCalls" WHERE "companyId" = $1', [
+            owner.company.id
+        ]);
+        expect(calls.rows.map((row) => row.feature)).toEqual(['ai']);
+    });
+
+    it('sustento com Investimentos desligado não revela a carteira; em outra moeda base, só diz que a conta é em reais', async () => {
+        const owner: Account = await richAccount('tools-sustain-modules');
+        const portfolioTotal: number = (await harness.call<Sustain>(owner.token, 'GET', '/sustain')).body.portfolio?.totalMinor ?? 0;
+        expect((await harness.call(owner.token, 'PATCH', '/account/modules', { portfolio: false })).status).toBe(200);
+
+        const spendingOnly: string = (await askSustain(owner, 'meus dividendos pagam minhas contas?')).answer?.text ?? '';
+
+        expect(spendingOnly).toBe(await sustainTextOf(owner));
+        expect(spendingOnly).toContain('Se você ligar os Investimentos');
+        expect(spendingOnly).not.toMatch(/\d+%/);
+        expect(spendingOnly).not.toContain(new Intl.NumberFormat('pt-BR').format(Math.floor(portfolioTotal / 100)));
+        expect((await harness.call(owner.token, 'PATCH', '/account/modules', { portfolio: true })).status).toBe(200);
+        expect((await harness.call(owner.token, 'PUT', '/allocation/settings', { baseCurrency: 'USD' })).status).toBe(200);
+
+        const usd: string = (await askSustain(owner, 'quando meus investimentos vão pagar meus gastos?')).answer?.text ?? '';
+
+        expect(usd).toBe('A conta do sustento só existe para carteira em reais, por enquanto.');
     });
 
     it('turno em help devolve sent vazio', async () => {

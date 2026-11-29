@@ -16,3 +16,10 @@ describe('fund holdings', () => {
         expect(shape.valueSource.safeParse('cvm').success).toBe(true);
     });
 });
+
+describe('crypto holdings quoted by the Mercado Bitcoin', () => {
+    it('carry the Mercado Bitcoin as their value source, accepted by the holding contract', () => {
+        expect(VALUE_SOURCE_BY_PROVIDER['mercadobitcoin']).toBe('mercadobitcoin');
+        expect(holdingSchema.shape.valueSource.safeParse('mercadobitcoin').success).toBe(true);
+    });
+});

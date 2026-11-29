@@ -21,6 +21,7 @@ import { transactionCategorizeInputSchema } from '../../src/modules/transactions
 import { buildBenchmarksContext } from '../../src/modules/ai-assistant/domain/context/benchmarks.context';
 import { buildConcentrationContext } from '../../src/modules/ai-assistant/domain/context/concentration.context';
 import { buildMaturitiesContext } from '../../src/modules/ai-assistant/domain/context/maturities.context';
+import { buildNetWorthContext, NetWorthContextSource } from '../../src/modules/ai-assistant/domain/context/net-worth.context';
 import {
     buildAssetLookupContext,
     buildFixedIncomeBenchmarkContext,
@@ -43,7 +44,12 @@ import type { BenchmarkWindows } from '../../src/modules/market-benchmarks/servi
 import type { FixedIncomeComparison } from '../../src/modules/market-benchmarks/services/fixed-income-benchmark.service';
 import type { FundPerformance } from '../../src/modules/market-benchmarks/services/fund-performance.service';
 import type { MaturityItem } from '../../src/modules/fixed-income-schedule/services/maturities-reader.service';
+import { SelfSustainTool } from '../../src/modules/self-sustain/services/self-sustain.tool';
+import { sustainAnswerText, sustainSentencesOf } from '../../src/modules/self-sustain/domain/sustain-text';
+import type { Sustain } from '../../src/modules/self-sustain/domain/sustain.types';
+import type { SustainProjection } from '../../src/modules/self-sustain/domain/sustain-projection.types';
 import { AskCase, SummaryCase } from './case.schemas';
+import { studySearchToolOf, studyToolsOf } from './study-fixtures';
 import { casesOf, keysOf, numbersOf } from './cases';
 
 export const ASK_TODAY: string = '2026-03-20';
@@ -97,8 +103,13 @@ const DESCRIPTIONS: Readonly<Record<string, Readonly<Record<AppLocale, string>>>
         en: 'Compares a fixed income security of the portfolio with the 12-month CDI and IPCA; without the key it lists the securities.'
     },
     portfolio_overview: {
-        'pt-BR': 'Total da carteira, exposição ao dólar e cada classe de ativo contra a meta.',
-        en: 'Portfolio total, dollar exposure and each asset class against its target.'
+        'pt-BR': 'Total investido (só os investimentos; não é o patrimônio), exposição ao dólar e cada classe de ativo contra a meta.',
+        en: 'Total invested (investments only; not the net worth), dollar exposure and each asset class against its target.'
+    },
+    net_worth_overview: {
+        'pt-BR':
+            'Patrimônio líquido: o que a pessoa tem (total investido mais os bens informados), o que deve e cada item com tipo, valor, data, se está desatualizado e se é estimado.',
+        en: 'Net worth: what the person has (total invested plus the informed assets), what they owe and each item with type, value, date, whether it is out of date and whether it is estimated.'
     },
     contribution_suggestion: {
         'pt-BR': 'Sugestão de para onde vai um aporte de um valor dado.',
@@ -147,6 +158,60 @@ function categoriesPayload(month: SummaryCase): JsonObject {
     };
 }
 
+type NetWorthFixtureItem = NetWorthContextSource['items'][number];
+
+function netWorthItemOf(
+    item: Pick<NetWorthFixtureItem, 'kind' | 'side' | 'name' | 'valueMinor' | 'valueDate' | 'stale'>,
+    index: number
+): NetWorthFixtureItem {
+    return {
+        ...item,
+        id: `0199c5a0-0000-7000-8000-00000000000${String(index)}`,
+        nativeValueMinor: item.valueMinor,
+        informedMinor: item.valueMinor,
+        estimatedMinor: null,
+        estimated: false,
+        paidInstallmentsSince: 0,
+        installmentsLeft: null,
+        installmentsLeftNow: null,
+        installmentMinor: null,
+        recurringSeriesId: null,
+        linkBroken: false,
+        suggestedSeries: [],
+        endedOn: null,
+        holderUserId: null
+    };
+}
+
+const NET_WORTH_FIXTURE: NetWorthContextSource = {
+    baseCurrency: 'BRL',
+    asOf: ASK_TODAY,
+    netMinor: 65_780_000,
+    assetsMinor: 50_000_000,
+    debtsMinor: 25_420_000,
+    investments: { included: true, valueMinor: 41_200_000, missingQuotes: 0 },
+    missingRate: false,
+    items: [
+        netWorthItemOf({ kind: 'fgts', side: 'asset', name: null, valueMinor: 3_800_000, valueDate: '2026-03-02', stale: false }, 1),
+        netWorthItemOf(
+            { kind: 'real_estate', side: 'asset', name: 'Apartamento', valueMinor: 40_000_000, valueDate: '2025-11-10', stale: false },
+            2
+        ),
+        netWorthItemOf({ kind: 'vehicle', side: 'asset', name: null, valueMinor: 6_200_000, valueDate: '2024-12-15', stale: true }, 3),
+        {
+            ...netWorthItemOf(
+                { kind: 'mortgage', side: 'debt', name: null, valueMinor: 25_000_000, valueDate: '2026-03-05', stale: false },
+                4
+            ),
+            estimatedMinor: 25_000_000
+        },
+        netWorthItemOf(
+            { kind: 'card_installments', side: 'debt', name: null, valueMinor: 420_000, valueDate: '2026-03-10', stale: false },
+            5
+        )
+    ]
+};
+
 export function fixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
     const month: SummaryCase = referenceOf('summary_month', locale);
     const cuts: SummaryCase = referenceOf('summary_cuts', locale);
@@ -162,7 +227,11 @@ export function fixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
         toolOf('spending_cuts', cutsInputSchema, locale, (): AskVeraToolOutput => outputOf(cuts, asJson(cuts))),
         toolOf('spending_by_category', byCategoryInputSchema, locale, (): AskVeraToolOutput => outputOf(month, asJson(month))),
         toolOf('portfolio_overview', noInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio))),
-        toolOf('contribution_suggestion', contributionInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio)))
+        toolOf('contribution_suggestion', contributionInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio))),
+        toolOf('net_worth_overview', noInputSchema, locale, (): AskVeraToolOutput =>
+            outputOfBuilt(buildNetWorthContext(NET_WORTH_FIXTURE, locale))
+        ),
+        ...studyToolsOf(locale)
     ];
 }
 
@@ -431,6 +500,63 @@ function researchToolsOf(locale: AppLocale): readonly AskVeraTool[] {
     ];
 }
 
+const SUSTAIN_FIXTURE: Sustain = {
+    state: 'ready',
+    rateBps: 400,
+    currency: 'BRL',
+    portfolio: { totalMinor: 37_200_000, asOf: '2026-03-20', missingQuotes: 0, hasSample: false },
+    sustainable: { monthlyMinor: 124_000 },
+    spending: {
+        averageMinor: 690_000,
+        fixedAverageMinor: 400_000,
+        months: ['2025-12', '2026-01', '2026-02'],
+        hasSample: false,
+        availableOn: null
+    },
+    coverage: { totalBps: 1797, fixedBps: 3100 },
+    target: { totalMinor: 207_000_000, remainingMinor: 169_800_000 },
+    income: {
+        state: 'ready',
+        months: 12,
+        fromMonth: '2025-03',
+        toMonth: '2026-02',
+        totalMinor: 528_000,
+        monthlyAverageMinor: 44_000,
+        fixedCoverageBps: 1100,
+        groceriesAverageMinor: 132_000,
+        groceriesMonths: 4,
+        excludedCount: 0,
+        sources: { operations: 12, ledger: 0 }
+    }
+};
+
+const SUSTAIN_PROJECTION_FIXTURE: SustainProjection = {
+    state: 'ready',
+    months: 341,
+    year: 2055,
+    annualRateBps: 400,
+    horizonYears: 50,
+    startMonth: '2026-03',
+    contribution: { monthlyMinor: 150_000, source: 'operations', months: 12 },
+    detected: { monthlyMinor: 150_000, source: 'operations', months: 12, excludedCount: 0 },
+    informedMonthlyMinor: null
+};
+
+/** Mesmo texto que a ferramenta self_sustain do produto monta, sobre um sustento inventado. */
+export function selfSustainFixtureOf(locale: AppLocale): AskVeraTool {
+    return {
+        name: 'self_sustain',
+        kind: 'direct',
+        inputSchema: noInputSchema,
+        description: (): string => SelfSustainTool.prototype.description(locale),
+        run: (): Promise<AskVeraToolOutput> =>
+            Promise.resolve({
+                payload: {},
+                text: sustainAnswerText(sustainSentencesOf(SUSTAIN_FIXTURE, SUSTAIN_PROJECTION_FIXTURE, locale))
+            })
+    };
+}
+
 export function appFixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
     const concentration: ReturnType<typeof buildConcentrationContext> = buildConcentrationContext(CONCENTRATION_FIXTURE, null, locale);
     const maturities: ReturnType<typeof buildMaturitiesContext> = buildMaturitiesContext(MATURITIES_FIXTURE, '2027-03', locale);
@@ -442,7 +568,8 @@ export function appFixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
         ...researchToolsOf(locale),
         toolOf('portfolio_news', portfolioNewsInputSchema, locale, (input: unknown): AskVeraToolOutput =>
             portfolioNewsOutput(input, locale)
-        )
+        ),
+        selfSustainFixtureOf(locale)
     ];
 }
 
@@ -483,7 +610,7 @@ export function helpToolsOf(locale: AppLocale, role: HelpRole): readonly AskVera
 export function freeToolsOf(locale: AppLocale, role: HelpRole): readonly AskVeraTool[] {
     const gate: PlanGateService = { allows: (): Promise<boolean> => Promise.resolve(false) } as unknown as PlanGateService;
     const consent: AiConsentService = {} as unknown as AiConsentService;
-    return [...helpToolsOf(locale, role), new DataLockedTool(new EvalContext(locale), gate, consent)];
+    return [...helpToolsOf(locale, role), new DataLockedTool(new EvalContext(locale), gate, consent), studySearchToolOf(locale)];
 }
 
 export function canProposeIn(item: AskCase): boolean {
@@ -534,8 +661,8 @@ function helpEvidenceOf(locale: AppLocale): JsonObject[] {
     }));
 }
 
-async function outputOfCall(tool: AskVeraTool, input: unknown): Promise<AskVeraToolOutput> {
-    return tool.run(tool.inputSchema.safeParse(input).data ?? input);
+async function outputOfCall(tool: AskVeraTool, input: unknown, acceptsLink: boolean): Promise<AskVeraToolOutput> {
+    return tool.run(tool.inputSchema.safeParse(input).data ?? input, { acceptsLink });
 }
 
 /** Saída das mockTools do caso com a entrada dele; as demais ferramentas entram com {} só como contexto. */
@@ -553,9 +680,14 @@ export async function evidenceOf(item: AskCase): Promise<string> {
         }),
         ...tools.filter((tool: AskVeraTool): boolean => !planned.has(tool.name)).map((tool: AskVeraTool) => ({ tool, input: {} }))
     ];
-    const outputs: AskVeraToolOutput[] = await Promise.all(
-        calls.map((call): Promise<AskVeraToolOutput> => outputOfCall(call.tool, call.input))
-    );
-    const data: JsonObject[] = outputs.map((output: AskVeraToolOutput): JsonObject => output.payload);
+    const data: JsonObject[] = await payloadsOf(calls, item.task === 'ask_vera_app_step');
     return JSON.stringify(item.task === 'ask_vera_app_step' ? [...data, ...helpEvidenceOf(item.locale)] : data);
+}
+
+/** A ferramenta que recusa a entrada vazia (study_search pede o assunto) fica fora da evidência. */
+async function payloadsOf(calls: readonly { tool: AskVeraTool; input: unknown }[], acceptsLink: boolean): Promise<JsonObject[]> {
+    const outputs: (AskVeraToolOutput | null)[] = await Promise.all(
+        calls.map((call): Promise<AskVeraToolOutput | null> => outputOfCall(call.tool, call.input, acceptsLink).catch((): null => null))
+    );
+    return outputs.flatMap((output: AskVeraToolOutput | null): JsonObject[] => (output === null ? [] : [output.payload]));
 }

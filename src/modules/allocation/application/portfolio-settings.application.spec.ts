@@ -11,6 +11,7 @@ function row(overrides: Partial<PortfolioSettingsRow> = {}): PortfolioSettingsRo
         companyId: 'company-1',
         baseCurrency: 'BRL',
         toleranceBps: 500,
+        monthlyContributionMinor: null,
         createdAt: new Date(),
         updatedAt: new Date(),
         deletedAt: null,

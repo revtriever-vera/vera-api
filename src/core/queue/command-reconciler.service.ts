@@ -49,10 +49,11 @@ export class CommandReconcilerService implements OnApplicationBootstrap, BeforeA
 
     private async reconcile(name: QueueName, commands: BaseCommand[]): Promise<void> {
         const queue: Queue = this.queueFor(name);
-        for (const command of commands) {
+        const enabled: BaseCommand[] = commands.filter((command: BaseCommand): boolean => command.enabled);
+        for (const command of enabled) {
             await this.upsert(queue, command);
         }
-        await this.removeOrphans(queue, new Set(commands.map((command: BaseCommand) => command.key)));
+        await this.removeOrphans(queue, new Set(enabled.map((command: BaseCommand) => command.key)));
     }
 
     private async upsert(queue: Queue, command: BaseCommand): Promise<void> {

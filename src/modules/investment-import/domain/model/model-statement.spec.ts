@@ -138,6 +138,24 @@ describe('statementOfModelAnswers', () => {
             expect(wallet('USD', [row]).operations[0]).toMatchObject({ unitPrice: null, grossMinor: null, currency: 'USD' });
         });
 
+        it('bloco crypto e moeda por linha: o saldo entra, e o preço só fica na linha em real', () => {
+            const statement: ParsedInvestmentStatement = wallet('USD', [
+                { block: 'crypto', symbol: 'btc', quantity: '0.1', price: '512300.00', currency: 'brl' },
+                { block: 'crypto', symbol: 'ETH', quantity: '2', price: '3100.00' },
+                { block: 'options', symbol: 'AAPL C', quantity: '1', price: '3', currency: 'USD' }
+            ]);
+
+            expect(statement.foreign?.positions.map((row) => `${row.block} ${row.symbol} ${String(row.currency)}`)).toEqual([
+                'crypto BTC BRL',
+                'crypto ETH null',
+                'options AAPL C USD'
+            ]);
+            expect(statement.operations.map((line: ParsedOperation) => [line.ticker, line.unitPrice, line.currency])).toEqual([
+                ['BTC', '512300.00', 'BRL'],
+                ['ETH', null, 'USD']
+            ]);
+        });
+
         it('a mesma moeda repetida no print conta uma vez, e saldo zero fica de fora', () => {
             const statement: ParsedInvestmentStatement = wallet('USD', [
                 { block: 'equities', symbol: 'BTC', quantity: '0.0125', price: null },
