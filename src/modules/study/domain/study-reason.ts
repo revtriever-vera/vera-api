@@ -70,7 +70,7 @@ function deviationReason(fired: Fired<'target_deviation'>, locale: AppLocale): s
     const target: string = percentText(fired.targetBps, locale);
     return locale === 'en'
         ? `${fired.className} is ${share} of your portfolio, against a ${target} target.`
-        : `${fired.className} está em ${share} da carteira, com meta de ${target}.`;
+        : `A classe ${fired.className} está em ${share} da carteira, com meta de ${target}.`;
 }
 
 function spendingReason(fired: Fired<'spending_above_average'>, locale: AppLocale): string {
