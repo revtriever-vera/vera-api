@@ -341,7 +341,6 @@ export class AppStack extends Stack {
             ...this.billingEnvironment(props.config.billing),
             LLM_DRIVER: 'live',
             LLM_MODEL: props.config.llm.model,
-            LLM_TRANSCRIPTION_MODEL: props.config.llm.transcriptionModel,
             LLM_PRICE_TABLE: props.config.llm.priceTable,
             APP_URL: `https://${props.config.appHost}`,
             ...this.calendarEnvironment(props),

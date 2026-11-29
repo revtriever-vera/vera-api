@@ -78,7 +78,11 @@ export class MeteredTranscriptionDriver extends LlmTranscriptionPort {
         if (credentials.driver !== 'gateway') {
             throw new LlmTranscriptionUnavailableError(credentials.driver);
         }
-        return { driver: 'gateway', credentials: { ...credentials, modelId: this.config.LLM_TRANSCRIPTION_MODEL } };
+        const modelId: string = this.config.LLM_TRANSCRIPTION_MODEL;
+        if (this.config.DEPLOYMENT_MODE === 'hosted' && !this.pricing.hasSecondPrice(modelId)) {
+            throw new LlmTranscriptionUnavailableError('gateway', 'unpriced');
+        }
+        return { driver: 'gateway', credentials: { ...credentials, modelId } };
     }
 
     private async prepare(request: LlmTranscriptionRequest, spec: LlmTaskSpec, route: Route): Promise<Call> {

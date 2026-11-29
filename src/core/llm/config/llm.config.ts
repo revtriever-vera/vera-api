@@ -64,17 +64,6 @@ function requireTokenPrices(models: readonly (string | undefined)[], table: LlmP
     }
 }
 
-function requireSecondPrice(model: string, table: LlmPriceTable, context: z.RefinementCtx): void {
-    if (table[model]?.perSecond !== undefined) {
-        return;
-    }
-    context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['LLM_PRICE_TABLE'],
-        message: `LLM_PRICE_TABLE não tem preço por segundo para o modelo de transcrição ${model}`
-    });
-}
-
 const schema = z
     .object({
         IS_LOCAL: isLocalSchema,
@@ -100,7 +89,6 @@ const schema = z
             return;
         }
         requireTokenPrices([value.LLM_MODEL ?? value.LLM_MODEL_ID, value.LLM_VISION_MODEL], value.LLM_PRICE_TABLE, context);
-        requireSecondPrice(value.LLM_TRANSCRIPTION_MODEL, value.LLM_PRICE_TABLE, context);
     })
     .transform((value) => ({ ...value, LLM_DRIVER: value.IS_LOCAL ? value.LLM_DRIVER : ('live' as const) }));
 

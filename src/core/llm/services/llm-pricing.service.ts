@@ -34,6 +34,10 @@ export class LlmPricingService {
         return this.toMicros(usd.toFixed());
     }
 
+    public hasSecondPrice(modelId: string): boolean {
+        return this.config.LLM_PRICE_TABLE[modelId]?.perSecond !== undefined;
+    }
+
     public async secondsCostMicros(modelId: string, seconds: number): Promise<number> {
         const perSecond: number | undefined = this.config.LLM_PRICE_TABLE[modelId]?.perSecond;
         if (perSecond === undefined) {

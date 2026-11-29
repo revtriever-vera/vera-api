@@ -34,12 +34,12 @@ const RESULT: TranscriptionDriverResult = {
     latencyMs: 40
 };
 
-function build(options: { mode?: 'live' | 'mock' | 'claude-code'; credentials?: LlmCredentials | null } = {}) {
+function build(options: { mode?: 'live' | 'mock' | 'claude-code'; credentials?: LlmCredentials | null; priced?: boolean } = {}) {
     const config: Partial<LlmConfig> = {
         LLM_DRIVER: options.mode ?? 'live',
         LLM_TRANSCRIPTION_MODEL: MODEL,
         DEPLOYMENT_MODE: 'hosted',
-        LLM_PRICE_TABLE: { [MODEL]: { input: 0, output: 0, cacheRead: 0, perSecond: 0.00002778 } }
+        LLM_PRICE_TABLE: options.priced === false ? {} : { [MODEL]: { input: 0, output: 0, cacheRead: 0, perSecond: 0.00002778 } }
     };
     const rates = { current: vi.fn().mockResolvedValue({ rate: '5.5000', date: '2026-11-28', source: 'ptax' }) };
     const pricing: LlmPricingService = new LlmPricingService(
@@ -164,6 +164,20 @@ describe('MeteredTranscriptionDriver', () => {
         const { metered, ledger, gateway } = build({ credentials: SELF_HOSTED });
 
         await expect(metered.transcribe(REQUEST)).rejects.toMatchObject({ code: 'ai.transcription_unavailable', status: 503 });
+
+        expect(ledger.assertRoom).not.toHaveBeenCalled();
+        expect(ledger.record).not.toHaveBeenCalled();
+        expect(gateway.transcribe).not.toHaveBeenCalled();
+    });
+
+    it('na hospedada, o modelo de transcrição sem preço por segundo responde transcrição indisponível, sem conferir a cota nem chamar o provedor', async () => {
+        const { metered, ledger, gateway } = build({ priced: false });
+
+        await expect(metered.transcribe(REQUEST)).rejects.toMatchObject({
+            code: 'ai.transcription_unavailable',
+            status: 503,
+            meta: { reason: 'unpriced' }
+        });
 
         expect(ledger.assertRoom).not.toHaveBeenCalled();
         expect(ledger.record).not.toHaveBeenCalled();

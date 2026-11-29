@@ -119,19 +119,14 @@ describe('llm.config', () => {
         ).toBe('vendor/visao');
     });
 
-    it('o modelo de transcrição tem padrão, troca por variável e, na hospedada com chave, precisa de preço por segundo', () => {
+    it('o modelo de transcrição tem padrão e troca por variável, e a falta de preço por segundo não impede o boot', () => {
         const base = { DEPLOYMENT_MODE: 'hosted', AI_GATEWAY_API_KEY: 'k', LLM_PRICE_TABLE: PRICED };
 
         expect(load(base).LLM_TRANSCRIPTION_MODEL).toBe('microsoft/mai-transcribe-2');
         expect(load({ ...base, LLM_TRANSCRIPTION_MODEL: '' }).LLM_TRANSCRIPTION_MODEL).toBe('microsoft/mai-transcribe-2');
-        expect(() => load({ ...base, LLM_TRANSCRIPTION_MODEL: 'vendor/ouvido' })).toThrow(
-            'preço por segundo para o modelo de transcrição vendor/ouvido'
-        );
-        const tokenOnly: string = JSON.stringify({ ...JSON.parse(PRICED), 'vendor/ouvido': { input: 1, output: 2 } });
-        expect(() => load({ ...base, LLM_TRANSCRIPTION_MODEL: 'vendor/ouvido', LLM_PRICE_TABLE: tokenOnly })).toThrow('vendor/ouvido');
-        expect(() =>
-            load({ DEPLOYMENT_MODE: 'self_hosted', AI_GATEWAY_API_KEY: 'k', LLM_TRANSCRIPTION_MODEL: 'vendor/ouvido' })
-        ).not.toThrow();
+        expect(load({ ...base, LLM_TRANSCRIPTION_MODEL: 'vendor/ouvido' }).LLM_TRANSCRIPTION_MODEL).toBe('vendor/ouvido');
+        const withoutTranscription: string = JSON.stringify({ 'meta/muse-spark-1.3-contributor': { input: 0.1, output: 0.2 } });
+        expect(() => load({ ...base, LLM_PRICE_TABLE: withoutTranscription })).not.toThrow();
     });
 
     it('o preço por segundo entra sozinho na tabela, com os preços por token zerados', () => {

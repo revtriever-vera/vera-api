@@ -13,6 +13,14 @@ export class LlmLogService {
         this.logService.error({ message: 'model without price in the price table', identifier: PRICING, meta: { modelId } });
     }
 
+    public transcriptionUnpriced(modelId: string): void {
+        this.logService.warn({
+            message: 'transcription model without price per second: transcription unavailable',
+            identifier: PRICING,
+            meta: { modelId }
+        });
+    }
+
     public capReached(task: string, feature: LlmFeature): void {
         this.logService.info({ message: 'cap reached', identifier: QUOTA, meta: { task, feature } });
     }
