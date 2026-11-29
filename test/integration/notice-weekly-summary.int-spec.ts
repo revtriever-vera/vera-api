@@ -1,4 +1,5 @@
 import { Injectable, Module, OnModuleInit } from '@nestjs/common';
+import { JobSchedulerJson, Queue } from 'bullmq';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { AppContext } from '../../src/core/context/app-context.port';
 import { LlmPort } from '../../src/core/llm/llm.port';
@@ -21,7 +22,10 @@ import { IncomingTransaction } from '../../src/modules/transactions/domain/trans
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { TransactionsChangedService } from '../../src/modules/transactions/services/transactions-changed.service';
-import { MESSAGE_TYPES } from '../../src/shared/constants/queues.constants';
+import { RedisConnection } from '../../src/core/queue/redis.connection';
+import { bullPrefixFromEnvironment } from '../../src/shared/config/bull-prefix';
+import { COMMAND_KEYS } from '../../src/shared/constants/commands.constants';
+import { MESSAGE_TYPES, QUEUES } from '../../src/shared/constants/queues.constants';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedAsset } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -222,6 +226,17 @@ describe('resumo semanal único pela central', () => {
         ).toBe(0);
         expect(publisher.ofType(MESSAGE_TYPES.portfolioWatchWeeklyChangesCompanyRequested)).toEqual([]);
         expect(sent).toEqual([]);
+    });
+
+    it('com a central ligada o comando semanal antigo de "o que mudou" não fica no agendador', async () => {
+        const redis: RedisConnection = harness.app.get(RedisConnection, { strict: false });
+        const queue: Queue = new Queue(QUEUES.portfolioWatch, { connection: redis.connection, prefix: bullPrefixFromEnvironment() });
+
+        const keys: string[] = (await queue.getJobSchedulers()).map((scheduler: JobSchedulerJson): string => scheduler.key);
+        await queue.close();
+
+        expect(keys).toContain(COMMAND_KEYS.portfolioWatchDaily);
+        expect(keys).not.toContain(COMMAND_KEYS.portfolioWatchWeeklyChanges);
     });
 
     it('na segunda sai uma mensagem só, com o aviso do dia primeiro e o que mudou, sem chamar o modelo; agenda a seguinte', async () => {

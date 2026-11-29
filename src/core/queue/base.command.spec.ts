@@ -16,4 +16,8 @@ describe('BaseCommand', () => {
 
         expect(command.payload).toEqual({});
     });
+
+    it('is enabled by default, so a command registers unless it says otherwise', () => {
+        expect(new SampleCommand().enabled).toBe(true);
+    });
 });
