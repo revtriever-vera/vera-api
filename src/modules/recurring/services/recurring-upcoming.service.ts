@@ -44,7 +44,7 @@ export interface RecurringTotalsSummary {
 function upcomingDatesOf(record: RecurringSeriesRecord, today: string, days: number): string[] {
     const dates: string[] = [];
     for (const occurrence of upcomingOccurrences(record, today, days)) {
-        if (occurrence.state === 'upcoming') {
+        if (occurrence.state === 'upcoming' && occurrence.date >= today) {
             dates.push(occurrence.date);
         }
     }
