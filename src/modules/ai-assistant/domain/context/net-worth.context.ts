@@ -16,7 +16,7 @@ import { netWorthKindLabel } from './default-labels';
 
 export const NET_WORTH_CONTEXT_MAX_ITEMS: number = 30;
 
-export type NetWorthContextItem = NetWorthItemView & { readonly estimatedMinor?: number | null };
+export type NetWorthContextItem = NetWorthItemView;
 
 export interface NetWorthContextSource extends Omit<NetWorthOverview, 'items'> {
     readonly items: readonly NetWorthContextItem[];
@@ -24,10 +24,6 @@ export interface NetWorthContextSource extends Omit<NetWorthOverview, 'items'> {
 
 function countsOn(item: NetWorthContextItem, asOf: string): boolean {
     return item.endedOn === null || item.endedOn > asOf;
-}
-
-function isEstimated(item: NetWorthContextItem): boolean {
-    return item.estimatedMinor !== undefined && item.estimatedMinor !== null;
 }
 
 function itemEntry(
@@ -46,7 +42,7 @@ function itemEntry(
         valor: source.missingRate ? null : facts.money(item.valueMinor),
         informado_em: item.valueDate,
         desatualizado: item.stale,
-        estimado: isEstimated(item)
+        estimado: item.estimated
     };
 }
 

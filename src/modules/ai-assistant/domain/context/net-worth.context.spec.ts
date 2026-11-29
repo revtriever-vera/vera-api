@@ -14,6 +14,16 @@ function item(overrides: Partial<NetWorthContextItem> = {}): NetWorthContextItem
         name: null,
         valueMinor: 40_000_000,
         nativeValueMinor: 40_000_000,
+        informedMinor: 40_000_000,
+        estimatedMinor: null,
+        estimated: false,
+        paidInstallmentsSince: 0,
+        installmentsLeft: null,
+        installmentsLeftNow: null,
+        installmentMinor: null,
+        recurringSeriesId: null,
+        linkBroken: false,
+        suggestedSeries: [],
         valueDate: '2026-10-05',
         stale: false,
         endedOn: null,
@@ -84,13 +94,15 @@ describe('buildNetWorthContext', () => {
 
     it('marca a dívida e o valor estimado e desatualizado', () => {
         const { payload } = build({
-            items: [item({ kind: 'mortgage', side: 'debt', stale: true, estimatedMinor: 24_000_000, valueMinor: 24_000_000 })]
+            items: [
+                item({ kind: 'mortgage', side: 'debt', stale: true, estimated: true, estimatedMinor: 24_000_000, valueMinor: 24_000_000 })
+            ]
         });
         expect(payload.itens[0]).toMatchObject({ lado: 'deve', valor: 'R$ 240.000', desatualizado: true, estimado: true });
     });
 
-    it('não marca estimado quando o campo não existe ou é nulo', () => {
-        const { payload } = build({ items: [item(), item({ estimatedMinor: null })] });
+    it('não marca estimado quando a API não estimou', () => {
+        const { payload } = build({ items: [item(), item({ kind: 'mortgage', side: 'debt', paidInstallmentsSince: 2 })] });
         expect(payload.itens.map((entry) => entry.estimado)).toEqual([false, false]);
     });
 

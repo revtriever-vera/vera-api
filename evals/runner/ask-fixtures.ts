@@ -163,6 +163,16 @@ function netWorthItemOf(
         ...item,
         id: `0199c5a0-0000-7000-8000-00000000000${String(index)}`,
         nativeValueMinor: item.valueMinor,
+        informedMinor: item.valueMinor,
+        estimatedMinor: null,
+        estimated: false,
+        paidInstallmentsSince: 0,
+        installmentsLeft: null,
+        installmentsLeftNow: null,
+        installmentMinor: null,
+        recurringSeriesId: null,
+        linkBroken: false,
+        suggestedSeries: [],
         endedOn: null,
         holderUserId: null
     };

@@ -1,6 +1,6 @@
 import { monthOfDate, monthsFromTo, shiftMonth } from '../../../shared/utils/month.util';
 import { NetWorthHistoryMonthsOutOfRangeError } from './net-worth.errors';
-import { byKindOrder, NetWorthTotals, sideOf, totalsOn, valueOn } from './net-worth-rules';
+import { byKindOrder, CountedOn, NetWorthTotals, sideOf, totalsOn, valueOn } from './net-worth-rules';
 import { MAX_HISTORY_MONTHS, MIN_HISTORY_MONTHS, NetWorthItem, NetWorthKind, NetWorthSide, NetWorthValue } from './net-worth.types';
 
 const FIRST_DAY_SUFFIX: string = '-01';
@@ -46,6 +46,7 @@ export interface NetWorthHistoryInput {
     readonly investments: ReadonlyMap<string, MonthInvestments>;
     readonly investmentsAlwaysZero: boolean;
     readonly conversionOf: (month: string) => StopConversion;
+    readonly countedOn: CountedOn;
 }
 
 export function firstDayOf(month: string): string {
@@ -96,7 +97,7 @@ function investmentsOf(input: NetWorthHistoryInput, month: string): MonthInvestm
 function pointOf(input: NetWorthHistoryInput, month: string): NetWorthHistoryPoint {
     const date: string = firstDayOf(month);
     const conversion: StopConversion = input.conversionOf(month);
-    const totals: NetWorthTotals = totalsOn(input.items, date, conversion.toBase);
+    const totals: NetWorthTotals = totalsOn(input.items, date, conversion.toBase, input.countedOn);
     const investments: MonthInvestments | null = investmentsOf(input, month);
     const previousDate: string = firstDayOf(shiftMonth(month, -1));
     return {

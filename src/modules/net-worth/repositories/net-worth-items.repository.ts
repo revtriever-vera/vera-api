@@ -6,7 +6,7 @@ import { HolderFilter, holderWhereOf } from '../../../shared/holder/holder-filte
 import { IdUtil } from '../../../shared/utils/id.util';
 import { MAX_LISTED_ITEMS, NetWorthItemPatch, NetWorthItemRow, NewNetWorthItem } from '../domain/net-worth.types';
 
-type ItemFields = Pick<NewNetWorthItem, 'kind' | 'name' | 'holderUserId'>;
+type ItemFields = Pick<NewNetWorthItem, 'kind' | 'name' | 'holderUserId' | 'installmentMinor'>;
 
 @Injectable()
 export class NetWorthItemsRepository extends TenantRepository<'NetWorthItems'> {

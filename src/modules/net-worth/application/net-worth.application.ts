@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
-import { HolderFilter } from '../../../shared/holder/holder-filter';
+import { ANY_HOLDER, HolderFilter } from '../../../shared/holder/holder-filter';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
 import { MemberDirectoryService } from '../../identity/services/member-directory.service';
+import { LinkableSeries, RecurringLinkService } from '../../recurring/services/recurring-link.service';
+import { assertInstallmentFields, assertSeriesLinkable } from '../domain/net-worth-installments';
 import { assertInformedValue, assertNotFuture, assertRoomForActive } from '../domain/net-worth-rules';
 import { NetWorthItemDomain } from '../domain/net-worth-item.domain';
 import { NetWorthItemNotFoundError } from '../domain/net-worth.errors';
@@ -23,7 +25,8 @@ export class NetWorthApplication {
         private readonly items: NetWorthItemDomain,
         private readonly reader: NetWorthReaderService,
         private readonly members: MemberDirectoryService,
-        private readonly timezones: CompanyTimezoneService
+        private readonly timezones: CompanyTimezoneService,
+        private readonly recurring: RecurringLinkService
     ) {}
 
     public async overview(filter: HolderFilter): Promise<NetWorthOverview> {
@@ -60,26 +63,48 @@ export class NetWorthApplication {
 
     @UsingTransaction()
     private async createItem(input: CreateNetWorthItemInput): Promise<NetWorthItem> {
+        assertInstallmentFields(input.kind, input);
         const value: NetWorthValue = await this.informedValueOf(input);
         await this.items.lockWrites();
         const holderUserId: string | null = await this.holderOf(input.holderUserId);
         assertRoomForActive(await this.items.countActive());
-        return this.items.create({ kind: input.kind, name: input.name ?? null, holderUserId, value });
+        return this.items.create({
+            kind: input.kind,
+            name: input.name ?? null,
+            holderUserId,
+            installmentMinor: input.installmentMinor ?? null,
+            value
+        });
     }
 
     @UsingTransaction()
     private async informValue(id: string, input: AddNetWorthValueInput): Promise<NetWorthItem> {
         const value: NetWorthValue = await this.informedValueOf(input);
         await this.items.lockWrites();
-        return this.found(id, await this.items.informValue((await this.require(id)).id, value));
+        const current: NetWorthItem = await this.require(id);
+        assertInstallmentFields(current.kind, input);
+        return this.found(id, await this.items.informValue(current.id, value));
     }
 
     @UsingTransaction()
     private async updateItem(id: string, input: UpdateNetWorthItemInput): Promise<NetWorthItem> {
         await this.items.lockWrites();
         const current: NetWorthItem = await this.require(id);
+        assertInstallmentFields(current.kind, input);
         const changes: NetWorthItemChanges = await this.changesOf(current, input);
         return this.found(id, await this.items.update(id, changes));
+    }
+
+    private async linkedSeriesOf(current: NetWorthItem, requested: string | null | undefined): Promise<string | null | undefined> {
+        if (requested === undefined || requested === null || requested === current.recurringSeriesId) {
+            return requested;
+        }
+        const series: LinkableSeries | null = await this.recurring.find(requested);
+        const elsewhere: boolean = (await this.items.list(ANY_HOLDER)).some(
+            (item: NetWorthItem): boolean => item.id !== current.id && item.recurringSeriesId === requested
+        );
+        assertSeriesLinkable(requested, series, elsewhere);
+        return (await this.recurring.confirmAsDetected(requested)).id;
     }
 
     private async changesOf(current: NetWorthItem, input: UpdateNetWorthItemInput): Promise<NetWorthItemChanges> {
@@ -92,7 +117,9 @@ export class NetWorthApplication {
         return {
             name: input.name,
             holderUserId: input.holderUserId === undefined ? undefined : await this.holderOf(input.holderUserId),
-            endedOn: input.endedOn
+            endedOn: input.endedOn,
+            installmentMinor: input.installmentMinor,
+            recurringSeriesId: await this.linkedSeriesOf(current, input.recurringSeriesId)
         };
     }
 
@@ -100,7 +127,7 @@ export class NetWorthApplication {
         const today: string = await this.timezones.todayInCompany();
         const valueDate: string = input.valueDate ?? today;
         assertInformedValue(input.valueMinor, valueDate, today);
-        return { valueDate, valueMinor: input.valueMinor };
+        return { valueDate, valueMinor: input.valueMinor, installmentsLeft: input.installmentsLeft ?? null };
     }
 
     private async holderOf(requested: string | null | undefined): Promise<string | null> {

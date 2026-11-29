@@ -10,13 +10,24 @@ import {
     NetWorthHistoryPoint,
     StopConversion
 } from './net-worth-history';
+import { informedOn } from './net-worth-rules';
 import { NetWorthItem, NetWorthKind, NetWorthValue } from './net-worth.types';
 
 const BRL: StopConversion = { toBase: (minor: number): number => minor, missingRate: false };
 const WINDOW: string[] = ['2026-09', '2026-10', '2026-11'];
 
 function itemOf(id: string, kind: NetWorthKind, values: readonly NetWorthValue[], endedOn: string | null = null): NetWorthItem {
-    return { id, kind, name: id, holderUserId: null, endedOn, values, createdAt: new Date('2026-01-01T12:00:00Z') };
+    return {
+        id,
+        kind,
+        name: id,
+        holderUserId: null,
+        endedOn,
+        installmentMinor: null,
+        recurringSeriesId: null,
+        values,
+        createdAt: new Date('2026-01-01T12:00:00Z')
+    };
 }
 
 function inputOf(overrides: Partial<NetWorthHistoryInput>): NetWorthHistoryInput {
@@ -26,6 +37,7 @@ function inputOf(overrides: Partial<NetWorthHistoryInput>): NetWorthHistoryInput
         investments: new Map<string, MonthInvestments>(),
         investmentsAlwaysZero: false,
         conversionOf: (): StopConversion => BRL,
+        countedOn: informedOn,
         ...overrides
     };
 }
@@ -77,8 +89,8 @@ describe('assertHistoryMonths', () => {
 describe('historyPointsOf', () => {
     it('mês sem foto entre dois com foto é lacuna nos investimentos e no líquido, com bens e dívidas preenchidos', () => {
         const items: NetWorthItem[] = [
-            itemOf('casa', 'real_estate', [{ valueDate: '2026-08-10', valueMinor: 40_000_000 }]),
-            itemOf('financiamento', 'mortgage', [{ valueDate: '2026-08-10', valueMinor: 25_000_000 }])
+            itemOf('casa', 'real_estate', [{ valueDate: '2026-08-10', valueMinor: 40_000_000, installmentsLeft: null }]),
+            itemOf('financiamento', 'mortgage', [{ valueDate: '2026-08-10', valueMinor: 25_000_000, installmentsLeft: null }])
         ];
         const investments: Map<string, MonthInvestments> = new Map([
             ['2026-09', { totalMinor: 4_000_000, estimated: false }],
@@ -99,7 +111,9 @@ describe('historyPointsOf', () => {
     });
 
     it('imóvel com primeiro valor em 15/10 não conta em outubro, conta em novembro e entra só em novembro', () => {
-        const items: NetWorthItem[] = [itemOf('casa', 'real_estate', [{ valueDate: '2026-10-15', valueMinor: 40_000_000 }])];
+        const items: NetWorthItem[] = [
+            itemOf('casa', 'real_estate', [{ valueDate: '2026-10-15', valueMinor: 40_000_000, installmentsLeft: null }])
+        ];
         const investments: Map<string, MonthInvestments> = new Map([['2026-10', { totalMinor: 100, estimated: false }]]);
 
         const points: Map<string, NetWorthHistoryPoint> = byMonth(historyPointsOf(inputOf({ items, investments })));
@@ -113,7 +127,9 @@ describe('historyPointsOf', () => {
     });
 
     it('item com endedOn em 20/10 conta em outubro, não em novembro, e sai em novembro com o último valor', () => {
-        const items: NetWorthItem[] = [itemOf('carro', 'vehicle', [{ valueDate: '2026-08-01', valueMinor: 6_000_000 }], '2026-10-20')];
+        const items: NetWorthItem[] = [
+            itemOf('carro', 'vehicle', [{ valueDate: '2026-08-01', valueMinor: 6_000_000, installmentsLeft: null }], '2026-10-20')
+        ];
 
         const points: Map<string, NetWorthHistoryPoint> = byMonth(historyPointsOf(inputOf({ items, investmentsAlwaysZero: true })));
 
@@ -126,8 +142,8 @@ describe('historyPointsOf', () => {
 
     it('sem investimento nenhum, os investimentos valem 0 e o líquido vem em todos os pontos', () => {
         const items: NetWorthItem[] = [
-            itemOf('fgts', 'fgts', [{ valueDate: '2026-08-01', valueMinor: 1_000_000 }]),
-            itemOf('emprestimo', 'personal_loan', [{ valueDate: '2026-08-01', valueMinor: 300_000 }])
+            itemOf('fgts', 'fgts', [{ valueDate: '2026-08-01', valueMinor: 1_000_000, installmentsLeft: null }]),
+            itemOf('emprestimo', 'personal_loan', [{ valueDate: '2026-08-01', valueMinor: 300_000, installmentsLeft: null }])
         ];
 
         const points: NetWorthHistoryPoint[] = historyPointsOf(inputOf({ items, investmentsAlwaysZero: true }));
@@ -140,7 +156,9 @@ describe('historyPointsOf', () => {
     });
 
     it('meses em que nada conta antes do primeiro item ou foto não viram ponto; sem nada, a série é vazia', () => {
-        const items: NetWorthItem[] = [itemOf('fgts', 'fgts', [{ valueDate: '2026-11-28', valueMinor: 1_000_000 }])];
+        const items: NetWorthItem[] = [
+            itemOf('fgts', 'fgts', [{ valueDate: '2026-11-28', valueMinor: 1_000_000, installmentsLeft: null }])
+        ];
 
         expect(historyPointsOf(inputOf({ items, investmentsAlwaysZero: true }))).toEqual([]);
         expect(
@@ -150,8 +168,8 @@ describe('historyPointsOf', () => {
 
     it('o primeiro ponto compara com o mês anterior à janela: item antigo não aparece como entrada', () => {
         const items: NetWorthItem[] = [
-            itemOf('antigo', 'fgts', [{ valueDate: '2025-01-01', valueMinor: 1_000 }]),
-            itemOf('novo', 'fgts', [{ valueDate: '2026-08-15', valueMinor: 2_000 }])
+            itemOf('antigo', 'fgts', [{ valueDate: '2025-01-01', valueMinor: 1_000, installmentsLeft: null }]),
+            itemOf('novo', 'fgts', [{ valueDate: '2026-08-15', valueMinor: 2_000, installmentsLeft: null }])
         ];
 
         const first: NetWorthHistoryPoint | undefined = historyPointsOf(inputOf({ items, investmentsAlwaysZero: true }))[0];
@@ -160,7 +178,9 @@ describe('historyPointsOf', () => {
     });
 
     it('converte os itens de cada mês pela conversão daquele mês e marca o mês sem cotação', () => {
-        const items: NetWorthItem[] = [itemOf('casa', 'real_estate', [{ valueDate: '2026-08-01', valueMinor: 5_000 }])];
+        const items: NetWorthItem[] = [
+            itemOf('casa', 'real_estate', [{ valueDate: '2026-08-01', valueMinor: 5_000, installmentsLeft: null }])
+        ];
         const conversionOf = (month: string): StopConversion =>
             month === '2026-10'
                 ? { toBase: (): number => 0, missingRate: true }
@@ -179,9 +199,9 @@ describe('historyPointsOf', () => {
 describe('changesBetween', () => {
     it('lista bens antes das dívidas e ignora o que contava nas duas datas', () => {
         const items: NetWorthItem[] = [
-            itemOf('divida', 'other_debt', [{ valueDate: '2026-11-10', valueMinor: 300 }]),
-            itemOf('casa', 'real_estate', [{ valueDate: '2026-11-10', valueMinor: 100 }]),
-            itemOf('fgts', 'fgts', [{ valueDate: '2026-01-10', valueMinor: 50 }])
+            itemOf('divida', 'other_debt', [{ valueDate: '2026-11-10', valueMinor: 300, installmentsLeft: null }]),
+            itemOf('casa', 'real_estate', [{ valueDate: '2026-11-10', valueMinor: 100, installmentsLeft: null }]),
+            itemOf('fgts', 'fgts', [{ valueDate: '2026-01-10', valueMinor: 50, installmentsLeft: null }])
         ];
 
         const changes = changesBetween(items, '2026-11-01', '2026-11-28', (minor: number): number => minor);

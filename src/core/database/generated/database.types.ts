@@ -784,8 +784,10 @@ export interface NetWorthItems {
     endedOn: Timestamp | null;
     holderUserId: string | null;
     id: string;
+    installmentMinor: Int8 | null;
     kind: string;
     name: string | null;
+    recurringSeriesId: string | null;
     updatedAt: Generated<Timestamp>;
 }
 
@@ -794,6 +796,7 @@ export interface NetWorthItemValues {
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
     id: string;
+    installmentsLeft: number | null;
     itemId: string;
     updatedAt: Generated<Timestamp>;
     valueDate: Timestamp;

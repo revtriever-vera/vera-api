@@ -14,6 +14,8 @@ export interface NetWorthItemExport {
     readonly name: string | null;
     readonly holderUserId: string | null;
     readonly endedOn: string | null;
+    readonly installmentMinor: number | null;
+    readonly recurringSeriesId: string | null;
     readonly createdAt: string;
 }
 
@@ -21,6 +23,7 @@ export interface NetWorthValueExport {
     readonly itemId: string;
     readonly valueDate: string;
     readonly valueMinor: number;
+    readonly installmentsLeft: number | null;
     readonly currency: string;
 }
 
@@ -46,6 +49,7 @@ export class NetWorthAccountExporter extends AccountDataExporterPort {
                     itemId: item.id,
                     valueDate: value.valueDate,
                     valueMinor: value.valueMinor,
+                    installmentsLeft: value.installmentsLeft,
                     currency: NET_WORTH_ITEM_CURRENCY
                 }))
             )
@@ -60,6 +64,8 @@ export class NetWorthAccountExporter extends AccountDataExporterPort {
             name: item.name,
             holderUserId: item.holderUserId,
             endedOn: item.endedOn,
+            installmentMinor: item.installmentMinor,
+            recurringSeriesId: item.recurringSeriesId,
             createdAt: item.createdAt.toISOString()
         };
     }

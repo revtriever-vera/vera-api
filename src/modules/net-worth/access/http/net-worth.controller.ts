@@ -34,6 +34,8 @@ const INVALID: string = 'Invalid payload (zod validation details in meta.errors)
 const NOT_FOUND: string = 'The item does not exist in this company (net_worth.item_not_found)';
 const INVALID_VALUE: string =
     'The value is zero or negative (net_worth.value_not_positive) or the date is after today (net_worth.date_in_future, meta.field)';
+const NOT_ALLOWED: string =
+    'installment fields on an asset, or `recurringSeriesId` on `card_installments` (net_worth.installments_not_allowed, meta.field)';
 const ITEM_ID_PARAM: ApiParamOptions = { name: 'id', format: 'uuid', description: 'Net worth item id' };
 
 const UNAUTHORIZED_EXAMPLE: Record<string, unknown> = { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 };
@@ -62,7 +64,11 @@ export class NetWorthController {
             'Sums the portfolio total (the same `totalMinor` of `GET /portfolio/overview` with the same holder, 0 when the investments ' +
             'module is off) with the value that counts today of each informed item: the last value informed up to today, none from ' +
             '`endedOn` on. Items are informed in BRL and converted to the base currency by the same dollar rate the portfolio uses. ' +
-            'Lists every item of the holder filter, ended ones included, with its last value, date and whether it is stale.'
+            'Lists every item of the holder filter, ended ones included, with its last value, date and whether it is stale. ' +
+            'A debt linked to a recurring series ("Assinaturas e contas") counts by its estimate: the last informed balance times the ' +
+            'installments left now over the installments left then, counting the regular charges of the series after the date of the ' +
+            'balance, while that balance is at most 365 days old (`estimated`, `estimatedMinor`, `paidInstallmentsSince`). A debt with ' +
+            '`installmentMinor` and no link gets up to 3 `suggestedSeries` when the spending module is on.'
     })
     @ApiZodQuery(netWorthQuerySchema)
     @ApiZodResponse({ status: 200, description: 'Net worth and items', schema: netWorthOverviewSchema })
@@ -82,7 +88,9 @@ export class NetWorthController {
             '`GET /portfolio/evolution`; a month without a portfolio snapshot, or with a snapshot in another currency, is a gap ' +
             '(`investmentsMinor` and `netMinor` null), never zero. Items count on day 1 of each month by the same rule of ' +
             '`GET /net-worth`, converted by the dollar rate up to that day when the base currency is USD. Each point lists the items that ' +
-            'started (`added`) or stopped (`ended`) counting since the previous one. `current` is today, with the same numbers of ' +
+            'started (`added`) or stopped (`ended`) counting since the previous one. A linked debt counts by the same estimate of ' +
+            '`GET /net-worth`, with the charges up to day 1 of the month, only while its balance is at most 365 days old today; older ' +
+            'points use the informed values. `current` is today, with the same numbers of ' +
             '`GET /net-worth` for the whole account. The series is of the whole account: there is no holder filter. Computed on read.'
     })
     @ApiZodQuery(netWorthHistoryQuerySchema)
@@ -110,7 +118,8 @@ export class NetWorthController {
         summary: 'Inform an asset or a debt',
         description:
             'Creates an item from its type and a value; the date defaults to today in the company time zone and the name is optional. ' +
-            'The value is always positive, also for a debt: the side comes from the type. The company holds at most 50 active items.'
+            'The value is always positive, also for a debt: the side comes from the type. The company holds at most 50 active items. ' +
+            'A debt also takes `installmentMinor` and `installmentsLeft`.'
     })
     @ApiZodBody(createNetWorthItemSchema)
     @ApiZodResponse({ status: 201, description: 'Item created with its first value', schema: netWorthItemDetailSchema })
@@ -119,7 +128,7 @@ export class NetWorthController {
     @ApiProblemResponse({ status: 403, description: FORBIDDEN, example: FORBIDDEN_EXAMPLE })
     @ApiProblemResponse({
         status: 422,
-        description: `${INVALID_VALUE}, the limit of active items was reached (net_worth.limit_reached, meta.limit) or the holder is not a person of the account (members.invalid_holder)`,
+        description: `${INVALID_VALUE}, the limit of active items was reached (net_worth.limit_reached, meta.limit), the holder is not a person of the account (members.invalid_holder) or ${NOT_ALLOWED}`,
         example: { type: 'net_worth.limit_reached', title: 'NetWorthLimitReachedError', status: 422, meta: { limit: 50 } }
     })
     public async create(@Body() body: CreateNetWorthItemDto): Promise<NetWorthItemDetail> {
@@ -145,8 +154,9 @@ export class NetWorthController {
     @ApiOperation({
         summary: 'Inform a new value of an item',
         description:
-            'Adds a dated value to the history ("Atualizar"); the date defaults to today. Informing a date that already has a value ' +
-            'replaces the value of that day.'
+            'Adds a dated value to the history ("Atualizar", "Confirmar saldo"); the date defaults to today. Informing a date that ' +
+            'already has a value replaces the value of that day. A debt also takes `installmentsLeft`; the count of paid installments ' +
+            'restarts from the new value, so the estimate goes away until the next charge.'
     })
     @ApiParam(ITEM_ID_PARAM)
     @ApiZodBody(addNetWorthValueSchema)
@@ -155,7 +165,7 @@ export class NetWorthController {
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
     @ApiProblemResponse({ status: 403, description: FORBIDDEN, example: FORBIDDEN_EXAMPLE })
     @ApiProblemResponse({ status: 404, description: NOT_FOUND, example: NOT_FOUND_EXAMPLE })
-    @ApiProblemResponse({ status: 422, description: INVALID_VALUE, example: INVALID_VALUE_EXAMPLE })
+    @ApiProblemResponse({ status: 422, description: `${INVALID_VALUE} or ${NOT_ALLOWED}`, example: INVALID_VALUE_EXAMPLE })
     public async addValue(@Param() params: NetWorthItemIdParamsDto, @Body() body: AddNetWorthValueDto): Promise<NetWorthItemDetail> {
         return this.netWorth.addValue(params.id, body);
     }
@@ -166,7 +176,8 @@ export class NetWorthController {
         summary: 'Edit an item',
         description:
             'Changes the name, the holder and `endedOn` ("Não tenho mais"). An ended item stops counting from that date on and keeps ' +
-            'its history; `endedOn: null` reopens it, within the limit of 50 active items.'
+            'its history; `endedOn: null` reopens it, within the limit of 50 active items. A debt also takes `installmentMinor` and ' +
+            '`recurringSeriesId` (the series that pays it); linking a suggested series confirms it in "Assinaturas e contas".'
     })
     @ApiParam(ITEM_ID_PARAM)
     @ApiZodBody(updateNetWorthItemSchema)
@@ -178,8 +189,10 @@ export class NetWorthController {
     @ApiProblemResponse({
         status: 422,
         description:
-            '`endedOn` is after today (net_worth.date_in_future), reopening passes the limit (net_worth.limit_reached) or the holder ' +
-            'is not a person of the account (members.invalid_holder)',
+            '`endedOn` is after today (net_worth.date_in_future), reopening passes the limit (net_worth.limit_reached), the holder ' +
+            `is not a person of the account (members.invalid_holder), ${NOT_ALLOWED}, or the series does not exist in this company, ` +
+            'was dismissed or stopped, or already pays another debt (net_worth.series_not_linkable, meta.reason: `not_found`, ' +
+            '`dismissed`, `stopped`, `already_linked`)',
         example: { type: 'net_worth.date_in_future', title: 'NetWorthDateInFutureError', status: 422, meta: { field: 'endedOn' } }
     })
     public async update(@Param() params: NetWorthItemIdParamsDto, @Body() body: UpdateNetWorthItemDto): Promise<NetWorthItemDetail> {
