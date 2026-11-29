@@ -95,6 +95,10 @@ export class InvestmentOperationsReaderService {
         return this.operations.firstTradeDate();
     }
 
+    public async firstIncomeDate(): Promise<string | null> {
+        return this.operations.firstKindTradeDate(OPERATION_KINDS.income);
+    }
+
     public async historyOperations(): Promise<HistoryOperation[]> {
         const rows: InvestmentOperation[] = await this.operations.listEvery();
         return rows.map(historyOf);

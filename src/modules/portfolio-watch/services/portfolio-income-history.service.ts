@@ -28,7 +28,12 @@ export class PortfolioIncomeHistoryService {
     ) {}
 
     public async firstMonth(): Promise<string | null> {
-        const dates: (string | null)[] = await Promise.all([this.operations.firstTradeDate(), this.ledger.firstPaymentDate()]);
+        const [firstTrade, firstIncome, firstPayment]: [string | null, string | null, string | null] = await Promise.all([
+            this.operations.firstTradeDate(),
+            this.operations.firstIncomeDate(),
+            this.ledger.firstPaymentDate()
+        ]);
+        const dates: (string | null)[] = firstIncome === null ? [firstPayment] : [firstTrade, firstPayment];
         return earliest(dates)?.slice(0, 7) ?? null;
     }
 

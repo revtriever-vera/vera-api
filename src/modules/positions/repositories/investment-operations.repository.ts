@@ -81,6 +81,15 @@ export class InvestmentOperationsRepository extends TenantRepository<'Investment
         return row?.first === null || row?.first === undefined ? null : DateUtil.onlyLocalDateString(new Date(row.first));
     }
 
+    public async firstKindTradeDate(kind: string): Promise<string | null> {
+        const row: { first: string | Date | null } | undefined = await this.selectScoped()
+            .select((builder) => builder.fn.min('tradeDate').as('first'))
+            .where('deletedAt', 'is', null)
+            .where('kind', '=', kind)
+            .executeTakeFirst();
+        return row?.first === null || row?.first === undefined ? null : DateUtil.onlyLocalDateString(new Date(row.first));
+    }
+
     public async hasAny(): Promise<boolean> {
         return (await this.findMany({}, { limit: 1 })).length > 0;
     }

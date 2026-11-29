@@ -28,13 +28,14 @@ const LEDGER: Record<string, ReviewLedgerEntry[]> = {
     '2026-10-01': [{ assetId: 'a2', amountMinor: 7800, currency: 'BRL' }]
 };
 
-function build(firstTrade: string | null, firstPayment: string | null) {
+function build(firstTrade: string | null, firstPayment: string | null, firstIncome: string | null = firstTrade) {
     const incomeTradedBetween = vi.fn((from: string) => Promise.resolve(OPERATIONS[from] ?? []));
     const paidBetween = vi.fn((from: string) => Promise.resolve(LEDGER[from] ?? []));
     const service = new PortfolioIncomeHistoryService(
         {
             incomeTradedBetween,
-            firstTradeDate: vi.fn().mockResolvedValue(firstTrade)
+            firstTradeDate: vi.fn().mockResolvedValue(firstTrade),
+            firstIncomeDate: vi.fn().mockResolvedValue(firstIncome)
         } as unknown as InvestmentOperationsReaderService,
         { paidBetween, firstPaymentDate: vi.fn().mockResolvedValue(firstPayment) } as unknown as PortfolioIncomeLedgerDomain
     );
@@ -46,6 +47,11 @@ describe('PortfolioIncomeHistoryService', () => {
         expect(await build('2025-03-10', '2026-01-02').service.firstMonth()).toBe('2025-03');
         expect(await build(null, '2026-01-02').service.firstMonth()).toBe('2026-01');
         expect(await build(null, null).service.firstMonth()).toBeNull();
+    });
+
+    it('sem provento importado, as compras não contam: o primeiro mês é o do provento registrado (#517)', async () => {
+        expect(await build('2025-03-10', '2026-01-02', null).service.firstMonth()).toBe('2026-01');
+        expect(await build('2025-03-10', null, null).service.firstMonth()).toBeNull();
     });
 
     it('lê cada mês pelo seu período e aplica a regra do Raio-X: importado primeiro, estimado depois', async () => {
