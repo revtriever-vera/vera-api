@@ -34,6 +34,37 @@ describe('CoinGeckoQuoteDriver', () => {
         expect(init.headers).toEqual({ 'x-cg-demo-api-key': FAKE_KEY });
     });
 
+    it('never sends the externalId of an asset registered by the account, and fails it without a call', async () => {
+        const owned: ReturnType<typeof asset> = asset('01a2289b-0000-7000-8000-000000000001:ZZZT', 'CRYPTO', 'USD');
+        const fetchMock: ReturnType<typeof vi.fn> = vi
+            .fn()
+            .mockResolvedValue(jsonResponse({ bitcoin: { usd: 1, last_updated_at: 1_791_547_200 } }));
+        vi.stubGlobal('fetch', fetchMock);
+        const driver: CoinGeckoQuoteDriver = new CoinGeckoQuoteDriver(testConfig(), budget().service);
+
+        const result = await driver.fetchBatch([BTC, owned]);
+
+        const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(url).toContain('ids=bitcoin&');
+        expect(url).not.toContain('ZZZT');
+        expect(url).not.toContain('01a2289b');
+        expect(result.failures).toEqual([{ assetId: owned.assetId, stage: 'not_found', reason: 'market-data.symbol_unknown' }]);
+    });
+
+    it('makes no call when no asset has a CoinGecko id', async () => {
+        const fetchMock: ReturnType<typeof vi.fn> = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        const { service, reserve } = budget();
+        const driver: CoinGeckoQuoteDriver = new CoinGeckoQuoteDriver(testConfig(), service);
+
+        const result = await driver.fetchBatch([asset('01a2289b-0000-7000-8000-000000000001:ZZZT', 'CRYPTO', 'USD')]);
+
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(reserve).not.toHaveBeenCalled();
+        expect(result.quotes).toEqual([]);
+        expect(result.failures).toHaveLength(1);
+    });
+
     it('fails the ids the provider did not answer or answered without a timestamp', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ bitcoin: { usd: 1 } })));
         const driver: CoinGeckoQuoteDriver = new CoinGeckoQuoteDriver(testConfig(), budget().service);
