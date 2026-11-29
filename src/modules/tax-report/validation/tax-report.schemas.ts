@@ -164,6 +164,31 @@ const holderIncomeSchema = z.object({
         .describe('Income credited in the year, by sheet and code: 09, 10, 99, then the review groups. Estimated income is never used')
 });
 
+const saleMonthSchema = z.object({
+    month: z.string().describe('Month of the trade date of the sales, YYYY-MM'),
+    stocksSoldMinor: z
+        .number()
+        .int()
+        .describe(
+            'Gross value of the stock sales traded in the month, in the minor unit of BRL. Only what Vera knows: a sale without value ' +
+                'is left out and unknownAmount is true'
+        ),
+    otherSoldMinor: z
+        .number()
+        .int()
+        .describe('Gross value of the FII, ETF and BDR sales traded in the month, in the minor unit of BRL, on the same terms'),
+    review: z
+        .boolean()
+        .describe(
+            'True when the month asks the person to check whether tax is due (Vera never computes it): stocksSoldMinor above ' +
+                'R$ 20.000,00 (Lei 11.033/2004, art. 3º, I; exactly R$ 20.000,00 does not count), any FII, ETF or BDR sale, ' +
+                'or a sale without value'
+        ),
+    unknownAmount: z
+        .boolean()
+        .describe('True when a sale of the month has neither gross value nor price, so the totals are a floor and review is true')
+});
+
 const taxReportHolderSchema = z.object({
     holderUserId: z.string().uuid().nullable().describe('Person who holds the assets; null for the whole account ("Conta toda")'),
     assets: z.array(taxReportAssetSchema).describe('Stocks, FIIs, ETFs and BDRs of B3 in BRL, ordered by symbol'),
@@ -173,7 +198,13 @@ const taxReportHolderSchema = z.object({
             'What the holder has today and this report does not inform, to fetch from the statements of the bank or broker: ' +
                 'fixed income titles, Tesouro, funds, crypto and foreign assets, without any amount. Example data is never included'
         ),
-    income: holderIncomeSchema.describe('What the holder received in the year, summed by paying source and split by sheet of the return')
+    income: holderIncomeSchema.describe('What the holder received in the year, summed by paying source and split by sheet of the return'),
+    saleMonths: z
+        .array(saleMonthSchema)
+        .describe(
+            'Months of the year with a sale of a stock, FII, ETF or BDR of B3 by this holder, in order; empty without sales. ' +
+                'No gain, loss, tax or rate is ever reported'
+        )
 });
 
 const codesFromSchema = z.object({
@@ -191,7 +222,7 @@ export const taxReportResponseSchema = z.object({
     codesFrom: codesFromSchema.describe('Where the group and code of each asset come from'),
     holders: z
         .array(taxReportHolderSchema)
-        .describe('One entry per holder with assets, items to fetch from statements or income in the year, the whole account first')
+        .describe('One entry per holder with assets, items to fetch from statements, income or sales in the year, the whole account first')
 });
 
 export type TaxReportResponse = z.infer<typeof taxReportResponseSchema>;

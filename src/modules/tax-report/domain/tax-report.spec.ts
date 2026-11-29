@@ -377,4 +377,21 @@ describe('holdersOf', () => {
 
         expect(holders.map((holder: TaxReportHolder) => holder.income)).toEqual([{ source: 'none', groups: [] }]);
     });
+
+    it('gives each holder the months of its own sales, and none to a holder without sales', () => {
+        const holders: TaxReportHolder[] = report(
+            [
+                ...CARD_HISTORY,
+                op('buy', '10', '100', '2024-03-10', { assetId: HGLG11.id, holderUserId: PERSON }),
+                op('sell', '10', '105', '2025-09-20', { assetId: HGLG11.id, holderUserId: PERSON })
+            ],
+            [position('150', '35'), position('0', null, { assetId: HGLG11.id, holderUserId: PERSON })]
+        );
+
+        expect(holders.map((holder: TaxReportHolder) => [holder.holderUserId, holder.saleMonths])).toEqual([
+            [null, [{ month: '2025-08', stocksSoldMinor: 225000, otherSoldMinor: 0, review: false, unknownAmount: false }]],
+            [PERSON, [{ month: '2025-09', stocksSoldMinor: 0, otherSoldMinor: 105000, review: true, unknownAmount: false }]]
+        ]);
+        expect(report(CARD_HISTORY, [position('150', '35')], 2024).map((holder: TaxReportHolder) => holder.saleMonths)).toEqual([[]]);
+    });
 });

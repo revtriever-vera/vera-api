@@ -53,6 +53,14 @@ interface IncomeBody {
     }[];
 }
 
+interface SaleMonthBody {
+    readonly month: string;
+    readonly stocksSoldMinor: number;
+    readonly otherSoldMinor: number;
+    readonly review: boolean;
+    readonly unknownAmount: boolean;
+}
+
 interface ReportBody {
     readonly year: number;
     readonly partial: boolean;
@@ -62,6 +70,7 @@ interface ReportBody {
         readonly assets: AssetBody[];
         readonly fromStatements: FromStatementBody[];
         readonly income: IncomeBody;
+        readonly saleMonths: SaleMonthBody[];
     }[];
 }
 
@@ -219,7 +228,8 @@ describe('GET /tax-report', () => {
                         }
                     ],
                     fromStatements: [{ label: 'AAPL', institution: null, reason: 'foreign' }],
-                    income: NO_INCOME
+                    income: NO_INCOME,
+                    saleMonths: [{ month: '2025-08', stocksSoldMinor: 225000, otherSoldMinor: 0, review: false, unknownAmount: false }]
                 }
             ]
         });
@@ -317,7 +327,8 @@ describe('GET /tax-report', () => {
                 holderUserId: owner.user.id,
                 assets: [expect.objectContaining({ symbol: 'PETR4', status: 'verified' })],
                 fromStatements: [],
-                income: NO_INCOME
+                income: NO_INCOME,
+                saleMonths: []
             }
         ]);
         expect(whole.body.holders).toEqual([
@@ -325,7 +336,8 @@ describe('GET /tax-report', () => {
                 holderUserId: null,
                 assets: [expect.objectContaining({ symbol: 'PETR4', current: expect.objectContaining({ quantity: '7' }) })],
                 fromStatements: [],
-                income: NO_INCOME
+                income: NO_INCOME,
+                saleMonths: []
             }
         ]);
     });
@@ -433,7 +445,8 @@ describe('GET /tax-report', () => {
                     { label: 'BTC', institution: null, reason: 'crypto' },
                     { label: 'CDB sem emissor', institution: null, reason: 'fixed_income' }
                 ],
-                income: NO_INCOME
+                income: NO_INCOME,
+                saleMonths: []
             }
         ]);
     });
@@ -516,6 +529,61 @@ describe('GET /tax-report', () => {
             })
         ]);
         expect(everyone.body.holders.find((holder) => holder.holderUserId === bruno.user.id)?.income).toEqual(NO_INCOME);
+    });
+
+    function sold(symbol: string, grossMinor: number, date: string, line: number): OperationInput {
+        return { ...operation(symbol, 'sell', '100', '0', date, line), grossMinor };
+    }
+
+    it('lists the months with a sale per holder and marks the ones to check, without any gain or tax', async () => {
+        fixClock(NOW);
+        const owner: Account = await harness.signUp('sales');
+        const carla: Account = await asRole(harness, owner, 'editor');
+        await importAll(owner, null, [
+            operation('PETR4', 'buy', '1000', '30', '2024-03-10', 1),
+            operation('HGLG11', 'buy', '100', '100', '2024-03-10', 2),
+            operation('BTC', 'buy', '100', '100', '2024-03-10', 3),
+            operation('AAPL', 'buy', '100', '100', '2024-03-10', 4),
+            sold('PETR4', 2200000, '2025-03-12', 5),
+            sold('PETR4', 225000, '2025-08-05', 6),
+            sold('HGLG11', 105000, '2025-09-20', 7),
+            sold('PETR4', 2000000, '2025-10-01', 8),
+            sold('PETR4', 0, '2025-11-03', 9),
+            sold('BTC', 9000000, '2025-04-10', 10),
+            sold('AAPL', 9000000, '2025-04-10', 11),
+            sold('PETR4', 9000000, '2024-12-30', 12)
+        ]);
+        await importAll(owner, carla.user.id, [
+            operation('PETR4', 'buy', '1000', '30', '2024-03-10', 1),
+            sold('PETR4', 1500000, '2025-03-20', 2)
+        ]);
+
+        const everyone: ApiResponse<ReportBody> = await report(owner, 'year=2025');
+
+        expect(everyone.status).toBe(200);
+        expect(everyone.body.holders.map((holder) => [holder.holderUserId, holder.saleMonths])).toEqual([
+            [
+                null,
+                [
+                    { month: '2025-03', stocksSoldMinor: 2200000, otherSoldMinor: 0, review: true, unknownAmount: false },
+                    { month: '2025-08', stocksSoldMinor: 225000, otherSoldMinor: 0, review: false, unknownAmount: false },
+                    { month: '2025-09', stocksSoldMinor: 0, otherSoldMinor: 105000, review: true, unknownAmount: false },
+                    { month: '2025-10', stocksSoldMinor: 2000000, otherSoldMinor: 0, review: false, unknownAmount: false },
+                    { month: '2025-11', stocksSoldMinor: 0, otherSoldMinor: 0, review: true, unknownAmount: true }
+                ]
+            ],
+            [carla.user.id, [{ month: '2025-03', stocksSoldMinor: 1500000, otherSoldMinor: 0, review: false, unknownAmount: false }]]
+        ]);
+        expect(Object.keys(everyone.body.holders[0]?.saleMonths[0] ?? {}).sort()).toEqual([
+            'month',
+            'otherSoldMinor',
+            'review',
+            'stocksSoldMinor',
+            'unknownAmount'
+        ]);
+        expect((await report(owner, `year=2025&holder=${carla.user.id}`)).body.holders.map((holder) => holder.saleMonths)).toEqual([
+            [{ month: '2025-03', stocksSoldMinor: 1500000, otherSoldMinor: 0, review: false, unknownAmount: false }]
+        ]);
     });
 
     it('asks for a session', async () => {

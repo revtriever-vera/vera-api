@@ -72,7 +72,12 @@ const REPORT_EXAMPLE: TaxReportResponse = {
                         ]
                     }
                 ]
-            }
+            },
+            saleMonths: [
+                { month: '2025-03', stocksSoldMinor: 2200000, otherSoldMinor: 0, review: true, unknownAmount: false },
+                { month: '2025-08', stocksSoldMinor: 225000, otherSoldMinor: 0, review: false, unknownAmount: false },
+                { month: '2025-09', stocksSoldMinor: 0, otherSoldMinor: 105000, review: true, unknownAmount: false }
+            ]
         }
     ]
 };
@@ -94,7 +99,9 @@ export class TaxReportController {
             'is compared with the current position and the status says whether the numbers could be verified. Each asset carries the ' +
             'group, code, issuer CNPJ and description of the Bens e Direitos sheet, and each holder lists what to fetch from the ' +
             'statements (fixed income, Tesouro, funds, crypto, foreign) and the income credited in the year, summed by paying source ' +
-            'and split by sheet and code of the return (only what was credited, never the estimated agenda). Read only: nothing is ' +
+            'and split by sheet and code of the return (only what was credited, never the estimated agenda), and the months with a sale, ' +
+            'with the gross value sold in stocks and in FII, ETF and BDR, marking the months the person should check on the ReVar of the ' +
+            'Receita (stocks above R$ 20.000,00 in the month, any FII, ETF or BDR sale, or a sale without value). Read only: nothing is ' +
             'stored and no tax is computed. Example data is never included.'
     })
     @ApiZodQuery(taxReportQuerySchema)
