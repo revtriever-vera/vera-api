@@ -25,6 +25,11 @@ function codeOf(body: unknown): number | null {
     return typeof code === 'number' ? code : null;
 }
 
+function subcodeOf(body: unknown): string | null {
+    const subcode: unknown = (body as { error?: { error_subcode?: unknown } } | null)?.error?.error_subcode;
+    return typeof subcode === 'number' ? String(subcode) : null;
+}
+
 function kindOfStatus(status: number | null): GraphFailureKind {
     if (status === HTTP_UNAUTHORIZED) {
         return 'token_invalid';
@@ -38,7 +43,7 @@ function kindOfStatus(status: number | null): GraphFailureKind {
 export function graphErrorOf(status: number | null, body: unknown): WhatsAppGraphError {
     const code: number | null = codeOf(body);
     const kind: GraphFailureKind = (code === null ? undefined : KIND_BY_CODE.get(code)) ?? kindOfStatus(status);
-    return new WhatsAppGraphError(kind, code === null ? UNKNOWN_CODE : String(code), status);
+    return new WhatsAppGraphError(kind, code === null ? UNKNOWN_CODE : String(code), status, subcodeOf(body));
 }
 
 export function isRetryable(error: WhatsAppGraphError): boolean {

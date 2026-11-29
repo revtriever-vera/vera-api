@@ -11,6 +11,7 @@ export type SendLogFields = {
     readonly template: string | null;
     readonly outcome: string;
     readonly errorCode: string | null;
+    readonly errorSubcode: string | null;
 };
 
 @Injectable()
@@ -71,8 +72,12 @@ export class WhatsAppLogService {
         this.logService.info(entry);
     }
 
-    public syncFailed(channelKey: string, errorCode: string): void {
-        this.logService.warn({ message: 'whatsapp template sync failed', identifier: TEMPLATES, meta: { channelKey, errorCode } });
+    public syncFailed(channelKey: string, errorCode: string, errorSubcode: string | null): void {
+        this.logService.warn({
+            message: 'whatsapp template sync failed',
+            identifier: TEMPLATES,
+            meta: { channelKey, errorCode, errorSubcode }
+        });
     }
 
     public channelSkipped(reason: string): void {
@@ -88,8 +93,12 @@ export class WhatsAppLogService {
         this.logService.info(entry);
     }
 
-    public healthFailed(channelKey: string, errorCode: string): void {
-        this.logService.error({ message: 'whatsapp number health check failed', identifier: HEALTH, meta: { channelKey, errorCode } });
+    public healthFailed(channelKey: string, errorCode: string, errorSubcode: string | null): void {
+        this.logService.error({
+            message: 'whatsapp number health check failed',
+            identifier: HEALTH,
+            meta: { channelKey, errorCode, errorSubcode }
+        });
     }
 
     public tokenInvalid(channelKey: string): void {

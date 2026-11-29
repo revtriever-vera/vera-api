@@ -153,7 +153,7 @@ export class ChannelMaintenanceApplication {
             this.logs.tokenInvalid(key);
             return;
         }
-        this.logs.syncFailed(key, failure?.errorCode ?? 'unexpected');
+        this.logs.syncFailed(key, failure?.errorCode ?? 'unexpected', failure?.errorSubcode ?? null);
     }
 
     private async healthOf(channel: WhatsAppChannel): Promise<string | null> {
@@ -176,6 +176,6 @@ export class ChannelMaintenanceApplication {
             this.logs.tokenInvalid(key);
             return;
         }
-        this.logs.healthFailed(key, failure?.errorCode ?? 'unexpected');
+        this.logs.healthFailed(key, failure?.errorCode ?? 'unexpected', failure?.errorSubcode ?? null);
     }
 }
