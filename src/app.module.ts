@@ -42,6 +42,7 @@ import { PortfolioEventsModule } from './modules/portfolio-events/portfolio-even
 import { PortfolioWatchModule } from './modules/portfolio-watch/portfolio-watch.module';
 import { PortfolioExportModule } from './modules/portfolio-export/portfolio-export.module';
 import { PortfolioModule } from './modules/portfolio/portfolio.module';
+import { TaxReportModule } from './modules/tax-report/tax-report.module';
 import { GoalNoticesModule } from './modules/goal-notices/goal-notices.module';
 import { GoalsModule } from './modules/goals/goals.module';
 import { InvestmentImportModule } from './modules/investment-import/investment-import.module';
@@ -115,6 +116,7 @@ const REDACTED_PATHS: string[] = [
         InvestmentImportModule,
         MarketDataModule,
         PortfolioModule,
+        TaxReportModule,
         PortfolioExportModule,
         PortfolioEventsModule,
         MarketDocumentsModule,

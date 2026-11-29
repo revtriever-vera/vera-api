@@ -9,6 +9,7 @@ import { PositionsHolderDepartureHandler } from '../services/holder-departure.ha
 import { HeldAssetsService } from '../services/held-assets.service';
 import { InvestmentImportReaderService } from '../services/investment-import-reader.service';
 import { PositionReaderService } from '../services/position-reader.service';
+import { PositionHistoryService } from '../services/position-history.service';
 import { InvestmentOperationsReaderService } from '../services/investment-operations-reader.service';
 import { InvestmentOperationsAccountExporter } from '../services/investment-operations-account.exporter';
 import { PositionOperationsService } from '../services/position-operations.service';
@@ -30,6 +31,7 @@ import { PositionApplication } from './position.application';
         PositionsAccountExporter,
         InvestmentOperationsAccountExporter,
         InvestmentOperationsReaderService,
+        PositionHistoryService,
         PositionOperationsService,
         InvestmentImportReaderService,
         PositionsSampleDataService,
@@ -41,7 +43,8 @@ import { PositionApplication } from './position.application';
         HeldAssetsService,
         PositionOperationsService,
         InvestmentImportReaderService,
-        InvestmentOperationsReaderService
+        InvestmentOperationsReaderService,
+        PositionHistoryService
     ]
 })
 export class PositionsApplicationModule {}

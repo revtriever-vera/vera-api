@@ -14,6 +14,8 @@ const ORDER_BY_DAY: readonly OrderBy[] = [
     { property: 'lineNumber', direction: 'asc' }
 ];
 
+const ORDER_BY_ID: readonly OrderBy[] = [{ property: 'id', direction: 'asc' }];
+
 @Injectable()
 export class InvestmentOperationsRepository extends TenantRepository<'InvestmentOperations'> {
     public constructor(database: DatabaseClient, context: AppContext) {
@@ -54,6 +56,10 @@ export class InvestmentOperationsRepository extends TenantRepository<'Investment
             .orderBy('lineNumber', 'asc')
             .limit(MAX_OPERATIONS_PER_IMPORT)
             .execute();
+    }
+
+    public async listPageAfter(afterId: string | null, limit: number): Promise<InvestmentOperation[]> {
+        return this.findMany(afterId === null ? {} : { id: { '>': afterId } }, { limit, orderBy: ORDER_BY_ID });
     }
 
     public async hasAny(): Promise<boolean> {
