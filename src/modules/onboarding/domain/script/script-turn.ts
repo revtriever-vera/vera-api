@@ -1,5 +1,7 @@
 import {
+    DONE_STEP,
     PendingItem,
+    SCRIPT_STATUSES,
     SCRIPT_ROLES,
     ScriptEffect,
     ScriptMessage,
@@ -24,10 +26,13 @@ export function withState(turn: ScriptTurn, patch: Partial<ScriptState>): Script
 
 export function say(turn: ScriptTurn, text: string | readonly string[], payload: ScriptPayload = {}): ScriptTurn {
     const pushed: ScriptTurn = push(turn, SCRIPT_ROLES.vera, text, payload);
-    if (payload.chips === undefined) {
-        return pushed;
+    if (payload.chips !== undefined) {
+        return withState(pushed, { offered: payload.chips });
     }
-    return withState(pushed, { offered: payload.chips });
+    if (payload.card !== undefined) {
+        return withState(pushed, { offered: null });
+    }
+    return pushed;
 }
 
 export function me(turn: ScriptTurn, text: string): ScriptTurn {
@@ -66,6 +71,10 @@ export function moneyText(minor: number, currency: string): string {
 
 export function isWelcomeStep(step: string): boolean {
     return step === WELCOME_STEPS.modules || step === WELCOME_STEPS.explain;
+}
+
+export function isRunningStep(state: ScriptState): boolean {
+    return state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP;
 }
 
 export function messageOf(role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptMessage {
