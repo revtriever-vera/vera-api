@@ -2,7 +2,7 @@ import { registerAs } from '@nestjs/config';
 import { z } from 'zod';
 import { isLocalSchema } from '../../../shared/config/environment.schema';
 import { stripTrailing } from '../../../shared/utils/strip-trailing';
-import { NoticeCenterSettings } from '../domain/notices.types';
+import { NoticeCenterSettings, NoticeWhatsAppSettings } from '../domain/notices.types';
 
 const DEFAULT_PUBLIC_API_URL: string = 'http://localhost:3333';
 const DEFAULT_APP_URL: string = 'http://localhost:5173';
@@ -27,7 +27,9 @@ const schema = z
         NOTICES_WINDOW_START_HOUR: z.preprocess(blankAsUndefined, hour.default(9)),
         NOTICES_WINDOW_END_HOUR: z.preprocess(blankAsUndefined, hour.default(21)),
         NOTICES_DELIVERY_WAIT_MINUTES: z.preprocess(blankAsUndefined, count.default(10)),
-        NOTICES_RETENTION_DAYS: z.preprocess(blankAsUndefined, count.default(90))
+        NOTICES_RETENTION_DAYS: z.preprocess(blankAsUndefined, count.default(90)),
+        NOTICES_WHATSAPP_ENABLED: z.preprocess(blankAsUndefined, z.enum(['true', 'false']).default('false')),
+        NOTICES_WHATSAPP_MAX_TEMPLATES_MONTH: z.preprocess(blankAsUndefined, count.default(12))
     })
     .refine((value): boolean => value.NOTICES_WINDOW_START_HOUR < value.NOTICES_WINDOW_END_HOUR, {
         path: ['NOTICES_WINDOW_END_HOUR'],
@@ -40,6 +42,8 @@ export interface NoticesSettings {
     /** Rota de desenvolvimento e o tipo de aviso de teste: só com IS_LOCAL=true. */
     readonly NOTICES_DEV_ROUTES: boolean;
     readonly center: NoticeCenterSettings;
+    /** O canal WhatsApp dos avisos: desligado por padrão em todos os ambientes; só o dono liga em produção. */
+    readonly whatsapp: NoticeWhatsAppSettings;
 }
 
 export function parseNoticesConfig(env: NodeJS.ProcessEnv): NoticesSettings {
@@ -57,6 +61,10 @@ export function parseNoticesConfig(env: NodeJS.ProcessEnv): NoticesSettings {
             windowEndHour: parsed.NOTICES_WINDOW_END_HOUR,
             waitMinutes: parsed.NOTICES_DELIVERY_WAIT_MINUTES,
             retentionDays: parsed.NOTICES_RETENTION_DAYS
+        },
+        whatsapp: {
+            enabled: parsed.NOTICES_WHATSAPP_ENABLED === 'true',
+            maxTemplatesPerMonth: parsed.NOTICES_WHATSAPP_MAX_TEMPLATES_MONTH
         }
     };
 }

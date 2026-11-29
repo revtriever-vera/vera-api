@@ -3,7 +3,15 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { MESSAGE_STATUSES, NewNoticeMessage, NoticeMessageKind, NoticeMessageRow } from '../domain/notices.types';
+import {
+    DispatchResult,
+    MESSAGE_FORMATS,
+    MESSAGE_STATUSES,
+    NOTICE_CHANNELS,
+    NewNoticeMessage,
+    NoticeMessageKind,
+    NoticeMessageRow
+} from '../domain/notices.types';
 
 const BATCH: number = 500;
 const WINDOW_LIMIT: number = 100;
@@ -36,12 +44,46 @@ export class NoticeMessagesRepository extends TenantRepository<'NoticeMessages'>
         );
     }
 
-    public async finish(id: string, status: typeof MESSAGE_STATUSES.delivered | typeof MESSAGE_STATUSES.failed): Promise<boolean> {
+    public async finish(id: string, status: typeof MESSAGE_STATUSES.failed): Promise<boolean> {
         const rows: NoticeMessageRow[] = await this.updateManyRows(
             { id, status: MESSAGE_STATUSES.prepared },
             { status, updatedAt: new Date() }
         );
         return rows.length > 0;
+    }
+
+    public async deliver(id: string, result: DispatchResult): Promise<boolean> {
+        const rows: NoticeMessageRow[] = await this.updateManyRows(
+            { id, status: MESSAGE_STATUSES.prepared },
+            {
+                status: MESSAGE_STATUSES.delivered,
+                channel: result.channel,
+                format: result.format,
+                providerMessageId: result.providerMessageId,
+                updatedAt: new Date()
+            }
+        );
+        return rows.length > 0;
+    }
+
+    public async ofProviderMessage(providerMessageId: string): Promise<NoticeMessageRow | null> {
+        return this.findOne({ providerMessageId });
+    }
+
+    public async rerouteToEmail(id: string): Promise<boolean> {
+        const rows: NoticeMessageRow[] = await this.updateManyRows(
+            { id, channel: NOTICE_CHANNELS.whatsapp, status: MESSAGE_STATUSES.delivered },
+            { channel: NOTICE_CHANNELS.email, format: null, updatedAt: new Date() }
+        );
+        return rows.length > 0;
+    }
+
+    public async templatesOfUserBetween(userId: string, from: string, to: string): Promise<number> {
+        const rows: NoticeMessageRow[] = await this.findMany(
+            { userId, channel: NOTICE_CHANNELS.whatsapp, format: MESSAGE_FORMATS.template, localDate: { '>=': from, '<=': to } },
+            { limit: WINDOW_LIMIT }
+        );
+        return rows.length;
     }
 
     public async removeOlderThan(userId: string, cutoff: Date): Promise<number> {

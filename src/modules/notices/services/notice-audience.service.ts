@@ -27,4 +27,16 @@ export class NoticeAudienceService {
     public async isPaused(userId: string): Promise<boolean> {
         return this.pauses.isPaused(userId, this.clock.now());
     }
+
+    public async pausedUntilOf(userId: string): Promise<Date | null> {
+        return this.pauses.pausedUntilOf(userId, this.clock.now());
+    }
+
+    public async pause(userId: string): Promise<Date> {
+        return this.pauses.pause(userId, this.clock.now());
+    }
+
+    public async resume(userId: string): Promise<void> {
+        await this.pauses.resume(userId, this.clock.now());
+    }
 }

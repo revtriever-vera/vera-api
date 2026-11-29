@@ -9,6 +9,10 @@ import { RolesGuard } from '../../../identity/services/roles.guard';
 import { NoticePreferencesApplication } from '../../application/notice-preferences.application';
 import { NoticeFeedApplication } from '../../application/notice-feed.application';
 import {
+    NoticeChannelBody,
+    noticeChannelSchema,
+    UpdateNoticeChannelDto,
+    updateNoticeChannelSchema,
     NoticeGroupSettingView,
     noticeGroupSettingSchema,
     NoticePauseView,
@@ -60,8 +64,9 @@ export class NotificationsController {
         description:
             'Lists every notice type the platform can send and whether the signed-in person receives it, the same choice grouped in the ' +
             'six notice groups (a group is on when at least one of its types is on; only groups with a registered type are listed) and ' +
-            'until when the person paused every notice. Every type is on until the person turns it off. The preference is personal and ' +
-            'works for any role, including viewer.'
+            'until when the person paused every notice, and the channel the notices go out by (WhatsApp for a Premium person with a ' +
+            'linked number who did not choose e-mail, e-mail otherwise) with the channels the person can choose. Every type is on until ' +
+            'the person turns it off. The preference is personal and works for any role, including viewer.'
     })
     @ApiZodResponse({
         status: 200,
@@ -70,7 +75,8 @@ export class NotificationsController {
         example: {
             items: [{ type: 'goal_behind', enabled: true }],
             groups: [{ key: 'goals', enabled: true, types: ['goal_behind'] }],
-            pausedUntil: null
+            pausedUntil: null,
+            channel: { current: 'whatsapp', options: ['whatsapp', 'email'] }
         }
     })
     @ApiProblemResponse({
@@ -150,6 +156,43 @@ export class NotificationsController {
     })
     public async updateGroup(@Body() body: UpdateNoticeGroupDto): Promise<NoticeGroupSettingView> {
         return this.preferences.updateGroup(body.key, body.enabled);
+    }
+
+    @Patch('channel')
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @RequiresRole('viewer')
+    @ApiBearerAuth()
+    @ApiOperation({
+        summary: 'Choose the channel the notices of the signed-in person go out by',
+        description:
+            'Switches the notices of the signed-in person between WhatsApp and e-mail. WhatsApp needs a Premium account and a number ' +
+            'linked by the person; e-mail is always available. Changes only the signed-in person; any role, including viewer. When ' +
+            'Premium ends the number is unlinked and the notices go back to e-mail by themselves.'
+    })
+    @ApiZodBody(updateNoticeChannelSchema)
+    @ApiZodResponse({
+        status: 200,
+        description: 'The channel after the change and the channels the person can choose',
+        schema: noticeChannelSchema,
+        example: { current: 'email', options: ['whatsapp', 'email'] }
+    })
+    @ApiProblemResponse({
+        status: 400,
+        description: 'The body is not valid (validation_failed)',
+        example: { type: 'validation_failed', title: 'ZodValidationException', status: 400 }
+    })
+    @ApiProblemResponse({
+        status: 401,
+        description: 'Missing or invalid access token (identity.unauthorized)',
+        example: UNAUTHORIZED_EXAMPLE
+    })
+    @ApiProblemResponse({
+        status: 422,
+        description: 'WhatsApp was asked without Premium or without a linked number (notices.channel_unavailable)',
+        example: { type: 'notices.channel_unavailable', title: 'NoticeChannelUnavailableError', status: 422, meta: { channel: 'whatsapp' } }
+    })
+    public async chooseChannel(@Body() body: UpdateNoticeChannelDto): Promise<NoticeChannelBody> {
+        return this.preferences.chooseChannel(body.channel);
     }
 
     @Post('pause')

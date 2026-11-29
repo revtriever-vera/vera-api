@@ -1,5 +1,12 @@
 import { Insertable, Selectable } from 'kysely';
-import { NoticeMessages, NoticePauses, NoticePreferences, Notices, NoticeSends } from '../../../core/database/generated/database.types';
+import {
+    NoticeChannelChoices,
+    NoticeMessages,
+    NoticePauses,
+    NoticePreferences,
+    Notices,
+    NoticeSends
+} from '../../../core/database/generated/database.types';
 import { AppLocale } from '../../../shared/i18n/locale';
 
 export type NoticePreference = Selectable<NoticePreferences>;
@@ -8,6 +15,7 @@ export type NoticeRow = Selectable<Notices>;
 export type NewNoticeRow = Insertable<Notices>;
 export type NoticeMessageRow = Selectable<NoticeMessages>;
 export type NoticePause = Selectable<NoticePauses>;
+export type NoticeChannelChoice = Selectable<NoticeChannelChoices>;
 
 export const NOTICE_PAUSE_DAYS: number = 7;
 
@@ -62,6 +70,7 @@ export const MESSAGE_KINDS = {
 export type NoticeMessageKind = (typeof MESSAGE_KINDS)[keyof typeof MESSAGE_KINDS];
 
 export const NOTICE_CHANNELS = {
+    whatsapp: 'whatsapp',
     email: 'email'
 } as const;
 export type NoticeChannel = (typeof NOTICE_CHANNELS)[keyof typeof NOTICE_CHANNELS];
@@ -74,6 +83,41 @@ function isNoticeChannel(value: string): value is NoticeChannel {
 
 export function channelOrEmail(value: string): NoticeChannel {
     return isNoticeChannel(value) ? value : NOTICE_CHANNELS.email;
+}
+
+export const MESSAGE_FORMATS = {
+    text: 'text',
+    template: 'template'
+} as const;
+export type NoticeMessageFormat = (typeof MESSAGE_FORMATS)[keyof typeof MESSAGE_FORMATS];
+
+export interface DispatchResult {
+    readonly channel: NoticeChannel;
+    readonly format: NoticeMessageFormat | null;
+    readonly providerMessageId: string | null;
+}
+
+export const EMAIL_DISPATCH: DispatchResult = { channel: NOTICE_CHANNELS.email, format: null, providerMessageId: null };
+
+export interface NoticeChannelView {
+    readonly current: NoticeChannel;
+    readonly options: NoticeChannel[];
+}
+
+export const WHATSAPP_FALLBACKS = {
+    noLink: 'no_link',
+    costPaused: 'cost_paused',
+    templateLimit: 'template_limit',
+    capReached: 'cap_reached',
+    templateUnavailable: 'template_unavailable',
+    providerDisabled: 'provider_disabled',
+    priceUnavailable: 'price_unavailable'
+} as const;
+export type WhatsAppFallback = (typeof WHATSAPP_FALLBACKS)[keyof typeof WHATSAPP_FALLBACKS];
+
+export interface NoticeWhatsAppSettings {
+    readonly enabled: boolean;
+    readonly maxTemplatesPerMonth: number;
 }
 
 export interface NoticeInsert {

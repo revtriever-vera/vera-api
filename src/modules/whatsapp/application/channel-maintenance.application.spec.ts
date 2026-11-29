@@ -22,11 +22,21 @@ function channelOf(overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel {
     };
 }
 
-function remote(language: string, status: RemoteTemplate['status'], reason: string | null = null): RemoteTemplate {
-    return { name: 'vera_lembrete_v2', language, status, remoteId: `r-${language}`, rejectedReason: reason };
+function remote(
+    language: string,
+    status: RemoteTemplate['status'],
+    reason: string | null = null,
+    category: string = 'UTILITY'
+): RemoteTemplate {
+    return { name: 'vera_lembrete_v2', language, status, remoteId: `r-${language}`, rejectedReason: reason, category };
 }
 
-function build(channels: WhatsAppChannel[], port: Partial<WhatsAppCloudPort>, autoSubmit: boolean = true) {
+function build(
+    channels: WhatsAppChannel[],
+    port: Partial<WhatsAppCloudPort>,
+    autoSubmit: boolean = true,
+    noticeTemplates: boolean = false
+) {
     const save = vi.fn().mockResolvedValue(undefined);
     const health = { record: vi.fn().mockResolvedValue(undefined), markTokenInvalid: vi.fn().mockResolvedValue(undefined) };
     const logs = {
@@ -50,7 +60,7 @@ function build(channels: WhatsAppChannel[], port: Partial<WhatsAppCloudPort>, au
         port as unknown as WhatsAppCloudPort,
         logs as unknown as WhatsAppLogService,
         metrics as unknown as WhatsAppMetricsService,
-        { WHATSAPP_TEMPLATES_AUTO_SUBMIT: autoSubmit } as never
+        { WHATSAPP_TEMPLATES_AUTO_SUBMIT: autoSubmit, WHATSAPP_NOTICE_TEMPLATES: noticeTemplates } as never
     );
     return { application, save, health, logs, metrics, housekeeping };
 }
@@ -66,6 +76,32 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
             expect.objectContaining({ channelKey: 'hosted', language: 'pt_BR', status: 'approved', remoteId: 'r-pt_BR' })
         );
         expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'rejected', rejectedReason: 'INVALID' }));
+    });
+
+    it('guarda a categoria que a Meta devolve, e a submissão nasce sem categoria', async () => {
+        const submit = vi.fn().mockResolvedValue({ remoteId: 'new' });
+        const port = { listTemplates: vi.fn().mockResolvedValue([remote('pt_BR', 'APPROVED', null, 'MARKETING')]), submitTemplate: submit };
+        const { application, save } = build([channelOf()], port);
+
+        await application.syncTemplates();
+
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'pt_BR', status: 'approved', category: 'MARKETING' }));
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'submitted', category: null }));
+    });
+
+    it('os templates dos avisos só entram na sincronização com NOTICES_WHATSAPP_ENABLED ligada', async () => {
+        const submit = vi.fn().mockResolvedValue({ remoteId: 'new' });
+        const off = build([channelOf()], { listTemplates: vi.fn().mockResolvedValue([]), submitTemplate: submit });
+        const on = build([channelOf()], { listTemplates: vi.fn().mockResolvedValue([]), submitTemplate: submit }, true, true);
+        const namesOf = (): string[] => submit.mock.calls.map((call: unknown[]) => (call[1] as { name: string }).name);
+
+        await off.application.syncTemplates();
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v2']));
+
+        submit.mockClear();
+        await on.application.syncTemplates();
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v2', 'vera_aviso', 'vera_resumo']));
+        expect(submit).toHaveBeenCalledTimes(6);
     });
 
     it('PENDING e IN_APPEAL ficam submitted; PAUSED e DISABLED viram paused', async () => {

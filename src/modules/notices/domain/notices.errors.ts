@@ -45,3 +45,14 @@ export class UnknownNoticeGroupError extends AppError {
         super({ code: 'notices.unknown_group', status: 422, detail: 'The notice group has no registered type.', meta: { group } });
     }
 }
+
+export class NoticeChannelUnavailableError extends AppError {
+    public constructor(channel: string) {
+        super({
+            code: 'notices.channel_unavailable',
+            status: 422,
+            detail: 'The notice channel is not available to the signed-in person: WhatsApp needs a Premium account and a linked number.',
+            meta: { channel }
+        });
+    }
+}

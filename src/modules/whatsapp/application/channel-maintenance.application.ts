@@ -28,6 +28,13 @@ const REMOTE_TO_LOCAL: Readonly<Record<string, TemplateStatus>> = {
 };
 const QUALITY_RANK: Readonly<Record<string, number>> = { RED: 0, YELLOW: 1, GREEN: 2 };
 
+type RegistrationState = {
+    readonly status: TemplateStatus;
+    readonly remoteId: string;
+    readonly rejectedReason: string | null;
+    readonly category: string | null;
+};
+
 function remoteKey(name: string, language: string): string {
     return `${name}:${language}`;
 }
@@ -93,7 +100,7 @@ export class ChannelMaintenanceApplication {
                     entry
                 ])
             );
-            for (const definition of catalogDefinitions()) {
+            for (const definition of catalogDefinitions({ notices: this.config.WHATSAPP_NOTICE_TEMPLATES })) {
                 await this.syncDefinition(channel, key, definition, remote.get(remoteKey(definition.name, definition.language)));
             }
         } catch (error: unknown) {
@@ -109,32 +116,34 @@ export class ChannelMaintenanceApplication {
     ): Promise<void> {
         if (remote !== undefined) {
             const status: TemplateStatus = REMOTE_TO_LOCAL[remote.status] ?? TEMPLATE_STATUSES.submitted;
-            await this.save(key, definition, status, remote.remoteId, remote.rejectedReason);
+            await this.save(key, definition, {
+                status,
+                remoteId: remote.remoteId,
+                rejectedReason: remote.rejectedReason,
+                category: remote.category
+            });
             return;
         }
         if (this.config.WHATSAPP_TEMPLATES_AUTO_SUBMIT) {
             const submitted: { readonly remoteId: string } = await this.port.submitTemplate(channel, definition);
-            await this.save(key, definition, TEMPLATE_STATUSES.submitted, submitted.remoteId, null);
+            await this.save(key, definition, {
+                status: TEMPLATE_STATUSES.submitted,
+                remoteId: submitted.remoteId,
+                rejectedReason: null,
+                category: null
+            });
         }
     }
 
-    private async save(
-        key: string,
-        definition: TemplateDefinition,
-        status: TemplateStatus,
-        remoteId: string,
-        rejectedReason: string | null
-    ): Promise<void> {
+    private async save(key: string, definition: TemplateDefinition, state: RegistrationState): Promise<void> {
         await this.registrations.save({
             channelKey: key,
             name: definition.name,
             language: definition.language,
             version: versionOf(definition.name),
-            status,
-            remoteId,
-            rejectedReason
+            ...state
         });
-        this.logs.templateStatus(definition.name, definition.language, status);
+        this.logs.templateStatus(definition.name, definition.language, state.status);
     }
 
     private async onChannelFailure(key: string, error: unknown): Promise<void> {

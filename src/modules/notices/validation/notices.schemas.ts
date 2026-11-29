@@ -1,6 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { NOTICE_GROUPS } from '../domain/notices.types';
+import { NOTICE_CHANNELS, NOTICE_GROUPS } from '../domain/notices.types';
 
 export const noticeSettingSchema = z.object({
     type: z.string().describe('Notice type code, for example `goal_behind`'),
@@ -15,6 +15,30 @@ export const noticeGroupSettingSchema = z.object({
     types: z.array(z.string()).describe('Notice type codes that belong to this group, sorted by type')
 });
 
+const CHANNEL_VALUES = [NOTICE_CHANNELS.whatsapp, NOTICE_CHANNELS.email] as const;
+
+export const noticeChannelSchema = z.object({
+    current: z
+        .enum(CHANNEL_VALUES)
+        .describe(
+            'Channel the notices of the signed-in person go out by: `whatsapp` for a Premium person with a linked number who did not ' +
+                'choose e-mail, `email` otherwise'
+        ),
+    options: z
+        .array(z.enum(CHANNEL_VALUES))
+        .describe(
+            'Channels the signed-in person can choose: `whatsapp` and `email` with Premium and a linked number, only `email` otherwise'
+        )
+});
+
+export const updateNoticeChannelSchema = z
+    .object({
+        channel: z.enum(CHANNEL_VALUES).describe('Channel to receive the notices by; `whatsapp` needs Premium and a linked number')
+    })
+    .strict();
+
+export class UpdateNoticeChannelDto extends createZodDto(updateNoticeChannelSchema) {}
+
 export const noticePreferencesSchema = z.object({
     items: z.array(noticeSettingSchema).describe('One entry per notice type the platform can send, sorted by type'),
     groups: z
@@ -24,7 +48,8 @@ export const noticePreferencesSchema = z.object({
         .string()
         .datetime()
         .nullable()
-        .describe('Until when every notice of the signed-in person is paused (ISO 8601, UTC); null when not paused')
+        .describe('Until when every notice of the signed-in person is paused (ISO 8601, UTC); null when not paused'),
+    channel: noticeChannelSchema.describe('Channel the notices go out by and the channels the signed-in person can choose')
 });
 
 export const updateNoticeGroupSchema = z
@@ -71,6 +96,7 @@ export type NoticePreferencesView = z.infer<typeof noticePreferencesSchema>;
 export type NoticeSettingView = z.infer<typeof noticeSettingSchema>;
 export type NoticeGroupSettingView = z.infer<typeof noticeGroupSettingSchema>;
 export type NoticePauseView = z.infer<typeof noticePauseSchema>;
+export type NoticeChannelBody = z.infer<typeof noticeChannelSchema>;
 export type UnsubscribeResult = z.infer<typeof unsubscribeResultSchema>;
 
 export const noticesDailyLinesSchema = z
@@ -97,7 +123,7 @@ export const noticeFeedItemSchema = z.object({
     text: z.string().describe('The notice line, already written in the language of the signed-in person'),
     path: z.string().describe('Path inside the web app that the notice points to, always starting with `/`'),
     createdAt: z.string().datetime().describe('When the notice was raised (ISO 8601, UTC)'),
-    sent: z.boolean().describe('Whether the notice went out in a message (e-mail today); false when it stayed only in this list'),
+    sent: z.boolean().describe('Whether the notice went out in a message (e-mail or WhatsApp); false when it stayed only in this list'),
     seen: z.boolean().describe('Whether the person already marked the list as seen after this notice was raised')
 });
 
