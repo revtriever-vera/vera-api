@@ -39,6 +39,11 @@ const MONDAY_RUN: string = '2026-11-30T12:30:00Z';
 const MONDAY: string = '2026-11-30';
 const NEXT_MONDAY: string = '2026-12-07';
 
+interface Bill {
+    readonly name: string;
+    readonly seed: SpendingSeed;
+}
+
 function probeLine(data: NoticeData): NoticeLine {
     return { text: data['text'] ?? '', path: '/spending/recurring' };
 }
@@ -62,6 +67,11 @@ interface SpendingSeed {
     readonly description: string;
     readonly category: string;
 }
+
+const RENT: Bill = {
+    name: 'Aluguel',
+    seed: { externalId: 'rent', date: '2026-11-01', amountMinor: -150_000, description: 'ALUGUEL APTO', category: 'housing' }
+};
 
 const SPENDING_HISTORY: readonly SpendingSeed[] = ['2026-08', '2026-09', '2026-10'].map((month: string): SpendingSeed => ({
     externalId: `ifood-${month}`,
@@ -373,7 +383,7 @@ describe('resumo semanal único pela central', () => {
         expect(after.body.items.find((item) => item.type === 'weekly_summary')?.enabled).toBe(false);
     });
 
-    async function withSpending(label: string, closedWeek: readonly SpendingSeed[]): Promise<Account> {
+    async function withSpending(label: string, closedWeek: readonly SpendingSeed[], bills: readonly Bill[] = [RENT]): Promise<Account> {
         const account: Account = await harness.signUp(label);
         const company: string = account.company.id;
         const bank = await harness.inCompany(company, async () =>
@@ -385,14 +395,7 @@ describe('resumo semanal único pela central', () => {
                 currency: 'BRL'
             })
         );
-        const rent: SpendingSeed = {
-            externalId: 'rent',
-            date: '2026-11-01',
-            amountMinor: -150_000,
-            description: 'ALUGUEL APTO',
-            category: 'housing'
-        };
-        const seeds: SpendingSeed[] = [...SPENDING_HISTORY, rent, ...closedWeek];
+        const seeds: SpendingSeed[] = [...SPENDING_HISTORY, ...bills.map((bill: Bill): SpendingSeed => bill.seed), ...closedWeek];
         const items: IncomingTransaction[] = seeds.map((seed: SpendingSeed): IncomingTransaction => ({
             externalId: seed.externalId,
             date: seed.date,
@@ -411,15 +414,17 @@ describe('resumo semanal único pela central', () => {
                 [company, seed.category, seed.externalId]
             );
         }
-        const rentRow = await harness.pg.query<{ id: string }>(
-            `SELECT id FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = 'rent'`,
-            [company]
-        );
-        const series = await harness.call(account.token, 'POST', '/spending/recurring', {
-            fromTransactionId: rentRow.rows[0]?.id,
-            name: 'Aluguel'
-        });
-        expect(series.status).toBe(201);
+        for (const bill of bills) {
+            const row = await harness.pg.query<{ id: string }>(
+                `SELECT id FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = $2`,
+                [company, bill.seed.externalId]
+            );
+            const series = await harness.call(account.token, 'POST', '/spending/recurring', {
+                fromTransactionId: row.rows[0]?.id,
+                name: bill.name
+            });
+            expect(series.status).toBe(201);
+        }
         return account;
     }
 
@@ -453,6 +458,26 @@ describe('resumo semanal único pela central', () => {
         ]);
         expect(linesOf(sent[1])).toEqual(['Conta desta semana: Aluguel, R$ 1.500,00, na terça.']);
         expect(llm).not.toHaveBeenCalled();
+    });
+
+    it('com o extrato atrasado, a conta esperada na semana anterior não entra nas contas desta semana', async () => {
+        const internet: Bill = {
+            name: 'Internet',
+            seed: { externalId: 'internet', date: '2026-11-03', amountMinor: -12_000, description: 'INTERNET FIBRA', category: 'housing' }
+        };
+        const gym: Bill = {
+            name: 'Academia',
+            seed: { externalId: 'gym', date: '2026-11-10', amountMinor: -9_000, description: 'ACADEMIA MENSAL', category: 'housing' }
+        };
+        const account: Account = await withSpending('spending-late', [], [internet, gym]);
+        at(FRIDAY);
+        await ensure(account);
+
+        at(`${NEXT_MONDAY}T12:30:00Z`);
+        await runSummary(account, NEXT_MONDAY);
+
+        expect(sent.map((mail: EnqueueMailRequest) => mail.template)).toEqual([SUMMARY_TEMPLATE]);
+        expect(linesOf(sent[0])).toEqual(['Conta desta semana: Academia, R$ 90,00, na quinta.']);
     });
 
     it('com Gastos desligado nenhuma linha de gastos aparece; as contas da semana não têm mais e-mail próprio nem interruptor', async () => {
