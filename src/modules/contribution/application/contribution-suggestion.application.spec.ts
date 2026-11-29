@@ -3,7 +3,7 @@ import { snapshotOf } from '../../../../test/support/contribution-fixtures';
 import { makePrototypeSource } from '../../../../test/support/portfolio-fixtures';
 import { GoalsReaderService } from '../../goals/services/goals-reader.service';
 import { PortfolioSnapshotService } from '../../portfolio/services/portfolio-snapshot.service';
-import { ContributionTargetsNotSetError } from '../domain/contribution.errors';
+import { ContributionTargetsNotSetError, ContributionValuesUnknownError } from '../domain/contribution.errors';
 import { ContributionLogService } from '../services/contribution-log.service';
 import { ContributionMetricsService } from '../services/contribution-metrics.service';
 import { ContributionSuggestionApplication } from './contribution-suggestion.application';
@@ -31,7 +31,7 @@ describe('ContributionSuggestionApplication', () => {
         expect(response.classes.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(1_000_000);
         expect(metrics.suggestion).toHaveBeenCalledExactlyOnceWith('ok');
         const fields = logs.suggested.mock.calls[0]?.[0] as Record<string, number>;
-        expect(Object.keys(fields).toSorted()).toEqual(['assetsFunded', 'classesFunded', 'warnings']);
+        expect(Object.keys(fields).toSorted()).toEqual(['assetsFunded', 'classesFunded', 'classesUnknown', 'warnings']);
         expect(fields['classesFunded']).toBe(response.classes.length);
     });
 
@@ -42,6 +42,25 @@ describe('ContributionSuggestionApplication', () => {
 
         expect(metrics.suggestion).toHaveBeenCalledExactlyOnceWith('targets_not_set');
         expect(logs.targetsNotSet).toHaveBeenCalledOnce();
+        expect(logs.suggested).not.toHaveBeenCalled();
+    });
+
+    it('counts and logs the refusal when no class with a target has a known value', async () => {
+        const source = makePrototypeSource({ usdRate: null });
+        const classes = source.classes.map((item) => ({ ...item, targetBps: item.systemKey === 'cripto' ? 10_000 : 0 }));
+        const logs = { suggested: vi.fn(), targetsNotSet: vi.fn(), valuesUnknown: vi.fn() };
+        const metrics = { suggestion: vi.fn() };
+        const application = new ContributionSuggestionApplication(
+            { build: vi.fn().mockResolvedValue(snapshotOf({ ...source, classes })) } as unknown as PortfolioSnapshotService,
+            { priorities: vi.fn().mockResolvedValue([]) } as unknown as GoalsReaderService,
+            logs as unknown as ContributionLogService,
+            metrics as unknown as ContributionMetricsService
+        );
+
+        await expect(application.suggest(1_000)).rejects.toBeInstanceOf(ContributionValuesUnknownError);
+
+        expect(metrics.suggestion).toHaveBeenCalledExactlyOnceWith('values_unknown');
+        expect(logs.valuesUnknown).toHaveBeenCalledOnce();
         expect(logs.suggested).not.toHaveBeenCalled();
     });
 

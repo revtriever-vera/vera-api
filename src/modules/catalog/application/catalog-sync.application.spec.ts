@@ -31,7 +31,14 @@ interface Rig {
     readonly suspicious: ReturnType<typeof vi.fn>;
 }
 
-function rig(options: { fetchAll?: () => Promise<readonly SourceAsset[]>; previous?: number | null; sources?: string[] } = {}): Rig {
+interface RigOptions {
+    readonly fetchAll?: () => Promise<readonly SourceAsset[]>;
+    readonly previous?: number | null;
+    readonly sources?: string[];
+    readonly delistsUnseen?: boolean;
+}
+
+function rig(options: RigOptions = {}): Rig {
     const applySnapshot: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue({ upserted: 2, delisted: 1 });
     const finish: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const publish: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
@@ -40,6 +47,7 @@ function rig(options: { fetchAll?: () => Promise<readonly SourceAsset[]>; previo
     const suspicious: ReturnType<typeof vi.fn> = vi.fn();
     const port: AssetSourcePort = {
         source: 'b3',
+        delistsUnseen: options.delistsUnseen ?? true,
         fetchAll: options.fetchAll ?? (async () => Promise.resolve([asset('ITUB4'), asset('WEGE3')]))
     };
     const available: string[] = options.sources ?? ['b3', 'tesouro'];
@@ -78,10 +86,21 @@ describe('CatalogSyncApplication.runSource', () => {
         expect(applySnapshot).toHaveBeenCalledWith(
             'B3',
             expect.arrayContaining([expect.objectContaining({ externalId: 'ITUB4', typeGroup: 'acoes_br' })]),
-            expect.any(Date)
+            expect.any(Date),
+            true
         );
         expect(finish).toHaveBeenCalledWith('run-1', outcome);
         expect(syncResult).toHaveBeenCalledWith('b3', 'succeeded');
+    });
+
+    it('writes a source that never delists without the drop guard and without delisting', async () => {
+        const { application, applySnapshot, suspicious } = rig({ previous: 10, delistsUnseen: false });
+
+        const outcome: SyncRunOutcome | null = await application.runSource('b3');
+
+        expect(outcome?.status).toBe('succeeded');
+        expect(suspicious).not.toHaveBeenCalled();
+        expect(applySnapshot).toHaveBeenCalledWith('B3', expect.any(Array), expect.any(Date), false);
     });
 
     it('leaves out the assets the classification drops', async () => {

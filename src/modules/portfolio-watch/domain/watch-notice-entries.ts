@@ -28,9 +28,13 @@ function dataOf(item: AgendaItem, date: string, days: number): Record<string, st
     };
 }
 
-function entryOf(type: string, item: AgendaItem, date: string, days: number): DigestEntry {
+export function watchNoticeKeyOf(type: string, item: AgendaItem, date: string): string {
     const owner: string = item.assetId ?? item.holdingId ?? item.id;
-    return { type, key: `${type}:${owner}:${date}`, data: dataOf(item, date, days) };
+    return `${type}:${owner}:${date}`;
+}
+
+function entryOf(type: string, item: AgendaItem, date: string, days: number): DigestEntry {
+    return { type, key: watchNoticeKeyOf(type, item, date), data: dataOf(item, date, days) };
 }
 
 function entriesOfItem(item: AgendaItem, today: string): DigestEntry[] {
@@ -52,11 +56,11 @@ function entriesOfItem(item: AgendaItem, today: string): DigestEntry[] {
     return entries;
 }
 
-function firstFilled(first: string | undefined, second: string | undefined): string {
+export function firstFilled(first: string | undefined, second: string | undefined): string {
     return first === undefined || first === '' ? (second ?? '') : first;
 }
 
-function mergedAmount(first: Record<string, string>, second: Record<string, string>): string {
+export function mergedAmount(first: Record<string, string>, second: Record<string, string>): string {
     const bothFilled: boolean = (first['amountPerUnit'] ?? '') !== '' && (second['amountPerUnit'] ?? '') !== '';
     if (bothFilled && first['currency'] === second['currency']) {
         return DecimalUtil.of(first['amountPerUnit'] ?? '0')

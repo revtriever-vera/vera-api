@@ -15,6 +15,16 @@ describe('parseMarketDataConfig', () => {
         expect(config.US_QUOTE_PROVIDERS).toEqual(['finnhub', 'twelvedata', 'alphavantage']);
         expect(config.MARKET_DATA_HTTP_TIMEOUT_MS).toBe(8000);
         expect(config.BRAPI_MAX_TICKERS_PER_REQUEST).toBe(1);
+        expect(config.CRYPTO_QUOTE_PROVIDERS).toEqual(['coingecko', 'mercadobitcoin']);
+        expect(config.MERCADOBITCOIN_QUOTES).toBe(false);
+        expect(config.MERCADOBITCOIN_BASE_URL).toBe('https://api.mercadobitcoin.net/api/v4');
+        expect(config.LIMITS.mercadobitcoin).toEqual({ minute: 60 });
+    });
+
+    it('turns the Mercado Bitcoin on only with on, and reads its limit like the other providers', () => {
+        expect(parseMarketDataConfig({ MERCADOBITCOIN_QUOTES: ' on ' }).MERCADOBITCOIN_QUOTES).toBe(true);
+        expect(parseMarketDataConfig({ MERCADOBITCOIN_QUOTES: 'unset' }).MERCADOBITCOIN_QUOTES).toBe(false);
+        expect(parseMarketDataConfig({ MERCADOBITCOIN_LIMIT_MINUTE: '20' }).LIMITS.mercadobitcoin).toEqual({ minute: 20 });
     });
 
     it('goes live when any key is configured and respects an explicit driver', () => {

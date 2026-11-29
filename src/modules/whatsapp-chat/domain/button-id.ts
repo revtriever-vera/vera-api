@@ -1,4 +1,8 @@
-export const BUTTON_PREFIXES: { readonly action: 'act'; readonly reminder: 'rem' } = { action: 'act', reminder: 'rem' };
+export const BUTTON_PREFIXES: { readonly action: 'act'; readonly reminder: 'rem'; readonly notice: 'ntc' } = {
+    action: 'act',
+    reminder: 'rem',
+    notice: 'ntc'
+};
 
 export type ButtonId = {
     readonly prefix: string;

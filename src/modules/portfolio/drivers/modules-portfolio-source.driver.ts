@@ -7,11 +7,13 @@ import { IssuerDirectoryService, ResolvedIssuer } from '../../issuers/services/i
 import { FixedIncomeValuationService, ValuedTitle } from '../../fixed-income/services/fixed-income-valuation.service';
 import { ExchangeRateReaderService, StoredRate } from '../../market-data/services/exchange-rate-reader.service';
 import { QuoteReaderService, StoredQuote } from '../../market-data/services/quote-reader.service';
+import { ManualPriceReaderService, StoredManualPrice } from '../../positions/services/manual-price-reader.service';
 import { Position, PositionReaderService } from '../../positions/services/position-reader.service';
 import {
     INDEX_DATA_MISSING_STATUS,
     PortfolioSourceData,
     SourceAsset,
+    SourceManualPrice,
     SourcePosition,
     SourceQuote,
     SourceRate,
@@ -24,6 +26,12 @@ import { ClassInputs, PortfolioClassInputsService } from '../services/portfolio-
 interface MarketInputs {
     readonly assets: readonly SourceAsset[];
     readonly quotes: readonly SourceQuote[];
+    readonly manualPrices: readonly SourceManualPrice[];
+}
+
+interface PricedAssets {
+    readonly assets: Asset[];
+    readonly manualPrices: readonly StoredManualPrice[];
 }
 
 @Injectable()
@@ -35,7 +43,8 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
         private readonly quotes: QuoteReaderService,
         private readonly rates: ExchangeRateReaderService,
         private readonly classInputs: PortfolioClassInputsService,
-        private readonly issuers: IssuerDirectoryService
+        private readonly issuers: IssuerDirectoryService,
+        private readonly manualPrices: ManualPriceReaderService
     ) {
         super();
     }
@@ -49,7 +58,7 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
                 this.classInputs.load(),
                 this.rates.latest(USD_CURRENCY, now)
             ]);
-        const market: MarketInputs = await this.loadMarket(positions);
+        const market: MarketInputs = await this.loadMarket(positions, DateUtil.todayInBrazil(now));
         return {
             ...this.baseOf(classInputs, now),
             positions: positions.map((position: Position): SourcePosition => this.positionOf(position)),
@@ -65,19 +74,25 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
         return { asOf: DateUtil.todayInBrazil(now), baseCurrency: classInputs.baseCurrency, toleranceBps: classInputs.toleranceBps };
     }
 
-    private async loadMarket(positions: readonly Position[]): Promise<MarketInputs> {
+    private async loadMarket(positions: readonly Position[], today: string): Promise<MarketInputs> {
         if (positions.length === 0) {
-            return { assets: [], quotes: [] };
+            return { assets: [], quotes: [], manualPrices: [] };
         }
         const assetIds: string[] = positions.map((position: Position): string => position.assetId);
-        const [assets, quotes]: [Asset[], ReadonlyMap<string, StoredQuote>] = await Promise.all([
-            this.catalog.findManyByIds(assetIds),
+        const [priced, quotes]: [PricedAssets, ReadonlyMap<string, StoredQuote>] = await Promise.all([
+            this.loadPricedAssets(assetIds, today),
             this.quotes.getLatest(assetIds)
         ]);
         return {
-            assets: assets.map((asset: Asset): SourceAsset => this.assetOf(asset)),
-            quotes: [...quotes.values()].map((quote: StoredQuote): SourceQuote => ({ ...quote }))
+            assets: priced.assets.map((asset: Asset): SourceAsset => this.assetOf(asset)),
+            quotes: [...quotes.values()].map((quote: StoredQuote): SourceQuote => ({ ...quote })),
+            manualPrices: priced.manualPrices.map((manual: StoredManualPrice): SourceManualPrice => ({ ...manual }))
         };
+    }
+
+    private async loadPricedAssets(assetIds: readonly string[], today: string): Promise<PricedAssets> {
+        const assets: Asset[] = await this.catalog.findManyByIds(assetIds);
+        return { assets, manualPrices: await this.manualPrices.pricesFor(assets, today) };
     }
 
     private positionOf(position: Position): SourcePosition {

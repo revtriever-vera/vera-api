@@ -53,7 +53,8 @@ export class MockWhatsAppDriver extends WhatsAppCloudPort {
             language: template.language,
             status: refused ? 'REJECTED' : 'APPROVED',
             remoteId,
-            rejectedReason: refused ? 'INVALID_FORMAT' : null
+            rejectedReason: refused ? 'INVALID_FORMAT' : null,
+            category: template.category
         };
         this.templates.set(channel.phoneNumberId, [...(this.templates.get(channel.phoneNumberId) ?? []), entry]);
         return Promise.resolve({ remoteId });

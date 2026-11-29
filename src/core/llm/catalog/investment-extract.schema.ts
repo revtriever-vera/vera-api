@@ -25,12 +25,17 @@ const OPERATION_SCHEMA: JsonObject = {
 const POSITION_SCHEMA: JsonObject = {
     type: 'object',
     properties: {
-        block: { type: 'string', enum: ['equities', 'options', 'fixed_income', 'mutual_fund'] },
+        block: { type: 'string', enum: ['equities', 'options', 'fixed_income', 'mutual_fund', 'crypto'] },
         symbol: { type: 'string' },
         quantity: { type: 'string', description: 'decimal number as text, dot separator' },
         price: {
             type: ['string', 'null'],
             description: 'closing price per unit as printed in the summary, decimal text, null when none is printed'
+        },
+        currency: {
+            type: ['string', 'null'],
+            description:
+                'ISO 4217 code of the printed price of this row (R$ is BRL, US$ or $ is USD), null when it is the statement currency'
         }
     },
     required: ['block', 'symbol', 'quantity']
@@ -124,7 +129,11 @@ export const INVESTMENT_EXTRACT_SCHEMA: JsonObject = {
             type: ['string', 'null'],
             description: 'ISO date of the first day of the statement period, null when none is printed'
         },
-        periodEnd: { type: ['string', 'null'], description: 'ISO date of the last day of the statement period, null when none is printed' },
+        periodEnd: {
+            type: ['string', 'null'],
+            description:
+                'ISO date of the last day of the statement period, or the date a portfolio screen shows its prices for; null when none is printed'
+        },
         operations: { type: 'array', items: OPERATION_SCHEMA },
         positions: { type: 'array', items: POSITION_SCHEMA },
         taxWithholdings: { type: 'array', items: WITHHOLDING_SCHEMA },

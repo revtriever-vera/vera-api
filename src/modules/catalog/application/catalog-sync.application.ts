@@ -116,21 +116,33 @@ export class CatalogSyncApplication {
         const market: CatalogMarket = MARKET_BY_SOURCE[source];
         const fetched: readonly SourceAsset[] = await port.fetchAll();
         const writes: AssetWrite[] = buildAssetWrites(market, fetched);
-        const previous: number | null = await this.runs.lastSucceededFetched(source);
-        if (previous !== null && writes.length < previous * SUSPICIOUS_DROP_RATIO) {
-            this.logs.syncSuspicious(source, writes.length, previous);
+        if (port.delistsUnseen && (await this.droppedSuspiciously(source, writes.length))) {
             return { status: SYNC_RUN_STATUSES.skippedSuspicious, fetched: writes.length, upserted: 0, delisted: 0, errorCode: null };
         }
         if (writes.length === 0) {
             throw new CatalogSourceError(SOURCE_ERROR_CODES.formatInvalid);
         }
-        const result: SnapshotResult = await this.persist(market, writes, startedAt);
+        const result: SnapshotResult = await this.persist(market, writes, startedAt, port.delistsUnseen);
         return { status: SYNC_RUN_STATUSES.succeeded, fetched: writes.length, ...result, errorCode: null };
     }
 
+    private async droppedSuspiciously(source: CatalogSource, fetched: number): Promise<boolean> {
+        const previous: number | null = await this.runs.lastSucceededFetched(source);
+        if (previous === null || fetched >= previous * SUSPICIOUS_DROP_RATIO) {
+            return false;
+        }
+        this.logs.syncSuspicious(source, fetched, previous);
+        return true;
+    }
+
     @UsingTransaction()
-    private async persist(market: CatalogMarket, writes: readonly AssetWrite[], startedAt: Date): Promise<SnapshotResult> {
-        return this.assets.applySnapshot(market, writes, startedAt);
+    private async persist(
+        market: CatalogMarket,
+        writes: readonly AssetWrite[],
+        startedAt: Date,
+        delistUnseen: boolean
+    ): Promise<SnapshotResult> {
+        return this.assets.applySnapshot(market, writes, startedAt, delistUnseen);
     }
 
     private async close(run: CatalogSyncRun, source: CatalogSource, outcome: SyncRunOutcome): Promise<void> {

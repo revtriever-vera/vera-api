@@ -108,19 +108,48 @@ function textScore(text: string, query: readonly string[], points: number): numb
     return matchCount(words, query) * points;
 }
 
-export function scoreOf(entry: HelpEntry, query: readonly string[], locale: AppLocale): number {
-    const text: HelpText = entry.texts[locale];
+export interface SearchableText {
+    readonly id: string;
+    readonly keywords: readonly string[];
+    readonly synonyms: readonly string[];
+    readonly title: string;
+    readonly body: string;
+}
+
+function searchableScore(item: SearchableText, query: readonly string[]): number {
     return (
-        phraseScore(entry.keywords, query, KEYWORD_POINTS) +
-        phraseScore(entry.synonyms, query, SYNONYM_POINTS) +
-        textScore(text.title, query, TITLE_POINTS) +
-        textScore(text.body, query, BODY_POINTS)
+        phraseScore(item.keywords, query, KEYWORD_POINTS) +
+        phraseScore(item.synonyms, query, SYNONYM_POINTS) +
+        textScore(item.title, query, TITLE_POINTS) +
+        textScore(item.body, query, BODY_POINTS)
     );
 }
 
-interface Scored {
-    readonly entry: HelpEntry;
+interface Scored<T> {
+    readonly item: T;
+    readonly id: string;
     readonly score: number;
+}
+
+export function searchByText<T>(items: readonly T[], rawQuery: string, textOf: (item: T) => SearchableText, limit: number): readonly T[] {
+    const query: readonly string[] = normalizedWords(rawQuery);
+    if (query.length === 0) {
+        return [];
+    }
+    return items
+        .map((item: T): Scored<T> => {
+            const text: SearchableText = textOf(item);
+            return { item, id: text.id, score: searchableScore(text, query) };
+        })
+        .filter((scored: Scored<T>): boolean => scored.score >= MIN_SCORE)
+        .sort((left: Scored<T>, right: Scored<T>): number => right.score - left.score || left.id.localeCompare(right.id))
+        .slice(0, limit)
+        .map((scored: Scored<T>): T => scored.item);
+}
+
+function helpTextOf(entry: HelpEntry, locale: AppLocale): SearchableText {
+    const text: HelpText = entry.texts[locale];
+    return { id: entry.id, keywords: entry.keywords, synonyms: entry.synonyms, title: text.title, body: text.body };
 }
 
 export function searchHelp(
@@ -129,14 +158,5 @@ export function searchHelp(
     locale: AppLocale,
     limit: number = HELP_MAX_RESULTS
 ): readonly HelpEntry[] {
-    const query: readonly string[] = normalizedWords(rawQuery);
-    if (query.length === 0) {
-        return [];
-    }
-    return catalog
-        .map((entry: HelpEntry): Scored => ({ entry, score: scoreOf(entry, query, locale) }))
-        .filter((scored: Scored): boolean => scored.score >= MIN_SCORE)
-        .sort((left: Scored, right: Scored): number => right.score - left.score || left.entry.id.localeCompare(right.entry.id))
-        .slice(0, limit)
-        .map((scored: Scored): HelpEntry => scored.entry);
+    return searchByText(catalog, rawQuery, (entry: HelpEntry): SearchableText => helpTextOf(entry, locale), limit);
 }

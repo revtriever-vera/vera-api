@@ -4,6 +4,8 @@ import { CompanyDomain } from '../domain/company.domain';
 import { AccountClosedError, UnauthorizedError } from '../domain/identity.errors';
 import { AccountModules, AccountModulesChange, Company, modulesOf } from '../domain/identity.types';
 
+export type { AccountModules };
+
 @Injectable()
 export class AccountModulesService {
     public constructor(

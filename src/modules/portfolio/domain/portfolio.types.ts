@@ -11,11 +11,13 @@ export const VALUE_SOURCES = {
     twelvedata: 'twelvedata',
     alphavantage: 'alphavantage',
     coingecko: 'coingecko',
+    mercadobitcoin: 'mercadobitcoin',
     tesouroDireto: 'tesouro_direto',
     cvm: 'cvm',
     curveCdi: 'curve_cdi',
     curvePre: 'curve_pre',
-    curveIpca: 'curve_ipca'
+    curveIpca: 'curve_ipca',
+    manual: 'manual'
 } as const;
 
 export type ValueSource = (typeof VALUE_SOURCES)[keyof typeof VALUE_SOURCES];
@@ -26,6 +28,7 @@ export const VALUE_SOURCE_BY_PROVIDER: Readonly<Record<string, ValueSource>> = {
     twelvedata: VALUE_SOURCES.twelvedata,
     alphavantage: VALUE_SOURCES.alphavantage,
     coingecko: VALUE_SOURCES.coingecko,
+    mercadobitcoin: VALUE_SOURCES.mercadobitcoin,
     tesouro: VALUE_SOURCES.tesouroDireto,
     tesouro_direto: VALUE_SOURCES.tesouroDireto,
     cvm: VALUE_SOURCES.cvm,
@@ -86,6 +89,14 @@ export interface SourceQuote {
     readonly stale: boolean;
 }
 
+export interface SourceManualPrice {
+    readonly assetId: string;
+    readonly price: string;
+    readonly currency: string;
+    readonly priceDate: string;
+    readonly stale: boolean;
+}
+
 export interface SourceTitle {
     readonly id: string;
     readonly name: string;
@@ -133,6 +144,7 @@ export interface PortfolioSourceData {
     readonly positions: readonly SourcePosition[];
     readonly assets: readonly SourceAsset[];
     readonly quotes: readonly SourceQuote[];
+    readonly manualPrices: readonly SourceManualPrice[];
     readonly titles: readonly SourceTitle[];
     readonly classes: readonly SourceClass[];
     readonly assignments: readonly SourceAssignment[];
@@ -210,6 +222,8 @@ export interface PortfolioQuality {
     readonly estimatedFixedIncome: number;
     readonly indexDataMissing: number;
     readonly missingRates: number;
+    readonly manualPrices: number;
+    readonly manualValueMinor: number;
 }
 
 export interface PortfolioRate {

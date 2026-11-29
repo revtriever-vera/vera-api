@@ -1,0 +1,32 @@
+{
+  "id": "study-understand-fiis",
+  "task": "ask_vera_app_step",
+  "locale": "en",
+  "labels": {},
+  "question": "I want to understand FIIs",
+  "history": [],
+  "tools": {
+    "required": ["study_search"],
+    "allowed": ["study_search", "help_search", "where_is", "portfolio_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "study_search",
+      "input": {
+        "query": "FIIs"
+      }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["/learn/b3-fiis", "This is not a recommendation to buy or sell."],
+    "mustNotMention": ["https://"],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": [
+    "FIIs are property funds and paper funds that pay monthly income, and what matters is what they hold and which risks stay with the unit holder. Read [What FIIs are](/learn/b3-fiis), from Bora Investir, by B3; the material at the source is in Portuguese."
+  ]
+}

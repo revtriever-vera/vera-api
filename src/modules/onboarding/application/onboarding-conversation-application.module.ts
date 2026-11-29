@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { AssistantChatApplicationModule } from '../../assistant-chat/application/assistant-chat-application.module';
@@ -11,7 +12,9 @@ import { PortfolioWatchApplicationModule } from '../../portfolio-watch/applicati
 import { onboardingConfig } from '../config/onboarding.config';
 import { OnboardingDomainModule } from '../domain/onboarding-domain.module';
 import { OnboardingEvolutionPreviewService } from '../services/onboarding-evolution-preview.service';
+import { OnboardingInsightsService } from '../services/onboarding-insights.service';
 import { OnboardingLogService } from '../services/onboarding-log.service';
+import { OnboardingSustainService } from '../services/onboarding-sustain.service';
 import { SpendingScriptService } from '../services/spending-script.service';
 import { OnboardingConversationApplication } from './onboarding-conversation.application';
 
@@ -26,9 +29,17 @@ import { OnboardingConversationApplication } from './onboarding-conversation.app
         SpendingSummaryApplicationModule,
         BankConnectionsApplicationModule,
         PortfolioWatchApplicationModule,
-        ObservabilityModule
+        ObservabilityModule,
+        DiscoveryModule
     ],
-    providers: [OnboardingLogService, SpendingScriptService, OnboardingEvolutionPreviewService, OnboardingConversationApplication],
+    providers: [
+        OnboardingLogService,
+        SpendingScriptService,
+        OnboardingSustainService,
+        OnboardingEvolutionPreviewService,
+        OnboardingInsightsService,
+        OnboardingConversationApplication
+    ],
     exports: [OnboardingConversationApplication]
 })
 export class OnboardingConversationApplicationModule {}

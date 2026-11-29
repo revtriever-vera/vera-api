@@ -1,8 +1,8 @@
 import { moduleChips, NO_FILE_CHIP } from '../script-chips';
 import { FileStep, replied, SCRIPT_FILE_FORMATS, ScriptFile, ScriptFileIntake, ScriptFileOutcome } from '../script-files';
 import { switchOn } from '../script-modules';
-import { isWelcomeStep, me, say, sys, withState } from '../script-turn';
-import { DONE_STEP, SCRIPT_MODULES, SCRIPT_STATUSES, ScriptChip, ScriptState, ScriptTurn } from '../script.types';
+import { isRunningStep, me, say, sys, withState } from '../script-turn';
+import { SCRIPT_MODULES, SCRIPT_STATUSES, ScriptChip, ScriptState, ScriptTurn } from '../script.types';
 import { ReviewSource, showReview } from './portfolio-review';
 import { withoutHolds, withPortfolio } from './portfolio-turn';
 import { ConsentOrigin, PORTFOLIO_STEPS, PortfolioConsent, REVIEW_ORIGINS } from './portfolio.types';
@@ -147,8 +147,7 @@ function atWelcome(turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcom
 
 function enabledAt(turn: ScriptTurn, step: string): ScriptTurn {
     const state: ScriptState = turn.state;
-    const running: readonly string[] =
-        state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP ? [state.step] : [];
+    const running: readonly string[] = isRunningStep(state) ? [state.step] : [];
     const later: readonly string[] = state.plan.filter((planned: string): boolean => planned !== PORTFOLIO_STEPS.target);
     const on: ScriptTurn = switchOn(me(turn, 'Ligar Investimentos e ler'), SCRIPT_MODULES.portfolio);
     return withState(on, { status: SCRIPT_STATUSES.active, step, plan: [PORTFOLIO_STEPS.target, ...running, ...later] });

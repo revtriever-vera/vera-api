@@ -80,6 +80,7 @@ describe('selectQuoteProviders and the registry', () => {
         twelvedata: live('twelvedata'),
         alphavantage: live('alphavantage'),
         coingecko: live('coingecko'),
+        mercadobitcoin: live('mercadobitcoin'),
         tesouro: live('tesouro'),
         cvm: live('cvm')
     } as unknown as Parameters<typeof selectQuoteProviders>[1];
@@ -120,6 +121,37 @@ describe('selectQuoteProviders and the registry', () => {
         expect(registry.chunkSizeOf('us_equities')).toBe(7);
         expect(registry.chunkSizeOf('brapi')).toBe(0);
         expect(registry.chunkSpacingMs('brapi')).toBe(0);
+    });
+
+    it('leaves the Mercado Bitcoin out of the crypto chain unless MERCADOBITCOIN_QUOTES is on', () => {
+        for (const value of [undefined, '', ' ', 'unset', 'off', 'true']) {
+            const env: Record<string, string> = value === undefined ? {} : { MERCADOBITCOIN_QUOTES: value };
+            const config = parseMarketDataConfig({ MARKET_DATA_DRIVER: 'live', ...env });
+            const registry: QuoteProviderRegistryService = new QuoteProviderRegistryService(selectQuoteProviders(config, everyone), config);
+
+            expect(registry.chainFor('coingecko')).toEqual([]);
+        }
+        const on = parseMarketDataConfig({ MARKET_DATA_DRIVER: 'live', MERCADOBITCOIN_QUOTES: 'ON' });
+
+        expect(selectQuoteProviders(on, everyone).map((provider: QuoteProviderPort) => provider.provider)).toEqual([
+            'mercadobitcoin',
+            'tesouro',
+            'cvm'
+        ]);
+    });
+
+    it('orders the crypto chain by CRYPTO_QUOTE_PROVIDERS, CoinGecko first by default', () => {
+        const both = { MARKET_DATA_DRIVER: 'live', COINGECKO_API_KEY: 'k', MERCADOBITCOIN_QUOTES: 'on' };
+        const byDefault = parseMarketDataConfig(both);
+        const reversed = parseMarketDataConfig({ ...both, CRYPTO_QUOTE_PROVIDERS: 'mercadobitcoin, coingecko, finnhub' });
+
+        const chainOf = (config: ReturnType<typeof parseMarketDataConfig>): string[] =>
+            new QuoteProviderRegistryService(selectQuoteProviders(config, everyone), config)
+                .chainFor('coingecko')
+                .map((provider: QuoteProviderPort) => provider.provider);
+
+        expect(chainOf(byDefault)).toEqual(['coingecko', 'mercadobitcoin']);
+        expect(chainOf(reversed)).toEqual(['mercadobitcoin', 'coingecko']);
     });
 
     it('spaces chunks so the per minute limit is respected, with a floor', () => {

@@ -89,7 +89,7 @@ describe('synthetic investment import fixtures', (): void => {
 
     it('the PNG prints are valid images of a phone screen size or a crop of it', (): void => {
         const prints: string[] = listFiles(join(GENERATED_DIR, 'prints'));
-        expect(prints).toHaveLength(7);
+        expect(prints).toHaveLength(9);
         prints.forEach((path: string): void => {
             const size: { readonly width: number; readonly height: number } = readPngSize(readFileSync(path));
             expect(size.width).toBeGreaterThan(300);

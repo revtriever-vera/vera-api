@@ -48,7 +48,8 @@ const schema = z.object({
     WHATSAPP_AUDIO_MAX_SECONDS: z.preprocess(
         blankAsUndefined,
         z.coerce.number().int().positive().max(MAX_AUDIO_MAX_SECONDS).default(DEFAULT_AUDIO_MAX_SECONDS)
-    )
+    ),
+    NOTICES_WHATSAPP_ENABLED: flag('false')
 });
 
 export interface WhatsAppSettings {
@@ -66,6 +67,8 @@ export interface WhatsAppSettings {
     readonly WHATSAPP_AUDIO_ENABLED: boolean;
     readonly WHATSAPP_AUDIO_MAX_BYTES: number;
     readonly WHATSAPP_AUDIO_MAX_SECONDS: number;
+    /** Os templates dos avisos (`vera_aviso`, `vera_resumo`) só entram na sincronização com `NOTICES_WHATSAPP_ENABLED=true`. */
+    readonly WHATSAPP_NOTICE_TEMPLATES: boolean;
 }
 
 export function digitsOf(value: string): string {
@@ -98,7 +101,8 @@ export function parseWhatsAppConfig(env: NodeJS.ProcessEnv): WhatsAppSettings {
         WHATSAPP_DEV_ROUTES: isLocal && driver === 'mock',
         WHATSAPP_AUDIO_ENABLED: (parsed.WHATSAPP_AUDIO_ENABLED ?? (isLocal ? 'true' : 'false')) === 'true',
         WHATSAPP_AUDIO_MAX_BYTES: parsed.WHATSAPP_AUDIO_MAX_BYTES,
-        WHATSAPP_AUDIO_MAX_SECONDS: parsed.WHATSAPP_AUDIO_MAX_SECONDS
+        WHATSAPP_AUDIO_MAX_SECONDS: parsed.WHATSAPP_AUDIO_MAX_SECONDS,
+        WHATSAPP_NOTICE_TEMPLATES: parsed.NOTICES_WHATSAPP_ENABLED === 'true'
     };
 }
 

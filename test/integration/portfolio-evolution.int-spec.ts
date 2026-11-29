@@ -343,6 +343,44 @@ describe('série da evolução do patrimônio', () => {
         expect(await completeLive(account, CURRENT_MONTH)).toEqual(reviewBefore);
     });
 
+    it('operação antiga somada a um ativo que a foto ao vivo já tem entra no mês da foto pelo preço da foto, sem valorização falsa em Hoje e com o Raio-X igual', async () => {
+        const account: Account = await harness.signUp('evolution-add-after-live');
+        await importFile(account, stripped('b3-negociacao.csv'), 'negociacao.csv');
+        await rebuild(account);
+        const snapshot: PortfolioWatchSnapshotApplication = harness.app.get(PortfolioWatchSnapshotApplication, { strict: false });
+        expect(await harness.inCompany(account.company.id, async () => snapshot.snapshotCompany(account.company.id))).toBeGreaterThan(0);
+        const liveBefore: { assetId: string; source: string; valueMinor: string }[] = await snapshotRowsOf(account, CURRENT_MONTH);
+        const reviewBefore: MonthlySnapshotEntry[] = await completeLive(account, CURRENT_MONTH);
+        const before: EvolutionResponse = await evolution(account);
+        const todayBefore: Point = before.points.at(-1) as Point;
+        const photographed = reviewBefore.find((entry: MonthlySnapshotEntry) => entry.assetId === assetIds['HGLG11']);
+        expect(Number(photographed?.quantity)).toBe(60);
+
+        const header: string = stripped('b3-negociacao.csv').toString('utf8').split('\n')[0] as string;
+        const oldTrade: string = '10/03/2025;Compra;Mercado à Vista;-;CORRETORA EXEMPLO;HGLG11;30;150;4500';
+        await importFile(account, Buffer.from(`${header}\n${oldTrade}`, 'utf8'), 'negociacao-hglg11-antiga.csv', 'add');
+        const holdings = await harness.call<{ data: { assetId: string | null; quantity: string | null }[] }>(
+            account.token,
+            'GET',
+            '/portfolio/holdings'
+        );
+        expect(Number(holdings.body.data.find((item) => item.assetId === assetIds['HGLG11'])?.quantity)).toBe(90);
+        await rebuild(account);
+
+        const body: EvolutionResponse = await evolution(account);
+        expectClosing(body.points);
+        const live: Point = body.points.filter((point: Point) => point.kind === 'month').at(-1) as Point;
+        const today: Point = body.points.at(-1) as Point;
+        expect(live.month).toBe(CURRENT_MONTH);
+        expect(today.contributionMinor).toBe(0);
+        expect(today.appreciationMinor).toBe(todayBefore.appreciationMinor);
+        const rows: { assetId: string; source: string; valueMinor: string }[] = await snapshotRowsOf(account, CURRENT_MONTH);
+        expect(rows.filter((row) => row.source === 'live')).toEqual(liveBefore);
+        const liveTotal: number = liveBefore.reduce((sum: number, row) => sum + Number(row.valueMinor), 0);
+        expect(live.totalMinor).toBe(liveTotal + (photographed?.valueMinor ?? 0) / 2);
+        expect(await completeLive(account, CURRENT_MONTH)).toEqual(reviewBefore);
+    });
+
     it('conta sem nada devolve empty sem erro; com posição e sem reconstrução pede uma e responde building até ela rodar', async () => {
         const account: Account = await harness.signUp('evolution-building');
         expect(await evolution(account)).toMatchObject({ status: 'empty', points: [], period: null, ranking: [], firstContribution: null });

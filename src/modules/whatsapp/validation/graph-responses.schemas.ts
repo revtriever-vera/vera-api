@@ -9,6 +9,7 @@ export const templatesResponseSchema = z.object({
             name: z.string(),
             language: z.string(),
             status: z.string(),
+            category: z.string().optional(),
             rejected_reason: z.string().optional()
         })
     ),

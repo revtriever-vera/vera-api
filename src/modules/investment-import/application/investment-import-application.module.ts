@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { NoticesApplicationModule } from '../../notices/application/notices-application.module';
 import { ContextModule } from '../../../core/context/context.module';
 import { LlmModule } from '../../../core/llm/llm.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
@@ -20,6 +21,8 @@ import { InvestmentImportMetricsService } from '../services/investment-import-me
 import { ModelDocumentService } from '../services/model-document.service';
 import { ModelReaderService } from '../services/model-reader.service';
 import { NoteAssetResolverService } from '../services/note-asset-resolver.service';
+import { PriceUpdateAssistantService } from '../services/price-update-assistant.service';
+import { PriceUpdateExecutor } from '../services/price-update-assistant.executor';
 import { StatementReaderService } from '../services/statement-reader.service';
 import { InvestmentImportCommitApplication } from './investment-import-commit.application';
 import { InvestmentImportListApplication } from './investment-import-list.application';
@@ -29,6 +32,7 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
     imports: [
         InvestmentImportDomainModule,
         PositionsApplicationModule,
+        NoticesApplicationModule,
         CatalogApplicationModule,
         FixedIncomeApplicationModule,
         MarketDataApplicationModule,
@@ -46,6 +50,8 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         InvestmentImportCommitService,
         InvestmentImportAssistantService,
         InvestmentImportExecutor,
+        PriceUpdateAssistantService,
+        PriceUpdateExecutor,
         InvestmentFileIntakeService,
         FixedIncomeProposalService,
         StatementReaderService,

@@ -186,13 +186,26 @@ export class ImportLineEvaluatorService {
             .filter((item: EditedLine): boolean => item.assetId === null)
             .map((item: EditedLine): StoredLine => item.line);
         const b3: Asset[] = await this.catalog.findManyByMarketAndExternalIds(B3_MARKET, tickersOf(unresolved, B3_MARKET));
-        const us: Asset[] = await this.catalog.findManyByMarketAndExternalIds(US_MARKET, tickersOf(unresolved, US_MARKET));
+        const us: [string, Asset][] = await this.usAssetsOf(tickersOf(unresolved, US_MARKET));
         const crypto: Asset[] = await this.catalog.findBestByMarketAndSymbols(CRYPTO_MARKET, tickersOf(unresolved, CRYPTO_MARKET));
         return new Map([
             ...b3.map((asset: Asset): [string, Asset] => [tickerKeyOf(B3_MARKET, asset.externalId), asset]),
-            ...us.map((asset: Asset): [string, Asset] => [tickerKeyOf(US_MARKET, asset.externalId), asset]),
+            ...us,
             ...crypto.map((asset: Asset): [string, Asset] => [tickerKeyOf(CRYPTO_MARKET, asset.symbol), asset])
         ]);
+    }
+
+    private async usAssetsOf(tickers: readonly string[]): Promise<[string, Asset][]> {
+        const global: Asset[] = await this.catalog.findManyByMarketAndExternalIds(US_MARKET, tickers);
+        const active: ReadonlySet<string> = new Set(
+            global.filter((asset: Asset): boolean => asset.status === 'active').map((asset: Asset): string => asset.externalId)
+        );
+        const missing: string[] = tickers.filter((ticker: string): boolean => !active.has(ticker));
+        const own: Asset[] = await this.catalog.findOwnByMarketAndSymbols(US_MARKET, missing);
+        return [
+            ...global.map((asset: Asset): [string, Asset] => [tickerKeyOf(US_MARKET, asset.externalId), asset]),
+            ...own.map((asset: Asset): [string, Asset] => [tickerKeyOf(US_MARKET, asset.symbol), asset])
+        ];
     }
 
     private async assetsById(edited: readonly EditedLine[]): Promise<Map<string, Asset>> {

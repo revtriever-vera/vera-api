@@ -3,13 +3,13 @@ import { AsCompany } from '../../../core/context/as-company.decorator';
 import { ThrottleService } from '../../../core/throttle/throttle.service';
 import { AppLocale } from '../../../shared/i18n/locale';
 import type { InboundMessage, WhatsAppChannel } from '../../whatsapp/services/inbound-dispatch.port';
-import { WhatsAppAudioService } from '../../whatsapp/services/whatsapp-audio.service';
 import { WhatsAppDirectReply } from '../../whatsapp/services/whatsapp-direct-reply.service';
 import { WhatsAppInboundRecorder } from '../../whatsapp/services/whatsapp-inbound-recorder.service';
 import { WhatsAppOutboundService } from '../../whatsapp/services/whatsapp-outbound.service';
 import { LINK_COMMAND_WORD } from '../domain/link-message';
-import { LinkTexts, linkTextsFor, welcomeTextFor } from '../domain/link-texts';
+import { LinkTexts, linkTextsFor } from '../domain/link-texts';
 import { ONE_HOUR_SECONDS, REJECTED_REPLIES_PER_PHONE_PER_HOUR, WhatsAppLink } from '../domain/whatsapp-link.types';
+import { LinkWelcomeService } from './link-welcome.service';
 import { PhoneVault } from './phone-vault.service';
 import { RejectReason, WhatsAppLinkLogService } from './whatsapp-link-log.service';
 import { WhatsAppLinkMetricsService } from './whatsapp-link-metrics.service';
@@ -24,7 +24,7 @@ export class LinkConversationService {
         private readonly vault: PhoneVault,
         private readonly logs: WhatsAppLinkLogService,
         private readonly metrics: WhatsAppLinkMetricsService,
-        private readonly audio: WhatsAppAudioService
+        private readonly welcomeText: LinkWelcomeService
     ) {}
 
     public async welcome(link: WhatsAppLink, message: InboundMessage, locale: AppLocale): Promise<void> {
@@ -54,7 +54,7 @@ export class LinkConversationService {
     private async welcomeInCompany(_companyId: string, link: WhatsAppLink, message: InboundMessage, locale: AppLocale): Promise<void> {
         try {
             await this.recorder.record(link.companyId, { ...message, text: LINK_COMMAND_WORD }, link.id);
-            await this.outbound.enqueueText(message.from, welcomeTextFor(locale, await this.audio.invited()));
+            await this.outbound.enqueueText(message.from, await this.welcomeText.textFor(locale));
         } catch {
             this.logs.welcomeFailed();
         }

@@ -66,7 +66,8 @@ function remoteTemplateOf(entry: TemplateEntry): RemoteTemplate {
         language: entry.language,
         status: remoteStatusOf(entry.status),
         remoteId: entry.id,
-        rejectedReason: entry.rejected_reason ?? null
+        rejectedReason: entry.rejected_reason ?? null,
+        category: entry.category ?? null
     };
 }
 
@@ -204,7 +205,11 @@ export class CloudWhatsAppDriver extends WhatsAppCloudPort {
                 method: 'GET',
                 path: `${channel.wabaId ?? ''}/message_templates`,
                 accessToken: channel.accessToken,
-                query: { fields: 'id,name,language,status,rejected_reason', limit: PAGE_SIZE, ...(after === undefined ? {} : { after }) }
+                query: {
+                    fields: 'id,name,language,status,rejected_reason,category',
+                    limit: PAGE_SIZE,
+                    ...(after === undefined ? {} : { after })
+                }
             },
             templatesResponseSchema
         );

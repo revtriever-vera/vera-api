@@ -90,16 +90,19 @@ export function assumedOperationsOf(statement: ParsedInvestmentStatement): Parse
     );
 }
 
+const SNAPSHOT_BLOCKS: ReadonlySet<string> = new Set([FOREIGN_BLOCKS.equities, FOREIGN_BLOCKS.crypto]);
+
 function snapshotPriceOf(position: ForeignPosition, currency: string): string | null {
     return currency === BRL && isPositive(position.price) ? position.price : null;
 }
 
-function snapshotHoldingOf(position: ForeignPosition, currency: string): ForeignPosition | null {
+function snapshotHoldingOf(position: ForeignPosition, envelopeCurrency: string): ForeignPosition | null {
+    const currency: string = position.currency ?? envelopeCurrency;
     const price: string | null = snapshotPriceOf(position, currency);
-    if (position.block !== FOREIGN_BLOCKS.equities || !isPositive(position.quantity)) {
+    if (!SNAPSHOT_BLOCKS.has(position.block) || !isPositive(position.quantity)) {
         return null;
     }
-    return price === null && looksLikeB3Ticker(position.symbol) ? null : { ...position, price };
+    return price === null && looksLikeB3Ticker(position.symbol) ? null : { ...position, price, currency };
 }
 
 function snapshotHoldingsOf(positions: readonly ForeignPosition[], currency: string): ForeignPosition[] {
@@ -112,11 +115,13 @@ function snapshotHoldingsOf(positions: readonly ForeignPosition[], currency: str
 }
 
 /**
- * A portfolio snapshot (a print or a position PDF, no trades at all) becomes one buy per equity position held, dated
- * the day of the reading and flagged `assumed_cost`. The printed price is kept only on a snapshot in reais. A stock
+ * A portfolio snapshot (a print or a position PDF, no trades at all) becomes one buy per equity or crypto position held,
+ * dated the day of the reading and flagged `assumed_cost`. The printed price is kept only on a position in reais. A stock
  * without it is left out; a crypto balance (a code that is not a B3 ticker) keeps the quantity alone, and the user fills
  * the average price later. A position the Vera already holds is ignored when the line is evaluated.
  */
 export function snapshotOperationsOf(positions: readonly ForeignPosition[], currency: string, today: string): ParsedOperation[] {
-    return snapshotHoldingsOf(positions, currency).map((position: ForeignPosition): ParsedOperation => buyOf(position, today, currency));
+    return snapshotHoldingsOf(positions, currency).map((position: ForeignPosition): ParsedOperation =>
+        buyOf(position, today, position.currency ?? currency)
+    );
 }

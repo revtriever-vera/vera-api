@@ -10,4 +10,8 @@ export abstract class BaseCommand {
     public get payload(): Readonly<Record<string, unknown>> {
         return {};
     }
+
+    public get enabled(): boolean {
+        return true;
+    }
 }

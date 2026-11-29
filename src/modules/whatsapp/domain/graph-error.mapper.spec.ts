@@ -29,6 +29,12 @@ describe('graphErrorOf', () => {
         expect(graphErrorOf(429, null).kind).toBe('rate_limited');
     });
 
+    it('guarda o error_subcode da Meta, e null quando não vem', () => {
+        expect(graphErrorOf(400, { error: { code: 100, error_subcode: 2388299, message: 'x' } }).errorSubcode).toBe('2388299');
+        expect(graphErrorOf(400, bodyOf(100)).errorSubcode).toBeNull();
+        expect(graphErrorOf(503, null).errorSubcode).toBeNull();
+    });
+
     it('um 4xx desconhecido é recusa sem repetir', () => {
         const error = graphErrorOf(400, bodyOf(100));
 

@@ -13,7 +13,9 @@ Tarefas cobertas: `summary_monthly_review` (parágrafo do Raio-X do mês: `conte
 
 Nos casos de `ask_vera_step`, `tools.required` lista as ferramentas que a rodada precisa chamar (`tool_missing` reprova) e `tools.allowed` as permitidas (`tool_unexpected`). `pending: true` marca o caso que espera outra entrega: só `empty`, `truncated`, ferramenta e `mustNotMention` contam, e a taxa de ferramenta dele sai à parte (`pending`), fora do portão.
 
-Nos casos de `ask_vera_app_step`, `plan: free` simula a conta em que o gate não libera a IA (o Free com a cota de uso do mês esgotada): entrega só `help_search`, `where_is` e `data_locked`, como o registro faz nesse caso, `role` define o papel que `where_is` enxerga, `screen` é a tela em que a pessoa está, e a pergunta e o histórico passam pela mascaragem de dado pessoal antes de ir ao modelo. As ferramentas de ajuda são as reais, sobre o catálogo (`HELP_CATALOG`). Mínimo de 12 casos em pt-BR e 4 em en, com ao menos um caso por família do catálogo (carteira, gastos, configurações e produto). No plano `premium`, as ferramentas de leitura do app (inclusive `concentration_overview`, `fixed_income_maturities` e `market_benchmarks`, de `appFixtureToolsOf`) devolvem dados inventados no mesmo formato que o modelo recebe; os casos delas exigem a linha do aviso de investimento.
+Ferramenta `direct` (hoje `self_sustain`, o sustento): o texto é do código e encerra a rodada, como no produto. O caso não leva segunda resposta do modelo, as checagens rodam sobre o texto da ferramenta (sem a guarda do modelo e sem a linha do aviso de investimento, que a resposta direta não ganha), e `forbidden_term` vale também para ele.
+
+Nos casos de `ask_vera_app_step`, `plan: free` simula a conta em que o gate não libera a IA (o Free com a cota de uso do mês esgotada): entrega só `help_search`, `where_is` e `data_locked`, como o registro faz nesse caso, `role` define o papel que `where_is` enxerga, `screen` é a tela em que a pessoa está, e a pergunta e o histórico passam pela mascaragem de dado pessoal antes de ir ao modelo. As ferramentas de ajuda são as reais, sobre o catálogo (`HELP_CATALOG`). As de estudo também são as reais (`study_search` sobre o `STUDY_CATALOG` com os dois módulos ligados, e `study_for_me` com três sugestões fixas de `runner/study-fixtures.ts`), nos dois canais; no WhatsApp elas não devolvem link. Mínimo de 12 casos em pt-BR e 4 em en, com ao menos um caso por família do catálogo (carteira, gastos, configurações e produto). No plano `premium`, as ferramentas de leitura do app (inclusive `concentration_overview`, `fixed_income_maturities` e `market_benchmarks`, de `appFixtureToolsOf`) devolvem dados inventados no mesmo formato que o modelo recebe; os casos delas exigem a linha do aviso de investimento.
 
 ## Comandos
 
@@ -83,8 +85,8 @@ O arquivo fica fora do repositório, no formato `NOME=valor` de um `.env`, e pre
 
 Só na tarefa do app:
 
-- `link_in_catalog`: link em markdown para rota que o catálogo de ajuda não tem.
-- `catalog_grounded`: nome de tela (link ou negrito) que não está no catálogo, ou frase que afirma função que a Vera não tem (boleto, cartão de crédito, empréstimo, conta digital) sem negar.
+- `link_in_catalog`: link em markdown para rota que o catálogo de ajuda não tem, fora `/learn/<id>` de um material do catálogo de estudo.
+- `catalog_grounded`: nome de tela ou de material (link ou negrito) que não está no catálogo de ajuda nem no de estudo, ou frase que afirma função que a Vera não tem (boleto, cartão de crédito, empréstimo, conta digital) sem negar.
 - `redaction`: padrão de dado pessoal (CPF, CNPJ, e-mail, telefone, cartão, CEP, chave Pix aleatória) em alguma requisição montada para o modelo.
 - `notice`: resposta que cita ativo (ou usou ferramenta de carteira) sem a linha do aviso, ou com a linha sem ativo. O texto é o mesmo nos dois canais.
 

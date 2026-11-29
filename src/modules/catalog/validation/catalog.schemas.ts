@@ -1,6 +1,19 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { ASSET_KINDS, MARKETS, SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT, SEARCH_MAX_TEXT_LENGTH, TYPE_GROUPS } from '../domain/catalog.types';
+import {
+    ASSET_KINDS,
+    MARKETS,
+    OWN_ASSET_KINDS,
+    OWN_ASSET_MARKETS,
+    OWN_ASSET_NAME_MAX_LENGTH,
+    OWN_ASSET_SYMBOL_MAX_LENGTH,
+    OWN_ASSET_SYMBOL_PATTERN,
+    SEARCH_DEFAULT_LIMIT,
+    SEARCH_MAX_LIMIT,
+    SEARCH_MAX_TEXT_LENGTH,
+    TYPE_GROUPS
+} from '../domain/catalog.types';
+import { kindFitsMarket } from '../domain/own-asset';
 
 export const assetSearchQuerySchema = z.object({
     group: z
@@ -47,7 +60,10 @@ export const assetItemSchema = z.object({
     issuerGroupId: z
         .string()
         .nullable()
-        .describe('Slug of the issuer group from the curated profile, used to add up holdings of the same group; null when none')
+        .describe('Slug of the issuer group from the curated profile, used to add up holdings of the same group; null when none'),
+    ownedByCompany: z
+        .boolean()
+        .describe('True when the company registered this asset itself (POST /catalog/assets); it is visible only to that company')
 });
 
 export type AssetItem = z.infer<typeof assetItemSchema>;
@@ -57,6 +73,29 @@ export const assetSearchResponseSchema = z.object({
 });
 
 export type AssetSearchResponse = z.infer<typeof assetSearchResponseSchema>;
+
+export const createOwnAssetSchema = z
+    .object({
+        market: z.nativeEnum(OWN_ASSET_MARKETS).describe('Market of the asset: US (stocks, ETFs and REITs listed in the US) or CRYPTO'),
+        symbol: z
+            .string()
+            .trim()
+            .toUpperCase()
+            .min(1)
+            .max(OWN_ASSET_SYMBOL_MAX_LENGTH)
+            .regex(OWN_ASSET_SYMBOL_PATTERN)
+            .describe('Ticker, up to 12 characters among A-Z, 0-9, "." and "-"; it is stored in upper case (zzzt becomes ZZZT)'),
+        name: z.string().trim().min(1).max(OWN_ASSET_NAME_MAX_LENGTH).describe('Asset name as the user knows it, up to 120 characters'),
+        kind: z.nativeEnum(OWN_ASSET_KINDS).describe('Instrument kind: stock, etf or reit for the US market; crypto for the CRYPTO market')
+    })
+    .refine((input) => kindFitsMarket(input.market, input.kind), {
+        message: 'kind does not belong to the market',
+        path: ['kind']
+    });
+
+export class CreateOwnAssetDto extends createZodDto(createOwnAssetSchema) {}
+
+export type CreateOwnAsset = z.infer<typeof createOwnAssetSchema>;
 
 export const syncTickPayloadSchema = z.object({
     cadence: z.enum(['weekly', 'tesouro_daily', 'cvm_funds_daily']).optional()

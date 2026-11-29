@@ -32,4 +32,8 @@ export class PortfolioSettingsRepository extends TenantRepository<'PortfolioSett
     public async updateFields(id: string, data: UpdateSettingsData): Promise<PortfolioSettingsRow | null> {
         return this.updateRow(id, data);
     }
+
+    public async updateMonthlyContribution(id: string, monthlyContributionMinor: number | null): Promise<PortfolioSettingsRow | null> {
+        return this.updateRow(id, { monthlyContributionMinor });
+    }
 }

@@ -131,3 +131,36 @@ export class PositionChangedSinceImportError extends AppError {
         });
     }
 }
+
+export class ManualPriceMarketNotSupportedError extends AppError {
+    public constructor(assetId: string, market: string) {
+        super({
+            code: 'manual-price.market_not_supported',
+            status: 422,
+            detail: 'The asset is valued by its official source and does not take a price entered by the user.',
+            meta: { assetId, market }
+        });
+    }
+}
+
+export class ManualPriceCurrencyNotSupportedError extends AppError {
+    public constructor(currency: string, assetCurrency: string) {
+        super({
+            code: 'manual-price.currency_not_supported',
+            status: 422,
+            detail: 'The price must be in the currency of the asset, or in BRL for an asset in USD.',
+            meta: { currency, assetCurrency }
+        });
+    }
+}
+
+export class ManualPriceExchangeRateMissingError extends AppError {
+    public constructor(currency: string, priceDate: string) {
+        super({
+            code: 'manual-price.exchange_rate_missing',
+            status: 422,
+            detail: 'There is no PTAX rate on or before the price date to convert the price.',
+            meta: { currency, priceDate }
+        });
+    }
+}

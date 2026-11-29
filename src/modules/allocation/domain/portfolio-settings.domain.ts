@@ -26,4 +26,9 @@ export class PortfolioSettingsDomain {
         }
         return (await this.settings.updateFields(current.id, data)) ?? current;
     }
+
+    public async setMonthlyContribution(monthlyContributionMinor: number | null): Promise<PortfolioSettingsRow> {
+        const current: PortfolioSettingsRow = await this.ensure();
+        return (await this.settings.updateMonthlyContribution(current.id, monthlyContributionMinor)) ?? current;
+    }
 }

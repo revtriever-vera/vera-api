@@ -45,7 +45,7 @@ function rig(options: { assets?: QuotableAsset[]; rate?: unknown; rateError?: Er
         : vi.fn().mockResolvedValue(options.rate ?? null);
     const application: ReferenceDataApplication = new ReferenceDataApplication(
         { listHeldAssetIds: vi.fn().mockResolvedValue(['x']) } as unknown as HeldAssetsService,
-        { findManyByIds: vi.fn().mockResolvedValue(options.assets ?? []) } as unknown as AssetCatalogService,
+        { findManyByIdsAcrossCompanies: vi.fn().mockResolvedValue(options.assets ?? []) } as unknown as AssetCatalogService,
         { collect } as unknown as QuoteCollectorService,
         { fetch },
         { save } as unknown as ExchangeRateDomain,
