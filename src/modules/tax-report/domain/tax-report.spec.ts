@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vitest';
+import { LedgerOperation } from '../../positions/services/investment-operations-reader.service';
+import { PositionHistoryService } from '../../positions/services/position-history.service';
+import { HeldPosition, holdersOf, ReportInput } from './tax-report';
+import { windowOf } from './report-window';
+import { ReportedAsset, TaxReportAsset, TaxReportHolder } from './tax-report.types';
+
+const history: PositionHistoryService = new PositionHistoryService();
+const PETR4: ReportedAsset = { id: 'asset-petr4', symbol: 'PETR4', name: 'Petrobras PN', kind: 'stock', currency: 'BRL' };
+const HGLG11: ReportedAsset = { id: 'asset-hglg11', symbol: 'HGLG11', name: 'CSHG Logistica', kind: 'fii', currency: 'BRL' };
+const ASSETS: ReadonlyMap<string, ReportedAsset> = new Map([
+    [PETR4.id, PETR4],
+    [HGLG11.id, HGLG11]
+]);
+const PERSON: string = 'person-a';
+
+let line: number = 0;
+
+function op(
+    kind: LedgerOperation['kind'],
+    quantity: string,
+    unitPrice: string | null,
+    tradeDate: string,
+    extra: Partial<LedgerOperation> = {}
+): LedgerOperation {
+    line += 1;
+    return {
+        id: `op-${String(line)}`,
+        assetId: PETR4.id,
+        holderUserId: null,
+        kind,
+        incomeKind: null,
+        tradeDate,
+        settlementDate: null,
+        lineNumber: line,
+        quantity,
+        unitPrice,
+        grossMinor: 0,
+        feesMinor: 0,
+        withheldTaxMinor: null,
+        currency: 'BRL',
+        grossBrlMinor: null,
+        appliedToPosition: true,
+        ...extra
+    };
+}
+
+function position(quantity: string, averagePrice: string | null, extra: Partial<HeldPosition> = {}): HeldPosition {
+    return { assetId: PETR4.id, holderUserId: null, quantity, averagePrice, ...extra };
+}
+
+function report(
+    operations: LedgerOperation[],
+    positions: HeldPosition[],
+    year: number = 2025,
+    today: string = '2026-11-28'
+): TaxReportHolder[] {
+    const input: ReportInput = { window: windowOf(year, today), assets: ASSETS, operations, positions };
+    return holdersOf(history, input);
+}
+
+function only(holders: TaxReportHolder[]): TaxReportAsset {
+    const asset: TaxReportAsset | undefined = holders[0]?.assets[0];
+    if (holders.length !== 1 || holders[0]?.assets.length !== 1 || asset === undefined) {
+        throw new Error('expected one asset');
+    }
+    return asset;
+}
+
+const CARD_HISTORY: LedgerOperation[] = [
+    op('buy', '100', '30', '2024-03-10'),
+    op('buy', '100', '40', '2025-02-10'),
+    op('sell', '50', '45', '2025-08-05')
+];
+
+describe('holdersOf', () => {
+    it('reports the card example by average cost at both dates, verified', () => {
+        expect(only(report(CARD_HISTORY, [position('150.0000000000', '35.00000000')]))).toEqual({
+            assetId: PETR4.id,
+            symbol: 'PETR4',
+            name: 'Petrobras PN',
+            kind: 'stock',
+            previous: { date: '2024-12-31', quantity: '100', costMinor: 300000 },
+            current: { date: '2025-12-31', quantity: '150', costMinor: 525000 },
+            today: { quantity: '150', costMinor: 525000 },
+            status: 'verified',
+            reason: null,
+            operationsCount: 3,
+            firstTradeDate: '2024-03-10',
+            lastTradeDate: '2025-08-05'
+        });
+    });
+
+    it('counts only the operations up to the current date', () => {
+        expect(only(report(CARD_HISTORY, [position('150', '35')], 2024))).toMatchObject({
+            previous: { date: '2023-12-31', quantity: '0', costMinor: 0 },
+            current: { date: '2024-12-31', quantity: '100', costMinor: 300000 },
+            status: 'verified',
+            operationsCount: 1,
+            lastTradeDate: '2024-03-10'
+        });
+    });
+
+    it('shows zero at both dates for an asset bought and sold inside the year', () => {
+        const operations: LedgerOperation[] = [op('buy', '10', '20', '2025-03-01'), op('sell', '10', '25', '2025-06-01')];
+
+        expect(only(report(operations, []))).toMatchObject({
+            previous: { quantity: '0', costMinor: 0 },
+            current: { quantity: '0', costMinor: 0 },
+            today: null,
+            status: 'verified'
+        });
+    });
+
+    it('zeroes the current date of an asset sold out in the year', () => {
+        const operations: LedgerOperation[] = [op('buy', '10', '20', '2024-03-01'), op('sell', '10', '25', '2025-06-01')];
+
+        expect(only(report(operations, []))).toMatchObject({
+            previous: { quantity: '10', costMinor: 20000 },
+            current: { quantity: '0', costMinor: 0 },
+            today: null,
+            status: 'verified'
+        });
+    });
+
+    it('leaves out an asset with no quantity and no trade in the year', () => {
+        const operations: LedgerOperation[] = [op('buy', '10', '20', '2023-03-01'), op('sell', '10', '25', '2023-06-01')];
+
+        expect(report(operations, [])).toEqual([]);
+    });
+
+    it('reports a hand-made position without operations as no_history', () => {
+        expect(only(report([], [position('80', '12.345')]))).toMatchObject({
+            previous: null,
+            current: null,
+            today: { quantity: '80', costMinor: 98760 },
+            status: 'no_history',
+            reason: null,
+            operationsCount: 0,
+            firstTradeDate: null,
+            lastTradeDate: null
+        });
+    });
+
+    it('marks incomplete history with the rebuilt values when the quantity differs from today', () => {
+        expect(only(report(CARD_HISTORY, [position('160', '35')]))).toMatchObject({
+            previous: { quantity: '100', costMinor: 300000 },
+            current: { quantity: '150', costMinor: 525000 },
+            today: { quantity: '160', costMinor: 560000 },
+            status: 'incomplete_history',
+            reason: 'position_mismatch'
+        });
+    });
+
+    it('marks incomplete history when the average price differs at the second decimal', () => {
+        expect(only(report(CARD_HISTORY, [position('150', '35.01')]))).toMatchObject({
+            status: 'incomplete_history',
+            reason: 'position_mismatch'
+        });
+        expect(only(report(CARD_HISTORY, [position('150', '35.004')]))).toMatchObject({ status: 'verified' });
+    });
+
+    it('marks incomplete history when the operations rebuild a position that no longer exists', () => {
+        expect(only(report(CARD_HISTORY, []))).toMatchObject({ today: null, status: 'incomplete_history', reason: 'position_mismatch' });
+    });
+
+    it('nulls both dates when a sell is larger than the balance', () => {
+        const operations: LedgerOperation[] = [op('buy', '10', '20', '2024-03-01'), op('sell', '20', '25', '2025-06-01')];
+
+        expect(only(report(operations, [position('10', '20')]))).toMatchObject({
+            previous: null,
+            current: null,
+            today: { quantity: '10', costMinor: 20000 },
+            status: 'incomplete_history',
+            reason: 'sell_exceeds_position',
+            operationsCount: 2
+        });
+    });
+
+    it('never turns an unknown cost into zero', () => {
+        const operations: LedgerOperation[] = [op('buy', '10', '20', '2024-03-01'), op('buy', '10', null, '2025-06-01')];
+
+        expect(only(report(operations, [position('20', '20')]))).toMatchObject({
+            previous: { quantity: '10', costMinor: 20000 },
+            current: { quantity: '20', costMinor: null },
+            today: { quantity: '20', costMinor: 40000 },
+            status: 'incomplete_history',
+            reason: 'unknown_cost'
+        });
+        expect(only(report([op('buy', '10', null, '2025-06-01')], [position('10', null)]))).toMatchObject({
+            current: { quantity: '10', costMinor: null },
+            today: { quantity: '10', costMinor: null },
+            reason: 'unknown_cost'
+        });
+    });
+
+    it('verifies a hand-made position whose history came later as history only', () => {
+        const operations: LedgerOperation[] = [op('buy', '100', '30', '2024-03-10', { appliedToPosition: false })];
+
+        expect(only(report(operations, [position('100', '30')]))).toMatchObject({
+            status: 'verified',
+            current: { quantity: '100', costMinor: 300000 }
+        });
+    });
+
+    it('applies the stored split factor and bonus at their dates', () => {
+        const operations: LedgerOperation[] = [
+            op('buy', '100', '30', '2024-03-10'),
+            op('split', '2', null, '2025-04-01'),
+            op('bonus', '20', null, '2025-05-01')
+        ];
+
+        expect(only(report(operations, [position('220', '13.63636364')]))).toMatchObject({
+            previous: { quantity: '100', costMinor: 300000 },
+            current: { quantity: '220', costMinor: 300000 },
+            status: 'verified'
+        });
+    });
+
+    it('ignores income operations in the position and its counters', () => {
+        const operations: LedgerOperation[] = [...CARD_HISTORY, op('income', '0', '1.5', '2025-09-01', { incomeKind: 'dividend' })];
+
+        expect(only(report(operations, [position('150', '35')]))).toMatchObject({ status: 'verified', operationsCount: 3 });
+    });
+
+    it('uses today as the current date of the current year', () => {
+        expect(only(report(CARD_HISTORY, [position('150', '35')], 2025, '2025-09-15'))).toMatchObject({
+            current: { date: '2025-09-15', quantity: '150', costMinor: 525000 }
+        });
+    });
+
+    it('rebuilds each holder apart, the whole account first, assets by symbol', () => {
+        const operations: LedgerOperation[] = [
+            op('buy', '10', '20', '2025-01-02', { holderUserId: PERSON }),
+            op('buy', '5', '100', '2025-01-02', { assetId: HGLG11.id }),
+            op('buy', '7', '10', '2025-01-02')
+        ];
+        const positions: HeldPosition[] = [
+            position('10', '20', { holderUserId: PERSON }),
+            position('5', '100', { assetId: HGLG11.id }),
+            position('7', '10')
+        ];
+
+        const holders: TaxReportHolder[] = report(operations, positions);
+
+        expect(
+            holders.map((holder: TaxReportHolder) => [
+                holder.holderUserId,
+                holder.assets.map((asset: TaxReportAsset) => [asset.symbol, asset.current?.quantity])
+            ])
+        ).toEqual([
+            [
+                null,
+                [
+                    ['HGLG11', '5'],
+                    ['PETR4', '7']
+                ]
+            ],
+            [PERSON, [['PETR4', '10']]]
+        ]);
+        expect(
+            holders.flatMap((holder: TaxReportHolder) => holder.assets).every((asset: TaxReportAsset) => asset.status === 'verified')
+        ).toBe(true);
+    });
+
+    it('leaves out assets outside the reported catalog', () => {
+        expect(
+            report([op('buy', '1', '10', '2025-01-02', { assetId: 'asset-btc' })], [position('1', '10', { assetId: 'asset-btc' })])
+        ).toEqual([]);
+    });
+});
