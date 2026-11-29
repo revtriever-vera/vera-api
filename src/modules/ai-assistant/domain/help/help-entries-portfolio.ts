@@ -6,17 +6,27 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'portfolio-overview',
         pt: {
             title: 'Visão geral da carteira',
-            body: 'Mostra quanto você tem em cada classe de ativo e quanto isso se afasta da carteira-alvo. Classes fora da faixa de tolerância aparecem em alerta. Com duas pessoas ou mais na conta, dá para filtrar por titular.'
+            body: 'Mostra o total investido e quanto você tem em cada classe de ativo, e quanto isso se afasta da carteira-alvo. Classes fora da faixa de tolerância aparecem em alerta. Com duas pessoas ou mais na conta, dá para filtrar por titular.'
         },
         en: {
             title: 'Portfolio overview',
-            body: 'Shows how much you hold in each asset class and how far that is from your target portfolio. Classes outside the tolerance band show an alert. With two or more people on the account, you can filter by holder.'
+            body: 'Shows the total invested and how much you hold in each asset class, and how far that is from your target portfolio. Classes outside the tolerance band show an alert. With two or more people on the account, you can filter by holder.'
         },
         screen: { path: '/portfolio', pt: 'Visão geral', en: 'Overview' },
-        keywords: ['visão geral', 'overview', 'patrimônio', 'net worth', 'carteira', 'portfolio', 'distribuição', 'alocação', 'allocation'],
+        keywords: [
+            'visão geral',
+            'overview',
+            'total investido',
+            'total invested',
+            'carteira',
+            'portfolio',
+            'distribuição',
+            'alocação',
+            'allocation'
+        ],
         synonyms: [
-            'quanto tenho',
-            'how much do i have',
+            'quanto tenho investido',
+            'how much have i invested',
             'resumo da carteira',
             'classes de ativo',
             'asset classes',

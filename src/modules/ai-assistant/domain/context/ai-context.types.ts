@@ -1,4 +1,4 @@
-export type AiMarkerKind = 'cat' | 'cls' | 'ativo';
+export type AiMarkerKind = 'cat' | 'cls' | 'ativo' | 'bem';
 
 export interface LabelSource {
     readonly kind: AiMarkerKind;
@@ -276,6 +276,37 @@ export interface AiMonthlyReviewContext {
     readonly concentracao: AiReviewConcentration;
 }
 
+export type AiNetWorthSide = 'tem' | 'deve';
+
+export interface AiNetWorthItemEntry {
+    readonly chave: string;
+    readonly tipo: string;
+    readonly lado: AiNetWorthSide;
+    readonly valor: string | null;
+    readonly informado_em: string;
+    readonly desatualizado: boolean;
+    readonly estimado: boolean;
+}
+
+export interface AiNetWorthPage {
+    readonly tela: string;
+    readonly link: string;
+}
+
+export interface AiNetWorthContext {
+    readonly moeda_base: string;
+    readonly data: string;
+    readonly patrimonio_liquido: string;
+    readonly o_que_tem: string;
+    readonly total_investido: string | null;
+    readonly bens_informados: string;
+    readonly o_que_deve: string;
+    readonly itens: readonly AiNetWorthItemEntry[];
+    readonly sem_itens: boolean;
+    readonly onde_informar: AiNetWorthPage;
+    readonly sem_valor?: AiUnknownValue;
+}
+
 export type AiContext =
     | AiMonthContext
     | AiCutsContext
@@ -286,7 +317,8 @@ export type AiContext =
     | AiBenchmarksContext
     | AiAssetLookupContext
     | AiFundPerformanceContext
-    | AiFixedIncomeBenchmarkContext;
+    | AiFixedIncomeBenchmarkContext
+    | AiNetWorthContext;
 
 export interface BuiltContext<T extends AiContext> {
     readonly payload: T;

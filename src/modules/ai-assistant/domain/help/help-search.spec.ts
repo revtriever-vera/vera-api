@@ -29,6 +29,16 @@ describe('searchHelp', () => {
         expect(idsOf('como importo meus extratos')[0]).toBe('import-statement');
     });
 
+    it('acha a página Patrimônio para bens, dívidas e patrimônio, e a visão geral para o total investido', () => {
+        expect(idsOf('onde informo meu FGTS')[0]).toBe('net-worth-items');
+        expect(idsOf('cadastrar carro')[0]).toBe('net-worth-items');
+        expect(idsOf('vendi o carro, como tiro da soma')[0]).toBe('net-worth-items');
+        expect(idsOf('quanto eu devo')[0]).toBe('net-worth');
+        expect(idsOf('qual o meu patrimônio')[0]).toBe('net-worth');
+        expect(idsOf('where do I add my mortgage', 'en')[0]).toBe('net-worth-items');
+        expect(idsOf('quanto tenho investido')[0]).toBe('portfolio-overview');
+    });
+
     it('devolve no máximo 3 entradas', () => {
         expect(idsOf('carteira ativos meta aporte objetivos gastos').length).toBeLessThanOrEqual(3);
     });
