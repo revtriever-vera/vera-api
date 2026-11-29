@@ -14,7 +14,8 @@ export type HoldingStatus = (typeof HOLDING_STATUSES)[keyof typeof HOLDING_STATU
 export const STATUS_REASONS = {
     sellExceedsPosition: 'sell_exceeds_position',
     positionMismatch: 'position_mismatch',
-    unknownCost: 'unknown_cost'
+    unknownCost: 'unknown_cost',
+    bonusCost: 'bonus_cost'
 } as const;
 export type StatusReason = (typeof STATUS_REASONS)[keyof typeof STATUS_REASONS];
 

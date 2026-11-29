@@ -33,17 +33,17 @@ describe('replayHistory', () => {
     it('rebuilds the balance at a date from the operations traded up to it, in date order', () => {
         expect(replayHistory(HISTORY, '2024-12-31')).toEqual({
             ok: true,
-            state: { balance: { quantity: '100', averagePrice: '30' }, costKnown: true }
+            state: { balance: { quantity: '100', averagePrice: '30' }, costKnown: true, bonusCostKnown: true }
         });
         expect(replayHistory(HISTORY, '2025-12-31')).toEqual({
             ok: true,
-            state: { balance: { quantity: '150', averagePrice: '35' }, costKnown: true }
+            state: { balance: { quantity: '150', averagePrice: '35' }, costKnown: true, bonusCostKnown: true }
         });
         expect(replayHistory(HISTORY, null)).toEqual(replayHistory(HISTORY, '2025-12-31'));
     });
 
     it('starts empty before the first operation', () => {
-        expect(replayHistory(HISTORY, '2023-12-31')).toEqual({ ok: true, state: { balance: null, costKnown: true } });
+        expect(replayHistory(HISTORY, '2023-12-31')).toEqual({ ok: true, state: { balance: null, costKnown: true, bonusCostKnown: true } });
     });
 
     it('applies operations stored as history only and ignores the day trade flag', () => {
@@ -51,8 +51,22 @@ describe('replayHistory', () => {
 
         expect(replayHistory(recorded, null)).toEqual({
             ok: true,
-            state: { balance: { quantity: '10', averagePrice: '20' }, costKnown: true }
+            state: { balance: { quantity: '10', averagePrice: '20' }, costKnown: true, bonusCostKnown: true }
         });
+    });
+
+    it('marks the bonus cost unknown after a bonus without price, until the position is emptied', () => {
+        const operations: CostOperation[] = [
+            op('buy', '10', '20', '2024-01-02'),
+            op('bonus', '2', null, '2024-02-02'),
+            op('sell', '12', '30', '2024-03-02')
+        ];
+
+        expect(replayHistory(operations, '2024-02-28')).toMatchObject({
+            ok: true,
+            state: { balance: { quantity: '12' }, costKnown: true, bonusCostKnown: false }
+        });
+        expect(replayHistory(operations, null)).toEqual({ ok: true, state: { balance: null, costKnown: true, bonusCostKnown: true } });
     });
 
     it('marks the cost unknown after a buy without price, until the position is emptied', () => {
@@ -65,12 +79,15 @@ describe('replayHistory', () => {
 
         expect(replayHistory(operations, '2024-02-28')).toMatchObject({
             ok: true,
-            state: { balance: { quantity: '15' }, costKnown: false }
+            state: { balance: { quantity: '15' }, costKnown: false, bonusCostKnown: true }
         });
-        expect(replayHistory(operations, '2024-03-31')).toEqual({ ok: true, state: { balance: null, costKnown: true } });
+        expect(replayHistory(operations, '2024-03-31')).toEqual({
+            ok: true,
+            state: { balance: null, costKnown: true, bonusCostKnown: true }
+        });
         expect(replayHistory(operations, null)).toEqual({
             ok: true,
-            state: { balance: { quantity: '4', averagePrice: '10' }, costKnown: true }
+            state: { balance: { quantity: '4', averagePrice: '10' }, costKnown: true, bonusCostKnown: true }
         });
     });
 
