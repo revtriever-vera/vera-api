@@ -22,6 +22,10 @@ export class PortfolioIncomeLedgerDomain {
         }));
     }
 
+    public async firstPaymentDate(): Promise<string | null> {
+        return this.ledger.firstPaymentDate();
+    }
+
     public async datedPaidBetween(from: string, to: string): Promise<DatedLedgerEntry[]> {
         const rows: IncomeLedgerRow[] = await this.ledger.listPaidBetween(from, to);
         return rows.flatMap((row: IncomeLedgerRow): DatedLedgerEntry[] =>

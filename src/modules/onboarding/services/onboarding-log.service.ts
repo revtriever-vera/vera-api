@@ -65,6 +65,14 @@ export class OnboardingLogService {
         this.logService.warn({ message: 'onboarding pending fact failed', identifier: LOG_IDENTIFIER, meta: { fact }, error });
     }
 
+    public sustainTold(told: string): void {
+        this.logService.info({ message: 'onboarding conversation sustain told', identifier: LOG_IDENTIFIER, meta: { told } });
+    }
+
+    public sustainFailed(error: unknown): void {
+        this.logService.warn({ message: 'onboarding conversation sustain failed', identifier: LOG_IDENTIFIER, error });
+    }
+
     public pendingResolved(key: string): void {
         this.logService.info({ message: 'onboarding pending resolved by hand', identifier: LOG_IDENTIFIER, meta: { key } });
     }

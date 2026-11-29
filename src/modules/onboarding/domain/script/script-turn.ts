@@ -77,7 +77,10 @@ export function isRunningStep(state: ScriptState): boolean {
     return state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP;
 }
 
+export function messageOf(role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptMessage {
+    return { role, text: ([] as string[]).concat(text).join(PARAGRAPH_SEPARATOR), payload };
+}
+
 function push(turn: ScriptTurn, role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptTurn {
-    const message: ScriptMessage = { role, text: ([] as string[]).concat(text).join(PARAGRAPH_SEPARATOR), payload };
-    return { ...turn, messages: [...turn.messages, message] };
+    return { ...turn, messages: [...turn.messages, messageOf(role, text, payload)] };
 }

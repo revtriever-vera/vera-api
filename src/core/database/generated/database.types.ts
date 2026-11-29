@@ -946,6 +946,7 @@ export interface PortfolioSettings {
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
     id: string;
+    monthlyContributionMinor: Int8 | null;
     toleranceBps: Generated<number>;
     updatedAt: Generated<Timestamp>;
 }
