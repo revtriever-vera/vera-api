@@ -9,6 +9,7 @@ export const usageDetailSchema = z
         model: z.string().regex(MODEL_PATTERN).optional(),
         inputTokens: z.number().int().min(0).optional(),
         outputTokens: z.number().int().min(0).optional(),
+        audioMs: z.number().int().min(0).optional(),
         category: z.enum(SEND_CATEGORIES).optional()
     })
     .strict();

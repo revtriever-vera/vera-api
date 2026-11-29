@@ -13,10 +13,12 @@ function detailOf(detail: LlmRecordInput['detail']): UsageDetail | undefined {
     const model: unknown = detail['model'];
     const inputTokens: unknown = detail['inputTokens'];
     const outputTokens: unknown = detail['outputTokens'];
+    const audioMs: unknown = detail['audioMs'];
     return {
         ...(typeof model === 'string' && MODEL_PATTERN.test(model) ? { model } : {}),
         ...(typeof inputTokens === 'number' ? { inputTokens } : {}),
-        ...(typeof outputTokens === 'number' ? { outputTokens } : {})
+        ...(typeof outputTokens === 'number' ? { outputTokens } : {}),
+        ...(typeof audioMs === 'number' ? { audioMs } : {})
     };
 }
 

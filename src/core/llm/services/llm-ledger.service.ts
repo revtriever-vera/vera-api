@@ -26,6 +26,7 @@ export interface LlmLedgerEntry {
     readonly requestHash: string;
     readonly referenceId: string | null;
     readonly outsideCap?: boolean;
+    readonly audioMs?: number | null;
 }
 
 @Injectable()
@@ -83,7 +84,12 @@ export class LlmLedgerService {
             estimateMicros: entry.estimateMicros,
             outcome: entry.outcome === 'failed' ? 'unanswered' : 'answered',
             ...(entry.gatewayCostMicros === null ? {} : { providerCostMicros: entry.gatewayCostMicros }),
-            detail: { model: entry.modelId, inputTokens: entry.usage.inputTokens, outputTokens: entry.usage.outputTokens }
+            detail: {
+                model: entry.modelId,
+                inputTokens: entry.usage.inputTokens,
+                outputTokens: entry.usage.outputTokens,
+                ...(entry.audioMs === undefined || entry.audioMs === null ? {} : { audioMs: entry.audioMs })
+            }
         });
     }
 

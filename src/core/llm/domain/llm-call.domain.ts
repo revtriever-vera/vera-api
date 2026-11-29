@@ -21,6 +21,7 @@ export interface LlmCallDraft {
     readonly outcome: string;
     readonly requestHash: string;
     readonly referenceId: string | null;
+    readonly audioMs?: number | null;
 }
 
 @Injectable()
@@ -70,7 +71,8 @@ export class LlmCallDomain {
             attempts: draft.attempts,
             outcome: draft.outcome,
             requestHash: draft.requestHash,
-            referenceId: draft.referenceId
+            referenceId: draft.referenceId,
+            audioMs: draft.audioMs ?? null
         };
     }
 }
