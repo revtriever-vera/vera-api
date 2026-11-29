@@ -47,6 +47,15 @@ const REVTRIEVER_API_KEY_PARAMETER: string = '/vera/revtriever-api-key';
 const REVTRIEVER_WEBHOOK_TOKEN_PARAMETER: string = '/vera/revtriever-webhook-token';
 const REVTRIEVER_WEBHOOK_SECRETS_PARAMETER: string = '/vera/revtriever-webhook-secrets';
 const GOOGLE_CLIENT_SECRET_PARAMETER: string = '/vera/google-client-secret';
+const WHATSAPP_PARAMETERS: Readonly<Record<string, string>> = {
+    WHATSAPP_ACCESS_TOKEN: '/vera/whatsapp-access-token',
+    WHATSAPP_APP_SECRET: '/vera/meta-app-secret',
+    WHATSAPP_VERIFY_TOKEN: '/vera/whatsapp-verify-token',
+    WHATSAPP_PHONE_NUMBER_ID: '/vera/whatsapp-phone-number-id',
+    WHATSAPP_WABA_ID: '/vera/whatsapp-waba-id',
+    WHATSAPP_DISPLAY_NUMBER: '/vera/whatsapp-display-number',
+    WHATSAPP_PHONE_HMAC_KEY: '/vera/whatsapp-phone-hmac-key'
+};
 const SECRET_PARAMETERS: Readonly<Record<string, string>> = {
     DATABASE_URL: '/vera/database-url',
     CRYPTO_KEY_HEX: '/vera/crypto-key-hex',
@@ -344,9 +353,15 @@ export class AppStack extends Stack {
             LLM_MODEL: props.config.llm.model,
             LLM_PRICE_TABLE: props.config.llm.priceTable,
             APP_URL: `https://${props.config.appHost}`,
-            ...this.calendarEnvironment(props),
+            ...this.channelEnvironment(props),
             CORS_ORIGINS: this.corsOrigins(props.config)
         };
+    }
+
+    private channelEnvironment(props: AppStackProps): Record<string, string> {
+        const whatsapp: Record<string, string> =
+            props.config.whatsapp.driver === null ? {} : { WHATSAPP_DRIVER: props.config.whatsapp.driver };
+        return { ...this.calendarEnvironment(props), ...whatsapp };
     }
 
     private calendarEnvironment(props: AppStackProps): Record<string, string> {
@@ -431,6 +446,9 @@ export class AppStack extends Stack {
         }
         if (config.calendar.driver === 'google') {
             parameters['GOOGLE_CLIENT_SECRET'] = GOOGLE_CLIENT_SECRET_PARAMETER;
+        }
+        if (config.whatsapp.driver === 'cloud') {
+            Object.assign(parameters, WHATSAPP_PARAMETERS);
         }
         if (config.otlpHeadersParameter !== null) {
             parameters['OTEL_EXPORTER_OTLP_HEADERS'] = config.otlpHeadersParameter;
