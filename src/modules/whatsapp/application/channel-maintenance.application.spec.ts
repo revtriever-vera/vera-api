@@ -31,7 +31,12 @@ function remote(
     return { name: 'vera_lembrete_v3', language, status, remoteId: `r-${language}`, rejectedReason: reason, category };
 }
 
-function build(channels: WhatsAppChannel[], port: Partial<WhatsAppCloudPort>, autoSubmit: boolean = true) {
+function build(
+    channels: WhatsAppChannel[],
+    port: Partial<WhatsAppCloudPort>,
+    autoSubmit: boolean = true,
+    noticeTemplates: boolean = false
+) {
     const save = vi.fn().mockResolvedValue(undefined);
     const health = { record: vi.fn().mockResolvedValue(undefined), markTokenInvalid: vi.fn().mockResolvedValue(undefined) };
     const logs = {
@@ -55,7 +60,7 @@ function build(channels: WhatsAppChannel[], port: Partial<WhatsAppCloudPort>, au
         port as unknown as WhatsAppCloudPort,
         logs as unknown as WhatsAppLogService,
         metrics as unknown as WhatsAppMetricsService,
-        { WHATSAPP_TEMPLATES_AUTO_SUBMIT: autoSubmit } as never
+        { WHATSAPP_TEMPLATES_AUTO_SUBMIT: autoSubmit, WHATSAPP_NOTICE_TEMPLATES: noticeTemplates } as never
     );
     return { application, save, health, logs, metrics, housekeeping };
 }
@@ -82,9 +87,29 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
         await application.syncTemplates();
 
         expect(save).toHaveBeenCalledWith(
-            expect.objectContaining({ language: 'pt_BR', status: 'rejected', rejectedReason: 'CATEGORY_CHANGED:MARKETING' })
+            expect.objectContaining({
+                language: 'pt_BR',
+                status: 'rejected',
+                rejectedReason: 'CATEGORY_CHANGED:MARKETING',
+                category: 'MARKETING'
+            })
         );
         expect(save).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', status: 'approved' }));
+    });
+
+    it('os templates dos avisos só entram na sincronização com NOTICES_WHATSAPP_ENABLED ligada', async () => {
+        const submit = vi.fn().mockResolvedValue({ remoteId: 'new' });
+        const off = build([channelOf()], { listTemplates: vi.fn().mockResolvedValue([]), submitTemplate: submit });
+        const on = build([channelOf()], { listTemplates: vi.fn().mockResolvedValue([]), submitTemplate: submit }, true, true);
+        const namesOf = (): string[] => submit.mock.calls.map((call: unknown[]) => (call[1] as { name: string }).name);
+
+        await off.application.syncTemplates();
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v3']));
+
+        submit.mockClear();
+        await on.application.syncTemplates();
+        expect(new Set(namesOf())).toEqual(new Set(['vera_lembrete_v3', 'vera_aviso', 'vera_resumo']));
+        expect(submit).toHaveBeenCalledTimes(6);
     });
 
     it('PENDING e IN_APPEAL ficam submitted; PAUSED e DISABLED viram paused', async () => {

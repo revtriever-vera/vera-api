@@ -795,12 +795,72 @@ export interface MonthlyReviews {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface NoticeChannelChoices {
+    channel: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
+export interface NoticeMessages {
+    body: string;
+    channel: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    format: string | null;
+    id: string;
+    kind: string;
+    localDate: string;
+    noticeIds: Generated<Json>;
+    providerMessageId: string | null;
+    slot: Generated<number>;
+    status: string;
+    title: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
+export interface NoticePauses {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    pausedUntil: Timestamp | null;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
 export interface NoticePreferences {
     companyId: string;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
     enabled: boolean;
     id: string;
+    type: string;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
+export interface Notices {
+    channel: string | null;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    data: Generated<Json>;
+    deletedAt: Timestamp | null;
+    deliverOn: string | null;
+    expiresOn: string;
+    id: string;
+    key: string;
+    messageId: string | null;
+    priority: number;
+    reason: string | null;
+    seenAt: Timestamp | null;
+    sentOn: string | null;
+    status: string;
     type: string;
     updatedAt: Generated<Timestamp>;
     userId: string;
@@ -815,6 +875,17 @@ export interface NoticeSends {
     type: string;
     updatedAt: Generated<Timestamp>;
     userId: string;
+}
+
+export interface NoticeSummaryChains {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    emptyWeeks: Generated<number>;
+    id: string;
+    lastRunOn: string | null;
+    scheduledFor: string | null;
+    updatedAt: Generated<Timestamp>;
 }
 
 export interface OnboardingStates {
@@ -1410,6 +1481,7 @@ export interface WhatsAppPendingActions {
 }
 
 export interface WhatsAppTemplateRegistrations {
+    category: string | null;
     channelKey: string;
     createdAt: Generated<Timestamp>;
     id: string;
@@ -1491,8 +1563,13 @@ export interface DB {
     MarketDocumentSummaries: MarketDocumentSummaries;
     MarketIndexPoints: MarketIndexPoints;
     MonthlyReviews: MonthlyReviews;
+    NoticeChannelChoices: NoticeChannelChoices;
+    NoticeMessages: NoticeMessages;
+    NoticePauses: NoticePauses;
     NoticePreferences: NoticePreferences;
+    Notices: Notices;
     NoticeSends: NoticeSends;
+    NoticeSummaryChains: NoticeSummaryChains;
     OnboardingStates: OnboardingStates;
     PaidUsageEntries: PaidUsageEntries;
     PaidUsageNotices: PaidUsageNotices;

@@ -3,6 +3,7 @@ import { ConfigType } from '@nestjs/config';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { ANY_HOLDER } from '../../../shared/holder/holder-filter';
 import { DateUtil } from '../../../shared/utils/date.util';
+import { NoticeCenterService } from '../../notices/services/notice-center.service';
 import { NoticeService } from '../../notices/services/notice.service';
 import { PositionReaderService } from '../../positions/services/position-reader.service';
 import { portfolioWatchConfig } from '../config/portfolio-watch.config';
@@ -28,6 +29,7 @@ export class PortfolioChangesApplication {
         private readonly reader: PortfolioChangesReaderService,
         private readonly positions: PositionReaderService,
         private readonly notices: NoticeService,
+        private readonly center: NoticeCenterService,
         private readonly publisher: PortfolioWatchPublisherService,
         private readonly logs: PortfolioWatchLogService,
         @Inject(portfolioWatchConfig.KEY) private readonly config: ConfigType<typeof portfolioWatchConfig>
@@ -39,6 +41,10 @@ export class PortfolioChangesApplication {
     }
 
     public async fanOutWeekly(now: Date = new Date()): Promise<number> {
+        if (this.center.delivers()) {
+            this.logs.weeklyReplacedBySummary();
+            return 0;
+        }
         const week: string = isoWeekOf(DateUtil.todayInBrazil(now));
         const companyIds: readonly string[] = await this.positions.companyIdsWithRealPositions();
         for (const companyId of companyIds) {
@@ -50,6 +56,9 @@ export class PortfolioChangesApplication {
 
     @AsCompany()
     public async evaluateWeekly(companyId: string, now: Date = new Date()): Promise<number> {
+        if (this.center.delivers()) {
+            return 0;
+        }
         const feed: ChangesFeed = await this.reader.read({ days: WEEKLY_CHANGES_DAYS, classId: null, holder: ANY_HOLDER }, now);
         const items: ChangeItem[] = weeklyItemsOf(feed.items);
         if (items.length === 0) {

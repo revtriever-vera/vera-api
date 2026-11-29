@@ -19,16 +19,28 @@ class ProbeNoticeTypes implements OnModuleInit {
     public constructor(private readonly registry: NoticeTypeRegistry) {}
 
     public onModuleInit(): void {
-        this.registry.register({ type: TYPE, template: 'probe-notice' });
-        this.registry.register({ type: OTHER_TYPE, template: 'probe-other' });
+        this.registry.register({ type: TYPE, template: 'probe-notice', group: 'goals', priority: 4 });
+        this.registry.register({ type: OTHER_TYPE, template: 'probe-other', group: 'bills', priority: 1 });
     }
 }
 
 @Module({ imports: [NoticesApplicationModule], providers: [ProbeNoticeTypes] })
 class ProbeNoticesModule {}
 
+interface GroupBody {
+    readonly key: string;
+    readonly enabled: boolean;
+    readonly types: readonly string[];
+}
+
 interface SettingsBody {
     readonly items: readonly { readonly type: string; readonly enabled: boolean }[];
+    readonly groups: readonly GroupBody[];
+    readonly pausedUntil: string | null;
+}
+
+interface PauseBody {
+    readonly pausedUntil: string | null;
 }
 
 interface SettingBody {
@@ -140,6 +152,68 @@ describe('avisos por e-mail', () => {
         expect(ownerAfter.body.items.every((item) => item.enabled)).toBe(true);
     });
 
+    it('traz os grupos com os tipos de cada um e grava o grupo inteiro só para a pessoa, inclusive no papel Leitura', async () => {
+        const owner: Account = await harness.signUp('groups');
+        const viewer: Account = await addViewer(owner, 'groups');
+
+        const before = await harness.call<SettingsBody>(viewer.token, 'GET', '/notifications/preferences');
+        const changed = await harness.call<GroupBody>(viewer.token, 'PATCH', '/notifications/groups', { key: 'bills', enabled: false });
+        await harness.call(viewer.token, 'PATCH', '/notifications/preferences', { type: 'goal_behind', enabled: false });
+        const viewerAfter = await harness.call<SettingsBody>(viewer.token, 'GET', '/notifications/preferences');
+        const ownerAfter = await harness.call<SettingsBody>(owner.token, 'GET', '/notifications/preferences');
+        const unknown = await harness.call<ProblemBody>(viewer.token, 'PATCH', '/notifications/groups', { key: 'nope', enabled: false });
+        const invalid = await harness.call<ProblemBody>(viewer.token, 'PATCH', '/notifications/groups', { key: 'bills' });
+
+        expect(before.body.pausedUntil).toBeNull();
+        expect(before.body.groups).toEqual([
+            { key: 'weekly_summary', enabled: true, types: ['portfolio_weekly_changes', 'recurring_week'] },
+            { key: 'income_maturity', enabled: true, types: ['fixed_income_maturity_soon', 'portfolio_payment_today'] },
+            { key: 'bills', enabled: true, types: [OTHER_TYPE, 'recurring_due'] },
+            { key: 'goals', enabled: true, types: ['goal_behind', TYPE] },
+            { key: 'portfolio_events', enabled: true, types: ['portfolio_assembly_soon', 'portfolio_ex_date_tomorrow'] },
+            { key: 'monthly_review', enabled: true, types: ['portfolio_monthly_review'] }
+        ]);
+        expect(changed).toEqual({ status: 200, body: { key: 'bills', enabled: false, types: [OTHER_TYPE, 'recurring_due'] } });
+        expect(viewerAfter.body.items).toContainEqual({ type: 'recurring_due', enabled: false });
+        expect(viewerAfter.body.items).toContainEqual({ type: OTHER_TYPE, enabled: false });
+        expect(viewerAfter.body.groups.find((group) => group.key === 'bills')?.enabled).toBe(false);
+        expect(viewerAfter.body.groups.find((group) => group.key === 'goals')?.enabled).toBe(true);
+        expect(ownerAfter.body.groups.every((group) => group.enabled)).toBe(true);
+        expect(unknown.status).toBe(422);
+        expect(unknown.body.type).toBe('notices.unknown_group');
+        expect(invalid.status).toBe(400);
+    });
+
+    it('a pausa de 7 dias tira a pessoa de todo envio por e-mail até ser desfeita, sem mexer em quem não pausou', async () => {
+        const owner: Account = await harness.signUp('pause');
+        const viewer: Account = await addViewer(owner, 'pause');
+        const startedAt: number = Date.now();
+
+        const paused = await harness.call<PauseBody>(viewer.token, 'POST', '/notifications/pause');
+        const listed = await harness.call<SettingsBody>(viewer.token, 'GET', '/notifications/preferences');
+        const whilePaused = await notify(owner, 'k1');
+        const resumed = await harness.call<PauseBody>(viewer.token, 'DELETE', '/notifications/pause');
+        const afterResume = await harness.call<SettingsBody>(viewer.token, 'GET', '/notifications/preferences');
+        const again = await notify(owner, 'k2');
+
+        const until: number = new Date(paused.body.pausedUntil ?? '').getTime();
+        expect(paused.status).toBe(200);
+        expect(until - startedAt).toBeGreaterThanOrEqual(7 * 86_400_000 - 1000);
+        expect(until - startedAt).toBeLessThanOrEqual(7 * 86_400_000 + 60_000);
+        expect(listed.body.pausedUntil).toBe(paused.body.pausedUntil);
+        expect(whilePaused).toEqual({ sent: 1, skipped: 0 });
+        expect(sent[0]?.to.email).toBe(owner.user.email);
+        expect(
+            sent
+                .slice(1)
+                .map((request) => request.to.email)
+                .sort()
+        ).toEqual([owner.user.email, viewer.user.email].sort());
+        expect(resumed).toEqual({ status: 200, body: { pausedUntil: null } });
+        expect(afterResume.body.pausedUntil).toBeNull();
+        expect(again).toEqual({ sent: 2, skipped: 0 });
+    });
+
     it('recusa tipo desconhecido, corpo inválido e chamada sem sessão', async () => {
         const owner: Account = await harness.signUp('invalid');
 
@@ -212,7 +286,9 @@ describe('avisos por e-mail', () => {
         expect(first).toEqual({ status: 200, body: { type: TYPE } });
         expect(again.status).toBe(200);
         expect(afterViewer.body.items).toContainEqual({ type: TYPE, enabled: false });
+        expect(afterViewer.body.items).toContainEqual({ type: 'goal_behind', enabled: false });
         expect(afterViewer.body.items).toContainEqual({ type: OTHER_TYPE, enabled: true });
+        expect(afterViewer.body.groups).toContainEqual({ key: 'goals', enabled: false, types: ['goal_behind', TYPE] });
         expect(afterOwner.body.items).toContainEqual({ type: TYPE, enabled: true });
         expect(next).toEqual({ sent: 1, skipped: 0 });
     });
@@ -245,6 +321,8 @@ describe('avisos por e-mail', () => {
         const stranger: Account = await harness.signUp('stranger');
         await harness.call(viewer.token, 'PATCH', '/notifications/preferences', { type: TYPE, enabled: false });
         await harness.call(stranger.token, 'PATCH', '/notifications/preferences', { type: TYPE, enabled: false });
+        await harness.call(viewer.token, 'POST', '/notifications/pause');
+        await harness.call(stranger.token, 'POST', '/notifications/pause');
         await notify(owner, 'k1');
 
         const exported = await harness.inCompany(owner.company.id, async () =>
@@ -260,10 +338,17 @@ describe('avisos por e-mail', () => {
         const sends = await harness.pg.query<{ userId: string }>('SELECT "userId" FROM "NoticeSends" WHERE "companyId" = $1', [
             owner.company.id
         ]);
+        const pauses = await harness.pg.query<{ userId: string }>('SELECT "userId" FROM "NoticePauses" WHERE "companyId" = $1', [
+            owner.company.id
+        ]);
 
         expect(JSON.stringify(exported)).toContain(viewer.user.id);
         expect(JSON.stringify(exported)).not.toContain(stranger.user.id);
         expect(remaining.rows.map((row) => row.userId)).toEqual([stranger.user.id]);
         expect(sends.rows.map((row) => row.userId)).toEqual([owner.user.id]);
+        expect((exported as Record<string, { pauses: { userId: string }[] }>)['notices']?.pauses.map((row) => row.userId)).toEqual([
+            viewer.user.id
+        ]);
+        expect(pauses.rows).toEqual([]);
     });
 });

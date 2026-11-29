@@ -90,6 +90,7 @@ describe('CloudWhatsAppDriver', () => {
             { name: 'vera_lembrete', language: 'en', status: 'PENDING', remoteId: '2', rejectedReason: 'X', category: null }
         ]);
         expect(lastCall(fetchMock, 0).url).toContain('/waba-1/message_templates');
+        expect(lastCall(fetchMock, 0).url).toContain('category');
         expect(lastCall(fetchMock, 1).url).toContain('after=abc');
     });
 
