@@ -31,7 +31,7 @@ function rig(
     const prune: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const application: QuotesSweepApplication = new QuotesSweepApplication(
         { listHeldAssetIds: vi.fn().mockResolvedValue(held) } as unknown as HeldAssetsService,
-        { findManyByIds: vi.fn().mockResolvedValue(assets) } as unknown as AssetCatalogService,
+        { findManyByIdsAcrossCompanies: vi.fn().mockResolvedValue(assets) } as unknown as AssetCatalogService,
         {
             chunkSizeOf: (group: string) => sizes[group] ?? 2,
             chunkSpacingMs: () => 1000

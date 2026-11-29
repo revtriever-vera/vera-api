@@ -80,6 +80,12 @@ describe('buildExportRows', () => {
 
         expect(row?.valueSourceLabel).toBe('Official Treasury price');
     });
+
+    it('labels a holding valued by a price entered by the account', () => {
+        const [row] = buildExportRows(snapshotOf([holdingOf({ valueSource: 'manual' })]), 'pt-BR');
+
+        expect(row?.valueSourceLabel).toBe('Preço informado por você');
+    });
 });
 
 describe('export labels', () => {

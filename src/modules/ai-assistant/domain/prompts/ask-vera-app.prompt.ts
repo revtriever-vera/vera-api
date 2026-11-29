@@ -1,7 +1,7 @@
 import { AppLocale } from '../../../../shared/i18n/locale';
 import { HELP_CATALOG } from '../help/help-catalog';
 import { HelpEntry } from '../help/help.types';
-import { AskVeraScreen } from '../ask-vera.types';
+import { AskVeraAttachment, AskVeraScreen } from '../ask-vera.types';
 import { SHARED_RULES, SharedRules } from './ask-vera-rules';
 
 const SCREEN_PATH: RegExp = /^\/[\w\-/]{0,120}$/;
@@ -82,6 +82,17 @@ const IMPORT_RULES: Readonly<Record<AppLocale, string>> = {
     en: 'The person attached a file to import into the portfolio. Call investment_import once and write nothing else: the app shows the card with the table for them to check and confirm. You do not see the file, the operations or the amounts: never describe them, never say it was imported and never ask "Confirm?".'
 };
 
+const PRICE_UPDATE_RULES: Readonly<Record<AppLocale, string>> = {
+    'pt-BR':
+        'A pessoa anexou um print com os preços dos ativos que ela já tem. Chame manual_price_update uma vez e não escreva mais nada: o app mostra o cartão com os preços lidos para ela conferir e confirmar. Você não vê o arquivo, os ativos nem os preços: nunca os descreva, nunca diga que atualizou e nunca peça "Confirma?".',
+    en: 'The person attached a print with the prices of assets they already hold. Call manual_price_update once and write nothing else: the app shows the card with the prices read for them to check and confirm. You do not see the file, the assets or the prices: never describe them, never say they were updated and never ask "Confirm?".'
+};
+
+const ATTACHMENT_RULES: Readonly<Record<AskVeraAttachment, Readonly<Record<AppLocale, string>>>> = {
+    import: IMPORT_RULES,
+    price_update: PRICE_UPDATE_RULES
+};
+
 const SCREEN_LABELS: ReadonlyMap<string, Readonly<Record<AppLocale, string>>> = new Map(
     HELP_CATALOG.flatMap((entry: HelpEntry): [string, Readonly<Record<AppLocale, string>>][] =>
         entry.screen === undefined ? [] : [[entry.screen.path, entry.screen.label]]
@@ -112,11 +123,11 @@ export function askVeraAppSystemPromptOf(
     today: string,
     screen: AskVeraScreen | undefined,
     canPropose: boolean,
-    importAttached: boolean
+    attachment: AskVeraAttachment | null
 ): string {
     const date: string = locale === 'pt-BR' ? `Hoje é ${today}.` : `Today is ${today}.`;
     const proposal: string[] = canPropose ? [PROPOSAL_RULES[locale]] : [];
-    const attached: string[] = importAttached ? [IMPORT_RULES[locale]] : [];
+    const attached: string[] = attachment === null ? [] : [ATTACHMENT_RULES[attachment][locale]];
     const rules: string = [...APP_RULES[locale], ...proposal, ...attached, ...screenRuleOf(locale, screen)]
         .map((rule: string): string => `- ${rule}`)
         .join('\n');

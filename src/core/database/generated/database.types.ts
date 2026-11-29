@@ -135,6 +135,7 @@ export interface AssetQuotes {
 }
 
 export interface Assets {
+    companyId: string | null;
     createdAt: Generated<Timestamp>;
     currency: string;
     dollarExposure: Generated<boolean>;
@@ -723,6 +724,23 @@ export interface LlmCalls {
     requestHash: string;
     servedModelId: string | null;
     task: string;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface ManualPrices {
+    assetId: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    createdBy: string | null;
+    currency: string;
+    deletedAt: Timestamp | null;
+    enteredCurrency: string | null;
+    enteredPrice: Numeric | null;
+    exchangeRate: Numeric | null;
+    exchangeRateDate: Timestamp | null;
+    id: string;
+    price: Numeric;
+    priceDate: Timestamp;
     updatedAt: Generated<Timestamp>;
 }
 
@@ -1468,6 +1486,7 @@ export interface DB {
     InvestmentImports: InvestmentImports;
     InvestmentOperations: InvestmentOperations;
     LlmCalls: LlmCalls;
+    ManualPrices: ManualPrices;
     MarketDocuments: MarketDocuments;
     MarketDocumentSummaries: MarketDocumentSummaries;
     MarketIndexPoints: MarketIndexPoints;

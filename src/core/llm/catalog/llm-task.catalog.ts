@@ -87,7 +87,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 90_000,
         maxRetries: 1,
         evalThreshold: 0.8,
-        promptVersion: 'v4'
+        promptVersion: 'v5'
     },
     {
         task: LLM_TASKS.statementExtract,

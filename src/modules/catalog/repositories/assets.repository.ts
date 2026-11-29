@@ -1,6 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { Expression, ExpressionBuilder, OnConflictDatabase, OnConflictTables, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
+import {
+    DeleteResult,
+    Expression,
+    ExpressionBuilder,
+    Kysely,
+    OnConflictDatabase,
+    OnConflictTables,
+    RawBuilder,
+    SelectQueryBuilder,
+    SqlBool
+} from 'kysely';
+import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
+import { MissingTenantContextError } from '../../../core/database/database.errors';
 import { BareGlobalRepository } from '../../../core/database/repositories/bare-global.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
 import {
@@ -11,14 +23,26 @@ import {
     AssetStatus,
     AssetWrite,
     CatalogMarket,
+    OwnAssetInput,
+    OwnAssetReferencesDatabase,
+    OwnAssetReferencingTable,
     StatusCount,
     StoredAssetState
 } from '../domain/catalog.types';
+import { ownAssetWriteOf } from '../domain/own-asset';
 
 const UPSERT_CHUNK: number = 500;
 
+export const OWN_ASSET_REFERENCING_TABLES: readonly OwnAssetReferencingTable[] = [
+    'AssetQuotes',
+    'QuoteFetchFailures',
+    'PortfolioEvents',
+    'AssetIssuerLinks'
+];
+
 const ASSET_COLUMNS: readonly AssetColumn[] = [
     'id',
+    'companyId',
     'market',
     'externalId',
     'symbol',
@@ -85,7 +109,10 @@ function chunksOf<T>(items: readonly T[], size: number): T[][] {
 
 @Injectable()
 export class AssetsRepository extends BareGlobalRepository<'Assets'> {
-    public constructor(database: DatabaseClient) {
+    public constructor(
+        database: DatabaseClient,
+        private readonly context: AppContext
+    ) {
         super(database, 'Assets');
     }
 
@@ -99,6 +126,67 @@ export class AssetsRepository extends BareGlobalRepository<'Assets'> {
             return [];
         }
         return this.selectAssets().where('id', 'in', ids).execute();
+    }
+
+    public async findAssetsByIdsAcrossCompanies(ids: readonly string[]): Promise<Asset[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        return this.selectColumns(this.selectSkipConstraint()).where('id', 'in', ids).execute();
+    }
+
+    public async findGlobalActiveByMarketAndSymbols(market: CatalogMarket, symbols: readonly string[]): Promise<Asset[]> {
+        if (symbols.length === 0) {
+            return [];
+        }
+        return this.selectColumns(this.selectScoped())
+            .where('market', '=', market)
+            .where('symbol', 'in', symbols)
+            .where('status', '=', ASSET_STATUSES.active)
+            .orderBy('rank', (order) => order.asc().nullsLast())
+            .execute();
+    }
+
+    public async findOwnByMarketAndSymbols(market: CatalogMarket, symbols: readonly string[]): Promise<Asset[]> {
+        if (symbols.length === 0) {
+            return [];
+        }
+        return this.selectOwn().where('market', '=', market).where('symbol', 'in', symbols).execute();
+    }
+
+    public async listOwn(): Promise<Asset[]> {
+        return this.selectOwn().orderBy('market', 'asc').orderBy('symbol', 'asc').execute();
+    }
+
+    public async eraseOwnReferences(): Promise<number> {
+        const companyId: string = this.companyId;
+        // eslint-disable-next-line local/repository-escape -- apagar a conta: as tabelas globais que apontam para Assets sem cascade só saem por aqui, filtradas pelos ativos da empresa
+        const executor: Kysely<OwnAssetReferencesDatabase> = this.database.executor as unknown as Kysely<OwnAssetReferencesDatabase>;
+        let erased: number = 0;
+        for (const table of OWN_ASSET_REFERENCING_TABLES) {
+            // eslint-disable-next-line no-restricted-syntax -- apagamento da conta (LGPD): só as linhas ligadas aos ativos que a própria empresa cadastrou
+            const result: DeleteResult = await executor
+                .deleteFrom(table)
+                .where('assetId', 'in', executor.selectFrom('Assets').select('id').where('companyId', '=', companyId))
+                .executeTakeFirst();
+            erased += Number(result.numDeletedRows);
+        }
+        return erased;
+    }
+
+    public async createOwn(input: OwnAssetInput): Promise<Asset | null> {
+        const companyId: string = this.companyId;
+        const write: AssetWrite = ownAssetWriteOf(companyId, input);
+        const rows: { id: string }[] = await this.insertBuilder()
+            .values({ id: IdUtil.newId(), ...write, companyId, seenAt: new Date(), status: ASSET_STATUSES.active })
+            .onConflict((conflict) => conflict.columns(['market', 'externalId']).doNothing())
+            .returning('id')
+            .execute();
+        const created: string | undefined = rows[0]?.id;
+        if (created === undefined) {
+            return null;
+        }
+        return (await this.findAssetsByIdsAcrossCompanies([created]))[0] ?? null;
     }
 
     public async findAssetsByMarketAndExternalIds(market: CatalogMarket, externalIds: readonly string[]): Promise<Asset[]> {
@@ -116,6 +204,7 @@ export class AssetsRepository extends BareGlobalRepository<'Assets'> {
             .where('market', '=', market)
             .where('symbol', 'in', symbols)
             .where('status', '=', ASSET_STATUSES.active)
+            .orderBy('companyId', (order) => order.asc().nullsFirst())
             .orderBy('rank', (order) => order.asc().nullsLast())
             .execute();
     }
@@ -156,7 +245,10 @@ export class AssetsRepository extends BareGlobalRepository<'Assets'> {
             await this.insertBuilder()
                 .values(chunk.map((row: AssetWrite) => ({ id: IdUtil.newId(), ...row, seenAt, status: ASSET_STATUSES.active })))
                 .onConflict((conflict) =>
-                    conflict.columns(['market', 'externalId']).doUpdateSet((eb: ConflictBuilder) => conflictUpdate(eb, seenAt))
+                    conflict
+                        .columns(['market', 'externalId'])
+                        .doUpdateSet((eb: ConflictBuilder) => conflictUpdate(eb, seenAt))
+                        .where('Assets.companyId', 'is', null)
                 )
                 .execute();
         }
@@ -195,11 +287,40 @@ export class AssetsRepository extends BareGlobalRepository<'Assets'> {
             .orderBy('symbol', 'asc');
     }
 
+    protected override scopeFilter(): Record<string, unknown> {
+        return { companyId: null };
+    }
+
+    private get companyId(): string {
+        const companyId: string | undefined = this.context.getOrNull()?.companyId;
+        if (companyId === undefined) {
+            throw new MissingTenantContextError('Assets');
+        }
+        return companyId;
+    }
+
+    private selectOwn(): AssetsQuery {
+        return this.selectColumns(this.selectSkipConstraint()).where('companyId', '=', this.companyId);
+    }
+
+    private selectVisible(): SelectQueryBuilder<AssetsDatabase, 'Assets', object> {
+        const companyId: string | undefined = this.context.getOrNull()?.companyId;
+        const base: SelectQueryBuilder<AssetsDatabase, 'Assets', object> = this.selectSkipConstraint();
+        if (companyId === undefined) {
+            return base.where('companyId', 'is', null);
+        }
+        return base.where((eb) => eb.or([eb('companyId', 'is', null), eb('companyId', '=', companyId)]));
+    }
+
+    private selectColumns(query: SelectQueryBuilder<AssetsDatabase, 'Assets', object>): AssetsQuery {
+        return query.select([...ASSET_COLUMNS, this.maturityColumn().as('maturityDate')]);
+    }
+
     private maturityColumn(): RawBuilder<string | null> {
         return this.rawSql<string | null>`to_char("Assets"."maturityDate", 'YYYY-MM-DD')`;
     }
 
     private selectAssets(): AssetsQuery {
-        return this.selectScoped().select([...ASSET_COLUMNS, this.maturityColumn().as('maturityDate')]);
+        return this.selectColumns(this.selectVisible());
     }
 }

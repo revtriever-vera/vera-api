@@ -27,6 +27,19 @@ export class AssetCatalogService {
         return this.assets.findManyByIds(ids);
     }
 
+    public async findByIdAcrossCompanies(id: string): Promise<Asset | null> {
+        const found: Asset[] = await this.assets.findManyByIdsAcrossCompanies([id]);
+        return found[0] ?? null;
+    }
+
+    public async findManyByIdsAcrossCompanies(ids: readonly string[]): Promise<Asset[]> {
+        return this.assets.findManyByIdsAcrossCompanies(ids);
+    }
+
+    public async findOwnByMarketAndSymbols(market: CatalogMarket, symbols: readonly string[]): Promise<Asset[]> {
+        return this.assets.findOwnByMarketAndSymbols(market, symbols);
+    }
+
     public async findManyByMarketAndExternalIds(market: CatalogMarket, externalIds: readonly string[]): Promise<Asset[]> {
         return this.assets.findManyByMarketAndExternalIds(market, externalIds);
     }

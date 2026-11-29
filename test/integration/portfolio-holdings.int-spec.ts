@@ -64,7 +64,7 @@ interface DetailBody {
 }
 
 const TODAY: string = DateUtil.todayInBrazil();
-const QUERY_CEILING: number = 12;
+const QUERY_CEILING: number = 13;
 const MANY_POSITIONS: number = 200;
 
 describe('portfolio holdings', () => {
@@ -223,7 +223,7 @@ describe('portfolio holdings', () => {
         });
     });
 
-    it('carrega 200 posições em no máximo 12 consultas', async () => {
+    it('carrega 200 posições em no máximo 13 consultas', async () => {
         const account: Account = await harness.signUp('many');
         const acoesBr: ClassBody = await classOf(account, 'acoes_br');
         await seedManyPositions(harness.pg, account.company.id, acoesBr.id);

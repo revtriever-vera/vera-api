@@ -9,11 +9,14 @@ import { CommitView, LINE_STATUSES, OperationLineView, PreviewView, UploadedRepo
 import { commitBodySchema } from '../validation/investment-import.schemas';
 import { ImportProposalPayload, importProposalPayloadSchema } from '../validation/import-proposal-payload.schema';
 import { CommitInput, InvestmentImportCommitService } from './investment-import-commit.service';
-import { InvestmentImportPreviewService } from './investment-import-preview.service';
+import { InvestmentImportPreviewService, PreviewReading } from './investment-import-preview.service';
+import { MANUAL_PRICE_UPDATE_TOOL, PriceUpdateAssistantService, PriceUpdateProposal } from './price-update-assistant.service';
 
 export type { UploadedReport } from '../domain/investment-import.types';
+export { MANUAL_PRICE_UPDATE_TOOL };
 
 export interface ImportProposal {
+    readonly tool: string;
     readonly fileName: string;
     readonly summary: string;
     readonly payload: JsonObject;
@@ -58,17 +61,24 @@ export class InvestmentImportAssistantService {
         private readonly previews: InvestmentImportPreviewService,
         private readonly commits: InvestmentImportCommitService,
         private readonly previewDomain: InvestmentImportPreviewDomain,
+        private readonly prices: PriceUpdateAssistantService,
         private readonly context: AppContext
     ) {}
 
     public async propose(upload: UploadedReport, modelConsent: boolean): Promise<ImportProposal> {
-        const view: PreviewView = await this.previews.preview(upload, { modelConsent });
+        const reading: PreviewReading = await this.previews.previewWithReading(upload, { modelConsent });
+        const view: PreviewView = reading.view;
+        const update: PriceUpdateProposal | null = await this.prices.propose(reading.statement, view.previewId);
+        if (update !== null) {
+            return { tool: MANUAL_PRICE_UPDATE_TOOL, fileName: sanitizeFileName(upload.originalname), ...update };
+        }
         const counts: ImportCounts = countsOf(view);
         if (counts.operations === 0 && counts.titles === 0) {
             throw new NothingToImportError();
         }
         const payload: ImportProposalPayload = { previewId: view.previewId, documentType: view.documentType, notes: [...view.notes] };
         return {
+            tool: INVESTMENT_IMPORT_TOOL,
             fileName: sanitizeFileName(upload.originalname),
             summary: importProposalSummary(counts, this.context.get().locale),
             payload

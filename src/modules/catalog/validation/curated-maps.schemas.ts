@@ -64,3 +64,21 @@ export const assetProfileSchema = z
 export const assetProfilesSchema = z.array(assetProfileSchema);
 
 export type AssetProfileEntry = z.infer<typeof assetProfileSchema>;
+
+export const usCuratedAssetsSchema = z.array(
+    seedAssetSchema
+        .extend({ market: z.literal('US'), symbol: z.string().regex(/^[A-Z0-9.-]{1,12}$/), kind: z.enum(['stock', 'etf']) })
+        .strict()
+);
+
+export const cryptoCuratedAssetsSchema = z.array(
+    seedAssetSchema
+        .extend({
+            market: z.literal('CRYPTO'),
+            externalId: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+            symbol: z.string().regex(/^[A-Z0-9]{1,12}$/),
+            kind: z.literal('crypto'),
+            rank: z.number().int().positive()
+        })
+        .strict()
+);

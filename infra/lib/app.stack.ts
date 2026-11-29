@@ -347,7 +347,7 @@ export class AppStack extends Stack {
             APP_VERSION: props.imageTag,
             COOKIE_SECURE: 'true',
             DEPLOYMENT_MODE: 'hosted',
-            ONBOARDING_EVOLUTION_CARD_ENABLED: 'true',
+            ...this.featureEnvironment(props),
             ...this.billingEnvironment(props.config.billing),
             LLM_DRIVER: 'live',
             LLM_MODEL: props.config.llm.model,
@@ -355,6 +355,13 @@ export class AppStack extends Stack {
             APP_URL: `https://${props.config.appHost}`,
             ...this.channelEnvironment(props),
             CORS_ORIGINS: this.corsOrigins(props.config)
+        };
+    }
+
+    private featureEnvironment(props: AppStackProps): Record<string, string> {
+        return {
+            MERCADOBITCOIN_QUOTES: props.config.mercadoBitcoinQuotes ? 'on' : 'unset',
+            ONBOARDING_EVOLUTION_CARD_ENABLED: 'true'
         };
     }
 

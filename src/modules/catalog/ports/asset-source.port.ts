@@ -14,6 +14,8 @@ export interface SourceAsset {
 export abstract class AssetSourcePort {
     public abstract readonly source: CatalogSource;
 
+    public readonly delistsUnseen: boolean = true;
+
     public abstract fetchAll(): Promise<readonly SourceAsset[]>;
 }
 

@@ -42,11 +42,13 @@ export const EXPORT_LABELS: Readonly<Record<AppLocale, LocaleLabels>> = {
             twelvedata: 'Twelve Data',
             alphavantage: 'Alpha Vantage',
             coingecko: 'CoinGecko',
+            mercadobitcoin: 'Mercado Bitcoin',
             tesouro_direto: 'Preço oficial do Tesouro',
             cvm: 'Cota oficial da CVM',
             curve_cdi: 'Curva do CDI (BC)',
             curve_pre: 'Taxa contratada',
-            curve_ipca: 'IPCA + taxa (BC)'
+            curve_ipca: 'IPCA + taxa (BC)',
+            manual: 'Preço informado por você'
         },
         titleKinds: { cdb: 'CDB', lci: 'LCI', lca: 'LCA', lc: 'LC', debenture: 'Debênture', cri: 'CRI', cra: 'CRA' },
         wholeAccount: 'Conta toda'
@@ -71,11 +73,13 @@ export const EXPORT_LABELS: Readonly<Record<AppLocale, LocaleLabels>> = {
             twelvedata: 'Twelve Data',
             alphavantage: 'Alpha Vantage',
             coingecko: 'CoinGecko',
+            mercadobitcoin: 'Mercado Bitcoin',
             tesouro_direto: 'Official Treasury price',
             cvm: 'Official CVM quota',
             curve_cdi: 'CDI curve (BC)',
             curve_pre: 'Contracted rate',
-            curve_ipca: 'IPCA + rate (BC)'
+            curve_ipca: 'IPCA + rate (BC)',
+            manual: 'Price entered by you'
         },
         titleKinds: { cdb: 'CDB', lci: 'LCI', lca: 'LCA', lc: 'LC', debenture: 'Debenture', cri: 'CRI', cra: 'CRA' },
         wholeAccount: 'Whole account'
