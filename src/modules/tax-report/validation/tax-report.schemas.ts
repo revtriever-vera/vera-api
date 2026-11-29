@@ -219,6 +219,14 @@ const codesFromSchema = z.object({
 export const taxReportResponseSchema = z.object({
     year: z.number().int().describe('Calendar year of the report'),
     partial: z.boolean().describe('True when the year is the current one and is not over yet'),
+    minYear: z
+        .number()
+        .int()
+        .describe(
+            'First year the report accepts for this account: the year of its first operation, whatever the holder filter, ' +
+                'or the current year when it has none'
+        ),
+    maxYear: z.number().int().describe('Last year the report accepts: the current year in the time zone of the company'),
     codesFrom: codesFromSchema.describe('Where the group and code of each asset come from'),
     holders: z
         .array(taxReportHolderSchema)

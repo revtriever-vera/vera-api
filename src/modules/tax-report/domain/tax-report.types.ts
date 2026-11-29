@@ -193,7 +193,7 @@ export interface TaxReportHolder {
     readonly saleMonths: SaleMonth[];
 }
 
-export interface TaxReport {
+export interface TaxReport extends YearRange {
     readonly year: number;
     readonly partial: boolean;
     readonly codesFrom: CodesFrom;

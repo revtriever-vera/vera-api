@@ -80,6 +80,8 @@ describe('TaxReportApplication', () => {
         await expect(application.report(2026, ANY_HOLDER)).resolves.toEqual({
             year: 2026,
             partial: true,
+            minYear: 2026,
+            maxYear: 2026,
             codesFrom: { exercise: 2026, checkedOn: '2026-11-28', declarationExercise: 2027 },
             holders: []
         });
@@ -96,7 +98,13 @@ describe('TaxReportApplication', () => {
         const { application } = setup([buy('petr4', '2024-03-10', 'person-b')], [], [asset('petr4')]);
         const onlyA: HolderFilter = { kind: 'person', userId: 'person-a' };
 
-        await expect(application.report(2024, onlyA)).resolves.toMatchObject({ year: 2024, partial: false, holders: [] });
+        await expect(application.report(2024, onlyA)).resolves.toMatchObject({
+            year: 2024,
+            partial: false,
+            minYear: 2024,
+            maxYear: 2026,
+            holders: []
+        });
         await expect(application.report(2023, onlyA)).rejects.toMatchObject({ code: 'tax_report.year_out_of_range' });
         await expect(application.report(2027, onlyA)).rejects.toMatchObject({ code: 'tax_report.year_out_of_range' });
     });

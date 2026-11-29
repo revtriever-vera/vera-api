@@ -95,7 +95,7 @@ export class TaxReportApplication {
         const codes: DeclarationCodesTable = codesTableFor(year);
         const holders: TaxReportHolder[] = holdersOf(this.history, { window, operations, positions, codes, ...subjects });
         this.logBuilt(window, holders, ledger.length, startedAt);
-        return { year, partial: window.partial, codesFrom: codesFromOf(year, codes), holders };
+        return { year, partial: window.partial, ...range, codesFrom: codesFromOf(year, codes), holders };
     }
 
     private async subjectsOf(
