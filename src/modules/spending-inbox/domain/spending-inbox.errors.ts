@@ -55,3 +55,14 @@ export class InboxMessageTooLargeError extends AppError {
         });
     }
 }
+
+export class InboxReceivingFailedError extends AppError {
+    public constructor(cause: unknown) {
+        super({
+            cause,
+            code: 'inbox.receiving_failed',
+            status: 503,
+            detail: 'The message could not be stored right now; nothing was written. Retry later.'
+        });
+    }
+}

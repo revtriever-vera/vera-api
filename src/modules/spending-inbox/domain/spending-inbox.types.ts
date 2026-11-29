@@ -79,10 +79,16 @@ export interface SealedAttachment {
 }
 
 export interface NewItemInput {
+    readonly id: string;
     readonly message: ReceivedMessage;
     readonly senderStatus: SenderStatus;
     readonly attachments: readonly SealedAttachment[];
     readonly expiresAt: Date;
+}
+
+export interface DailyQuota {
+    readonly since: Date;
+    readonly limit: number;
 }
 
 export interface StoredItem {

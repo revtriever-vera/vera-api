@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { AsCompany } from '../../../core/context/as-company.decorator';
+import { IdUtil } from '../../../shared/utils/id.util';
 import { InboxItemDomain } from '../domain/inbox-item.domain';
-import { InboxItem, ReceivedMessage, SealedAttachment, SenderStatus, StoredItem } from '../domain/spending-inbox.types';
+import { InboxMessageRefusedError } from '../domain/spending-inbox.errors';
+import { CHECK_REJECTIONS, InboxItem, ReceivedMessage, SealedAttachment, SenderStatus, StoredItem } from '../domain/spending-inbox.types';
 import { ReceiveResult } from '../validation/spending-inbox.schemas';
 import { InboxAttachmentSealer } from './inbox-attachment-sealer.service';
 import { InboxExpiryScheduler } from './inbox-expiry-scheduler.service';
@@ -29,17 +31,28 @@ export class InboxMessageIntake {
         const message: ReceivedMessage = await this.readOrCount(raw);
         const existing: InboxItem | null = await this.items.findByMessageId(message.messageId);
         if (existing !== null) {
-            return this.duplicateOf(existing);
+            return this.duplicateOf(existing, now);
         }
         const senderStatus: SenderStatus = await this.classifier.statusOf(message.fromEmail);
         const attachments: SealedAttachment[] = await this.sealer.sealAll(message.attachments);
-        const stored: StoredItem = await this.recorder.record({ message, senderStatus, attachments }, now);
-        if (stored.duplicate) {
-            return this.duplicateOf(stored.item);
+        const id: string = IdUtil.newId();
+        const expiresAt: Date = this.recorder.expiryOf(now);
+        await this.expiry.schedule(id, expiresAt, now);
+        const stored: StoredItem | null = await this.recorder.record({ id, message, senderStatus, attachments, expiresAt }, now);
+        if (stored === null) {
+            return this.overQuota();
         }
-        await this.expiry.schedule(stored.item, now);
+        if (stored.duplicate) {
+            return this.duplicateOf(stored.item, now);
+        }
         this.recordStored(stored.item, message, attachments.length);
         return { itemId: stored.item.id, duplicate: false };
+    }
+
+    private overQuota(): never {
+        this.logs.refused(CHECK_REJECTIONS.dailyLimit);
+        this.metrics.message('refused');
+        throw new InboxMessageRefusedError(CHECK_REJECTIONS.dailyLimit);
     }
 
     private recordStored(item: InboxItem, message: ReceivedMessage, kept: number): void {
@@ -62,7 +75,8 @@ export class InboxMessageIntake {
         }
     }
 
-    private duplicateOf(item: InboxItem): ReceiveResult {
+    private async duplicateOf(item: InboxItem, now: Date): Promise<ReceiveResult> {
+        await this.expiry.schedule(item.id, item.expiresAt, now);
         this.logs.duplicate(item.id);
         this.metrics.message('duplicate');
         return { itemId: item.id, duplicate: true };

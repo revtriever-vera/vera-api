@@ -14,7 +14,21 @@ import { InboxItemRemoverHandler } from '../../src/modules/spending-inbox/access
 import { LOCAL_INBOX_SIGNING_SECRET } from '../../src/modules/spending-inbox/config/spending-inbox.config';
 import { asRole } from '../support/as-role';
 import { Account, AllocationHarness, ApiResponse } from './support/allocation-harness';
+import { PublishOptions } from '../../src/core/queue/queue.types';
+import { QueueName } from '../../src/shared/constants/queues.constants';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
+
+class FailingOncePublisher extends CapturingPublisher {
+    public failNext: boolean = false;
+
+    public override async publish(queue: QueueName, type: string, payload: unknown, options?: PublishOptions): Promise<void> {
+        if (this.failNext) {
+            this.failNext = false;
+            throw new Error('queue down');
+        }
+        return super.publish(queue, type, payload, options);
+    }
+}
 
 interface AddressBody {
     readonly address: string;
@@ -61,11 +75,11 @@ function noise(): SampleAttachment {
 
 describe('spending inbox', () => {
     let harness: AllocationHarness;
-    let publisher: CapturingPublisher;
+    let publisher: FailingOncePublisher;
     let origin: string;
 
     beforeAll(async () => {
-        publisher = new CapturingPublisher();
+        publisher = new FailingOncePublisher();
         harness = await AllocationHarness.start('spending_inbox', publisher);
         const address = (harness.app.getHttpServer() as { address(): { port: number } }).address();
         origin = `http://127.0.0.1:${String(address.port)}`;
@@ -311,5 +325,76 @@ describe('spending inbox', () => {
         }
         expect(await countOf(other, 'InboxAddresses')).toBe(1);
         expect((await check(address)).body.reason).toBe('unknown_address');
+    });
+
+    function expiryJobsOf(itemId: string | undefined): PublishedMessage[] {
+        return publisher
+            .ofType('spending-inbox.item.expired')
+            .filter((entry: PublishedMessage) => (entry.payload as { itemId: string }).itemId === itemId);
+    }
+
+    it('recusa pelo Content-Length acima do teto antes de ler o corpo e antes da assinatura', async () => {
+        const owner: Account = await harness.signUp('inbox_too_large');
+        const address: string = await addressOf(owner);
+        const huge: Buffer = Buffer.alloc(15 * 1024 * 1024 + 1, 0x61);
+
+        const reply: Reply<ReceiveBody> = await send<ReceiveBody>('/inbound/email', {
+            headers: { 'content-type': 'message/rfc822', 'x-vera-recipient': address, 'x-vera-signature': 't=1,v1=00' },
+            body: huge
+        });
+
+        expect(reply.status).toBe(413);
+        expect(reply.body.type).toBe('inbox.message_too_large');
+        expect(await countOf(owner, 'InboxItems')).toBe(0);
+    });
+
+    it('sem conseguir agendar o prazo, não grava nada e responde 503; a nova tentativa grava com o prazo agendado', async () => {
+        const owner: Account = await harness.signUp('inbox_publish_fails');
+        const address: string = await addressOf(owner);
+        const raw: Buffer = message(BANK, address, 'falha-na-fila@banco-exemplo.com.br');
+        publisher.failNext = true;
+
+        const failed: Reply<ReceiveBody> = await receive(address, raw);
+
+        expect(failed.status).toBe(503);
+        expect(failed.body.type).toBe('inbox.receiving_failed');
+        expect(await countOf(owner, 'InboxItems')).toBe(0);
+        const retried: Reply<ReceiveBody> = await receive(address, raw);
+        expect(retried.status).toBe(200);
+        expect(expiryJobsOf(retried.body.itemId)).toHaveLength(1);
+    });
+
+    it('o duplicado também agenda o prazo do item que já existe, com o mesmo jobId', async () => {
+        const owner: Account = await harness.signUp('inbox_duplicate_schedule');
+        const address: string = await addressOf(owner);
+        const raw: Buffer = message(BANK, address, 'dup-agenda@banco-exemplo.com.br');
+
+        const first: Reply<ReceiveBody> = await receive(address, raw);
+        await receive(address, raw);
+
+        const jobs: PublishedMessage[] = expiryJobsOf(first.body.itemId);
+        expect(jobs).toHaveLength(2);
+        expect(new Set(jobs.map((job: PublishedMessage) => job.options?.jobId))).toEqual(
+            new Set([`spending-inbox-item-expired-${first.body.itemId ?? ''}`])
+        );
+    });
+
+    it('recebimentos simultâneos não passam do limite diário', async () => {
+        const owner: Account = await harness.signUp('inbox_concurrent');
+        const address: string = await addressOf(owner);
+        await harness.pg.query(
+            `INSERT INTO "InboxItems" ("id","companyId","messageId","fromEmail","senderStatus","status","sizeBytes","expiresAt")
+             SELECT gen_random_uuid(), $1, 'seed-' || n, 'x@example.com', 'new', 'received', 10, now() + interval '7 days'
+             FROM generate_series(1, 18) AS n`,
+            [owner.company.id]
+        );
+
+        const replies: Reply<ReceiveBody>[] = await Promise.all(
+            Array.from({ length: 6 }, async () => receive(address, message(BANK, address)))
+        );
+
+        expect(replies.filter((reply) => reply.status === 200)).toHaveLength(2);
+        expect(replies.filter((reply) => reply.body.meta?.['reason'] === 'daily_limit')).toHaveLength(4);
+        expect(await countOf(owner, 'InboxItems')).toBe(20);
     });
 });

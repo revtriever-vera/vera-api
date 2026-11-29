@@ -25,6 +25,10 @@ export class InboundEmailApplication {
         private readonly metrics: SpendingInboxMetricsService
     ) {}
 
+    public assertAvailable(): void {
+        this.availability.require();
+    }
+
     public async check(request: InboundRequest, body: CheckBody): Promise<CheckResult> {
         const now: Date = new Date();
         const settings: ReceivingSettings = this.availability.require();

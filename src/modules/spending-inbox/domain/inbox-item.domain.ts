@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { IdUtil } from '../../../shared/utils/id.util';
 import { InboxItemsRepository } from '../repositories/inbox-items.repository';
 import { InboxAttachmentDomain } from './inbox-attachment.domain';
 import {
+    DailyQuota,
     InboxAttachmentSummary,
     InboxItem,
     ITEM_STATUSES,
@@ -31,9 +31,21 @@ export class InboxItemDomain {
         return this.items.findByMessageId(messageId);
     }
 
-    public async create(input: NewItemInput): Promise<StoredItem> {
+    public async createWithinQuota(input: NewItemInput, quota: DailyQuota): Promise<StoredItem | null> {
+        await this.items.lockDailyQuota();
+        const existing: InboxItem | null = await this.items.findByMessageId(input.message.messageId);
+        if (existing !== null) {
+            return { item: existing, duplicate: true };
+        }
+        if ((await this.items.countCreatedSince(quota.since)) >= quota.limit) {
+            return null;
+        }
+        return this.create(input);
+    }
+
+    private async create(input: NewItemInput): Promise<StoredItem> {
         const created: InboxItem | null = await this.items.createIfNew({
-            id: IdUtil.newId(),
+            id: input.id,
             messageId: input.message.messageId,
             fromEmail: input.message.fromEmail,
             subject: input.message.subject,

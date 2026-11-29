@@ -21,6 +21,11 @@ export class InboxItemsRepository extends BareTenantRepository<'InboxItems'> {
         return row ?? null;
     }
 
+    public async lockDailyQuota(): Promise<void> {
+        // eslint-disable-next-line local/repository-escape -- o advisory lock não tem linha nem tabela: serializa os recebimentos de uma company
+        await this.rawSql`SELECT pg_advisory_xact_lock(hashtext(${'spending-inbox:' + this.companyId}))`.execute(this.db);
+    }
+
     public async findByMessageId(messageId: string): Promise<InboxItem | null> {
         return this.findOne({ messageId });
     }
