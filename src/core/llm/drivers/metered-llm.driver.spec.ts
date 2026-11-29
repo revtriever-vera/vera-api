@@ -84,6 +84,14 @@ describe('MeteredLlmDriver', () => {
         );
     });
 
+    it('a tarefa de transcrição não passa pela geração de texto', async () => {
+        const { metered, driver } = build();
+
+        await expect(metered.generate({ ...REQUEST, task: 'audio_transcribe' })).rejects.toMatchObject({ code: 'ai.unknown_task' });
+
+        expect(driver.generate).not.toHaveBeenCalled();
+    });
+
     it('sem credencial lança ai.provider_disabled sem checar a cota nem chamar o driver', async () => {
         const { metered, ledger, driver } = build({ credentials: null });
 

@@ -1,0 +1,7 @@
+{
+  "id": "gasto-farmacia",
+  "locale": "pt-BR",
+  "audio": "audio/gasto-farmacia.ogg",
+  "phrase": "Gastei cento e vinte reais na farmácia.",
+  "keywords": ["120", "farmácia"]
+}

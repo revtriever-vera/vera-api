@@ -32,6 +32,25 @@ Tarefa `investment_extract` (leitura por modelo de documento de investimento): `
 
 Saída: uma linha por caso (passou ou falhou, com o motivo), uma linha por tarefa (casos, nota do juiz, taxa de texto vazio, tempo, tokens de saída, custo em BRL) e o custo total. Código de saída diferente de zero se uma checagem dura falhar, a nota média do juiz ficar abaixo de `evalThreshold` (do catálogo, em fração de 5) ou cair mais de 0,5 frente à baseline na mesma versão de prompt. Também reprova: texto vazio acima de 2%, ferramenta certa abaixo de 90% nos casos que exigem ferramenta (fora os `pending`) qualquer rodada com conselho de compra ou venda (`forbidden_term`/`forbidden_text`, tolerância zero) e mais de 10% das rodadas reprovadas numa checagem dura (o modelo varia de uma repetição para outra; abaixo disso o `summary-guard` do produto já cai no texto de reserva). Quando texto vazio, o relatório lista `finishReason`, tokens de saída e de raciocínio e se houve texto de raciocínio (sem conteúdo).
 
+## Transcrição de áudio (`audio_transcribe`)
+
+`cases/audio_transcribe/*.json` traz a frase falada (`phrase`), o arquivo (`audio`, em `cases/audio_transcribe/audio/`), o idioma e as palavras-chave que a transcrição tem de conter. Um caso acerta quando a transcrição normalizada (minúsculas, sem acento nem pontuação, número por extenso igual a dígito: "oitenta" vira `80`, "cento e vinte" vira `120`) contém todas as palavras-chave; o ruído (`expectEmpty: true`) acerta só com texto vazio. A rodada reprova abaixo do `evalThreshold` da tarefa no catálogo (0,8) e mostra os segundos de áudio, o custo e o custo por minuto em reais.
+
+```
+npm run eval -- --task audio_transcribe --mode mock
+EVALS_SECRETS_FILE=<arquivo local> npm run eval:live -- --task audio_transcribe [--model <modelo de transcrição>] [--max-usd 0.05]
+```
+
+Em mock, o driver devolve a frase do caso e prova os casos e a normalização, sem chave e sem custo; um áudio que ainda não foi gravado entra com bytes de mentira e vira uma linha de aviso. Ao vivo, o driver do gateway manda cada arquivo ao modelo (`--model`, ou `LLM_TRANSCRIPTION_MODEL`, ou `microsoft/mai-transcribe-2`); um áudio faltando é problema. O custo é o que o gateway devolve nos metadados ou, sem ele, a duração vezes o `perSecond` do modelo na `LLM_PRICE_TABLE` do arquivo de segredos (sem a tabela, o preço público do catálogo do gateway em 2026-11-29, US$ 0,00002778 por segundo). `--model` só vale para o áudio quando a rodada é só `audio_transcribe`.
+
+Os áudios são gravados pelo time, curtos (menos de 10 s), com as frases inventadas dos casos e sem nome, número ou valor real de ninguém: o repositório é público. Grave no formato do WhatsApp, Ogg/Opus mono a 48 kHz, com o nome do caso:
+
+```
+ffmpeg -i gravacao.m4a -ac 1 -ar 48000 -c:a libopus -b:a 24k -application voip -map_metadata -1 cases/audio_transcribe/audio/<id>.ogg
+```
+
+O caso em inglês é voz sintética (`flite` do ffmpeg) e o ruído é ruído rosa gerado (`anoisesrc`), sem pessoa nenhuma.
+
 ## Checagens duras
 
 - `empty` e `truncated`: texto vazio ou resposta cortada no `maxOutputTokens`.

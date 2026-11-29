@@ -113,5 +113,17 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         maxRetries: 2,
         evalThreshold: 0.8,
         promptVersion: 'v1'
+    },
+    {
+        task: LLM_TASKS.audioTranscribe,
+        model: 'transcription',
+        maxOutputTokens: 1024,
+        maxCostMicros: 20_000,
+        temperature: 0,
+        reasoning: 'minimal',
+        timeoutMs: 30_000,
+        maxRetries: 2,
+        evalThreshold: 0.8,
+        promptVersion: 'v1'
     }
 ];

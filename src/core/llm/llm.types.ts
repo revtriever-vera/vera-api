@@ -11,13 +11,14 @@ export const LLM_TASKS = {
     askVeraAppStep: 'ask_vera_app_step',
     investmentExtract: 'investment_extract',
     statementExtract: 'statement_extract',
-    marketDocumentSummary: 'market_document_summary'
+    marketDocumentSummary: 'market_document_summary',
+    audioTranscribe: 'audio_transcribe'
 } as const;
 
 export const LLM_REASONING_LEVELS = ['provider-default', 'minimal'] as const;
 export type LlmReasoning = (typeof LLM_REASONING_LEVELS)[number];
 
-export const LLM_MODEL_ROLES = ['primary', 'vision'] as const;
+export const LLM_MODEL_ROLES = ['primary', 'vision', 'transcription'] as const;
 export type LlmModelRole = (typeof LLM_MODEL_ROLES)[number];
 
 export type LlmTask = (typeof LLM_TASKS)[keyof typeof LLM_TASKS];
@@ -124,6 +125,24 @@ export interface LlmGenerationResponse {
     readonly toolUses: readonly LlmToolUse[];
     readonly stopReason: LlmStopReason;
     readonly usage: LlmUsage;
+    readonly costMicros: number;
+    readonly callId: string;
+}
+
+export const LLM_AUDIO_MEDIA_TYPES = ['audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/webm'] as const;
+export type LlmAudioMediaType = (typeof LLM_AUDIO_MEDIA_TYPES)[number];
+
+export interface LlmTranscriptionRequest {
+    readonly feature: TenantLlmFeature;
+    readonly audio: Uint8Array;
+    readonly mediaType: LlmAudioMediaType;
+    readonly durationSeconds?: number;
+    readonly referenceId?: string;
+}
+
+export interface LlmTranscriptionResponse {
+    readonly text: string;
+    readonly durationSeconds: number;
     readonly costMicros: number;
     readonly callId: string;
 }

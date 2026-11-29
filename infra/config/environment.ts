@@ -23,6 +23,7 @@ export interface SharedInfrastructureConfig {
 
 export interface LlmEnvironmentConfig {
     readonly model: string;
+    readonly transcriptionModel: string;
     readonly priceTable: string;
 }
 
@@ -202,6 +203,7 @@ function calendar(env: NodeJS.ProcessEnv): CalendarEnvironmentConfig {
 }
 
 const DEFAULT_LLM_MODEL: string = 'meta/muse-spark-1.3-contributor';
+const DEFAULT_LLM_TRANSCRIPTION_MODEL: string = 'microsoft/mai-transcribe-2';
 
 function llm(env: NodeJS.ProcessEnv): LlmEnvironmentConfig {
     const priceTable: string = requiredVariable(env, 'LLM_PRICE_TABLE');
@@ -209,7 +211,11 @@ function llm(env: NodeJS.ProcessEnv): LlmEnvironmentConfig {
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         throw new Error('LLM_PRICE_TABLE inválida: use um objeto JSON com o preço de cada modelo');
     }
-    return { model: optionalVariable(env, 'LLM_MODEL') ?? DEFAULT_LLM_MODEL, priceTable };
+    return {
+        model: optionalVariable(env, 'LLM_MODEL') ?? DEFAULT_LLM_MODEL,
+        transcriptionModel: optionalVariable(env, 'LLM_TRANSCRIPTION_MODEL') ?? DEFAULT_LLM_TRANSCRIPTION_MODEL,
+        priceTable
+    };
 }
 
 function parseJson(variable: string, raw: string): unknown {

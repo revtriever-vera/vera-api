@@ -705,6 +705,7 @@ export interface InvestmentOperations {
 
 export interface LlmCalls {
     attempts: number;
+    audioMs: number | null;
     cacheReadTokens: Generated<number>;
     companyId: string | null;
     costMicros: Generated<Int8>;

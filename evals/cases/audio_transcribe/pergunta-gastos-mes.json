@@ -1,0 +1,7 @@
+{
+  "id": "pergunta-gastos-mes",
+  "locale": "pt-BR",
+  "audio": "audio/pergunta-gastos-mes.ogg",
+  "phrase": "Quanto eu gastei este mês?",
+  "keywords": ["quanto", "gastei", "mês"]
+}

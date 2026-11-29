@@ -44,6 +44,22 @@ describe('PaidUsageLlmAdapter', () => {
         });
     });
 
+    it('repassa a duração do áudio da transcrição no detalhe', async () => {
+        const { adapter, meter } = build();
+
+        await adapter.record({
+            feature: 'whatsapp',
+            task: 'audio_transcribe',
+            referenceId: 'c4',
+            costMicros: 2292,
+            detail: { model: 'microsoft/mai-transcribe-2', inputTokens: 0, outputTokens: 0, audioMs: 15_000 }
+        });
+
+        expect(meter.record.mock.calls[0]?.[0]).toMatchObject({
+            detail: { model: 'microsoft/mai-transcribe-2', inputTokens: 0, outputTokens: 0, audioMs: 15_000 }
+        });
+    });
+
     it('não repassa um nome de modelo fora do padrão do detalhe e aceita não respondida sem detalhe', async () => {
         const { adapter, meter } = build();
 

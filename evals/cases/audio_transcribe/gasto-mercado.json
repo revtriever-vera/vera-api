@@ -1,0 +1,7 @@
+{
+  "id": "gasto-mercado",
+  "locale": "pt-BR",
+  "audio": "audio/gasto-mercado.ogg",
+  "phrase": "Gastei oitenta reais no mercado.",
+  "keywords": ["80", "mercado"]
+}

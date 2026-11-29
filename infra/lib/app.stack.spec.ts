@@ -100,6 +100,7 @@ describe('a task do serviço', () => {
 
         expect(api.Environment).toContainEqual({ Name: 'LLM_DRIVER', Value: 'live' });
         expect(api.Environment).toContainEqual({ Name: 'LLM_MODEL', Value: 'meta/muse-spark-1.3-contributor' });
+        expect(api.Environment).toContainEqual({ Name: 'LLM_TRANSCRIPTION_MODEL', Value: 'microsoft/mai-transcribe-2' });
         expect(api.Environment).toContainEqual({ Name: 'LLM_PRICE_TABLE', Value: FAKE_LLM_PRICE_TABLE });
         expect((api.Secrets ?? []).map((secret): string => secret.Name)).toContain('AI_GATEWAY_API_KEY');
         expect(plainNames).not.toContain('AI_GATEWAY_API_KEY');

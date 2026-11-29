@@ -14,7 +14,8 @@ const MAX_INPUT_TOKENS: Readonly<Record<string, number>> = {
     [LLM_TASKS.askVeraAppStep]: 100_000,
     [LLM_TASKS.investmentExtract]: 60_000,
     [LLM_TASKS.statementExtract]: 60_000,
-    [LLM_TASKS.marketDocumentSummary]: 20_000
+    [LLM_TASKS.marketDocumentSummary]: 20_000,
+    [LLM_TASKS.audioTranscribe]: 0
 };
 const CAP_MICROS: number = 4_000_000;
 
@@ -34,11 +35,12 @@ function byTask(task: string): LlmTaskSpec {
 }
 
 describe('catálogo de tarefas', () => {
-    it('cobre as nove tarefas da Vera, sem repetir nenhuma', () => {
+    it('cobre as dez tarefas da Vera, sem repetir nenhuma', () => {
         expect(LLM_TASK_CATALOG.map((spec: LlmTaskSpec): string => spec.task).sort()).toEqual(
             [
                 'ask_vera_app_step',
                 'ask_vera_step',
+                'audio_transcribe',
                 'investment_extract',
                 'market_document_summary',
                 'statement_extract',
@@ -87,6 +89,14 @@ describe('catálogo de tarefas', () => {
         expect(vision).toEqual(['investment_extract', 'statement_extract']);
         expect(byTask(LLM_TASKS.investmentExtract).responseSchema).toMatchObject({ required: ['documentType', 'currency', 'operations'] });
         expect(byTask(LLM_TASKS.statementExtract).responseSchema).toMatchObject({ required: ['currency', 'transactions'] });
+    });
+
+    it('só a transcrição usa o modelo de transcrição, e o teto dela cobre 2 minutos de áudio ao preço público do modelo recomendado', () => {
+        const transcription: LlmTaskSpec[] = LLM_TASK_CATALOG.filter((spec: LlmTaskSpec): boolean => spec.model === 'transcription');
+        const twoMinutesMicros: number = Math.ceil(120 * 0.00002778 * 5.5 * 1_000_000);
+
+        expect(transcription.map((spec: LlmTaskSpec): string => spec.task)).toEqual(['audio_transcribe']);
+        expect(byTask(LLM_TASKS.audioTranscribe).maxCostMicros).toBeGreaterThanOrEqual(twoMinutesMicros);
     });
 
     it('toda leitura de arquivo pelo modelo entra na cota de IA da conta (decisão do dono, #386)', () => {

@@ -5,7 +5,7 @@ import { IdUtil } from '../../../shared/utils/id.util';
 import { CapReachedError } from '../../usage/usage.errors';
 import { LlmTaskSpec } from '../catalog/llm-task.types';
 import { llmConfig } from '../config/llm.config';
-import { LlmInvalidResponseError, LlmProviderDisabledError, LlmRepeatedRequestError } from '../llm.errors';
+import { LlmInvalidResponseError, LlmProviderDisabledError, LlmRepeatedRequestError, LlmUnknownTaskError } from '../llm.errors';
 import { LlmPort } from '../llm.port';
 import {
     EMPTY_USAGE,
@@ -63,6 +63,9 @@ export class MeteredLlmDriver extends LlmPort {
 
     public async generate(requested: LlmGenerationRequest): Promise<LlmGenerationResponse> {
         const spec: LlmTaskSpec = this.registry.resolve(requested.task);
+        if (spec.model === 'transcription') {
+            throw new LlmUnknownTaskError(requested.task);
+        }
         const request: LlmGenerationRequest = this.withSpecSchema(requested, spec);
         const route: Route = await this.routeOf(spec);
         const call: Call = await this.prepare(request, spec, route);

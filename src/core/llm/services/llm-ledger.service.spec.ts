@@ -71,6 +71,17 @@ describe('LlmLedgerService', () => {
         expect(metrics.divergence).toHaveBeenCalledWith('summary_month', 5000);
     });
 
+    it('a transcrição grava e lança a duração do áudio em ms, ao lado do custo', async () => {
+        const { ledger, calls, port } = build();
+
+        await ledger.record({ ...ENTRY, task: 'audio_transcribe', feature: 'whatsapp', audioMs: 15_000 });
+
+        expect(calls.record).toHaveBeenCalledWith(expect.objectContaining({ task: 'audio_transcribe', audioMs: 15_000 }));
+        expect(port.record).toHaveBeenCalledWith(
+            expect.objectContaining({ feature: 'whatsapp', detail: expect.objectContaining({ audioMs: 15_000 }) })
+        );
+    });
+
     it('tarefa fora da cota grava a chamada e as métricas, mas não lança custo na cota', async () => {
         const { ledger, calls, port, metrics } = build();
 

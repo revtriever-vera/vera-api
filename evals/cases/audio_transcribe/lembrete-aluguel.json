@@ -1,0 +1,7 @@
+{
+  "id": "lembrete-aluguel",
+  "locale": "pt-BR",
+  "audio": "audio/lembrete-aluguel.ogg",
+  "phrase": "Me lembra de pagar o aluguel no dia cinco.",
+  "keywords": ["lembra", "aluguel", "5"]
+}

@@ -252,7 +252,10 @@ describe('integration credentials (hosted)', () => {
     beforeAll(async () => {
         process.env['AI_GATEWAY_API_KEY'] = 'gateway-key-123456';
         process.env['LLM_MODEL'] = 'catalog-model';
-        process.env['LLM_PRICE_TABLE'] = JSON.stringify({ 'catalog-model': { input: 1, output: 2, cacheRead: 0 } });
+        process.env['LLM_PRICE_TABLE'] = JSON.stringify({
+            'catalog-model': { input: 1, output: 2, cacheRead: 0 },
+            'microsoft/mai-transcribe-2': { perSecond: 0.00002778 }
+        });
         harness = await AllocationHarness.start('integrations_hosted');
         alice = await harness.signUp('alice');
     });

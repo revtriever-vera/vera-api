@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { AppContext } from '../../src/core/context/app-context.port';
 import { GatewayLlmDriver } from '../../src/core/llm/drivers/gateway-llm.driver';
+import { GatewayTranscriptionDriver } from '../../src/core/llm/drivers/gateway-transcription.driver';
 import { LlmDriverResult } from '../../src/core/llm/drivers/llm-driver';
 import { LlmCallDomain } from '../../src/core/llm/domain/llm-call.domain';
+import { LlmTranscriptionPort } from '../../src/core/llm/llm-transcription.port';
 import { LlmPort } from '../../src/core/llm/llm.port';
 import { LlmCredentials, LlmGenerationRequest } from '../../src/core/llm/llm.types';
 import { LlmCredentialsPort } from '../../src/core/llm/ports/llm-credentials.port';
@@ -13,8 +15,10 @@ import { AllocationHarness } from './support/allocation-harness';
 const MARKER: string = 'MARCADOR-SECRETO-DO-PROMPT';
 const PRICE_TABLE: string = JSON.stringify({
     'vendor/model-a': { input: 1, output: 2, cacheRead: 0.1 },
-    'vendor/model-b': { input: 1, output: 2, cacheRead: 0.1 }
+    'vendor/model-b': { input: 1, output: 2, cacheRead: 0.1 },
+    'microsoft/mai-transcribe-2': { perSecond: 0.00002778 }
 });
+const SPOKEN: string = 'TRANSCRICAO-SECRETA gastei oitenta reais no mercado';
 const CAP_MICROS: number = 1_000_000;
 
 function request(overrides: Partial<LlmGenerationRequest> = {}): LlmGenerationRequest {
@@ -121,6 +125,52 @@ describe('LlmCalls e o core/llm', () => {
             account.company.id
         ]);
         expect(usage.rows).toEqual([{ costMicros: String(response.costMicros), referenceId: response.callId }]);
+    });
+
+    it('a transcrição grava uma linha com tarefa, modelo, duração e custo, sem bytes nem texto, e lança na cota do whatsapp', async () => {
+        const account = await harness.signUp('transcribe');
+        const transcriber: GatewayTranscriptionDriver = harness.app.get(GatewayTranscriptionDriver, { strict: false });
+        const spy = vi.spyOn(transcriber, 'transcribe').mockResolvedValue({
+            text: SPOKEN,
+            durationSeconds: 15,
+            servedModelId: 'microsoft/mai-transcribe-2',
+            providerCostUsd: null,
+            attempts: 1,
+            latencyMs: 30
+        });
+        const audio: Uint8Array = new TextEncoder().encode(`OggS ${MARKER}`);
+
+        const response = await harness.inCompany(account.company.id, async () =>
+            harness.app.get(LlmTranscriptionPort).transcribe({ feature: 'whatsapp', audio, mediaType: 'audio/ogg', durationSeconds: 15 })
+        );
+        spy.mockRestore();
+
+        expect(response).toMatchObject({ text: SPOKEN, durationSeconds: 15 });
+        const rows = await callsOf(account.company.id);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+            id: response.callId,
+            task: 'audio_transcribe',
+            feature: 'whatsapp',
+            driver: 'gateway',
+            modelId: 'microsoft/mai-transcribe-2',
+            audioMs: 15_000,
+            outcome: 'answered'
+        });
+        expect(Number(rows[0]?.['costMicros'])).toBe(response.costMicros);
+        expect(response.costMicros).toBeGreaterThan(0);
+        expect(JSON.stringify(rows)).not.toContain('TRANSCRICAO-SECRETA');
+        expect(JSON.stringify(rows)).not.toContain(MARKER);
+        const usage = await harness.pg.query('SELECT "costMicros", feature, detail FROM "PaidUsageEntries" WHERE "companyId" = $1', [
+            account.company.id
+        ]);
+        expect(usage.rows).toEqual([
+            {
+                costMicros: String(response.costMicros),
+                feature: 'whatsapp',
+                detail: { model: 'microsoft/mai-transcribe-2', inputTokens: 0, outputTokens: 0, audioMs: 15_000 }
+            }
+        ]);
     });
 
     it('a chamada do driver local claude_code cabe na tabela, com custo zero', async () => {
