@@ -16,6 +16,18 @@ describe('NoticeTypeRegistry', () => {
         expect(registry.require('goal_behind').group).toBe('goals');
     });
 
+    it('lists the types of a group and widens a list of types to every type of their groups', () => {
+        const registry: NoticeTypeRegistry = new NoticeTypeRegistry();
+        registry.register({ type: 'payment_today', template: 'watch', group: 'income_maturity', priority: 3 });
+        registry.register({ type: 'maturity_soon', template: 'watch', group: 'income_maturity', priority: 2 });
+        registry.register({ type: 'recurring_due', template: 'recurring-due', group: 'bills', priority: 1 });
+
+        expect(registry.typesOfGroup('income_maturity')).toEqual(['maturity_soon', 'payment_today']);
+        expect(registry.typesOfGroup('goals')).toEqual([]);
+        expect(registry.sameGroupAs(['payment_today'])).toEqual(['maturity_soon', 'payment_today']);
+        expect(() => registry.sameGroupAs(['nope'])).toThrow(UnknownNoticeTypeError);
+    });
+
     it('fails loud for a type nobody registered', () => {
         expect(() => new NoticeTypeRegistry().require('other')).toThrow(UnknownNoticeTypeError);
     });

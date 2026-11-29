@@ -39,3 +39,9 @@ export class InvalidNoticeExpiryError extends AppError {
         });
     }
 }
+
+export class UnknownNoticeGroupError extends AppError {
+    public constructor(group: string) {
+        super({ code: 'notices.unknown_group', status: 422, detail: 'The notice group has no registered type.', meta: { group } });
+    }
+}

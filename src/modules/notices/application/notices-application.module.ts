@@ -9,6 +9,7 @@ import { IdentityApplicationModule } from '../../identity/application/identity-a
 import { noticesConfig } from '../config/notices.config';
 import { NoticesDomainModule } from '../domain/notices-domain.module';
 import { DevNoticeRegistrar } from '../services/dev-notice.registrar';
+import { NoticeAudienceService } from '../services/notice-audience.service';
 import { NoticeCenterService } from '../services/notice-center.service';
 import { NoticeClock } from '../services/notice-clock.service';
 import { NoticeDeliveryPublisher } from '../services/notice-delivery-publisher.service';
@@ -44,6 +45,7 @@ import { NoticePreferencesApplication } from './notice-preferences.application';
         NoticeDeliveryApplication,
         NoticeService,
         NoticeCenterService,
+        NoticeAudienceService,
         NoticeTypeRegistry,
         NoticeUnsubscribeService,
         UnsubscribeLinkService,

@@ -357,6 +357,56 @@ describe('central de avisos com uma entrega por dia', () => {
         expect((await states(account)).map((row) => [row.status, row.reason])).toEqual([['list_only', 'delivery_disabled']]);
     });
 
+    it('com a pausa o aviso fica só na lista com o motivo pausa, o pendente não sai e, desfeita a pausa, a entrega volta', async () => {
+        const account: Account = await harness.signUp('pause');
+        at('2026-11-27T15:00:00Z');
+        await raise(account, { type: BILL });
+        const paused = await harness.call<{ pausedUntil: string }>(account.token, 'POST', '/notifications/pause');
+        await raise(account, { type: GOAL });
+        at('2026-11-27T15:10:00Z');
+        await deliver(account, '2026-11-27');
+        const scheduledWhilePaused: number = deliveries().length;
+        const whilePaused: NoticeStateRow[] = await states(account);
+        const feed = await harness.call<FeedBody>(account.token, 'GET', '/notifications/feed');
+
+        const resumed = await harness.call<{ pausedUntil: string | null }>(account.token, 'DELETE', '/notifications/pause');
+        publisher.published.length = 0;
+        at('2026-11-28T15:00:00Z');
+        await raise(account, { type: MATURITY, expiresOn: '2026-11-28' });
+        at('2026-11-28T15:10:00Z');
+        await deliver(account, '2026-11-28');
+
+        expect(paused).toEqual({ status: 200, body: { pausedUntil: '2026-12-04T15:00:00.000Z' } });
+        expect(scheduledWhilePaused).toBe(1);
+        expect(whilePaused.map((row) => [row.type, row.status, row.reason])).toEqual([
+            [BILL, 'list_only', 'paused'],
+            [GOAL, 'list_only', 'paused']
+        ]);
+        expect(feed.body.items.map((item) => [item.type, item.sent])).toEqual([
+            [GOAL, false],
+            [BILL, false]
+        ]);
+        expect(resumed).toEqual({ status: 200, body: { pausedUntil: null } });
+        expect(deliveries()).toHaveLength(1);
+        expect(sent).toHaveLength(1);
+        expect(linesOf(sent[0])).toEqual(['PT center_maturity']);
+    });
+
+    it('a pausa vencida não precisa de ação: passado o prazo, o aviso volta a ser entregue', async () => {
+        const account: Account = await harness.signUp('pause-ends');
+        at('2026-11-20T15:00:00Z');
+        await harness.call(account.token, 'POST', '/notifications/pause');
+        at('2026-11-27T15:00:01Z');
+        await raise(account, { type: BILL });
+        const preferences = await harness.call<{ pausedUntil: string | null }>(account.token, 'GET', '/notifications/preferences');
+        at('2026-11-27T15:10:01Z');
+        await deliver(account, '2026-11-27');
+
+        expect(preferences.body.pausedUntil).toBeNull();
+        expect(deliveries()).toHaveLength(1);
+        expect(linesOf(sent[0])).toEqual(['PT center_bill']);
+    });
+
     it('a exportação traz os avisos e as mensagens, a exclusão cancela a entrega e a saída do membro apaga o que era dele', async () => {
         const owner: Account = await harness.signUp('lgpd');
         const viewer: Account = await asRole(harness, owner, 'viewer');

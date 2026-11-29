@@ -794,6 +794,16 @@ export interface NoticeMessages {
     userId: string;
 }
 
+export interface NoticePauses {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    pausedUntil: Timestamp | null;
+    updatedAt: Generated<Timestamp>;
+    userId: string;
+}
+
 export interface NoticePreferences {
     companyId: string;
     createdAt: Generated<Timestamp>;
@@ -1510,6 +1520,7 @@ export interface DB {
     MarketIndexPoints: MarketIndexPoints;
     MonthlyReviews: MonthlyReviews;
     NoticeMessages: NoticeMessages;
+    NoticePauses: NoticePauses;
     NoticePreferences: NoticePreferences;
     Notices: Notices;
     NoticeSends: NoticeSends;

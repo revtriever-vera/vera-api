@@ -3,7 +3,6 @@ import { AsCompany } from '../../../core/context/as-company.decorator';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { MemberRecipient, MemberRecipientsService } from '../../identity/services/member-recipients.service';
 import { NoticeItemDomain } from '../domain/notice-item.domain';
-import { NoticePreferenceDomain } from '../domain/notice-preference.domain';
 import { NoticeSendDomain } from '../domain/notice-send.domain';
 import { InvalidNoticeExpiryError } from '../domain/notices.errors';
 import {
@@ -16,6 +15,7 @@ import {
     RaiseNoticeRequest,
     RaiseOutcome
 } from '../domain/notices.types';
+import { NoticeAudienceService } from './notice-audience.service';
 import { NoticeMoment, NoticeScheduleService } from './notice-schedule.service';
 import { NoticesLogService } from './notices-log.service';
 import { NoticeTypeRegistry } from './notice-type.registry';
@@ -24,13 +24,14 @@ const LOCAL_DATE: RegExp = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 interface RaiseMoment extends NoticeMoment {
     readonly slot: DeliverySlot;
+    readonly paused: ReadonlySet<string>;
 }
 
 @Injectable()
 export class NoticeCenterService {
     public constructor(
         private readonly types: NoticeTypeRegistry,
-        private readonly preferences: NoticePreferenceDomain,
+        private readonly audience: NoticeAudienceService,
         private readonly sends: NoticeSendDomain,
         private readonly items: NoticeItemDomain,
         private readonly recipients: MemberRecipientsService,
@@ -45,7 +46,7 @@ export class NoticeCenterService {
         if (!LOCAL_DATE.test(request.expiresOn)) {
             throw new InvalidNoticeExpiryError(request.type);
         }
-        const optedOut: Set<string> = await this.preferences.disabledUserIds(request.type);
+        const optedOut: Set<string> = await this.audience.optedOutUserIds(request.type);
         const candidates: MemberRecipient[] = (await this.candidatesOf(request.userId)).filter(
             (recipient: MemberRecipient): boolean => !optedOut.has(recipient.userId)
         );
@@ -80,29 +81,36 @@ export class NoticeCenterService {
     }
 
     private insertOf(userId: string, request: RaiseNoticeRequest, definition: NoticeTypeDefinition, moment: RaiseMoment): NoticeInsert {
-        const base: Omit<NoticeInsert, 'status' | 'deliverOn' | 'reason'> = {
+        return {
             userId,
             type: request.type,
             key: request.key,
             data: request.data,
             priority: request.priority ?? definition.priority,
-            expiresOn: request.expiresOn
+            expiresOn: request.expiresOn,
+            ...this.stateOf(userId, request.expiresOn, moment)
         };
-        if (request.expiresOn < moment.today) {
-            return { ...base, status: NOTICE_STATUSES.expired, deliverOn: null, reason: null };
+    }
+
+    private stateOf(userId: string, expiresOn: string, moment: RaiseMoment): Pick<NoticeInsert, 'status' | 'deliverOn' | 'reason'> {
+        if (expiresOn < moment.today) {
+            return { status: NOTICE_STATUSES.expired, deliverOn: null, reason: null };
+        }
+        if (moment.paused.has(userId)) {
+            return { status: NOTICE_STATUSES.listOnly, deliverOn: null, reason: LIST_ONLY_REASONS.paused };
         }
         if (!this.schedule.settings.enabled) {
-            return { ...base, status: NOTICE_STATUSES.listOnly, deliverOn: null, reason: LIST_ONLY_REASONS.deliveryDisabled };
+            return { status: NOTICE_STATUSES.listOnly, deliverOn: null, reason: LIST_ONLY_REASONS.deliveryDisabled };
         }
-        if (request.expiresOn < moment.slot.date) {
-            return { ...base, status: NOTICE_STATUSES.listOnly, deliverOn: null, reason: LIST_ONLY_REASONS.windowClosed };
+        if (expiresOn < moment.slot.date) {
+            return { status: NOTICE_STATUSES.listOnly, deliverOn: null, reason: LIST_ONLY_REASONS.windowClosed };
         }
-        return { ...base, status: NOTICE_STATUSES.pending, deliverOn: moment.slot.date, reason: null };
+        return { status: NOTICE_STATUSES.pending, deliverOn: moment.slot.date, reason: null };
     }
 
     private async momentOf(): Promise<RaiseMoment> {
         const moment: NoticeMoment = await this.schedule.moment();
-        return { ...moment, slot: this.schedule.nextSlot(moment) };
+        return { ...moment, slot: this.schedule.nextSlot(moment), paused: await this.audience.pausedUserIds() };
     }
 
     private async candidatesOf(userId: string | undefined): Promise<MemberRecipient[]> {

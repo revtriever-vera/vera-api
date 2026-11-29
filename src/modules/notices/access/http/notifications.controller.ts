@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Patch, Post, Redirect, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, HttpStatus, Param, Patch, Post, Redirect, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
@@ -9,6 +9,12 @@ import { RolesGuard } from '../../../identity/services/roles.guard';
 import { NoticePreferencesApplication } from '../../application/notice-preferences.application';
 import { NoticeFeedApplication } from '../../application/notice-feed.application';
 import {
+    NoticeGroupSettingView,
+    noticeGroupSettingSchema,
+    NoticePauseView,
+    noticePauseSchema,
+    UpdateNoticeGroupDto,
+    updateNoticeGroupSchema,
     NoticeFeedSeenView,
     noticeFeedSeenSchema,
     NoticeFeedView,
@@ -50,16 +56,22 @@ export class NotificationsController {
     @ApiBearerAuth()
     @Header('Cache-Control', NO_STORE)
     @ApiOperation({
-        summary: 'E-mail notices of the signed-in person',
+        summary: 'Notice preferences of the signed-in person',
         description:
-            'Lists every notice type the platform can send by e-mail and whether the signed-in person receives it. ' +
-            'Every type is on until the person turns it off. The preference is personal and works for any role, including viewer.'
+            'Lists every notice type the platform can send and whether the signed-in person receives it, the same choice grouped in the ' +
+            'six notice groups (a group is on when at least one of its types is on; only groups with a registered type are listed) and ' +
+            'until when the person paused every notice. Every type is on until the person turns it off. The preference is personal and ' +
+            'works for any role, including viewer.'
     })
     @ApiZodResponse({
         status: 200,
-        description: 'One entry per notice type',
+        description: 'One entry per notice type, one per notice group and the pause',
         schema: noticePreferencesSchema,
-        example: { items: [{ type: 'goal_behind', enabled: true }] }
+        example: {
+            items: [{ type: 'goal_behind', enabled: true }],
+            groups: [{ key: 'goals', enabled: true, types: ['goal_behind'] }],
+            pausedUntil: null
+        }
     })
     @ApiProblemResponse({
         status: 401,
@@ -102,6 +114,89 @@ export class NotificationsController {
     })
     public async update(@Body() body: UpdateNoticePreferenceDto): Promise<NoticeSettingView> {
         return this.preferences.update(body.type, body.enabled);
+    }
+
+    @Patch('groups')
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @RequiresRole('viewer')
+    @ApiBearerAuth()
+    @ApiOperation({
+        summary: 'Turn a notice group on or off for the signed-in person',
+        description:
+            'Writes the same choice for every notice type of the group, for the signed-in person only. ' +
+            'Any role, including viewer, can change their own preference.'
+    })
+    @ApiZodBody(updateNoticeGroupSchema)
+    @ApiZodResponse({
+        status: 200,
+        description: 'The group after the change, with the types it changed',
+        schema: noticeGroupSettingSchema,
+        example: { key: 'bills', enabled: false, types: ['recurring_due'] }
+    })
+    @ApiProblemResponse({
+        status: 400,
+        description: 'The body is not valid (validation_failed)',
+        example: { type: 'validation_failed', title: 'ZodValidationException', status: 400 }
+    })
+    @ApiProblemResponse({
+        status: 401,
+        description: 'Missing or invalid access token (identity.unauthorized)',
+        example: UNAUTHORIZED_EXAMPLE
+    })
+    @ApiProblemResponse({
+        status: 422,
+        description: 'The group does not exist or has no registered type (notices.unknown_group)',
+        example: { type: 'notices.unknown_group', title: 'UnknownNoticeGroupError', status: 422, meta: { group: 'nope' } }
+    })
+    public async updateGroup(@Body() body: UpdateNoticeGroupDto): Promise<NoticeGroupSettingView> {
+        return this.preferences.updateGroup(body.key, body.enabled);
+    }
+
+    @Post('pause')
+    @HttpCode(HttpStatus.OK)
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @RequiresRole('viewer')
+    @ApiBearerAuth()
+    @ApiOperation({
+        summary: 'Pause every notice of the signed-in person for 7 days',
+        description:
+            'From now until 7 days later nothing is pushed to the signed-in person: no notice center message, no monthly review and no ' +
+            'other notice e-mail. Notices raised meanwhile stay only in the notice list. Calling it again restarts the 7 days. ' +
+            'The pause ends by itself; any role, including viewer.'
+    })
+    @ApiZodResponse({
+        status: 200,
+        description: 'Until when the notices are paused',
+        schema: noticePauseSchema,
+        example: { pausedUntil: '2026-12-05T15:00:00.000Z' }
+    })
+    @ApiProblemResponse({
+        status: 401,
+        description: 'Missing or invalid access token (identity.unauthorized)',
+        example: UNAUTHORIZED_EXAMPLE
+    })
+    public async pause(): Promise<NoticePauseView> {
+        return this.preferences.pause();
+    }
+
+    @Delete('pause')
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @RequiresRole('viewer')
+    @ApiBearerAuth()
+    @ApiOperation({
+        summary: 'Undo the pause of the signed-in person',
+        description:
+            'Notices go out again from the next delivery. Notices raised during the pause stay only in the list. Idempotent; any role, ' +
+            'including viewer.'
+    })
+    @ApiZodResponse({ status: 200, description: 'The pause is off', schema: noticePauseSchema, example: { pausedUntil: null } })
+    @ApiProblemResponse({
+        status: 401,
+        description: 'Missing or invalid access token (identity.unauthorized)',
+        example: UNAUTHORIZED_EXAMPLE
+    })
+    public async resume(): Promise<NoticePauseView> {
+        return this.preferences.resume();
     }
 
     @Get('feed')
@@ -175,7 +270,8 @@ export class NotificationsController {
     @ApiOperation({
         summary: 'Stop an e-mail notice in one click',
         description:
-            'Public, no session: the signed token in the link is the proof. Turns the notice off for the person the link was sent to. ' +
+            'Public, no session: the signed token in the link is the proof. Turns off, for the person the link was sent to, every ' +
+            'notice type of the group of each type in the link. ' +
             'Idempotent. Mail clients call it with the List-Unsubscribe-Post header; the web page calls it from its confirmation button.'
     })
     @ApiZodResponse({

@@ -11,6 +11,7 @@ function setup() {
     const types: NoticeTypeRegistry = new NoticeTypeRegistry();
     types.register({ type: 'goal_behind', template: 'goal-behind', group: 'goals', priority: 4 });
     types.register({ type: 'goal_late', template: 'goal-behind', group: 'goals', priority: 4 });
+    types.register({ type: 'recurring_due', template: 'recurring-due', group: 'bills', priority: 1 });
     const preferences = { set: vi.fn().mockResolvedValue(undefined) };
     const recipients = { find: vi.fn().mockResolvedValue({ userId: 'ana' }) };
     const logs = { unsubscribed: vi.fn() };
@@ -28,12 +29,15 @@ function setup() {
 }
 
 describe('NoticeUnsubscribeService', () => {
-    it('turns off the one type of a single-type link', async () => {
+    it('turns off every type of the group of a single-type link, and nothing of another group', async () => {
         const { service, preferences }: ReturnType<typeof setup> = setup();
 
         await service.unsubscribe('company', { companyId: 'company', userId: 'ana', type: 'goal_behind' });
 
-        expect(preferences.set.mock.calls).toEqual([['ana', 'goal_behind', false]]);
+        expect(preferences.set.mock.calls).toEqual([
+            ['ana', 'goal_behind', false],
+            ['ana', 'goal_late', false]
+        ]);
     });
 
     it('turns off every type of a grouped e-mail link', async () => {

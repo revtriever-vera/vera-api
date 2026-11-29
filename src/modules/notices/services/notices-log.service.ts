@@ -43,4 +43,20 @@ export class NoticesLogService {
     public abandoned(userId: string, date: string, error: unknown): void {
         this.logService.error({ message: 'center delivery abandoned', identifier: CENTER_IDENTIFIER, meta: { userId, date }, error });
     }
+
+    public groupChanged(userId: string, group: string, enabled: boolean): void {
+        this.logService.info({ message: 'notice group changed', identifier: LOG_IDENTIFIER, meta: { userId, group, enabled } });
+    }
+
+    public paused(userId: string, until: Date): void {
+        this.logService.info({ message: 'notices paused', identifier: LOG_IDENTIFIER, meta: { userId, pausedUntil: until.toISOString() } });
+    }
+
+    public resumed(userId: string): void {
+        this.logService.info({ message: 'notices resumed', identifier: LOG_IDENTIFIER, meta: { userId } });
+    }
+
+    public heldByPause(userId: string, held: number): void {
+        this.logService.info({ message: 'center delivery held by pause', identifier: CENTER_IDENTIFIER, meta: { userId, held } });
+    }
 }
