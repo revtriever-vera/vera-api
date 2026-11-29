@@ -96,6 +96,8 @@ export interface StudyMaterial {
     readonly classKeys: readonly StudyClassKey[];
     readonly checkedAt: string;
     readonly texts: Readonly<Record<AppLocale, StudyText>>;
+    readonly keywords: readonly string[];
+    readonly synonyms: readonly string[];
 }
 
 export interface StudyMaterialSpec {
@@ -107,6 +109,8 @@ export interface StudyMaterialSpec {
     readonly triggers?: readonly StudyTrigger[];
     readonly classKeys?: readonly StudyClassKey[];
     readonly checkedAt: string;
+    readonly keywords: readonly string[];
+    readonly synonyms?: readonly string[];
     readonly pt: StudyText;
     readonly en: StudyText;
 }

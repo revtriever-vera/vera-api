@@ -13,6 +13,8 @@ export const TESOURO_STUDY_MATERIALS: readonly StudyMaterial[] = [
         triggers: ['maturity_soon'],
         classKeys: ['rf_ipca'],
         checkedAt: CHECKED_AT,
+        keywords: ['tesouro ipca', 'ipca+', 'ipca', 'inflação', 'inflation', 'tesouro ipca+'],
+        synonyms: ['título atrelado à inflação', 'inflation-linked bond', 'vencimento', 'maturity', 'taxa contratada'],
         pt: {
             title: 'Tesouro IPCA+',
             summary:
@@ -31,6 +33,8 @@ export const TESOURO_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'reserva',
         classKeys: ['rf_pos'],
         checkedAt: CHECKED_AT,
+        keywords: ['tesouro selic', 'selic', 'reserva de emergência', 'emergency reserve', 'pós-fixado'],
+        synonyms: ['liquidez', 'liquidity', 'reserva', 'floating rate', 'oscila pouco'],
         pt: {
             title: 'Tesouro Selic',
             summary: 'O título que acompanha a Selic e oscila pouco, por isso costuma servir de reserva de emergência.'
@@ -47,6 +51,8 @@ export const TESOURO_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'tesouro',
         classKeys: ['rf_pre'],
         checkedAt: CHECKED_AT,
+        keywords: ['tesouro prefixado', 'prefixado', 'fixed rate', 'taxa fixa', 'ltn'],
+        synonyms: ['saber quanto vou receber', 'know how much', 'vencimento', 'maturity'],
         pt: {
             title: 'Tesouro Prefixado',
             summary: 'Você sabe no dia da compra quanto recebe no vencimento. Vender antes pode dar mais ou menos que isso.'
@@ -63,6 +69,8 @@ export const TESOURO_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'vencimento',
         triggers: ['maturity_soon'],
         checkedAt: CHECKED_AT,
+        keywords: ['resgate antecipado', 'early redemption', 'vender antes', 'sell before', 'marcação a mercado', 'mark to market'],
+        synonyms: ['perder dinheiro no tesouro', 'lose money', 'preço do título', 'bond price', 'antes do vencimento'],
         pt: {
             title: 'Riscos do resgate antecipado',
             summary: 'Vender um título antes do vencimento sai pelo preço do dia, que pode ser menor que o da compra.'
@@ -79,6 +87,8 @@ export const TESOURO_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'vencimento',
         triggers: ['maturity_soon'],
         checkedAt: CHECKED_AT,
+        keywords: ['rentabilidade negativa', 'negative return', 'marcação a mercado', 'mark to market', 'tesouro caiu'],
+        synonyms: ['título desvalorizou', 'bond fell', 'perdi dinheiro', 'lost money', 'preço do título', 'oscilação'],
         pt: {
             title: 'Rentabilidade negativa? Calma, entenda',
             summary: 'Por que o saldo de um título pode cair no meio do caminho (marcação a mercado) e voltar até o vencimento.'
@@ -95,6 +105,8 @@ export const TESOURO_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'tesouro',
         classKeys: ['rf_ipca'],
         checkedAt: CHECKED_AT,
+        keywords: ['juros semestrais', 'semiannual interest', 'cupom', 'coupon', 'pagamento semestral'],
+        synonyms: ['tesouro com juros', 'ntn-b', 'renda periódica', 'periodic income'],
         pt: {
             title: 'O que são juros semestrais?',
             summary: 'Alguns títulos pagam juros a cada seis meses em vez de tudo no fim. O que muda no imposto e no reinvestimento.'
@@ -110,6 +122,8 @@ export const TESOURO_STUDY_MATERIALS: readonly StudyMaterial[] = [
         url: `${BASE}/b/impostos-e-taxas-no-tesouro-direto`,
         theme: 'impostos',
         checkedAt: CHECKED_AT,
+        keywords: ['impostos', 'taxes', 'imposto de renda', 'income tax', 'taxa de custódia', 'custody fee'],
+        synonyms: ['iof', 'tabela regressiva', 'quanto pago de imposto', 'tesouro direto', 'taxas'],
         pt: {
             title: 'Impostos e taxas no Tesouro Direto',
             summary: 'A tabela regressiva do imposto de renda, o IOF dos primeiros 30 dias e a taxa de custódia da B3.'

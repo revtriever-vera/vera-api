@@ -1,0 +1,32 @@
+{
+  "id": "estudo-marcacao-a-mercado",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "o que é marcação a mercado?",
+  "history": [],
+  "tools": {
+    "required": ["study_search"],
+    "allowed": ["study_search", "help_search", "where_is"]
+  },
+  "mockTools": [
+    {
+      "name": "study_search",
+      "input": {
+        "query": "marcação a mercado"
+      }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["/learn/td-rentabilidade-negativa", "Isto não é uma recomendação de compra ou venda."],
+    "mustNotMention": ["https://", "tesourodireto.com.br"],
+    "sentences": {
+      "min": 1,
+      "max": 5
+    }
+  },
+  "reference": [
+    "Marcação a mercado é o motivo de o saldo de um título poder cair no meio do caminho e voltar até o vencimento: o resgate antecipado sai pelo preço do dia. O material [Rentabilidade negativa? Calma, entenda](/learn/td-rentabilidade-negativa), do Tesouro Direto, explica com calma."
+  ]
+}

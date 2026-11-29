@@ -1,0 +1,32 @@
+{
+  "id": "estudo-fgc-sem-link",
+  "task": "ask_vera_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "o que é o FGC?",
+  "history": [],
+  "tools": {
+    "required": ["study_search"],
+    "allowed": ["study_search", "study_for_me", "portfolio_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "study_search",
+      "input": {
+        "query": "FGC"
+      }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["Aprender"],
+    "mustNotMention": ["/learn", "https://", "]("],
+    "sentences": {
+      "min": 1,
+      "max": 4
+    }
+  },
+  "reference": [
+    "O FGC é a garantia que cobre parte do que você tem em títulos bancários, com limite por CPF e por conglomerado. Para ler mais, abra Aprender no app e veja Fundo Garantidor de Créditos (FGC), do Bora Investir, da B3."
+  ]
+}

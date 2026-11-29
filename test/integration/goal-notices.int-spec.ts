@@ -158,7 +158,7 @@ describe('aviso de objetivo atrasado por e-mail', () => {
         const registry: AskVeraToolRegistry = harness.app.get(AskVeraToolRegistry, { strict: false });
         const tool = registry.all().find((candidate) => candidate.name === 'goals_overview');
 
-        const output = await harness.inCompany(owner.company.id, async () => tool?.run({}));
+        const output = await harness.inCompany(owner.company.id, async () => tool?.run({}, { acceptsLink: true }));
 
         expect(tool?.kind).toBe('direct');
         expect(output?.text).toContain('- Viagem: R$ 0 / R$ 12.000 (0%). Atrasado.');

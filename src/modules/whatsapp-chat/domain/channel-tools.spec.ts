@@ -16,7 +16,9 @@ describe('channel-tools', () => {
             'reminder_list',
             'spending_by_category',
             'spending_cuts',
-            'spending_month_summary'
+            'spending_month_summary',
+            'study_for_me',
+            'study_search'
         ]);
     });
 

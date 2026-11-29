@@ -3,7 +3,8 @@ import { APP_AI_TOOLS, APP_HELP_TOOLS, APP_WRITE_TOOLS, appToolsOf } from './cha
 
 describe('ferramentas do app por modo', () => {
     it('help só recebe as de ajuda, sem nenhuma ferramenta de número', () => {
-        expect([...appToolsOf('help', true)].sort()).toEqual(['data_locked', 'help_search', 'where_is']);
+        expect([...appToolsOf('help', true)].sort()).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
+        expect(appToolsOf('help', true).has('study_for_me')).toBe(false);
         expect(appToolsOf('help', true)).toBe(APP_HELP_TOOLS);
         for (const name of ['market_benchmarks', 'asset_lookup', 'fund_performance', 'fixed_income_vs_benchmark']) {
             expect(appToolsOf('help', true).has(name)).toBe(false);
@@ -28,6 +29,8 @@ describe('ferramentas do app por modo', () => {
             'spending_by_category',
             'spending_cuts',
             'spending_month_summary',
+            'study_for_me',
+            'study_search',
             'where_is'
         ]);
         expect(appToolsOf('ai', false)).toBe(APP_AI_TOOLS);

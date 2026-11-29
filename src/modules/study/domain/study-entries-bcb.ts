@@ -13,6 +13,8 @@ export const BCB_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'orcamento',
         triggers: ['spending_above_average'],
         checkedAt: CHECKED_AT,
+        keywords: ['educação financeira', 'financial education', 'caderno', 'notebook', 'orçamento', 'budget'],
+        synonyms: ['finanças pessoais', 'personal finance', 'começar', 'beginner', 'banco central'],
         pt: {
             title: 'Caderno de Educação Financeira (versão 2026, PDF)',
             summary: 'O caderno do Banco Central sobre orçamento, consumo, crédito e poupança, do básico ao planejamento.'
@@ -29,6 +31,8 @@ export const BCB_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'dividas',
         triggers: ['cut_suggested'],
         checkedAt: CHECKED_AT,
+        keywords: ['dívidas', 'debt', 'sufoco', 'tight spot', 'endividamento', 'aperto'],
+        synonyms: ['conta atrasada', 'late bill', 'negociar dívida', 'renegociar', 'renegotiate'],
         pt: {
             title: 'Saindo do sufoco',
             summary: 'O que fazer quando a dívida apertou: listar o que deve, negociar e onde pedir ajuda.'
@@ -44,6 +48,8 @@ export const BCB_STUDY_MATERIALS: readonly StudyMaterial[] = [
         url: `${BASE}/lidando-imprevistos`,
         theme: 'reserva',
         checkedAt: CHECKED_AT,
+        keywords: ['imprevistos', 'unexpected', 'reserva de emergência', 'emergency reserve', 'emergency fund'],
+        synonyms: ['seguro', 'insurance', 'desemprego', 'unemployment', 'reserva'],
         pt: {
             title: 'Lidando com imprevistos',
             summary: 'Por que guardar uma reserva para imprevistos e como montá-la antes de investir para o longo prazo.'
@@ -60,6 +66,8 @@ export const BCB_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'objetivos',
         triggers: ['goal_behind'],
         checkedAt: CHECKED_AT,
+        keywords: ['sonhos', 'dreams', 'objetivos', 'goals', 'meta', 'juntar dinheiro'],
+        synonyms: ['viagem', 'trip', 'comprar casa', 'buy a house', 'save money'],
         pt: {
             title: 'Realizando sonhos',
             summary: 'Transformar um sonho em meta: quanto custa, até quando e quanto guardar por mês.'
@@ -76,6 +84,8 @@ export const BCB_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'objetivos',
         triggers: ['goal_behind'],
         checkedAt: CHECKED_AT,
+        keywords: ['aposentadoria', 'retirement', 'previdência', 'pension', 'aposentar'],
+        synonyms: ['retire', 'longo prazo', 'long term', 'inss', 'previdência privada'],
         pt: {
             title: 'Planejando a aposentadoria',
             summary: 'Quanto antes começar, menos é preciso guardar por mês. O BC explica como pensar a aposentadoria.'
@@ -91,6 +101,8 @@ export const BCB_STUDY_MATERIALS: readonly StudyMaterial[] = [
         url: `${BASE}/investindo-dinheiro`,
         theme: 'comecar',
         checkedAt: CHECKED_AT,
+        keywords: ['investir', 'investing', 'investimento', 'investment', 'começar a investir', 'start investing'],
+        synonyms: ['primeiro investimento', 'first investment', 'poupança', 'savings account', 'juros compostos'],
         pt: {
             title: 'Investindo seu dinheiro',
             summary: 'Orientações do Banco Central para quem vai investir: comparar opções, custos e garantias.'
@@ -107,6 +119,8 @@ export const BCB_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'orcamento',
         triggers: ['spending_above_average'],
         checkedAt: CHECKED_AT,
+        keywords: ['família', 'family', 'orçamento familiar', 'family budget', 'casal'],
+        synonyms: ['filhos', 'children', 'dividir contas', 'split bills', 'mesada'],
         pt: {
             title: 'Organizando a vida em família',
             summary: 'Orçamento da casa a dois ou com filhos: combinar gastos, dividir contas e decidir juntos.'

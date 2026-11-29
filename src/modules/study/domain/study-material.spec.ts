@@ -15,11 +15,12 @@ describe('studyMaterial', () => {
             url: 'https://www.bcb.gov.br/x',
             theme: 'reserva',
             checkedAt: '2026-11-28',
+            keywords: ['k'],
             pt: { title: 'T', summary: 'R' },
             en: { title: 'T en', summary: 'R en' }
         });
 
-        expect(material).toMatchObject({ format: 'page', contentLocale: 'pt-BR', triggers: [], classKeys: [] });
+        expect(material).toMatchObject({ format: 'page', contentLocale: 'pt-BR', triggers: [], classKeys: [], synonyms: [] });
         expect(material.texts.en.title).toBe('T en');
     });
 });

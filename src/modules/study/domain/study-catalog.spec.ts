@@ -19,6 +19,7 @@ const ALLOWED_PREFIXES: readonly string[] = [
     'borainvestir.b3.com.br/'
 ];
 const MAX_TITLE_CHARS: number = 100;
+const MIN_KEYWORDS: number = 3;
 const ISO_DATE: RegExp = /^\d{4}-\d{2}-\d{2}$/;
 const ID: RegExp = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const THEMES: ReadonlySet<string> = new Set(STUDY_THEMES);
@@ -66,6 +67,9 @@ function fieldProblems(material: StudyMaterial): string[] {
     }
     if (!ISO_DATE.test(material.checkedAt)) {
         problems.push(`${material.id}: checkedAt is not YYYY-MM-DD`);
+    }
+    if (material.keywords.length < MIN_KEYWORDS || material.keywords.some((keyword: string): boolean => keyword.trim() === '')) {
+        problems.push(`${material.id}: needs search keywords`);
     }
     return problems;
 }
@@ -120,6 +124,10 @@ describe('STUDY_CATALOG', () => {
             expect(material.format === 'pdf', material.id).toBe(material.url.endsWith('.pdf'));
             expect(material.contentLocale, material.id).toBe('pt-BR');
         }
+    });
+
+    it('falha quando o material fica sem palavras-chave de busca', () => {
+        expect(catalogProblems(withFirst({ keywords: [] }))).toContain('cvm-organize: needs search keywords');
     });
 
     it('falha quando o id se repete', () => {

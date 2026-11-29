@@ -21,7 +21,9 @@ export function studyMaterial(spec: StudyMaterialSpec): StudyMaterial {
         triggers: spec.triggers ?? [],
         classKeys: spec.classKeys ?? [],
         checkedAt: spec.checkedAt,
-        texts: { 'pt-BR': spec.pt, en: spec.en }
+        texts: { 'pt-BR': spec.pt, en: spec.en },
+        keywords: spec.keywords,
+        synonyms: spec.synonyms ?? []
     };
 }
 
