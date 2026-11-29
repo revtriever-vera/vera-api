@@ -31,6 +31,6 @@ export class ConcentrationOverviewTool extends AskVeraToolPort {
         const reading: ConcentrationReading = await this.reader.read();
         return reading.response.totalMinor === 0
             ? statusOutput('no_portfolio')
-            : outputOfBuilt(this.builder.concentration(reading.response));
+            : outputOfBuilt(this.builder.concentration(reading.response, reading.unknownValues));
     }
 }

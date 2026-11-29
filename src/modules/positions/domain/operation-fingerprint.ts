@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeDecimal } from './quantity';
-import { OperationInput } from './investment-operations.types';
+import { OperationInput, STORED_UNKNOWN_PRICE } from './investment-operations.types';
 
 export function operationFingerprint(holderUserId: string | null, operation: OperationInput): string {
     const fields: (string | number | null)[] = [
@@ -10,7 +10,7 @@ export function operationFingerprint(holderUserId: string | null, operation: Ope
         operation.incomeKind,
         operation.tradeDate,
         normalizeDecimal(operation.quantity),
-        normalizeDecimal(operation.unitPrice),
+        normalizeDecimal(operation.unitPrice ?? STORED_UNKNOWN_PRICE),
         operation.grossMinor,
         operation.feesMinor,
         operation.sourceRef
