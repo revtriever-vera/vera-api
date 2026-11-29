@@ -35,6 +35,24 @@ interface FromStatementBody {
     readonly reason: string;
 }
 
+interface IncomeBody {
+    readonly source: string;
+    readonly groups: {
+        readonly sheet: string;
+        readonly code: string | null;
+        readonly reason: string | null;
+        readonly label: string;
+        readonly payers: {
+            readonly assetId: string;
+            readonly symbol: string;
+            readonly name: string;
+            readonly issuerCnpj: string | null;
+            readonly amountMinor: number;
+            readonly withholdingLikely: boolean;
+        }[];
+    }[];
+}
+
 interface ReportBody {
     readonly year: number;
     readonly partial: boolean;
@@ -43,6 +61,7 @@ interface ReportBody {
         readonly holderUserId: string | null;
         readonly assets: AssetBody[];
         readonly fromStatements: FromStatementBody[];
+        readonly income: IncomeBody;
     }[];
 }
 
@@ -55,6 +74,7 @@ const NOW: Date = new Date('2026-11-28T15:00:00Z');
 const CODES_2025: ReportBody['codesFrom'] = { exercise: 2026, checkedOn: '2026-11-28', declarationExercise: 2026 };
 const CODES_2026: ReportBody['codesFrom'] = { exercise: 2026, checkedOn: '2026-11-28', declarationExercise: 2027 };
 const PETROBRAS_CNPJ: string = '33000167000101';
+const NO_INCOME: IncomeBody = { source: 'none', groups: [] };
 
 describe('GET /tax-report', () => {
     let harness: AllocationHarness;
@@ -198,7 +218,8 @@ describe('GET /tax-report', () => {
                             description: '150 ações de PETR4, CNPJ 33.000.167/0001-01, custo médio de R$ 35,00 por unidade.'
                         }
                     ],
-                    fromStatements: [{ label: 'AAPL', institution: null, reason: 'foreign' }]
+                    fromStatements: [{ label: 'AAPL', institution: null, reason: 'foreign' }],
+                    income: NO_INCOME
                 }
             ]
         });
@@ -292,13 +313,19 @@ describe('GET /tax-report', () => {
 
         expect(everyone.body.holders.map((holder) => holder.holderUserId).sort()).toEqual([null, ana.user.id, owner.user.id].sort());
         expect(mine.body.holders).toEqual([
-            { holderUserId: owner.user.id, assets: [expect.objectContaining({ symbol: 'PETR4', status: 'verified' })], fromStatements: [] }
+            {
+                holderUserId: owner.user.id,
+                assets: [expect.objectContaining({ symbol: 'PETR4', status: 'verified' })],
+                fromStatements: [],
+                income: NO_INCOME
+            }
         ]);
         expect(whole.body.holders).toEqual([
             {
                 holderUserId: null,
                 assets: [expect.objectContaining({ symbol: 'PETR4', current: expect.objectContaining({ quantity: '7' }) })],
-                fromStatements: []
+                fromStatements: [],
+                income: NO_INCOME
             }
         ]);
     });
@@ -405,9 +432,90 @@ describe('GET /tax-report', () => {
                 fromStatements: [
                     { label: 'BTC', institution: null, reason: 'crypto' },
                     { label: 'CDB sem emissor', institution: null, reason: 'fixed_income' }
-                ]
+                ],
+                income: NO_INCOME
             }
         ]);
+    });
+
+    function credited(
+        symbol: string,
+        incomeKind: OperationInput['incomeKind'],
+        grossMinor: number,
+        date: string,
+        line: number
+    ): OperationInput {
+        return { ...operation(symbol, 'income', '100', '0', date, line), incomeKind, grossMinor, unitPrice: null };
+    }
+
+    it('sums the income credited in the year by payer and sheet, per holder', async () => {
+        fixClock(NOW);
+        const owner: Account = await harness.signUp('income');
+        const bruno: Account = await asRole(harness, owner, 'editor');
+        await importAll(owner, null, [
+            operation('PETR4', 'buy', '100', '30', '2024-03-10', 1),
+            operation('HGLG11', 'buy', '10', '100', '2024-03-10', 2),
+            operation('BOVA11', 'buy', '10', '100', '2024-03-10', 3),
+            credited('PETR4', 'dividend', 15000, '2025-05-20', 4),
+            credited('PETR4', 'jcp', 8500, '2025-08-20', 5),
+            credited('HGLG11', 'fii_income', 20000, '2025-03-14', 6),
+            credited('BOVA11', 'fii_income', 700, '2025-04-14', 7),
+            credited('PETR4', 'dividend', 9900, '2024-11-20', 8)
+        ]);
+        await importAll(owner, bruno.user.id, [operation('PETR4', 'buy', '100', '25', '2024-03-10', 1)]);
+
+        const everyone: ApiResponse<ReportBody> = await report(owner, 'year=2025');
+        const onlyBruno: ApiResponse<ReportBody> = await report(owner, `year=2025&holder=${bruno.user.id}`);
+
+        const whole: IncomeBody | undefined = everyone.body.holders.find((holder) => holder.holderUserId === null)?.income;
+        expect(whole?.source).toBe('statement');
+        expect(whole?.groups.map((group) => [group.sheet, group.code, group.reason, group.label, group.payers])).toEqual([
+            [
+                'exempt',
+                '09',
+                null,
+                'Lucros e dividendos',
+                [
+                    {
+                        assetId: assetIds['PETR4'],
+                        symbol: 'PETR4',
+                        name: 'PETR4',
+                        issuerCnpj: PETROBRAS_CNPJ,
+                        amountMinor: 15000,
+                        withholdingLikely: false
+                    }
+                ]
+            ],
+            [
+                'exclusive',
+                '10',
+                null,
+                'Juros sobre capital próprio, como creditado na B3',
+                [expect.objectContaining({ symbol: 'PETR4', amountMinor: 8500 })]
+            ],
+            [
+                'exempt',
+                '99',
+                null,
+                'Rendimentos de FII',
+                [expect.objectContaining({ symbol: 'HGLG11', issuerCnpj: null, amountMinor: 20000 })]
+            ],
+            [
+                'review',
+                null,
+                'etf_income',
+                'Provento de ETF não tem ficha definida aqui. Confira com o informe.',
+                [expect.objectContaining({ symbol: 'BOVA11', issuerCnpj: '10406511000161', amountMinor: 700 })]
+            ]
+        ]);
+        expect(onlyBruno.body.holders).toEqual([
+            expect.objectContaining({
+                holderUserId: bruno.user.id,
+                assets: [expect.objectContaining({ symbol: 'PETR4' })],
+                income: NO_INCOME
+            })
+        ]);
+        expect(everyone.body.holders.find((holder) => holder.holderUserId === bruno.user.id)?.income).toEqual(NO_INCOME);
     });
 
     it('asks for a session', async () => {

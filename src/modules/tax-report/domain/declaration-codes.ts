@@ -10,7 +10,8 @@ export const DECLARATION_CODES: CodesTables = [
         fii: { group: '07', code: '03' },
         bdr: { group: '04', code: '04' },
         variableIncomeEtf: { group: '07', code: '06' },
-        fixedIncomeEtf: { group: '07', code: '08' }
+        fixedIncomeEtf: { group: '07', code: '08' },
+        income: { dividend: '09', jcp: '10', fiiIncome: '99' }
     }
 ];
 

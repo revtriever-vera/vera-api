@@ -5,6 +5,7 @@ import {
     ETF_CLASSES,
     EtfClass,
     HeldElsewhere,
+    PayerAsset,
     REPORTED_ASSET_KINDS,
     REPORTED_CURRENCY,
     REPORTED_MARKET,
@@ -86,4 +87,25 @@ export function heldElsewhereOf(positions: readonly HeldPosition[], assets: Read
         }
     }
     return held;
+}
+
+export function payersOf(
+    catalog: ReadonlyMap<string, CatalogAsset>,
+    reported: ReadonlyMap<string, ReportedAsset>
+): Map<string, PayerAsset> {
+    return new Map(
+        [...catalog.values()].map((asset: CatalogAsset): [string, PayerAsset] => {
+            const known: ReportedAsset | undefined = reported.get(asset.id);
+            return [
+                asset.id,
+                {
+                    id: asset.id,
+                    symbol: asset.symbol,
+                    name: asset.name,
+                    kind: known?.kind ?? null,
+                    issuerCnpj: known?.issuerCnpj ?? null
+                }
+            ];
+        })
+    );
 }

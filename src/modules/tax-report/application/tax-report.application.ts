@@ -6,7 +6,7 @@ import { InvestmentOperationsReaderService, LedgerOperation } from '../../positi
 import { PositionHistoryService } from '../../positions/services/position-history.service';
 import { Position, PositionReaderService } from '../../positions/services/position-reader.service';
 import { codesFromOf, codesTableFor } from '../domain/declaration-codes';
-import { CatalogAsset, heldElsewhereOf, IssuerFacts, linkedAssetIds, reportedAssetOf } from '../domain/reported-assets';
+import { CatalogAsset, heldElsewhereOf, IssuerFacts, linkedAssetIds, payersOf, reportedAssetOf } from '../domain/reported-assets';
 import { isWithin, windowOf, yearRangeOf } from '../domain/report-window';
 import { TaxReportYearOutOfRangeError } from '../domain/tax-report.errors';
 import { HeldPosition, holdersOf } from '../domain/tax-report';
@@ -15,6 +15,8 @@ import {
     HeldElsewhere,
     HOLDING_STATUSES,
     HoldingStatus,
+    IncomeGroup,
+    PayerAsset,
     ReportedAsset,
     ReportWindow,
     TaxReport,
@@ -29,6 +31,7 @@ import { TaxReportLogService } from '../services/tax-report-log.service';
 interface Subjects {
     readonly assets: Map<string, ReportedAsset>;
     readonly elsewhere: HeldElsewhere[];
+    readonly payers: Map<string, PayerAsset>;
 }
 
 function firstTradeDateOf(operations: readonly LedgerOperation[]): string | null {
@@ -52,6 +55,12 @@ function countOf(holders: readonly TaxReportHolder[], status: HoldingStatus): nu
     return holders
         .flatMap((holder: TaxReportHolder): readonly TaxReportAsset[] => holder.assets)
         .filter((asset: TaxReportAsset): boolean => asset.status === status).length;
+}
+
+function incomePayersOf(holders: readonly TaxReportHolder[]): number {
+    return holders
+        .flatMap((holder: TaxReportHolder): readonly IncomeGroup[] => holder.income.groups)
+        .reduce((total: number, group: IncomeGroup): number => total + group.payers.length, 0);
 }
 
 @Injectable()
@@ -99,7 +108,7 @@ export class TaxReportApplication {
             this.reportedAssets([...catalog.values()]),
             this.facts.fixedIncomeTitles(filter)
         ]);
-        return { assets, elsewhere: [...heldElsewhereOf(positions, catalog), ...titles] };
+        return { assets, elsewhere: [...heldElsewhereOf(positions, catalog), ...titles], payers: payersOf(catalog, assets) };
     }
 
     private async catalogOf(subjects: readonly { readonly assetId: string }[]): Promise<Map<string, CatalogAsset>> {
@@ -131,6 +140,7 @@ export class TaxReportApplication {
             incompleteHistory: countOf(holders, HOLDING_STATUSES.incompleteHistory),
             noHistory: countOf(holders, HOLDING_STATUSES.noHistory),
             operations,
+            incomePayers: incomePayersOf(holders),
             durationMs: Date.now() - startedAt
         });
     }

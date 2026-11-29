@@ -35,7 +35,44 @@ const REPORT_EXAMPLE: TaxReportResponse = {
                     description: '150 ações de Petrobras PN (PETR4), CNPJ 33.000.167/0001-01, custo médio de R$ 35,00 por unidade.'
                 }
             ],
-            fromStatements: [{ label: 'CDB Banco Exemplo 2027', institution: 'Banco Exemplo', reason: 'fixed_income' }]
+            fromStatements: [{ label: 'CDB Banco Exemplo 2027', institution: 'Banco Exemplo', reason: 'fixed_income' }],
+            income: {
+                source: 'statement',
+                groups: [
+                    {
+                        sheet: 'exempt',
+                        code: '09',
+                        reason: null,
+                        label: 'Lucros e dividendos',
+                        payers: [
+                            {
+                                assetId: '0199c2a4-7b1e-7cc0-9f4e-2a6d1c3b5e01',
+                                symbol: 'PETR4',
+                                name: 'Petrobras PN',
+                                issuerCnpj: '33000167000101',
+                                amountMinor: 15000,
+                                withholdingLikely: false
+                            }
+                        ]
+                    },
+                    {
+                        sheet: 'exclusive',
+                        code: '10',
+                        reason: null,
+                        label: 'Juros sobre capital próprio, como creditado na B3',
+                        payers: [
+                            {
+                                assetId: '0199c2a4-7b1e-7cc0-9f4e-2a6d1c3b5e01',
+                                symbol: 'PETR4',
+                                name: 'Petrobras PN',
+                                issuerCnpj: '33000167000101',
+                                amountMinor: 8500,
+                                withholdingLikely: false
+                            }
+                        ]
+                    }
+                ]
+            }
         }
     ]
 };
@@ -56,7 +93,8 @@ export class TaxReportController {
             'The numbers are rebuilt from every stored operation, including the ones imported as history only; the rebuild up to today ' +
             'is compared with the current position and the status says whether the numbers could be verified. Each asset carries the ' +
             'group, code, issuer CNPJ and description of the Bens e Direitos sheet, and each holder lists what to fetch from the ' +
-            'statements (fixed income, Tesouro, funds, crypto, foreign). Read only: nothing is ' +
+            'statements (fixed income, Tesouro, funds, crypto, foreign) and the income credited in the year, summed by paying source ' +
+            'and split by sheet and code of the return (only what was credited, never the estimated agenda). Read only: nothing is ' +
             'stored and no tax is computed. Example data is never included.'
     })
     @ApiZodQuery(taxReportQuerySchema)
