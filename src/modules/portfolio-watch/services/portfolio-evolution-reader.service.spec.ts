@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
 import { CashOperationRow } from '../domain/evolution.types';
+import { MonthlySnapshotEntry } from '../domain/portfolio-watch.types';
 import { HistoryOperationRow } from '../domain/history-inputs';
 import { HistoryRebuildView } from '../domain/history-rebuild.types';
 import { PortfolioHistoryRebuildDomain } from '../domain/portfolio-history-rebuild.domain';
@@ -108,5 +109,57 @@ describe('PortfolioEvolutionReaderService.preview', () => {
         const { reader } = readerOf({ ...DATA, positions: [], cashOperations: [], overview: { ...OVERVIEW, holdings: [] } }, IDLE);
 
         expect(await reader.preview(NOW)).toEqual({ status: 'empty', baseCurrency: 'BRL', firstContribution: null, operationCount: 0 });
+    });
+});
+
+function entryOf(month: string, currency: string, priceQuality: MonthlySnapshotEntry['priceQuality']): [string, MonthlySnapshotEntry[]] {
+    return [
+        month,
+        [
+            {
+                assetId: 'petr4',
+                holdingKind: 'position',
+                classId: CLASS_ID,
+                quantity: '1',
+                price: '110',
+                priceDate: null,
+                valueMinor: 11_000,
+                currency,
+                source: 'live',
+                priceQuality,
+                notClosing: false
+            }
+        ]
+    ];
+}
+
+describe('PortfolioEvolutionReaderService.monthlyTotals', () => {
+    it('dá o total de cada mês com foto, a moeda da foto e se parte do total é estimada', async () => {
+        const history: Map<string, MonthlySnapshotEntry[]> = new Map([
+            entryOf('2026-09', 'BRL', 'exact'),
+            entryOf('2026-10', 'USD', 'exact'),
+            entryOf('2026-11', 'BRL', 'estimated')
+        ]);
+        const reader: PortfolioEvolutionReaderService = new PortfolioEvolutionReaderService(
+            { load: vi.fn().mockResolvedValue(DATA), rates: vi.fn().mockResolvedValue(new Map()) },
+            { history: vi.fn().mockResolvedValue(history) } as unknown as PortfolioMonthlySnapshotDomain,
+            { view: vi.fn().mockResolvedValue(IDLE) } as unknown as PortfolioHistoryRebuildDomain,
+            { datedPaidBetween: vi.fn().mockResolvedValue([]) } as unknown as PortfolioIncomeLedgerDomain
+        );
+
+        expect(await reader.monthlyTotals('2026-11-28')).toEqual({
+            empty: false,
+            months: [
+                { month: '2026-09', totalMinor: 11_000, currency: 'BRL', estimated: false },
+                { month: '2026-10', totalMinor: 11_000, currency: 'USD', estimated: false },
+                { month: '2026-11', totalMinor: 11_000, currency: 'BRL', estimated: true }
+            ]
+        });
+    });
+
+    it('conta sem foto e sem carteira é vazia', async () => {
+        const { reader } = readerOf({ ...DATA, positions: [], cashOperations: [], overview: { ...OVERVIEW, holdings: [] } }, IDLE);
+
+        expect(await reader.monthlyTotals('2026-11-28')).toEqual({ empty: true, months: [] });
     });
 });

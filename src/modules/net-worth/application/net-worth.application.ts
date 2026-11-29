@@ -15,7 +15,7 @@ import {
     UpdateNetWorthItemInput
 } from '../domain/net-worth.types';
 import { NetWorthReaderService } from '../services/net-worth-reader.service';
-import { NetWorthItemDetail, NetWorthOverview } from '../validation/net-worth.schemas';
+import { NetWorthHistory, NetWorthItemDetail, NetWorthOverview } from '../validation/net-worth.schemas';
 
 @Injectable()
 export class NetWorthApplication {
@@ -28,6 +28,10 @@ export class NetWorthApplication {
 
     public async overview(filter: HolderFilter): Promise<NetWorthOverview> {
         return this.reader.overview(filter);
+    }
+
+    public async history(months: number): Promise<NetWorthHistory> {
+        return this.reader.history(months);
     }
 
     public async get(id: string): Promise<NetWorthItemDetail> {

@@ -1,7 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { holderQuerySchema } from '../../../shared/holder/holder-filter';
-import { MAX_ITEM_NAME_LENGTH, NET_WORTH_KIND_LIST, NET_WORTH_SIDES } from '../domain/net-worth.types';
+import { DEFAULT_HISTORY_MONTHS, MAX_ITEM_NAME_LENGTH, NET_WORTH_KIND_LIST, NET_WORTH_SIDES } from '../domain/net-worth.types';
 
 const DATE_PATTERN: RegExp = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -134,12 +134,91 @@ export const netWorthOverviewSchema = z.object({
         .describe('Informed items of the holder filter, active and ended, assets first in the order of the types')
 });
 
+export const netWorthHistoryQuerySchema = z.object({
+    months: z.coerce
+        .number()
+        .int()
+        .default(DEFAULT_HISTORY_MONTHS)
+        .describe(
+            'How many monthly points, counted back from the last month that opened before today: 1 to 36, default 12. Out of range answers 422'
+        )
+});
+
+const netWorthChangeSchema = z.object({
+    itemId: z.string().uuid().describe('Net worth item id'),
+    kind: kindSchema,
+    side: sideSchema,
+    name: z.string().nullable().describe('Name typed by the person; null when none was given (the screen shows the type)'),
+    valueMinor: z
+        .number()
+        .int()
+        .describe(
+            'In `added`, the value of the item at the point it started counting; in `ended`, the last value before it stopped. Base currency, cents'
+        )
+});
+
+const historyChangesShape = {
+    added: z.array(netWorthChangeSchema).describe('Items that started counting since the previous point ("entrou: Apartamento")'),
+    ended: z.array(netWorthChangeSchema).describe('Items that stopped counting since the previous point ("saiu: Carro")')
+};
+
+const missingRateSchema = z
+    .boolean()
+    .describe('True when the base currency is not BRL and there is no dollar rate up to that date: the items then count as 0');
+
+export const netWorthHistoryPointSchema = z.object({
+    month: z.string().describe('Month of the point, YYYY-MM. The point is the opening of the month (day 1)'),
+    investmentsMinor: z
+        .number()
+        .int()
+        .nullable()
+        .describe(
+            'Portfolio total of the month, the same monthly `totalMinor` of `GET /portfolio/evolution`. Null when the month has no ' +
+                'portfolio snapshot or the snapshot is in another currency (a gap, never zero); 0 when the account never had investments'
+        ),
+    investmentsEstimated: z
+        .boolean()
+        .describe(
+            'True when part of `investmentsMinor` comes from an estimated price or an asset without a quote; the screen says "estimado"'
+        ),
+    assetsMinor: z.number().int().describe('Sum of the informed assets that count on day 1 of the month (investments not included)'),
+    debtsMinor: z.number().int().describe('Sum of the informed debts that count on day 1 of the month, positive'),
+    netMinor: z.number().int().nullable().describe('`investmentsMinor + assetsMinor - debtsMinor`; null when `investmentsMinor` is null'),
+    missingRate: missingRateSchema,
+    ...historyChangesShape
+});
+
+export const netWorthHistoryCurrentSchema = z.object({
+    asOf: z.string().describe('Today in the company time zone, YYYY-MM-DD'),
+    investmentsMinor: z.number().int().describe('The same `investments.valueMinor` of `GET /net-worth` (whole account)'),
+    investmentsEstimated: z.boolean().describe('True when part of the portfolio total today has an estimated price or no quote'),
+    assetsMinor: z.number().int().describe('The same `assetsMinor` of `GET /net-worth` (whole account)'),
+    debtsMinor: z.number().int().describe('The same `debtsMinor` of `GET /net-worth` (whole account)'),
+    netMinor: z.number().int().describe('The same `netMinor` of `GET /net-worth` (whole account)'),
+    missingRate: missingRateSchema,
+    ...historyChangesShape
+});
+
+export const netWorthHistorySchema = z.object({
+    baseCurrency: z.string().describe('Base currency of the company; every `*Minor` is in it'),
+    points: z
+        .array(netWorthHistoryPointSchema)
+        .describe(
+            'One point per month, oldest first, from the first month in which something counts; empty when nothing counted before today. ' +
+                'Today is not repeated here'
+        ),
+    current: netWorthHistoryCurrentSchema.describe('Today, after the last monthly point; `added` and `ended` are relative to it')
+});
+
 export class CreateNetWorthItemDto extends createZodDto(createNetWorthItemSchema) {}
 export class AddNetWorthValueDto extends createZodDto(addNetWorthValueSchema) {}
 export class UpdateNetWorthItemDto extends createZodDto(updateNetWorthItemSchema) {}
 export class NetWorthItemIdParamsDto extends createZodDto(netWorthItemIdParamsSchema) {}
 export class NetWorthQueryDto extends createZodDto(netWorthQuerySchema) {}
+export class NetWorthHistoryQueryDto extends createZodDto(netWorthHistoryQuerySchema) {}
 
 export type NetWorthItemView = z.infer<typeof netWorthItemViewSchema>;
 export type NetWorthItemDetail = z.infer<typeof netWorthItemDetailSchema>;
 export type NetWorthOverview = z.infer<typeof netWorthOverviewSchema>;
+export type NetWorthHistory = z.infer<typeof netWorthHistorySchema>;
+export type NetWorthHistoryCurrent = z.infer<typeof netWorthHistoryCurrentSchema>;
