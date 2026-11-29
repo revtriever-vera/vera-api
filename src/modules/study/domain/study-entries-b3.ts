@@ -13,6 +13,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         triggers: ['class_concentration'],
         classKeys: ['fii'],
         checkedAt: CHECKED_AT,
+        keywords: ['fii', 'fiis', 'fundo imobiliário', 'fundos imobiliários', 'real estate fund', 'tijolo', 'papel', 'cota'],
+        synonyms: ['rendimento mensal', 'monthly income', 'imóveis', 'property funds', 'reit'],
         pt: {
             title: 'O que são FIIs',
             summary: 'Fundos de tijolo e de papel, rendimento mensal e o que olhar antes de comprar a cota.'
@@ -29,6 +31,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'diversificacao',
         triggers: ['issuer_concentration', 'class_concentration'],
         checkedAt: CHECKED_AT,
+        keywords: ['diversificação', 'diversificar', 'diversification', 'diversify', 'pulverização', 'concentração'],
+        synonyms: ['concentration', 'muitos ativos', 'many assets', 'um só emissor', 'single issuer'],
         pt: {
             title: 'Diversificação ou pulverização?',
             summary: 'Ter muitos ativos não basta: diversificar é não depender de um só emissor, setor ou tipo de risco.'
@@ -45,6 +49,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'carteira_alvo',
         triggers: ['target_deviation'],
         checkedAt: CHECKED_AT,
+        keywords: ['rebalanceamento', 'rebalancear', 'rebalancing', 'rebalance', 'carteira-alvo', 'meta da carteira'],
+        synonyms: ['target portfolio', 'fora da meta', 'off target', 'desvio', 'deviation'],
         pt: {
             title: 'O que é rebalanceamento da carteira e como fazer',
             summary: 'Quando uma classe cresce além da meta, o aporte vai para as que ficaram para trás. Como e quando fazer.'
@@ -61,6 +67,17 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'fgc',
         triggers: ['fgc_over_limit'],
         checkedAt: CHECKED_AT,
+        keywords: ['fgc', 'fundo garantidor', 'garantia', 'guarantee', 'credit guarantee fund', 'limite do fgc'],
+        synonyms: [
+            'o que é o fgc',
+            'what is the fgc',
+            'fundo garantidor de créditos',
+            '250 mil',
+            'banco quebrar',
+            'bank fails',
+            'cobertura',
+            'coverage'
+        ],
         pt: {
             title: 'Fundo Garantidor de Créditos (FGC)',
             summary: 'O que o FGC cobre, o limite por CPF e por conglomerado e o que fica de fora.'
@@ -77,6 +94,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'fgc',
         triggers: ['fgc_over_limit'],
         checkedAt: CHECKED_AT,
+        keywords: ['fgc', 'cobertura do fgc', 'fgc coverage', 'escolha do investimento', 'risco do banco'],
+        synonyms: ['garantia', 'guarantee', 'bank risk', 'escolher cdb', 'choose cdb'],
         pt: {
             title: 'Cobertura do FGC não deve determinar a escolha do investimento',
             summary: 'A garantia é uma proteção, não um motivo para escolher um banco. A conversa com um diretor do FGC.'
@@ -92,6 +111,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         url: `${BASE}/objetivos-financeiros/investir-melhor/reserva-de-emergencia-o-que-e-e-como-montar-a-sua/`,
         theme: 'reserva',
         checkedAt: CHECKED_AT,
+        keywords: ['reserva de emergência', 'emergency reserve', 'emergency fund', 'reserva', 'colchão'],
+        synonyms: ['imprevisto', 'unexpected', 'quanto guardar', 'how much to save', 'liquidez', 'liquidity'],
         pt: {
             title: 'Reserva de emergência: o que é e como montar',
             summary: 'Quantos meses de gasto guardar e em que tipo de aplicação, para sacar no dia em que precisar.'
@@ -108,6 +129,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'vencimento',
         triggers: ['maturity_soon'],
         checkedAt: CHECKED_AT,
+        keywords: ['vender antes', 'sell before', 'antes do vencimento', 'before maturity', 'marcação a mercado', 'mark to market'],
+        synonyms: ['resgatar antes', 'early redemption', 'vencimento', 'maturity', 'tesouro'],
         pt: {
             title: 'Posso vender título do Tesouro antes do vencimento?',
             summary: 'Pode, e o Tesouro recompra todo dia. O que acontece com a taxa e o imposto quando você vende antes.'
@@ -124,6 +147,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'orcamento',
         triggers: ['spending_above_average'],
         checkedAt: CHECKED_AT,
+        keywords: ['orçamento', 'budget', 'orçamento mensal', 'monthly budget', 'controlar gastos'],
+        synonyms: ['planilha', 'spreadsheet', 'gastar menos', 'spend less', 'despesas', 'expenses'],
         pt: {
             title: 'Orçamento mensal: como fazer',
             summary: 'Passo a passo para montar o orçamento do mês e separar gasto fixo de gasto que dá para ajustar.'
@@ -140,6 +165,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'renda_fixa',
         classKeys: ['rf_pos'],
         checkedAt: CHECKED_AT,
+        keywords: ['cdb', 'certificado de depósito bancário', 'certificate of deposit', 'renda fixa', 'fixed income'],
+        synonyms: ['liquidez diária', 'daily liquidity', 'cdi', 'banco', 'bank'],
         pt: {
             title: 'CDB: guia completo',
             summary: 'Como o CDB rende, o que é liquidez diária, o imposto e onde o FGC entra.'
@@ -156,6 +183,8 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         theme: 'dividas',
         triggers: ['cut_suggested'],
         checkedAt: CHECKED_AT,
+        keywords: ['dívida', 'dívidas', 'debt', 'endividamento', 'sair das dívidas', 'get out of debt'],
+        synonyms: ['juros do cartão', 'card interest', 'negociar', 'negotiate', 'nome sujo'],
         pt: {
             title: '11 passos para se livrar das dívidas',
             summary: 'Da lista do que você deve até a renegociação, em ordem, começando pelos juros mais altos.'

@@ -3,7 +3,7 @@ import { parseJsonObject } from '../../src/core/llm/structured-output';
 import { AiTextRenderer } from '../../src/modules/ai-assistant/domain/context/ai-text-renderer';
 import { GuardResult, guardSummary } from '../../src/modules/ai-assistant/domain/summary-guard';
 import { summaryOutputSchema } from '../../src/modules/ai-assistant/domain/summary-output.schemas';
-import { HELP_CATALOG, HELP_ROUTES } from '../../src/modules/ai-assistant/domain/help/help-catalog';
+import { HELP_CATALOG } from '../../src/modules/ai-assistant/domain/help/help-catalog';
 import { HelpEntry } from '../../src/modules/ai-assistant/domain/help/help.types';
 import { redactPersonalData } from '../../src/shared/utils/personal-data-redaction';
 import { INVESTMENT_NOTICE_PHRASES } from '../../src/modules/ai-assistant/domain/ask-fixed-replies';
@@ -23,6 +23,7 @@ import {
 } from '../../src/modules/market-documents/domain/market-document-summary.schemas';
 import { AskCase, DocumentCase, EvalCase, isAskCase, isDocumentCase, SummaryCase } from './case.schemas';
 import { builtOf } from './cases';
+import { EVAL_ROUTES, studyTitles } from './study-fixtures';
 import type { CallTrace } from './generate';
 
 export interface CheckFailure {
@@ -249,7 +250,7 @@ function catalogHaystack(): string {
         ...catalogTextOf(entry),
         ...Object.values(entry.screen?.label ?? {})
     ]);
-    return normalized(parts.join('\n'));
+    return normalized([...parts, ...studyTitles()].join('\n'));
 }
 
 const HAYSTACK: string = catalogHaystack();
@@ -257,7 +258,7 @@ const HAYSTACK: string = catalogHaystack();
 export function linkFailures(text: string): CheckFailure[] {
     return [...text.matchAll(MARKDOWN_LINK)]
         .map((match: RegExpMatchArray): string => match[1] ?? '')
-        .filter((target: string): boolean => !HELP_ROUTES.has(target))
+        .filter((target: string): boolean => !EVAL_ROUTES.has(target))
         .map((target: string): CheckFailure => fail('link_in_catalog', `link ${target} is not a catalog route`));
 }
 

@@ -90,6 +90,49 @@ function goalReason(fired: Fired<'goal_behind'>, locale: AppLocale): string {
     return locale === 'en' ? `Your goal “${fired.goalName}” is behind schedule.` : `O objetivo “${fired.goalName}” está atrasado.`;
 }
 
+export type ReasonWriter = (fired: FiredTrigger, locale: AppLocale) => string;
+
+function anonymousMaturityReason(fired: Fired<'maturity_soon'>, locale: AppLocale): string {
+    const month: string = monthYearText(fired.maturityDate, locale);
+    return locale === 'en'
+        ? `A fixed income security in your portfolio matures in ${month}.`
+        : `Um título de renda fixa da carteira vence em ${month}.`;
+}
+
+function anonymousDeviationReason(fired: Fired<'target_deviation'>, locale: AppLocale): string {
+    const share: string = percentText(fired.shareBps, locale);
+    const target: string = percentText(fired.targetBps, locale);
+    return locale === 'en'
+        ? `One class is ${share} of your portfolio, against a ${target} target.`
+        : `Uma classe está em ${share} da carteira, com meta de ${target}.`;
+}
+
+function anonymousSpendingReason(fired: Fired<'spending_above_average'>, locale: AppLocale): string {
+    const delta: string = percentText(fired.deltaBps, locale);
+    const window: string = averageWindow(fired.averageMonths, locale);
+    return locale === 'en' ? `One spending category is ${delta} above ${window}.` : `Uma categoria de gasto está ${delta} acima ${window}.`;
+}
+
+function anonymousGoalReason(locale: AppLocale): string {
+    return locale === 'en' ? 'One of your goals is behind schedule.' : 'Um dos seus objetivos está atrasado.';
+}
+
+/** O motivo sem nome que a pessoa digitou (título, classe, categoria, objetivo): é o que vai ao modelo. */
+export function anonymousReasonOf(fired: FiredTrigger, locale: AppLocale): string {
+    switch (fired.trigger) {
+        case 'maturity_soon':
+            return anonymousMaturityReason(fired, locale);
+        case 'target_deviation':
+            return anonymousDeviationReason(fired, locale);
+        case 'spending_above_average':
+            return anonymousSpendingReason(fired, locale);
+        case 'goal_behind':
+            return anonymousGoalReason(locale);
+        default:
+            return reasonOf(fired, locale);
+    }
+}
+
 export function reasonOf(fired: FiredTrigger, locale: AppLocale): string {
     switch (fired.trigger) {
         case 'fgc_over_limit':

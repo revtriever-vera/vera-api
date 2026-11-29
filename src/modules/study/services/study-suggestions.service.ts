@@ -4,6 +4,7 @@ import { AccountModulesService } from '../../identity/services/account-modules.s
 import { STUDY_CATALOG } from '../domain/study-catalog';
 import { FiredTrigger, StudyFacts, StudySuggestion } from '../domain/study-situation.types';
 import { suggestMaterials } from '../domain/study-suggestions';
+import { anonymousReasonOf, reasonOf, ReasonWriter } from '../domain/study-reason';
 import { firedTriggers } from '../domain/study-triggers';
 import { StudyModules, StudyTrigger } from '../domain/study.types';
 import { StudyFactsReaderService } from './study-facts-reader.service';
@@ -21,6 +22,15 @@ export class StudySuggestionsService {
     ) {}
 
     public async forAccount(): Promise<StudySuggestion[]> {
+        return this.suggest(reasonOf);
+    }
+
+    /** As mesmas sugestões, com o motivo sem nome digitado pela pessoa, para o copiloto mandar ao modelo. */
+    public async forAssistant(): Promise<StudySuggestion[]> {
+        return this.suggest(anonymousReasonOf);
+    }
+
+    private async suggest(reason: ReasonWriter): Promise<StudySuggestion[]> {
         const startedAt: number = performance.now();
         const modules: StudyModules = await this.modules.current();
         const facts: StudyFacts = await this.facts.read(modules);
@@ -29,7 +39,8 @@ export class StudySuggestionsService {
             catalog: STUDY_CATALOG,
             modules,
             fired,
-            locale: this.context.get().locale
+            locale: this.context.get().locale,
+            reason
         });
         this.logs.suggested(
             fired.map((item: FiredTrigger): StudyTrigger => item.trigger),

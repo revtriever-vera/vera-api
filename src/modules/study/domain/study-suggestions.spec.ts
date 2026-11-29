@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FORBIDDEN_VOICE_TERMS } from '../../../../test/support/voice-of-vera';
 import { APP_LOCALES, AppLocale } from '../../../shared/i18n/locale';
 import { STUDY_CATALOG } from './study-catalog';
-import { reasonOf } from './study-reason';
+import { anonymousReasonOf, reasonOf } from './study-reason';
 import { FiredTrigger, StudySuggestion } from './study-situation.types';
 import { suggestMaterials } from './study-suggestions';
 import { StudyModules } from './study.types';
@@ -21,7 +21,7 @@ const ALL_FIRED: readonly FiredTrigger[] = [
 ];
 
 function suggest(fired: readonly FiredTrigger[], modules: StudyModules = BOTH, locale: AppLocale = 'pt-BR'): StudySuggestion[] {
-    return suggestMaterials({ catalog: STUDY_CATALOG, modules, fired, locale });
+    return suggestMaterials({ catalog: STUDY_CATALOG, modules, fired, locale, reason: reasonOf });
 }
 
 function idsOf(suggestions: readonly StudySuggestion[]): string[] {
@@ -138,5 +138,41 @@ describe('reasonOf', () => {
 
         expect(reasonOf(fired, 'pt-BR')).toBe('Mercado está 10% acima da média do mês anterior.');
         expect(reasonOf(fired, 'en')).toBe("Mercado is 10% above last month's average.");
+    });
+});
+
+describe('anonymousReasonOf', () => {
+    it('tira do motivo o nome que a pessoa digitou e mantém os números', () => {
+        expect(ALL_FIRED.map((fired: FiredTrigger): string => anonymousReasonOf(fired, 'pt-BR'))).toEqual([
+            'O que você tem em Banco A passa do limite de garantia do FGC.',
+            'Um título de renda fixa da carteira vence em junho de 2027.',
+            'Seus FIIs são 42% do patrimônio.',
+            'Banco A concentra 25% do seu patrimônio.',
+            'Uma classe está em 42% da carteira, com meta de 7%.',
+            'Uma categoria de gasto está 35% acima da média dos últimos 3 meses.',
+            'Os gastos do último mês não deixam espaço para a meta de guardar 20% da renda.',
+            'Um dos seus objetivos está atrasado.'
+        ]);
+    });
+
+    it('vale nos dois idiomas, sem termo proibido e com ponto final', () => {
+        for (const fired of ALL_FIRED) {
+            const english: string = anonymousReasonOf(fired, 'en');
+            expect(english).not.toMatch(FORBIDDEN_VOICE_TERMS.en);
+            expect(english.endsWith('.')).toBe(true);
+            expect(english).not.toMatch(/Tesouro IPCA\+ 2027|Mercado|Viagem|FIIs is/);
+        }
+    });
+
+    it('leva o suggestMaterials a montar a sugestão com o motivo sem nome', () => {
+        const fired: readonly FiredTrigger[] = [ALL_FIRED[7] as FiredTrigger];
+        const suggestions: StudySuggestion[] = suggestMaterials({
+            catalog: STUDY_CATALOG,
+            modules: BOTH,
+            fired,
+            locale: 'pt-BR',
+            reason: anonymousReasonOf
+        });
+        expect(suggestions[0]?.reason).toBe('Um dos seus objetivos está atrasado.');
     });
 });

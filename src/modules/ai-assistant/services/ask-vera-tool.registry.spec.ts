@@ -4,8 +4,11 @@ import { AskRoute } from '../domain/ask-channel-profiles';
 import { AskVeraToolKind } from '../domain/ask-vera.types';
 import { AskVeraToolFeature, AskVeraToolPort, PaidFeature } from './ask-vera-tool.port';
 import { AskVeraToolRegistry } from './ask-vera-tool.registry';
+import { HELP_ROUTES } from '../domain/help/help-catalog';
+import { StudyLibraryService } from '../../study/services/study-library.service';
 
 const WHATSAPP_ROUTE: AskRoute = { channel: 'whatsapp', feature: 'whatsapp' };
+const LIBRARY: StudyLibraryService = { materialIds: () => ['b3-fgc', 'cvm-fii'] } as unknown as StudyLibraryService;
 
 class FakeTool extends AskVeraToolPort {
     public readonly inputSchema = z.object({});
@@ -36,7 +39,8 @@ describe('AskVeraToolRegistry', () => {
         ];
         const registry: AskVeraToolRegistry = new AskVeraToolRegistry(
             { getProviders: () => [...tools.map((instance) => ({ instance })), { instance: {} }] } as never,
-            { allows: (feature: PaidFeature) => Promise.resolve(feature === 'whatsapp') } as never
+            { allows: (feature: PaidFeature) => Promise.resolve(feature === 'whatsapp') } as never,
+            LIBRARY
         );
         const allowed: ReadonlySet<string> = new Set(['a_read', 'reminder_create', 'calendar_list_events']);
         expect((await registry.available(allowed, WHATSAPP_ROUTE)).map((tool) => tool.name)).toEqual(['a_read', 'reminder_create']);
@@ -60,7 +64,8 @@ describe('AskVeraToolRegistry', () => {
                     consulted.push(feature);
                     return Promise.resolve(false);
                 }
-            } as never
+            } as never,
+            LIBRARY
         );
         const offered = await registry.available(new Set(['help_search', 'a_read']), WHATSAPP_ROUTE);
         expect(offered.map((tool) => tool.name)).toEqual(['help_search']);
@@ -76,7 +81,8 @@ describe('AskVeraToolRegistry', () => {
                     consulted.push(feature);
                     return Promise.resolve(feature === 'ai');
                 }
-            } as never
+            } as never,
+            LIBRARY
         );
         const offered = await registry.available(new Set(['a_read']), { channel: 'app', feature: 'ai' });
         expect(offered.map((tool) => tool.name)).toEqual(['a_read']);
@@ -89,12 +95,23 @@ describe('AskVeraToolRegistry', () => {
         const allowedFor = (plan: boolean) =>
             new AskVeraToolRegistry(
                 { getProviders: () => [{ instance: tool }] } as never,
-                { allows: (feature: PaidFeature) => Promise.resolve(plan && feature === 'ai') } as never
+                { allows: (feature: PaidFeature) => Promise.resolve(plan && feature === 'ai') } as never,
+                LIBRARY
             );
         const allowed: ReadonlySet<string> = new Set(['market_benchmarks']);
 
         expect((await allowedFor(true).available(allowed, app)).map((offered) => offered.name)).toEqual(['market_benchmarks']);
         expect(await allowedFor(false).available(allowed, app)).toEqual([]);
         expect(await allowedFor(true).available(new Set(['help_search']), app)).toEqual([]);
+    });
+
+    it('as rotas de link são as telas do catálogo de ajuda, a tela Aprender e /learn/<id> de cada material', () => {
+        const registry: AskVeraToolRegistry = new AskVeraToolRegistry({ getProviders: () => [] } as never, {} as never, LIBRARY);
+        const routes: ReadonlySet<string> = registry.linkRoutes();
+        expect([...HELP_ROUTES].every((route: string): boolean => routes.has(route))).toBe(true);
+        expect(routes.has('/learn')).toBe(true);
+        expect(routes.has('/learn/b3-fgc')).toBe(true);
+        expect(routes.has('/learn/inventado')).toBe(false);
+        expect([...routes].some((route: string): boolean => route.startsWith('http'))).toBe(false);
     });
 });

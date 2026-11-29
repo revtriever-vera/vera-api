@@ -1,6 +1,6 @@
 import { AppLocale } from '../../../shared/i18n/locale';
 import { materialView, visibleMaterials } from './study-material';
-import { reasonOf } from './study-reason';
+import { ReasonWriter } from './study-reason';
 import { FiredTrigger, STUDY_SUGGESTIONS_LIMIT, StudySuggestion } from './study-situation.types';
 import { StudyClassKey, StudyMaterial, StudyModules, StudyTrigger } from './study.types';
 
@@ -9,6 +9,7 @@ export interface SuggestionInput {
     readonly modules: StudyModules;
     readonly fired: readonly FiredTrigger[];
     readonly locale: AppLocale;
+    readonly reason: ReasonWriter;
 }
 
 interface Candidate {
@@ -90,7 +91,7 @@ export function suggestMaterials(input: SuggestionInput): StudySuggestion[] {
         suggestions.push({
             trigger: fired.trigger,
             classKey: classKeyOf(fired),
-            reason: reasonOf(fired, input.locale),
+            reason: input.reason(fired, input.locale),
             material: materialView(material, input.locale)
         });
     }

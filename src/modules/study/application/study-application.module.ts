@@ -10,6 +10,7 @@ import { PortfolioApplicationModule } from '../../portfolio/application/portfoli
 import { SpendingCategoriesApplicationModule } from '../../spending-categories/application/spending-categories-application.module';
 import { SpendingCutsApplicationModule } from '../../spending-cuts/application/spending-cuts-application.module';
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
+import { StudyLibraryService } from '../services/study-library.service';
 import { StudyFactsReaderService } from '../services/study-facts-reader.service';
 import { StudyLogService } from '../services/study-log.service';
 import { StudyPortfolioFactsService } from '../services/study-portfolio-facts.service';
@@ -36,11 +37,12 @@ import { StudySuggestionsApplication } from './study-suggestions.application';
         StudyMaterialsApplication,
         StudySuggestionsApplication,
         StudySuggestionsService,
+        StudyLibraryService,
         StudyFactsReaderService,
         StudyPortfolioFactsService,
         StudySpendingFactsService,
         StudyLogService
     ],
-    exports: [StudyMaterialsApplication, StudySuggestionsApplication, StudySuggestionsService]
+    exports: [StudyMaterialsApplication, StudySuggestionsApplication, StudySuggestionsService, StudyLibraryService]
 })
 export class StudyApplicationModule {}

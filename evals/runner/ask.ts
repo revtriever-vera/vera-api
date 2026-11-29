@@ -12,13 +12,13 @@ import { askVeraAppSystemPromptOf } from '../../src/modules/ai-assistant/domain/
 import { redactTurns } from '../../src/modules/ai-assistant/domain/ask-redaction';
 import { redactPersonalData } from '../../src/shared/utils/personal-data-redaction';
 import { CHANNEL_PROFILES, ChannelProfile } from '../../src/modules/ai-assistant/domain/ask-channel-profiles';
-import { HELP_ROUTES } from '../../src/modules/ai-assistant/domain/help/help-catalog';
 import { assetKeysIn } from '../../src/modules/ai-assistant/domain/forbidden-terms';
 import { needsInvestmentNotice, withInvestmentNotice } from '../../src/modules/ai-assistant/domain/ask-notice';
 import { ASK_VERA_MAX_STEPS } from '../../src/modules/ai-assistant/domain/ask-vera.types';
 import { askVeraSystemPromptOf } from '../../src/modules/ai-assistant/domain/prompts/ask-vera.prompt';
 import { ASK_TODAY, appToolsOf, canProposeIn, fixtureToolsOf } from './ask-fixtures';
 import { AskCase } from './case.schemas';
+import { EVAL_ROUTES } from './study-fixtures';
 import type { AskVeraTurn } from '../../src/modules/ai-assistant/domain/ask-vera.types';
 import { Engine } from './engine';
 import { CallTrace, fixedGeneration, Generation, costOf, traceOf } from './generate';
@@ -120,8 +120,13 @@ function systemOf(item: AskCase): string {
     );
 }
 
-function loopInputOf(engine: Engine, spec: LlmTaskSpec, item: AskCase, meter: Meter): AskLoopInput {
+function checkOf(item: AskCase, profile: ChannelProfile): AskLoopInput['check'] {
     const renderer: AiTextRenderer = new AiTextRenderer();
+    return (text: string, facts: AnswerFacts): AnswerVerdict =>
+        guardAnswer({ text, facts, locale: item.locale, renderer, profile, routes: EVAL_ROUTES });
+}
+
+function loopInputOf(engine: Engine, spec: LlmTaskSpec, item: AskCase, meter: Meter): AskLoopInput {
     const app: boolean = isApp(item);
     const question: Question = questionOf(item);
     const profile: ChannelProfile = app ? CHANNEL_PROFILES.app : CHANNEL_PROFILES.whatsapp;
@@ -133,11 +138,11 @@ function loopInputOf(engine: Engine, spec: LlmTaskSpec, item: AskCase, meter: Me
         task: profile.task,
         feature: app ? 'help' : 'whatsapp',
         knownAssets: new Set<string>([...question.history.map((turn) => turn.text), question.text].flatMap(assetKeysIn)),
+        acceptsLink: profile.acceptsLink,
         messageId: item.id,
         maxSteps: ASK_VERA_MAX_STEPS,
         generate: generator(engine, spec, meter),
-        check: (text: string, facts: AnswerFacts): AnswerVerdict =>
-            guardAnswer({ text, facts, locale: item.locale, renderer, profile, routes: HELP_ROUTES }),
+        check: checkOf(item, profile),
         onToolFailure: (): void => undefined,
         onCheckFailure: (): void => undefined
     };
