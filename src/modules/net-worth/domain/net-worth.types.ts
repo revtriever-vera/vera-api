@@ -1,0 +1,100 @@
+import { Insertable, Selectable, Updateable } from 'kysely';
+import { NetWorthItems, NetWorthItemValues } from '../../../core/database/generated/database.types';
+
+export type NetWorthItemRow = Selectable<NetWorthItems>;
+export type NewNetWorthItem = Insertable<NetWorthItems>;
+export type NetWorthItemPatch = Updateable<NetWorthItems>;
+export type NetWorthItemValueRow = Selectable<NetWorthItemValues>;
+export type NewNetWorthItemValue = Insertable<NetWorthItemValues>;
+
+export const NET_WORTH_SIDES = {
+    asset: 'asset',
+    debt: 'debt'
+} as const;
+
+export type NetWorthSide = (typeof NET_WORTH_SIDES)[keyof typeof NET_WORTH_SIDES];
+
+export const NET_WORTH_KINDS = {
+    fgts: 'fgts',
+    pensionPgbl: 'pension_pgbl',
+    pensionVgbl: 'pension_vgbl',
+    realEstate: 'real_estate',
+    vehicle: 'vehicle',
+    otherAsset: 'other_asset',
+    mortgage: 'mortgage',
+    vehicleLoan: 'vehicle_loan',
+    personalLoan: 'personal_loan',
+    cardInstallments: 'card_installments',
+    otherDebt: 'other_debt'
+} as const;
+
+export type NetWorthKind = (typeof NET_WORTH_KINDS)[keyof typeof NET_WORTH_KINDS];
+
+export const NET_WORTH_KIND_LIST = [
+    NET_WORTH_KINDS.fgts,
+    NET_WORTH_KINDS.realEstate,
+    NET_WORTH_KINDS.vehicle,
+    NET_WORTH_KINDS.pensionPgbl,
+    NET_WORTH_KINDS.pensionVgbl,
+    NET_WORTH_KINDS.otherAsset,
+    NET_WORTH_KINDS.mortgage,
+    NET_WORTH_KINDS.vehicleLoan,
+    NET_WORTH_KINDS.personalLoan,
+    NET_WORTH_KINDS.cardInstallments,
+    NET_WORTH_KINDS.otherDebt
+] as const;
+
+export const NET_WORTH_ITEM_CURRENCY = 'BRL';
+export const MAX_ACTIVE_ITEMS_PER_COMPANY = 50;
+export const MAX_LISTED_ITEMS = 1000;
+export const MAX_LISTED_VALUES = 50_000;
+export const MAX_ITEM_NAME_LENGTH = 60;
+export const SHORT_STALE_DAYS = 90;
+export const LONG_STALE_DAYS = 365;
+
+export interface NetWorthValue {
+    readonly valueDate: string;
+    readonly valueMinor: number;
+}
+
+export interface NetWorthItem {
+    readonly id: string;
+    readonly kind: NetWorthKind;
+    readonly name: string | null;
+    readonly holderUserId: string | null;
+    readonly endedOn: string | null;
+    readonly values: readonly NetWorthValue[];
+    readonly createdAt: Date;
+}
+
+export interface NewNetWorthItemData {
+    readonly kind: NetWorthKind;
+    readonly name: string | null;
+    readonly holderUserId: string | null;
+    readonly value: NetWorthValue;
+}
+
+export interface NetWorthItemChanges {
+    readonly name?: string | null;
+    readonly holderUserId?: string | null;
+    readonly endedOn?: string | null;
+}
+
+export interface CreateNetWorthItemInput {
+    readonly kind: NetWorthKind;
+    readonly valueMinor: number;
+    readonly valueDate?: string;
+    readonly name?: string | null;
+    readonly holderUserId?: string | null;
+}
+
+export interface AddNetWorthValueInput {
+    readonly valueMinor: number;
+    readonly valueDate?: string;
+}
+
+export interface UpdateNetWorthItemInput {
+    readonly name?: string | null;
+    readonly holderUserId?: string | null;
+    readonly endedOn?: string | null;
+}

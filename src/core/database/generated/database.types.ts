@@ -777,6 +777,29 @@ export interface MonthlyReviews {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface NetWorthItems {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    endedOn: Timestamp | null;
+    holderUserId: string | null;
+    id: string;
+    kind: string;
+    name: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface NetWorthItemValues {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    itemId: string;
+    updatedAt: Generated<Timestamp>;
+    valueDate: Timestamp;
+    valueMinor: Int8;
+}
+
 export interface NoticePreferences {
     companyId: string;
     createdAt: Generated<Timestamp>;
@@ -1471,6 +1494,8 @@ export interface DB {
     MarketDocumentSummaries: MarketDocumentSummaries;
     MarketIndexPoints: MarketIndexPoints;
     MonthlyReviews: MonthlyReviews;
+    NetWorthItems: NetWorthItems;
+    NetWorthItemValues: NetWorthItemValues;
     NoticePreferences: NoticePreferences;
     NoticeSends: NoticeSends;
     OnboardingStates: OnboardingStates;
