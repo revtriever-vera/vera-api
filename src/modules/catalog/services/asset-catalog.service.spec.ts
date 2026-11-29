@@ -71,4 +71,11 @@ describe('AssetCatalogService.searchAny', () => {
         expect(found).toHaveLength(2);
         expect(search).toHaveBeenCalledWith({ text: '100% petro_', likeText: String.raw`100\% petro\_`, limit: 3 });
     });
+
+    it('reads the curated ETF map with its CNPJ and class, and nothing for an ETF outside it', () => {
+        const service: AssetCatalogService = new AssetCatalogService({} as AssetDomain);
+
+        expect(service.curatedEtfOf('BOVA11')).toEqual({ symbol: 'BOVA11', cnpj: '10406511000161', classKey: 'acoes_br' });
+        expect(service.curatedEtfOf('NOPE11')).toBeNull();
+    });
 });

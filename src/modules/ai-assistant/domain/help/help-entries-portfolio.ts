@@ -35,6 +35,31 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         ]
     }),
     helpEntry({
+        id: 'portfolio-tax-report',
+        pt: {
+            title: 'Imposto de Renda',
+            body: 'Monta, por titular, os bens da B3 para a ficha Bens e Direitos: grupo, código, CNPJ, discriminação e situação em 31/12, cada campo com botão de copiar. Também mostra os rendimentos do ano por ficha e os meses com venda para conferir. Um selo diz se o histórico fecha; o que a Vera não sabe aparece como "Pegue no informe". A Vera não calcula imposto.',
+            steps: ['Abra Carteira e escolha Imposto de Renda.', 'Escolha o ano e o titular.', 'Copie cada campo para a declaração.']
+        },
+        en: {
+            title: 'Income tax',
+            body: 'Builds, per holder, the B3 assets for the Assets and Rights sheet: group, code, CNPJ, description and position on Dec 31, each field with a copy button. It also shows the year income by sheet and the months with sales to check. A badge says whether the history adds up; what Vera does not know shows as "Get it from the statement". Vera does not compute tax.',
+            steps: ['Open Portfolio and choose Income tax.', 'Pick the year and the holder.', 'Copy each field into the return.']
+        },
+        screen: { path: '/portfolio/tax-report', pt: 'Imposto de Renda', en: 'Income tax' },
+        keywords: [
+            'imposto de renda',
+            'irpf',
+            'declaração',
+            'bens e direitos',
+            'custo médio',
+            '31/12',
+            'informe de rendimentos',
+            'income tax'
+        ],
+        synonyms: ['declarar ações', 'declarar investimentos', 'como declaro', 'rendimentos isentos', 'tax return']
+    }),
+    helpEntry({
         id: 'portfolio-evolution',
         pt: {
             title: 'Evolução do patrimônio',
