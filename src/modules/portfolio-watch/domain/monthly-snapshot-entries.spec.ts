@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
 import {
-    isCompleteLiveMonth,
+    completeLiveEntries,
     missingPriceCountOf,
     monthOf,
     monthlySnapshotEntriesOf,
@@ -131,7 +131,7 @@ describe('qualidade do preço na foto ao vivo', () => {
     });
 });
 
-describe('isCompleteLiveMonth', () => {
+describe('completeLiveEntries', () => {
     function entry(overrides: Partial<MonthlySnapshotEntry>): MonthlySnapshotEntry {
         return {
             assetId: 'a1',
@@ -149,11 +149,16 @@ describe('isCompleteLiveMonth', () => {
         };
     }
 
-    it('só o mês todo ao vivo e sem linha missing é completo; estimated não tira a completude', () => {
-        expect(isCompleteLiveMonth([entry({}), entry({ priceQuality: 'estimated' })])).toBe(true);
-        expect(isCompleteLiveMonth([entry({}), entry({ priceQuality: 'missing' })])).toBe(false);
-        expect(isCompleteLiveMonth([entry({}), entry({ source: 'rebuilt' })])).toBe(false);
-        expect(isCompleteLiveMonth([entry({ source: 'report' })])).toBe(false);
+    it('devolve a foto ao vivo sem linha missing; estimated não tira a completude', () => {
+        const estimated: MonthlySnapshotEntry = entry({ assetId: 'a2', priceQuality: 'estimated' });
+        expect(completeLiveEntries([entry({}), estimated])).toEqual([entry({}), estimated]);
+        expect(completeLiveEntries([entry({}), entry({ priceQuality: 'missing' })])).toEqual([]);
+    });
+
+    it('mês só reconstruído não tem foto; linhas acrescentadas pela reconstrução ao mês da foto ficam de fora', () => {
+        expect(completeLiveEntries([entry({ source: 'report' })])).toEqual([]);
+        expect(completeLiveEntries([entry({ source: 'rebuilt' })])).toEqual([]);
+        expect(completeLiveEntries([entry({}), entry({ assetId: 't1', source: 'rebuilt', priceQuality: 'missing' })])).toEqual([entry({})]);
     });
 
     it('valor desconhecido lido do banco cai no lado conservador', () => {

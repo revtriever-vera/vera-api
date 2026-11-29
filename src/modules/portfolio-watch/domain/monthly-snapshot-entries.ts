@@ -93,10 +93,10 @@ export function missingPriceCountOf(entries: readonly MonthlySnapshotEntry[]): n
     return entries.filter((entry: MonthlySnapshotEntry): boolean => entry.priceQuality === PRICE_QUALITIES.missing).length;
 }
 
-export function isCompleteLiveMonth(entries: readonly MonthlySnapshotEntry[]): boolean {
-    return entries.every(
-        (entry: MonthlySnapshotEntry): boolean => entry.source === SNAPSHOT_SOURCES.live && entry.priceQuality !== PRICE_QUALITIES.missing
-    );
+export function completeLiveEntries(entries: readonly MonthlySnapshotEntry[]): MonthlySnapshotEntry[] {
+    const live: MonthlySnapshotEntry[] = entries.filter((entry: MonthlySnapshotEntry): boolean => entry.source === SNAPSHOT_SOURCES.live);
+    const complete: boolean = live.every((entry: MonthlySnapshotEntry): boolean => entry.priceQuality !== PRICE_QUALITIES.missing);
+    return complete ? live : [];
 }
 
 export function monthOf(today: string): string {
