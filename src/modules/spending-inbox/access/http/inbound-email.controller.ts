@@ -3,7 +3,6 @@ import { ConfigType } from '@nestjs/config';
 import { ApiBody, ApiConsumes, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
-import { RateLimit, RateLimitSubject } from '../../../../core/throttle/rate-limit.decorator';
 import { ApiZodBody, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
 import { InboundEmailApplication } from '../../application/inbound-email.application';
 import { spendingInboxConfig } from '../../config/spending-inbox.config';
@@ -20,15 +19,6 @@ import { headerOf, readRawMessage } from './raw-message.reader';
 export const INBOUND_SIGNATURE_HEADER: string = 'x-vera-signature';
 export const INBOUND_RECIPIENT_HEADER: string = 'x-vera-recipient';
 const CHECK_BODY_LIMIT_BYTES: number = 16 * 1024;
-const ONE_MINUTE_SECONDS: number = 60;
-const CHECKS_PER_IP_PER_MINUTE: number = 300;
-const MESSAGES_PER_IP_PER_MINUTE: number = 60;
-
-function ipOf(subject: RateLimitSubject): string | null {
-    return subject.ip;
-}
-
-const THROTTLED_EXAMPLE: Record<string, unknown> = { type: 'core.too_many_attempts', title: 'TooManyAttemptsError', status: 429 };
 
 const SIGNATURE_DOC: string =
     'HMAC-SHA256 with the secret shared with the e-mail Worker, as `t=<unix seconds>,v1=<hex>`. More than five minutes away from ' +
@@ -55,7 +45,6 @@ export class InboundEmailController {
 
     @Post('check')
     @HttpCode(HttpStatus.OK)
-    @RateLimit({ key: 'inbound-email-check', limit: CHECKS_PER_IP_PER_MINUTE, windowSeconds: ONE_MINUTE_SECONDS, identify: ipOf })
     @ApiOperation({
         summary: 'Tell the e-mail Worker whether a recipient may receive a message',
         description:
@@ -82,11 +71,6 @@ export class InboundEmailController {
         description: 'The signing secret or the e-mail domain is not configured (inbox.receiving_unavailable)',
         example: UNAVAILABLE_EXAMPLE
     })
-    @ApiProblemResponse({
-        status: 429,
-        description: 'More than 300 checks in a minute from the same IP (core.too_many_attempts)',
-        example: THROTTLED_EXAMPLE
-    })
     public async check(@Req() request: RawBodyRequest<Request>, @Body() body: CheckBodyDto): Promise<CheckResult> {
         const raw: Buffer = await readRawMessage(request, CHECK_BODY_LIMIT_BYTES);
         return this.inbound.check({ raw, signature: headerOf(request, INBOUND_SIGNATURE_HEADER) }, body);
@@ -94,7 +78,6 @@ export class InboundEmailController {
 
     @Post()
     @HttpCode(HttpStatus.OK)
-    @RateLimit({ key: 'inbound-email-receive', limit: MESSAGES_PER_IP_PER_MINUTE, windowSeconds: ONE_MINUTE_SECONDS, identify: ipOf })
     @ApiOperation({
         summary: 'Receive a raw e-mail message for the account of its recipient',
         description:
@@ -137,11 +120,6 @@ export class InboundEmailController {
             'The signing secret or the e-mail domain is not configured, checked before reading the body (inbox.receiving_unavailable), ' +
             'or the deadline of the item could not be scheduled and nothing was written (inbox.receiving_failed)',
         example: UNAVAILABLE_EXAMPLE
-    })
-    @ApiProblemResponse({
-        status: 429,
-        description: 'More than 60 messages in a minute from the same IP (core.too_many_attempts)',
-        example: THROTTLED_EXAMPLE
     })
     public async receive(@Req() request: RawBodyRequest<Request>): Promise<ReceiveResult> {
         this.inbound.assertAvailable();
