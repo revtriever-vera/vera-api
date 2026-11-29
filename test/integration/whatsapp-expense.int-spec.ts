@@ -401,4 +401,27 @@ describe('gasto lançado pela conversa do WhatsApp (hospedada, drivers mock)', (
         expect(await cashAccounts(right)).toHaveLength(1);
         expect((await cashAccounts(left))[0]?.id).not.toBe((await cashAccounts(right))[0]?.id);
     });
+
+    it('o lançamento confirmado pela conversa é apagado pelo app, um por um, e sai dos totais do mês', async () => {
+        const account: Account = await premium(await harness.signUp('expense-delete'));
+        await confirm(account, await proposalOf(account, 80, 'mercado'));
+        await confirm(account, await proposalOf(account, 20, 'padaria'));
+        const listed = await harness.call<{ data: { id: string; source: string; amountMinor: number }[] }>(
+            account.token,
+            'GET',
+            '/spending/transactions'
+        );
+        const market = listed.body.data.find((row) => row.amountMinor === -8000);
+
+        const removed = await harness.call(account.token, 'DELETE', `/spending/transactions/${market?.id ?? ''}`);
+
+        expect(market?.source).toBe('manual');
+        expect(removed.status).toBe(204);
+        expect((await transactionsOf(account)).map((row: TransactionRow): string => row.amountMinor)).toEqual(['-2000']);
+        const month: string = monthOfToday();
+        const totals: readonly MonthlyCategoryNet[] = await harness.inCompany(account.company.id, async () =>
+            harness.app.get(TransactionAggregatesService, { strict: false }).monthlyNetByCategory({ fromMonth: month, toMonth: month })
+        );
+        expect(totals.reduce((sum: number, entry: MonthlyCategoryNet): number => sum + entry.outflowMinor, 0)).toBe(-2000);
+    });
 });
