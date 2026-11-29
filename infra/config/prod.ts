@@ -11,6 +11,7 @@ export const prod: EnvironmentSettings = {
     spotCompute: false,
     offHoursShutdown: false,
     mercadoBitcoinQuotes: true,
+    proactiveNotices: true,
     mailpit: null,
     otlpEndpointParameter: '/vera/observability/otlp-endpoint',
     otlpHeadersParameter: null

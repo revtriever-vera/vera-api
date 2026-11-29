@@ -14,6 +14,7 @@ export const dev: EnvironmentSettings = {
     spotCompute: true,
     offHoursShutdown: true,
     mercadoBitcoinQuotes: false,
+    proactiveNotices: false,
     mailpit: { hostPrefix: 'mail', uiAuthParameter: '/vera/mailpit-ui-auth' },
     otlpEndpointParameter: '/vera/observability/otlp-endpoint',
     otlpHeadersParameter: '/vera/otlp-headers'

@@ -361,6 +361,8 @@ export class AppStack extends Stack {
     private featureEnvironment(props: AppStackProps): Record<string, string> {
         return {
             MERCADOBITCOIN_QUOTES: props.config.mercadoBitcoinQuotes ? 'on' : 'unset',
+            NOTICES_DELIVERY_ENABLED: String(props.config.proactiveNotices),
+            NOTICES_WHATSAPP_ENABLED: String(props.config.proactiveNotices),
             ONBOARDING_EVOLUTION_CARD_ENABLED: 'true'
         };
     }

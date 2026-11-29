@@ -58,6 +58,7 @@ export interface EnvironmentConfig {
     readonly spotCompute: boolean;
     readonly offHoursShutdown: boolean;
     readonly mercadoBitcoinQuotes: boolean;
+    readonly proactiveNotices: boolean;
     readonly mailpit: MailpitEnvironmentConfig | null;
     readonly otlpEndpointParameter: string;
     readonly otlpHeadersParameter: string | null;
@@ -83,6 +84,7 @@ export interface EnvironmentSettings {
     readonly spotCompute: boolean;
     readonly offHoursShutdown: boolean;
     readonly mercadoBitcoinQuotes: boolean;
+    readonly proactiveNotices: boolean;
     readonly mailpit: MailpitSettings | null;
     readonly otlpEndpointParameter: string;
     readonly otlpHeadersParameter: string | null;
@@ -309,6 +311,7 @@ function operationalSettings(
         spotCompute: settings.spotCompute,
         offHoursShutdown: settings.offHoursShutdown,
         mercadoBitcoinQuotes: settings.mercadoBitcoinQuotes,
+        proactiveNotices: settings.proactiveNotices,
         mailpit: mailpit(settings, hosts),
         otlpEndpointParameter: settings.otlpEndpointParameter,
         otlpHeadersParameter: settings.otlpHeadersParameter
