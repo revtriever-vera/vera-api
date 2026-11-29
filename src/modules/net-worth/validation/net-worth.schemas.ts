@@ -1,7 +1,15 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { holderQuerySchema } from '../../../shared/holder/holder-filter';
-import { DEFAULT_HISTORY_MONTHS, MAX_ITEM_NAME_LENGTH, NET_WORTH_KIND_LIST, NET_WORTH_SIDES } from '../domain/net-worth.types';
+import {
+    DEFAULT_HISTORY_MONTHS,
+    MAX_INSTALLMENTS_LEFT,
+    MAX_ITEM_NAME_LENGTH,
+    MAX_SUGGESTED_SERIES,
+    MIN_INSTALLMENTS_LEFT,
+    NET_WORTH_KIND_LIST,
+    NET_WORTH_SIDES
+} from '../domain/net-worth.types';
 
 const DATE_PATTERN: RegExp = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -53,20 +61,55 @@ const endedOnSchema = calendarDateSchema
             'A date after today answers 422'
     );
 
+const installmentMinorSchema = z
+    .number()
+    .int()
+    .positive()
+    .max(Number.MAX_SAFE_INTEGER)
+    .nullable()
+    .describe(
+        'Value of one installment of a debt, in BRL cents. Used to suggest the recurring series that pays it. Null clears it. ' +
+            'An asset answers 422 (net_worth.installments_not_allowed)'
+    );
+
+const installmentsLeftSchema = z
+    .number()
+    .int()
+    .min(MIN_INSTALLMENTS_LEFT)
+    .max(MAX_INSTALLMENTS_LEFT)
+    .nullable()
+    .describe(
+        'How many installments of the debt were left on the date of this value, 1 to 1200. With a linked series it makes the ' +
+            'estimate; null or absent means unknown. An asset answers 422 (net_worth.installments_not_allowed)'
+    );
+
+const recurringSeriesIdSchema = z
+    .string()
+    .uuid()
+    .nullable()
+    .describe(
+        'Recurring series ("Assinaturas e contas") that pays the debt; null unlinks. A suggested series becomes confirmed. ' +
+            'A series of another company, dismissed, stopped or already linked to another debt answers 422 (net_worth.series_not_linkable, ' +
+            'meta.reason); an asset or `card_installments` answers 422 (net_worth.installments_not_allowed)'
+    );
+
 export const createNetWorthItemSchema = z
     .object({
         kind: kindSchema,
         valueMinor: informedMinorSchema,
         valueDate: valueDateSchema.optional(),
         name: itemNameSchema.optional(),
-        holderUserId: holderUserIdSchema.optional()
+        holderUserId: holderUserIdSchema.optional(),
+        installmentMinor: installmentMinorSchema.optional(),
+        installmentsLeft: installmentsLeftSchema.optional()
     })
     .strict();
 
 export const addNetWorthValueSchema = z
     .object({
         valueMinor: informedMinorSchema,
-        valueDate: valueDateSchema.optional()
+        valueDate: valueDateSchema.optional(),
+        installmentsLeft: installmentsLeftSchema.optional()
     })
     .strict();
 
@@ -74,13 +117,27 @@ export const updateNetWorthItemSchema = z
     .object({
         name: itemNameSchema.optional(),
         holderUserId: holderUserIdSchema.optional(),
-        endedOn: endedOnSchema.optional()
+        endedOn: endedOnSchema.optional(),
+        installmentMinor: installmentMinorSchema.optional(),
+        recurringSeriesId: recurringSeriesIdSchema.optional()
     })
     .strict();
 
 export const netWorthItemIdParamsSchema = z.object({ id: z.string().uuid().describe('Net worth item id') });
 
 export const netWorthQuerySchema = z.object({ holder: holderQuerySchema });
+
+const suggestedSeriesSchema = z.object({
+    id: z.string().uuid().describe('Recurring series id, to send as `recurringSeriesId`'),
+    name: z.string().describe('Name of the series in "Assinaturas e contas"'),
+    status: z.enum(['suggested', 'confirmed']).describe('`suggested` becomes `confirmed` when linked'),
+    cadence: z
+        .string()
+        .describe('Cadence of the series: `weekly`, `biweekly`, `monthly`, `bimonthly`, `quarterly`, `semiannual` or `annual`'),
+    typicalAmountMinor: z.number().int().describe('Typical charge of the series, positive, in BRL cents'),
+    minAmountMinor: z.number().int().describe('Lowest charge kept in the series, in BRL cents'),
+    maxAmountMinor: z.number().int().describe('Highest charge kept in the series, in BRL cents')
+});
 
 export const netWorthItemViewSchema = z.object({
     id: z.string().uuid(),
@@ -90,8 +147,51 @@ export const netWorthItemViewSchema = z.object({
     valueMinor: z
         .number()
         .int()
-        .describe('Last informed value, converted to the base currency (cents). It counts in the totals only while the item has not ended'),
+        .describe(
+            'The value that enters the totals, converted to the base currency (cents): `estimatedMinor` when `estimated` is true, ' +
+                'the last informed value otherwise. It counts only while the item has not ended'
+        ),
     nativeValueMinor: z.number().int().describe('Last informed value as typed, in BRL cents'),
+    informedMinor: z.number().int().describe('Last informed value as typed, in BRL cents (the same as `nativeValueMinor`)'),
+    estimatedMinor: z
+        .number()
+        .int()
+        .nullable()
+        .describe(
+            'Estimated balance of a linked debt, in BRL cents: `informedMinor × installmentsLeftNow ÷ installmentsLeft`, rounded to the cent. ' +
+                'Null without a linked series, without `installmentsLeft`, without a charge since the value, with a broken link or with ' +
+                'the last value more than 365 days old'
+        ),
+    estimated: z
+        .boolean()
+        .describe(
+            'True when `valueMinor` is the estimate; the screen then says "estimado". Exact on SAC, slightly below the real debt on Price'
+        ),
+    paidInstallmentsSince: z
+        .number()
+        .int()
+        .describe(
+            'Regular charges of the linked series dated after the last informed value; 0 without a link, with a broken link or with the ' +
+                'last value more than 365 days old'
+        ),
+    installmentsLeft: z.number().int().nullable().describe('Installments left on the date of the last informed value, as informed'),
+    installmentsLeftNow: z
+        .number()
+        .int()
+        .nullable()
+        .describe('`installmentsLeft − paidInstallmentsSince`, never below 0; null when `installmentsLeft` is null'),
+    installmentMinor: z.number().int().nullable().describe('Value of one installment, in BRL cents, as informed; null for an asset'),
+    recurringSeriesId: z.string().uuid().nullable().describe('Recurring series linked to the debt; null when none'),
+    linkBroken: z
+        .boolean()
+        .describe('True when the linked series was stopped, dismissed or removed: there is no estimate and the informed value counts'),
+    suggestedSeries: z
+        .array(suggestedSeriesSchema)
+        .max(MAX_SUGGESTED_SERIES)
+        .describe(
+            'Up to 3 suggested or confirmed recurring series whose value range holds `installmentMinor`, closest typical value first. ' +
+                'Only for a debt that can be linked, has `installmentMinor`, has no linked series and is active, in an account with spending on'
+        ),
     valueDate: z.string().describe('Date of the last informed value, YYYY-MM-DD'),
     stale: z
         .boolean()
@@ -105,7 +205,8 @@ export const netWorthItemViewSchema = z.object({
 
 const netWorthValueSchema = z.object({
     valueDate: z.string().describe('Date of the value, YYYY-MM-DD'),
-    valueMinor: z.number().int().describe('Value as informed, in BRL cents')
+    valueMinor: z.number().int().describe('Value as informed, in BRL cents'),
+    installmentsLeft: z.number().int().nullable().describe('Installments left on that date, as informed; null when not informed')
 });
 
 export const netWorthItemDetailSchema = netWorthItemViewSchema.extend({

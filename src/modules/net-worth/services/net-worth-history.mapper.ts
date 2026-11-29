@@ -2,7 +2,8 @@ import { monthOfDate } from '../../../shared/utils/month.util';
 import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
 import { MonthlyInvestments, MonthlyInvestmentsTotal } from '../../portfolio-watch/services/portfolio-evolution-reader.service';
 import { changesBetween, firstDayOf, historyPointsOf, MonthInvestments, StopConversion } from '../domain/net-worth-history';
-import { NetWorthItem } from '../domain/net-worth.types';
+import { countedOnWith } from '../domain/net-worth-installments';
+import { DebtLinks, NetWorthItem } from '../domain/net-worth.types';
 import { NetWorthHistory, NetWorthHistoryCurrent, NetWorthOverview } from '../validation/net-worth.schemas';
 import { BaseConversion, missingRateOf, toBaseOf } from './net-worth-view.mapper';
 
@@ -14,6 +15,7 @@ export interface NetWorthHistorySources {
     readonly overview: NetWorthOverview;
     readonly monthly: MonthlyInvestments;
     readonly conversions: ReadonlyMap<string, BaseConversion>;
+    readonly links: DebtLinks;
 }
 
 export function stopConversionOf(conversion: BaseConversion): StopConversion {
@@ -66,7 +68,8 @@ export function toHistory(sources: NetWorthHistorySources, todayConversion: Base
             items: sources.items,
             investments: usableMonthsOf(sources.monthly, baseCurrency),
             investmentsAlwaysZero: !sources.overview.investments.included || sources.monthly.empty,
-            conversionOf
+            conversionOf,
+            countedOn: countedOnWith(sources.links)
         }),
         current: currentOf(sources, todayConversion)
     };

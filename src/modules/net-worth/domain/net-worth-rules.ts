@@ -45,7 +45,7 @@ export function staleAfterDays(kind: NetWorthKind): number {
     return LONG_STALE_KINDS.has(kind) ? LONG_STALE_DAYS : SHORT_STALE_DAYS;
 }
 
-function daysBetween(from: string, to: string): number {
+export function daysBetween(from: string, to: string): number {
     return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 }
 
@@ -80,12 +80,23 @@ export function isStale(item: NetWorthItem, today: string): boolean {
     return daysBetween(latest.valueDate, today) > staleAfterDays(item.kind);
 }
 
-export function totalsOn(items: readonly NetWorthItem[], date: string, toBase: (minor: number) => number): NetWorthTotals {
+export type CountedOn = (item: NetWorthItem, date: string) => number | null;
+
+export function informedOn(item: NetWorthItem, date: string): number | null {
+    return valueOn(item, date)?.valueMinor ?? null;
+}
+
+export function totalsOn(
+    items: readonly NetWorthItem[],
+    date: string,
+    toBase: (minor: number) => number,
+    countedOn: CountedOn
+): NetWorthTotals {
     let assetsMinor: number = 0;
     let debtsMinor: number = 0;
     for (const item of items) {
-        const value: NetWorthValue | null = valueOn(item, date);
-        const minor: number = value === null ? 0 : toBase(value.valueMinor);
+        const counted: number | null = countedOn(item, date);
+        const minor: number = counted === null ? 0 : toBase(counted);
         if (sideOf(item.kind) === NET_WORTH_SIDES.debt) {
             debtsMinor += minor;
             continue;

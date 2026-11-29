@@ -19,7 +19,7 @@ function dateStringOf(value: Date): string {
 }
 
 function toValue(row: NetWorthItemValueRow): NetWorthValue {
-    return { valueDate: dateStringOf(row.valueDate), valueMinor: Number(row.valueMinor) };
+    return { valueDate: dateStringOf(row.valueDate), valueMinor: Number(row.valueMinor), installmentsLeft: row.installmentsLeft };
 }
 
 function toItem(row: NetWorthItemRow, values: readonly NetWorthItemValueRow[]): NetWorthItem {
@@ -29,6 +29,8 @@ function toItem(row: NetWorthItemRow, values: readonly NetWorthItemValueRow[]): 
         name: row.name,
         holderUserId: row.holderUserId,
         endedOn: row.endedOn === null ? null : dateStringOf(row.endedOn),
+        installmentMinor: row.installmentMinor === null ? null : Number(row.installmentMinor),
+        recurringSeriesId: row.recurringSeriesId,
         values: values.map(toValue),
         createdAt: new Date(row.createdAt)
     };
@@ -73,7 +75,12 @@ export class NetWorthItemDomain {
     }
 
     public async create(data: NewNetWorthItemData): Promise<NetWorthItem> {
-        const row: NetWorthItemRow = await this.items.insert({ kind: data.kind, name: data.name, holderUserId: data.holderUserId });
+        const row: NetWorthItemRow = await this.items.insert({
+            kind: data.kind,
+            name: data.name,
+            holderUserId: data.holderUserId,
+            installmentMinor: data.installmentMinor
+        });
         return toItem(row, [await this.values.replaceOn(row.id, data.value)]);
     }
 
@@ -86,7 +93,9 @@ export class NetWorthItemDomain {
         const row: NetWorthItemRow | null = await this.items.patch(id, {
             name: changes.name,
             holderUserId: changes.holderUserId,
-            endedOn: changes.endedOn
+            endedOn: changes.endedOn,
+            installmentMinor: changes.installmentMinor,
+            recurringSeriesId: changes.recurringSeriesId
         });
         return row === null ? null : this.findById(id);
     }

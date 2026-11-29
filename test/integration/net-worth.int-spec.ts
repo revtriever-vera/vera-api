@@ -23,7 +23,7 @@ interface ItemBody {
     readonly stale: boolean;
     readonly endedOn: string | null;
     readonly holderUserId: string | null;
-    readonly values: { valueDate: string; valueMinor: number }[];
+    readonly values: { valueDate: string; valueMinor: number; installmentsLeft: number | null }[];
     readonly meta?: Record<string, unknown>;
 }
 
@@ -42,7 +42,7 @@ interface ExportBody {
     readonly sections: {
         readonly 'net-worth'?: {
             items: { id: string; kind: string; side: string; name: string | null; endedOn: string | null }[];
-            values: { itemId: string; valueDate: string; valueMinor: number; currency: string }[];
+            values: { itemId: string; valueDate: string; valueMinor: number; installmentsLeft: number | null; currency: string }[];
         };
     };
 }
@@ -125,7 +125,9 @@ describe('net worth', () => {
         expect(viewerReads).toEqual([200, 200]);
         expect(foreign.map((response) => [response.status, response.body.type])).toEqual(Array(4).fill([404, 'net_worth.item_not_found']));
         expect((await overview(other)).items).toEqual([]);
-        expect((await harness.call<ItemBody>(owner.token, 'GET', path)).body.values).toEqual([{ valueDate: TODAY, valueMinor: 1_000_000 }]);
+        expect((await harness.call<ItemBody>(owner.token, 'GET', path)).body.values).toEqual([
+            { valueDate: TODAY, valueMinor: 1_000_000, installmentsLeft: null }
+        ]);
     });
 
     it('cria com só o tipo e o valor e recusa valor zero, negativo ou data no futuro com 422', async () => {
@@ -178,9 +180,9 @@ describe('net worth', () => {
         expect([fgts.body.stale, older.status, same.status, fresh.status]).toEqual([true, 201, 201, 201]);
         expect(staleNow).toBe(true);
         expect(read.body.values).toEqual([
-            { valueDate: addDays(TODAY, -200), valueMinor: 900_000 },
-            { valueDate: addDays(TODAY, -120), valueMinor: 1_100_000 },
-            { valueDate: TODAY, valueMinor: 1_200_000 }
+            { valueDate: addDays(TODAY, -200), valueMinor: 900_000, installmentsLeft: null },
+            { valueDate: addDays(TODAY, -120), valueMinor: 1_100_000, installmentsLeft: null },
+            { valueDate: TODAY, valueMinor: 1_200_000, installmentsLeft: null }
         ]);
         expect(read.body).toMatchObject({ valueMinor: 1_200_000, valueDate: TODAY, stale: false });
         expect((await harness.call<ItemBody>(owner.token, 'POST', path, { valueMinor: 0 })).body.type).toBe('net_worth.value_not_positive');
@@ -332,8 +334,8 @@ describe('net worth', () => {
             ['mortgage', 'debt', null]
         ]);
         expect(section?.values.filter((value) => value.itemId === home.body.id)).toEqual([
-            { itemId: home.body.id, valueDate: addDays(TODAY, -1), valueMinor: 41_000_000, currency: 'BRL' },
-            { itemId: home.body.id, valueDate: TODAY, valueMinor: 40_000_000, currency: 'BRL' }
+            { itemId: home.body.id, valueDate: addDays(TODAY, -1), valueMinor: 41_000_000, installmentsLeft: null, currency: 'BRL' },
+            { itemId: home.body.id, valueDate: TODAY, valueMinor: 40_000_000, installmentsLeft: null, currency: 'BRL' }
         ]);
         const zip: JSZip = await JSZip.loadAsync(sheets.bytes);
         const items: unknown[][] = await rowsOf(zip, 'patrimonio.xlsx', 0);

@@ -5,6 +5,7 @@ import {
     assertNotFuture,
     assertRoomForActive,
     byKindOrder,
+    informedOn,
     isStale,
     sideOf,
     totalsOn,
@@ -24,6 +25,8 @@ function itemOf(
         name: null,
         holderUserId: null,
         endedOn,
+        installmentMinor: null,
+        recurringSeriesId: null,
         values,
         createdAt: new Date(`${createdAt}T12:00:00Z`)
     };
@@ -39,9 +42,9 @@ function codeOf(run: () => void): string | null {
 }
 
 const HISTORY: readonly NetWorthValue[] = [
-    { valueDate: '2026-03-10', valueMinor: 100 },
-    { valueDate: '2026-06-01', valueMinor: 200 },
-    { valueDate: '2026-09-15', valueMinor: 300 }
+    { valueDate: '2026-03-10', valueMinor: 100, installmentsLeft: null },
+    { valueDate: '2026-06-01', valueMinor: 200, installmentsLeft: null },
+    { valueDate: '2026-09-15', valueMinor: 300, installmentsLeft: null }
 ];
 
 describe('net worth rules', () => {
@@ -93,28 +96,30 @@ describe('net worth rules', () => {
     ] as const)(
         '%s informado em %s está desatualizado em %s: %s',
         (kind: NetWorthKind, valueDate: string, today: string, stale: boolean) => {
-            expect(isStale(itemOf(kind, [{ valueDate, valueMinor: 1 }]), today)).toBe(stale);
+            expect(isStale(itemOf(kind, [{ valueDate, valueMinor: 1, installmentsLeft: null }]), today)).toBe(stale);
         }
     );
 
     it('item encerrado nunca aparece como desatualizado', () => {
-        expect(isStale(itemOf('fgts', [{ valueDate: '2025-01-01', valueMinor: 1 }], '2025-02-01'), '2026-06-01')).toBe(false);
+        expect(
+            isStale(itemOf('fgts', [{ valueDate: '2025-01-01', valueMinor: 1, installmentsLeft: null }], '2025-02-01'), '2026-06-01')
+        ).toBe(false);
     });
 
     it('soma bens e dívidas que contam na data, convertidos, e ignora o que encerrou ou ainda não tinha valor', () => {
         const items: NetWorthItem[] = [
-            itemOf('real_estate', [{ valueDate: '2026-01-01', valueMinor: 40_000_000 }]),
-            itemOf('fgts', [{ valueDate: '2026-01-01', valueMinor: 3_000_000 }]),
-            itemOf('mortgage', [{ valueDate: '2026-01-01', valueMinor: 25_000_000 }]),
-            itemOf('vehicle', [{ valueDate: '2026-01-01', valueMinor: 5_000_000 }], '2026-02-01'),
-            itemOf('personal_loan', [{ valueDate: '2026-04-01', valueMinor: 1_000_000 }])
+            itemOf('real_estate', [{ valueDate: '2026-01-01', valueMinor: 40_000_000, installmentsLeft: null }]),
+            itemOf('fgts', [{ valueDate: '2026-01-01', valueMinor: 3_000_000, installmentsLeft: null }]),
+            itemOf('mortgage', [{ valueDate: '2026-01-01', valueMinor: 25_000_000, installmentsLeft: null }]),
+            itemOf('vehicle', [{ valueDate: '2026-01-01', valueMinor: 5_000_000, installmentsLeft: null }], '2026-02-01'),
+            itemOf('personal_loan', [{ valueDate: '2026-04-01', valueMinor: 1_000_000, installmentsLeft: null }])
         ];
 
-        expect(totalsOn(items, '2026-03-01', (minor: number): number => minor)).toEqual({
+        expect(totalsOn(items, '2026-03-01', (minor: number): number => minor, informedOn)).toEqual({
             assetsMinor: 43_000_000,
             debtsMinor: 25_000_000
         });
-        expect(totalsOn(items, '2026-03-01', (minor: number): number => minor / 2)).toEqual({
+        expect(totalsOn(items, '2026-03-01', (minor: number): number => minor / 2, informedOn)).toEqual({
             assetsMinor: 21_500_000,
             debtsMinor: 12_500_000
         });

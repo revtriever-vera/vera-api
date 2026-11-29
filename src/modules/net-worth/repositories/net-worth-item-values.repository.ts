@@ -30,7 +30,10 @@ export class NetWorthItemValuesRepository extends TenantRepository<'NetWorthItem
     public async replaceOn(itemId: string, value: NetWorthValue): Promise<NetWorthItemValueRow> {
         const existing: NetWorthItemValueRow | null = await this.findOne({ itemId, valueDate: new Date(`${value.valueDate}T00:00:00`) });
         if (existing !== null) {
-            const updated: NetWorthItemValueRow | null = await this.updateRow(existing.id, { valueMinor: value.valueMinor });
+            const updated: NetWorthItemValueRow | null = await this.updateRow(existing.id, {
+                valueMinor: value.valueMinor,
+                installmentsLeft: value.installmentsLeft
+            });
             return updated ?? existing;
         }
         return this.createRow({
@@ -38,7 +41,8 @@ export class NetWorthItemValuesRepository extends TenantRepository<'NetWorthItem
             companyId: this.companyId,
             itemId,
             valueDate: value.valueDate,
-            valueMinor: value.valueMinor
+            valueMinor: value.valueMinor,
+            installmentsLeft: value.installmentsLeft
         });
     }
 

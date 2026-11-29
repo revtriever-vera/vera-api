@@ -48,3 +48,25 @@ export class NetWorthHistoryMonthsOutOfRangeError extends AppError {
         });
     }
 }
+
+export class NetWorthInstallmentsNotAllowedError extends AppError {
+    public constructor(field: string, kind: string) {
+        super({
+            code: 'net_worth.installments_not_allowed',
+            status: 422,
+            detail: 'Only a debt takes installments, and a card installment debt cannot be linked to a recurring series.',
+            meta: { field, kind }
+        });
+    }
+}
+
+export class NetWorthSeriesNotLinkableError extends AppError {
+    public constructor(seriesId: string, reason: string) {
+        super({
+            code: 'net_worth.series_not_linkable',
+            status: 422,
+            detail: 'The recurring series does not exist in this company, was dismissed or stopped, or already pays another debt.',
+            meta: { seriesId, reason }
+        });
+    }
+}
