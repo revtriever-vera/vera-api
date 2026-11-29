@@ -5,6 +5,7 @@ import {
     SCRIPT_ACTION_TYPES,
     SCRIPT_CARD_TYPES,
     SCRIPT_MODULES,
+    SUSTAIN_TOLD,
     SCRIPT_ROLES,
     SCRIPT_STATUSES,
     SCRIPT_VERSION,
@@ -74,6 +75,7 @@ export const storedScriptStateSchema = z.object({
         .object({ module: z.nativeEnum(SCRIPT_MODULES), sha256: z.string(), offered: z.array(chipSchema).nullable() })
         .nullable()
         .default(null),
+    sustainTold: z.nativeEnum(SUSTAIN_TOLD).nullable().default(null),
     portfolio: portfolioStateSchema,
     spending: spendingStateSchema
 });

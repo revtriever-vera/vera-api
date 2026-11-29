@@ -60,7 +60,10 @@ export function isWelcomeStep(step: string): boolean {
     return step === WELCOME_STEPS.modules || step === WELCOME_STEPS.explain;
 }
 
+export function messageOf(role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptMessage {
+    return { role, text: ([] as string[]).concat(text).join(PARAGRAPH_SEPARATOR), payload };
+}
+
 function push(turn: ScriptTurn, role: ScriptRole, text: string | readonly string[], payload: ScriptPayload): ScriptTurn {
-    const message: ScriptMessage = { role, text: ([] as string[]).concat(text).join(PARAGRAPH_SEPARATOR), payload };
-    return { ...turn, messages: [...turn.messages, message] };
+    return { ...turn, messages: [...turn.messages, messageOf(role, text, payload)] };
 }

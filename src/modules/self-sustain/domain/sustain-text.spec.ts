@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SustainIncome } from './sustain-income.types';
 import { SustainProjection } from './sustain-projection.types';
 import { Sustain } from './sustain.types';
-import { incomeSentence, projectionSentences, sustainAnswerText, sustainSentencesOf } from './sustain-text';
+import { incomeSentence, mathSentence, projectionSentences, sustainAnswerText, sustainSentencesOf } from './sustain-text';
 
 const NOTICE_PT: string = 'Estimativa em dinheiro de hoje, com 4% ao ano acima da inflação; não é promessa de rendimento nem recomendação.';
 
@@ -80,6 +80,20 @@ describe('texto do sustento', () => {
             'Estimate in today’s money, at 4% a year above inflation; not a promise of returns nor a recommendation.'
         );
         expect(sentences.pending).toEqual([]);
+    });
+
+    it('a conta em uma linha: patrimônio, taxa e meses da média, só no estado pronto, e fora da resposta do copiloto', () => {
+        expect(sustainSentencesOf(READY, null, 'pt-BR').math).toBe(
+            'A conta: R$ 372.000 × 4% ao ano ÷ 12, comparado com a média dos seus gastos de 3 meses. O detalhe fica no topo da Visão geral.'
+        );
+        expect(
+            mathSentence(sustainOf({ spending: READY.spending === null ? null : { ...READY.spending, months: ['2026-10'] } }), 'en')
+        ).toBe(
+            'The math: R$372,000 × 4% a year ÷ 12, compared with your average spending over 1 month. The details are at the top of Overview.'
+        );
+        expect(mathSentence(sustainOf({ state: 'needs_spending_module', spending: null, coverage: null }), 'pt-BR')).toBeNull();
+        expect(mathSentence(sustainOf({ state: 'unsupported_currency', portfolio: null }), 'pt-BR')).toBeNull();
+        expect(sustainAnswerText(sustainSentencesOf(READY, null, 'pt-BR'))).not.toContain('A conta:');
     });
 
     it('sem aporte, com aporte informado e além do horizonte: o ritmo certo e o passo', () => {

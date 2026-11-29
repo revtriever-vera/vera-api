@@ -9,6 +9,7 @@ const NO_BREAK_SPACES: readonly string[] = [String.fromCodePoint(0xa0), String.f
 
 export interface SustainSentences {
     readonly coverage: readonly string[];
+    readonly math: string | null;
     readonly income: string | null;
     readonly projection: readonly string[];
     readonly pending: readonly string[];
@@ -17,6 +18,7 @@ export interface SustainSentences {
 interface Texts {
     readonly headline: (percent: string, income: string, expense: string) => string;
     readonly fixed: (percent: string) => string;
+    readonly math: (principal: string, rate: string, months: number) => string;
     readonly missingQuotes: (count: number) => string;
     readonly sample: string;
     readonly unsupported: string;
@@ -56,6 +58,8 @@ const PT: Texts = {
     headline: (percent: string, income: string, expense: string): string =>
         `Seus investimentos já sustentam ${percent} dos seus gastos: ${income} por mês de ${expense}.`,
     fixed: (percent: string): string => `Dos gastos fixos, já cobrem ${percent}.`,
+    math: (principal: string, rate: string, months: number): string =>
+        `A conta: ${principal} × ${rate} ao ano ÷ 12, comparado com a média dos seus gastos de ${String(months)} ${months === 1 ? 'mês' : 'meses'}. O detalhe fica no topo da Visão geral.`,
     missingQuotes: (count: number): string =>
         count === 1
             ? 'Não sei o valor de 1 ativo sem cotação, e ele ficou fora da conta.'
@@ -94,6 +98,8 @@ const EN: Texts = {
     headline: (percent: string, income: string, expense: string): string =>
         `Your investments already cover ${percent} of your spending: ${income} a month out of ${expense}.`,
     fixed: (percent: string): string => `Of your fixed spending, they already cover ${percent}.`,
+    math: (principal: string, rate: string, months: number): string =>
+        `The math: ${principal} × ${rate} a year ÷ 12, compared with your average spending over ${String(months)} ${months === 1 ? 'month' : 'months'}. The details are at the top of Overview.`,
     missingQuotes: (count: number): string =>
         count === 1
             ? 'I do not know the value of 1 asset with no quote, and it was left out of the math.'
@@ -188,6 +194,14 @@ export function coverageSentences(sustain: Sustain, locale: AppLocale): readonly
     ];
 }
 
+export function mathSentence(sustain: Sustain, locale: AppLocale): string | null {
+    const months: number = sustain.spending?.months.length ?? 0;
+    if (sustain.state !== SUSTAIN_STATES.ready || sustain.portfolio === null || months === 0) {
+        return null;
+    }
+    return TEXTS[locale].math(sustainMoneyOf(sustain.portfolio.totalMinor, locale), sustainPercentOf(sustain.rateBps, locale), months);
+}
+
 function readyIncomeSentence(income: SustainIncome, total: number, texts: Texts, locale: AppLocale): string {
     const amount: string = sustainMoneyOf(total, locale);
     const groceries: number | null = income.groceriesMonths;
@@ -277,6 +291,7 @@ export function sustainSentencesOf(sustain: Sustain, projection: SustainProjecti
     const withoutIncome: boolean = NO_INCOME_STATES.has(sustain.state);
     return {
         coverage: coverageSentences(sustain, locale),
+        math: mathSentence(sustain, locale),
         income: withoutIncome ? null : incomeSentence(sustain.income, locale),
         projection: ready && projection !== null ? projectionSentences(projection, locale) : [],
         pending: pendingSentences(sustain, locale)

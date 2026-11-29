@@ -10,6 +10,7 @@ import { PortfolioWatchApplicationModule } from '../../portfolio-watch/applicati
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { SustainLogService } from '../services/sustain-log.service';
+import { SustainOnboardingSpeech } from '../services/sustain-onboarding.speech';
 import { SustainProjectionService } from '../services/sustain-projection.service';
 import { SustainReaderService } from '../services/sustain-reader.service';
 import { SustainTextService } from '../services/sustain-text.service';
@@ -37,6 +38,7 @@ import { SustainApplication } from './sustain.application';
         SustainProjectionService,
         SustainLogService,
         SustainTextService,
+        SustainOnboardingSpeech,
         SelfSustainTool
     ],
     exports: [SustainApplication, SustainSettingsApplication, SustainReaderService, SustainProjectionService, SustainTextService]
