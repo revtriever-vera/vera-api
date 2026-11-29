@@ -7,7 +7,8 @@ export type NewPendingAction = Insertable<WhatsAppPendingActions>;
 export const PENDING_KINDS = {
     calendarCreate: 'calendar_create',
     reminderCreate: 'reminder_create',
-    reminderDelete: 'reminder_delete'
+    reminderDelete: 'reminder_delete',
+    transactionCreate: 'transaction_create'
 } as const;
 
 export type PendingKind = (typeof PENDING_KINDS)[keyof typeof PENDING_KINDS];

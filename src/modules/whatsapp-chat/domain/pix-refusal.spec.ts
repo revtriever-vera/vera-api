@@ -29,7 +29,9 @@ describe('isPaymentRequest', () => {
         'marca reunião sexta às 15h',
         'Me lembra de pagar o condomínio todo dia 12',
         'me lembra de pagar a fatura do cartão',
-        'remind me to pay rent'
+        'remind me to pay rent',
+        'paguei 32,50 de uber ontem',
+        'gastei 80 reais no mercado'
     ])('"%s" segue para o modelo', (text: string) => {
         expect(isPaymentRequest(text)).toBe(false);
     });
