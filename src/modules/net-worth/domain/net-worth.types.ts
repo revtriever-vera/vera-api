@@ -98,3 +98,6 @@ export interface UpdateNetWorthItemInput {
     readonly holderUserId?: string | null;
     readonly endedOn?: string | null;
 }
+export const DEFAULT_HISTORY_MONTHS = 12;
+export const MIN_HISTORY_MONTHS = 1;
+export const MAX_HISTORY_MONTHS = 36;

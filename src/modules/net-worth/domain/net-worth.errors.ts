@@ -37,3 +37,14 @@ export class NetWorthLimitReachedError extends AppError {
         });
     }
 }
+
+export class NetWorthHistoryMonthsOutOfRangeError extends AppError {
+    public constructor(months: number, min: number, max: number) {
+        super({
+            code: 'net_worth.history_months_out_of_range',
+            status: 422,
+            detail: 'The number of months of the net worth history is out of the accepted range.',
+            meta: { months, min, max }
+        });
+    }
+}

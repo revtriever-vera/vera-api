@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ContextModule } from '../../../core/context/context.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
+import { MarketDataApplicationModule } from '../../market-data/application/market-data-application.module';
 import { PortfolioApplicationModule } from '../../portfolio/application/portfolio-application.module';
+import { PortfolioWatchApplicationModule } from '../../portfolio-watch/application/portfolio-watch-application.module';
 import { NetWorthDomainModule } from '../domain/net-worth-domain.module';
 import { NetWorthAccountExporter } from '../services/net-worth-account.exporter';
 import { NetWorthAccountSpreadsheet } from '../services/net-worth-account.spreadsheet';
@@ -10,7 +12,14 @@ import { NetWorthReaderService } from '../services/net-worth-reader.service';
 import { NetWorthApplication } from './net-worth.application';
 
 @Module({
-    imports: [ContextModule, NetWorthDomainModule, PortfolioApplicationModule, IdentityApplicationModule],
+    imports: [
+        ContextModule,
+        NetWorthDomainModule,
+        PortfolioApplicationModule,
+        PortfolioWatchApplicationModule,
+        MarketDataApplicationModule,
+        IdentityApplicationModule
+    ],
     providers: [
         NetWorthApplication,
         NetWorthReaderService,

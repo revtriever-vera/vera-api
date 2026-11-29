@@ -12,6 +12,10 @@ import {
     addNetWorthValueSchema,
     CreateNetWorthItemDto,
     createNetWorthItemSchema,
+    NetWorthHistory,
+    NetWorthHistoryQueryDto,
+    netWorthHistoryQuerySchema,
+    netWorthHistorySchema,
     NetWorthItemDetail,
     netWorthItemDetailSchema,
     NetWorthItemIdParamsDto,
@@ -66,6 +70,37 @@ export class NetWorthController {
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
     public async overview(@Query() query: NetWorthQueryDto): Promise<NetWorthOverview> {
         return this.netWorth.overview(holderFilterOf(query.holder));
+    }
+
+    @Get('history')
+    @RequiresRole('viewer')
+    @Header('Cache-Control', NO_STORE)
+    @ApiOperation({
+        summary: 'Read the monthly evolution of the net worth',
+        description:
+            'One point per month (the opening, day 1) plus today. Investments of a month are the monthly total of ' +
+            '`GET /portfolio/evolution`; a month without a portfolio snapshot, or with a snapshot in another currency, is a gap ' +
+            '(`investmentsMinor` and `netMinor` null), never zero. Items count on day 1 of each month by the same rule of ' +
+            '`GET /net-worth`, converted by the dollar rate up to that day when the base currency is USD. Each point lists the items that ' +
+            'started (`added`) or stopped (`ended`) counting since the previous one. `current` is today, with the same numbers of ' +
+            '`GET /net-worth` for the whole account. The series is of the whole account: there is no holder filter. Computed on read.'
+    })
+    @ApiZodQuery(netWorthHistoryQuerySchema)
+    @ApiZodResponse({ status: 200, description: 'Monthly net worth and today', schema: netWorthHistorySchema })
+    @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
+    @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
+    @ApiProblemResponse({
+        status: 422,
+        description: '`months` is out of 1 to 36 (net_worth.history_months_out_of_range, meta.min and meta.max)',
+        example: {
+            type: 'net_worth.history_months_out_of_range',
+            title: 'NetWorthHistoryMonthsOutOfRangeError',
+            status: 422,
+            meta: { months: 37, min: 1, max: 36 }
+        }
+    })
+    public async history(@Query() query: NetWorthHistoryQueryDto): Promise<NetWorthHistory> {
+        return this.netWorth.history(query.months);
     }
 
     @Post('items')
