@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { AppContext } from '../context/app-context.port';
+import { clientIp } from '../http/client-ip';
 import { RATE_LIMIT_KEY, RateLimitOptions, RateLimitSubject } from './rate-limit.decorator';
 import { ThrottleService } from './throttle.service';
 
@@ -29,7 +30,7 @@ export class RateLimitGuard implements CanActivate {
         const subject: RateLimitSubject = {
             body: (request.body ?? {}) as Readonly<Record<string, unknown>>,
             params: request.params as Readonly<Record<string, string>>,
-            ip: request.ip ?? '',
+            ip: clientIp(request) ?? '',
             companyId: this.context.getOrNull()?.companyId,
             userId: this.context.getOrNull()?.userId
         };
