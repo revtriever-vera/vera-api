@@ -304,14 +304,31 @@ describe('holdersOf', () => {
         const operations: LedgerOperation[] = [
             op('buy', '100', '30', '2024-03-10'),
             op('split', '2', null, '2025-04-01'),
-            op('bonus', '20', null, '2025-05-01')
+            op('bonus', '20', '5', '2025-05-01')
         ];
 
-        expect(only(report(operations, [position('220', '13.63636364')]))).toMatchObject({
+        expect(only(report(operations, [position('220', '14.09090909')]))).toMatchObject({
             previous: { quantity: '100', costMinor: 300000 },
-            current: { quantity: '220', costMinor: 300000 },
+            current: { quantity: '220', costMinor: 310000 },
             status: 'verified'
         });
+    });
+
+    it('marks the bonus cost to check, without inventing it, when the bonus line brings no price', () => {
+        const operations: LedgerOperation[] = [op('buy', '100', '30', '2024-03-10'), op('bonus', '20', null, '2025-05-01')];
+
+        expect(only(report(operations, [position('120', '25')]))).toMatchObject({
+            previous: { quantity: '100', costMinor: 300000 },
+            current: { quantity: '120', costMinor: null },
+            status: 'incomplete_history',
+            reason: 'bonus_cost'
+        });
+    });
+
+    it('keeps an unknown buy cost as unknown_cost even with a bonus without price', () => {
+        const operations: LedgerOperation[] = [op('buy', '100', null, '2024-03-10'), op('bonus', '20', null, '2025-05-01')];
+
+        expect(only(report(operations, [position('120', null)]))).toMatchObject({ status: 'incomplete_history', reason: 'unknown_cost' });
     });
 
     it('ignores income operations in the position and its counters', () => {

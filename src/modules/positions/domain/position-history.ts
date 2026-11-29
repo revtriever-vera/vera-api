@@ -6,14 +6,15 @@ import { BalanceState, CostOperation, OPERATION_KINDS, OperationKind } from './i
 export interface HistoryState {
     readonly balance: BalanceState | null;
     readonly costKnown: boolean;
+    readonly bonusCostKnown: boolean;
 }
 
 export type HistoryResult = { readonly ok: true; readonly state: HistoryState } | { readonly ok: false; readonly error: AverageCostError };
 
-const EMPTY: HistoryState = { balance: null, costKnown: true };
+const EMPTY: HistoryState = { balance: null, costKnown: true, bonusCostKnown: true };
 
-function isUnpricedBuy(operation: CostOperation): boolean {
-    return operation.kind === OPERATION_KINDS.buy && operation.unitPrice === null && !DecimalUtil.of(operation.quantity).isZero();
+function isUnpriced(operation: CostOperation, kind: OperationKind): boolean {
+    return operation.kind === kind && operation.unitPrice === null && !DecimalUtil.of(operation.quantity).isZero();
 }
 
 function asRecorded(operation: CostOperation): CostOperation {
@@ -24,7 +25,11 @@ function nextState(state: HistoryState, operation: CostOperation, balance: Balan
     if (balance === null) {
         return EMPTY;
     }
-    return { balance, costKnown: state.costKnown && !isUnpricedBuy(operation) };
+    return {
+        balance,
+        costKnown: state.costKnown && !isUnpriced(operation, OPERATION_KINDS.buy),
+        bonusCostKnown: state.bonusCostKnown && !isUnpriced(operation, OPERATION_KINDS.bonus)
+    };
 }
 
 export function replayHistory(operations: readonly CostOperation[], until: string | null): HistoryResult {

@@ -134,7 +134,11 @@ function bonus(holding: Holding | null, operation: CostOperation): Holding | nul
     }
     const received: Decimal = DecimalUtil.of(operation.quantity);
     const quantity: Decimal = holding.quantity.add(received);
-    return { quantity, average: holding.average === null ? null : holding.quantity.mul(holding.average).div(quantity) };
+    if (holding.average === null) {
+        return { quantity, average: null };
+    }
+    const attributed: Decimal = operation.unitPrice === null ? DecimalUtil.of(0) : received.mul(operation.unitPrice);
+    return { quantity, average: holding.quantity.mul(holding.average).add(attributed).div(quantity) };
 }
 
 const STEPS: Readonly<Partial<Record<OperationKind, Step>>> = {

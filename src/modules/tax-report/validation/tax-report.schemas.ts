@@ -54,11 +54,12 @@ const taxReportAssetSchema = z.object({
                 'incomplete_history: they do not, see reason; no_history: the position has no operation'
         ),
     reason: z
-        .enum(['sell_exceeds_position', 'position_mismatch', 'unknown_cost'])
+        .enum(['sell_exceeds_position', 'position_mismatch', 'unknown_cost', 'bonus_cost'])
         .nullable()
         .describe(
             'Why the status is incomplete_history: a sell larger than the balance, the rebuilt position differs from the current one, ' +
-                'or a buy without price leaves the cost unknown. null otherwise'
+                'a buy without price leaves the cost unknown, or a bonus without the value the company attributed per share ' +
+                '(bonus_cost: the cost comes from the income statement or the company notice). null otherwise'
         ),
     operationsCount: z.number().int().describe('Position operations (buy, sell, split, reverse split, bonus) traded up to current.date'),
     firstTradeDate: z.string().nullable().describe('Trade date of the first of those operations, YYYY-MM-DD; null without operations'),

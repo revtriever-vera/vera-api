@@ -53,7 +53,7 @@ function datedOf(date: string, state: HistoryState, currency: string): DatedHold
     return {
         date,
         quantity: state.balance?.quantity ?? '0',
-        costMinor: state.costKnown ? costOf(state.balance, currency) : null
+        costMinor: state.costKnown && state.bonusCostKnown ? costOf(state.balance, currency) : null
     };
 }
 
@@ -83,8 +83,11 @@ function reasonOf(history: PositionHistory, replayed: Replayed, current: Balance
     if (!history.matches(replayed.full.balance, current)) {
         return STATUS_REASONS.positionMismatch;
     }
-    const costKnown: boolean = replayed.full.costKnown && replayed.previous.costKnown && replayed.current.costKnown;
-    return costKnown ? null : STATUS_REASONS.unknownCost;
+    const states: HistoryState[] = [replayed.full, replayed.previous, replayed.current];
+    if (!states.every((state: HistoryState): boolean => state.costKnown)) {
+        return STATUS_REASONS.unknownCost;
+    }
+    return states.every((state: HistoryState): boolean => state.bonusCostKnown) ? null : STATUS_REASONS.bonusCost;
 }
 
 function tradedInYear(operations: readonly LedgerOperation[], window: ReportWindow): boolean {
