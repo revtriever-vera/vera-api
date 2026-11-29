@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOperation, ApiParam, ApiParamOptions, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
 import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
@@ -65,6 +65,9 @@ const UNAUTHORIZED: Record<string, unknown> = { type: 'identity.unauthorized', t
 const FORBIDDEN: Record<string, unknown> = { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 };
 const NOT_FOUND: Record<string, unknown> = { type: 'inbox.item_not_found', title: 'InboxItemNotFoundError', status: 404 };
 
+const ITEM_ID_PARAM: ApiParamOptions = { name: 'id', format: 'uuid', description: 'Inbox item id' };
+const SENDER_ID_PARAM: ApiParamOptions = { name: 'id', format: 'uuid', description: 'Accepted sender id' };
+
 @ApiTags('spending')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -86,6 +89,7 @@ export class InboxReviewController {
     }
 
     @Post('items/:id/confirm')
+    @ApiParam(ITEM_ID_PARAM)
     @RequiresRole('editor')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
@@ -128,6 +132,7 @@ export class InboxReviewController {
     }
 
     @Delete('items/:id')
+    @ApiParam(ITEM_ID_PARAM)
     @RequiresRole('editor')
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiOperation({
@@ -144,6 +149,7 @@ export class InboxReviewController {
     }
 
     @Post('items/:id/accept-sender')
+    @ApiParam(ITEM_ID_PARAM)
     @RequiresRole('editor')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
@@ -186,6 +192,7 @@ export class InboxReviewController {
     }
 
     @Delete('senders/:id')
+    @ApiParam(SENDER_ID_PARAM)
     @RequiresRole('editor')
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiOperation({

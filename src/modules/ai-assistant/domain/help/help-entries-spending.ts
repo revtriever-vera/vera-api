@@ -209,5 +209,48 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
             'credentials',
             'integração com banco'
         ]
+    }),
+    helpEntry({
+        id: 'spending-inbox',
+        pt: {
+            title: 'Extrato por e-mail',
+            body: 'Cada conta tem um endereço de e-mail da Vera. Encaminhe para ele o extrato ou a fatura que o banco mandou, ou configure o Gmail ou o Outlook para encaminhar automaticamente. A Vera lê só os anexos (OFX, CSV, PDF ou imagem) e nunca abre os links. Você confere o que chegou e toca em Salvar nos gastos. A Vera lê PDF e imagem quando você liga Ler com a Vera os PDFs e as imagens ou toca em Ler este arquivo, e essa leitura conta no limite mensal do seu plano. Só o Dono ou um Editor vê o endereço e salva.',
+            steps: [
+                'Abra Gastos › Extrato por e-mail.',
+                'Copie o seu endereço da Vera e encaminhe para ele o e-mail do banco com o extrato anexado.',
+                'Quando o e-mail aparecer em O que chegou, confira e toque em Salvar nos gastos.'
+            ]
+        },
+        en: {
+            title: 'Statements by e-mail',
+            body: 'Each account has a Vera e-mail address. Forward to it the statement or invoice your bank sent, or set Gmail or Outlook to forward them automatically. Vera reads only the attachments (OFX, CSV, PDF or image) and never opens links. You check what arrived and tap Save to spending. Vera reads PDFs and images when you turn on Read PDFs and images with Vera or tap Read this file, and that reading counts toward the monthly limit of your plan. Only the Owner or an Editor sees the address and saves.',
+            steps: [
+                'Open Spending › Statements by e-mail.',
+                'Copy your Vera address and forward the bank e-mail with the statement attached to it.',
+                'When the e-mail shows up in What arrived, check it and tap Save to spending.'
+            ]
+        },
+        screen: { path: '/spending/inbox', pt: 'Extrato por e-mail', en: 'Statements by e-mail' },
+        keywords: [
+            'extrato por e-mail',
+            'statements by e-mail',
+            'encaminhar',
+            'forward',
+            'endereço da vera',
+            'vera address',
+            'fatura',
+            'invoice',
+            'e-mail',
+            'email'
+        ],
+        synonyms: [
+            'mandar extrato por email',
+            'send statement by email',
+            'encaminhar fatura',
+            'forward invoice',
+            'gmail encaminhar',
+            'gmail forwarding',
+            'código de confirmação do gmail'
+        ]
     })
 ];

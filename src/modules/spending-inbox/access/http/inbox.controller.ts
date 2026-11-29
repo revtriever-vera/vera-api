@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiParamOptions, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
 import { RateLimit, RateLimitSubject } from '../../../../core/throttle/rate-limit.decorator';
@@ -107,6 +107,8 @@ const UNAVAILABLE: Record<string, unknown> = { type: 'inbox.receiving_unavailabl
 function companyOf(subject: RateLimitSubject): string | null {
     return subject.companyId ?? null;
 }
+
+const ITEM_ID_PARAM: ApiParamOptions = { name: 'id', format: 'uuid', description: 'Inbox item id' };
 
 @ApiTags('spending')
 @ApiBearerAuth()
@@ -232,6 +234,7 @@ export class InboxController {
     }
 
     @Post('items/:id/read')
+    @ApiParam(ITEM_ID_PARAM)
     @RequiresRole('editor')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
