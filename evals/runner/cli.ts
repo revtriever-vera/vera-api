@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { LlmReasoning, LLM_REASONING_LEVELS } from '../../src/core/llm/llm.types';
 import { EvalTask } from './case.schemas';
 import { EVAL_TASKS } from './cases';
-import { CLI_OPTIONS } from './cli.schemas';
+import { CLI_OPTIONS, EVAL_MODES } from './cli.schemas';
 import { Baseline, readBaseline, regressionOf, writeBaseline } from './baseline';
 import { Engine, engineOf, EvalMode } from './engine';
 import { percent, summaryLine, summaryOf, TaskSummary, tableOf, writeReport } from './report';
@@ -46,18 +46,26 @@ function reasoningOf(value: string | undefined): LlmReasoning | undefined {
     return found;
 }
 
-function modeOf(value: string): EvalMode {
-    if (value !== 'mock' && value !== 'live') {
-        throw new Error('--mode must be mock or live');
+const CLAUDE_CODE_DRIVER: string = 'claude-code';
+
+export const CLAUDE_CODE_WARNING: string =
+    'WARNING claude-code: the model runs through the local Claude Code, not the production model and gateway; ' +
+    'use the result to compare prompts, never as the production score. The baseline is neither read nor written.';
+
+export function modeOf(value: string | undefined, driver: string | undefined): EvalMode {
+    const requested: string = value ?? (driver === CLAUDE_CODE_DRIVER ? CLAUDE_CODE_DRIVER : 'mock');
+    const found: EvalMode | undefined = EVAL_MODES.find((mode: EvalMode): boolean => mode === requested);
+    if (found === undefined) {
+        throw new Error(`--mode must be one of ${EVAL_MODES.join(', ')}`);
     }
-    return value;
+    return found;
 }
 
 export function parseCli(argv: readonly string[]): Cli {
     const { values } = parseArgs({ args: [...argv], options: CLI_OPTIONS });
     return {
         tasks: tasksOf(values.task),
-        mode: modeOf(values.mode),
+        mode: modeOf(values.mode, process.env['LLM_DRIVER']),
         judge: values.judge,
         reps: Math.max(1, Number(values.reps)),
         baseUrl: values['base-url'],
@@ -112,8 +120,28 @@ export function problemsOf(summaries: readonly TaskSummary[], baseline: Baseline
     return summaries.flatMap((summary: TaskSummary): string[] => problemsFor(summary, baseline));
 }
 
+function baselineFor(cli: Cli): Baseline | null {
+    return cli.mode === 'claude-code' ? null : readBaseline();
+}
+
+function settleBaseline(cli: Cli, problems: readonly string[], summaries: readonly TaskSummary[], modelId: string): void {
+    if (!cli.updateBaseline) {
+        return;
+    }
+    if (cli.mode !== 'live') {
+        out(`baseline not written: --update-baseline only counts in live mode (this run: ${cli.mode})`);
+        return;
+    }
+    if (problems.length === 0 && cli.judge) {
+        writeBaseline(summaries, modelId);
+    }
+}
+
 async function main(): Promise<number> {
     const cli: Cli = parseCli(process.argv.slice(2));
+    if (cli.mode === 'claude-code') {
+        out(CLAUDE_CODE_WARNING);
+    }
     const { runs, summaries, usdBrl, modelId } = await runAll(cli);
     for (const summary of summaries) {
         out(summaryLine(summary));
@@ -121,13 +149,11 @@ async function main(): Promise<number> {
     const total: number = summaries.reduce((sum: number, summary: TaskSummary): number => sum + summary.costBrl, 0);
     out(`total cost: R$ ${total.toFixed(4)} (US$ 1 = R$ ${String(usdBrl)})`);
     out(`report: ${writeReport(runs, summaries)}`);
-    const problems: string[] = problemsOf(summaries, readBaseline());
+    const problems: string[] = problemsOf(summaries, baselineFor(cli));
     for (const problem of problems) {
         out(`PROBLEM ${problem}`);
     }
-    if (cli.updateBaseline && problems.length === 0 && cli.judge && cli.mode === 'live') {
-        writeBaseline(summaries, modelId);
-    }
+    settleBaseline(cli, problems, summaries, modelId);
     return problems.length === 0 ? 0 : 1;
 }
 

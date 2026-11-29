@@ -33,7 +33,7 @@ export function isPlatformFeature(feature: string): feature is PlatformLlmFeatur
     return new Set<string>(PLATFORM_LLM_FEATURES).has(feature);
 }
 
-export const LLM_DRIVERS = { gateway: 'gateway', openaiCompatible: 'openai_compatible', mock: 'mock' } as const;
+export const LLM_DRIVERS = { gateway: 'gateway', openaiCompatible: 'openai_compatible', mock: 'mock', claudeCode: 'claude_code' } as const;
 export type LlmDriverName = (typeof LLM_DRIVERS)[keyof typeof LLM_DRIVERS];
 
 export const LLM_OUTCOMES = {

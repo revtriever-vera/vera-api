@@ -4,6 +4,8 @@ import { ObservabilityModule } from '../observability/observability.module';
 import { UsageModule } from '../usage/usage.module';
 import { llmConfig } from './config/llm.config';
 import { LlmDomainModule } from './domain/llm-domain.module';
+import { ClaudeCodeCli } from './drivers/claude-code-cli';
+import { ClaudeCodeLlmDriver } from './drivers/claude-code-llm.driver';
 import { GatewayLlmDriver } from './drivers/gateway-llm.driver';
 import { LlmDriverRouter } from './drivers/llm-driver-router';
 import { MeteredLlmDriver } from './drivers/metered-llm.driver';
@@ -30,6 +32,8 @@ import { LlmTaskRegistryService } from './services/llm-task-registry.service';
         GatewayLlmDriver,
         OpenAiCompatibleLlmDriver,
         MockLlmDriver,
+        ClaudeCodeCli,
+        ClaudeCodeLlmDriver,
         LlmDriverRouter,
         MeteredLlmDriver,
         { provide: LlmPort, useExisting: MeteredLlmDriver },
