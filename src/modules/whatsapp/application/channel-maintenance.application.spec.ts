@@ -124,7 +124,17 @@ describe('ChannelMaintenanceApplication.syncTemplates', () => {
 
         expect(noWaba.logs.channelSkipped).toHaveBeenCalledWith('waba_missing');
         expect(token.health.markTokenInvalid).toHaveBeenCalledWith('hosted');
-        expect(down.logs.syncFailed).toHaveBeenCalledWith('hosted', 'unexpected');
+        expect(down.logs.syncFailed).toHaveBeenCalledWith('hosted', 'unexpected', null);
+    });
+
+    it('registra o subcódigo da Meta junto do código quando a sincronização é recusada', async () => {
+        const rejected = build([channelOf()], {
+            listTemplates: vi.fn().mockRejectedValue(new WhatsAppGraphError('rejected', '100', 400, '2388299'))
+        });
+
+        await rejected.application.syncTemplates();
+
+        expect(rejected.logs.syncFailed).toHaveBeenCalledWith('hosted', '100', '2388299');
     });
 });
 
@@ -155,7 +165,7 @@ describe('ChannelMaintenanceApplication.checkHealth', () => {
         await other.application.checkHealth();
 
         expect(token.health.markTokenInvalid).toHaveBeenCalledWith('hosted');
-        expect(other.logs.healthFailed).toHaveBeenCalledWith('hosted', '500');
+        expect(other.logs.healthFailed).toHaveBeenCalledWith('hosted', '500', null);
         expect(other.metrics.quality).not.toHaveBeenCalled();
     });
 });
