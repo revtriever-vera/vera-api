@@ -8,6 +8,8 @@ import { CategoryKindMismatchError, InvalidCorrectionRuleError } from '../domain
 import {
     CATEGORY_ORIGINS,
     CategorizationOutcome,
+    Direction,
+    DIRECTIONS,
     LABEL_MAX_LENGTH,
     RULE_SCOPES,
     RuleScope,
@@ -35,6 +37,18 @@ export interface RuleSummary {
 export interface RecategorizePayload {
     readonly categoryId: string | null;
     readonly rule?: { readonly scope: RuleScope } | null;
+}
+
+export interface GroupCategorizePayload {
+    readonly scope: RuleScope;
+    readonly key: string;
+    readonly direction: Direction;
+    readonly categoryId: string;
+}
+
+export interface GroupCategorizedView {
+    readonly rule: RuleSummary;
+    readonly recategorized: number;
 }
 
 export interface RecategorizedView {
@@ -81,6 +95,25 @@ export class TransactionRecategorizeService {
         this.metrics.recategorized('manual', 1);
         const [transaction] = await this.views.of([updated]);
         return { transaction: transaction as TransactionView, rule: rule === null ? null : toRuleSummary(rule), recategorized };
+    }
+
+    @UsingTransaction()
+    public async categorizeGroup(payload: GroupCategorizePayload): Promise<GroupCategorizedView> {
+        if (payload.key.trim().length === 0) {
+            throw new InvalidCorrectionRuleError('key_empty');
+        }
+        const sample: Transaction | null = await this.transactions.findUncategorizedOfGroup(payload);
+        if (sample === null) {
+            throw new InvalidCorrectionRuleError('group_empty');
+        }
+        const category: SpendingCategory = await this.categories.requireById(payload.categoryId);
+        if (category.kind === 'income' && payload.direction === DIRECTIONS.out) {
+            throw new CategoryKindMismatchError(payload.categoryId, sample.id);
+        }
+        const rule: SavedRule = await this.rules.upsertFromCorrection(this.ruleInput(sample, payload.scope, payload.categoryId));
+        const recategorized: number = await this.driver.recategorize({ kind: 'rule_saved', ruleId: rule.id });
+        this.logs.groupCategorized(payload.scope, rule.createdAt.getTime() === rule.updatedAt.getTime(), recategorized);
+        return { rule: toRuleSummary(rule), recategorized };
     }
 
     private async applyCategory(current: Transaction, categoryId: string | null): Promise<Transaction> {

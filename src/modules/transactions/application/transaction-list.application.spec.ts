@@ -16,7 +16,33 @@ function build(marked: readonly string[] = []): {
             .fn()
             .mockResolvedValue([makeTransaction({ id: 't1', accountId: 'a1' }), makeTransaction({ id: 't2', accountId: 'a1' })]),
         totals: vi.fn().mockResolvedValue({ inMinor: 0, outMinor: -10000, count: 5 }),
-        countUncategorizedOutgoing: vi.fn().mockResolvedValue(7)
+        countUncategorized: vi.fn().mockResolvedValue(7),
+        uncategorizedGroups: vi.fn().mockResolvedValue([
+            {
+                counterpartyKey: null,
+                descriptionKey: 'UBER TRIP',
+                currency: 'BRL',
+                counterpartyName: null,
+                count: 2,
+                amountMinor: -5000,
+                exampleIds: ['u1']
+            },
+            {
+                counterpartyKey: 'hmac-1',
+                descriptionKey: null,
+                currency: 'BRL',
+                counterpartyName: 'Maria Souza',
+                count: 3,
+                amountMinor: -900,
+                exampleIds: ['m1', 'gone']
+            }
+        ]),
+        listByIds: vi
+            .fn()
+            .mockResolvedValue([
+                makeTransaction({ id: 'u1', accountId: 'a1', description: 'UBER* TRIP', normalizedDescription: 'UBER TRIP' }),
+                makeTransaction({ id: 'm1', accountId: 'a1', counterpartyKey: 'hmac-1', counterpartyName: 'Maria Souza' })
+            ])
     };
     const application: TransactionListApplication = new TransactionListApplication(
         domain as unknown as TransactionDomain,
@@ -125,9 +151,33 @@ describe('TransactionListApplication', () => {
         expect(page).toMatchObject({ data: [], pagination: { totalPages: 0 } });
     });
 
-    it('conta as saídas sem categoria', async () => {
-        const { application } = build();
+    it('conta as saídas sem categoria de todo o período quando não há mês', async () => {
+        const { application, domain } = build();
 
-        await expect(application.uncategorizedCount()).resolves.toEqual({ count: 7 });
+        await expect(application.uncategorizedCount({})).resolves.toEqual({ count: 7 });
+        expect(domain['countUncategorized']).toHaveBeenCalledWith({ direction: 'out', fromDate: null, toDate: null });
+    });
+
+    it('com mês, conta só as sem categoria daquele mês', async () => {
+        const { application, domain } = build();
+
+        await application.uncategorizedCount({ month: '2026-02' });
+
+        expect(domain['countUncategorized']).toHaveBeenCalledWith({ direction: 'out', fromDate: '2026-02-01', toDate: '2026-02-28' });
+    });
+
+    it('agrupa do maior para o menor, com rótulo, total e exemplos de cada grupo', async () => {
+        const { application, domain } = build();
+
+        const view = await application.uncategorizedGroups({ month: '2026-10', direction: 'out' });
+
+        expect(domain['uncategorizedGroups']).toHaveBeenCalledWith({ direction: 'out', fromDate: '2026-10-01', toDate: '2026-10-31' }, 3);
+        expect(domain['listByIds']).toHaveBeenCalledWith(['u1', 'm1', 'gone']);
+        expect(view).toMatchObject({ month: '2026-10', direction: 'out', count: 5 });
+        expect(view.groups.map((group) => [group.scope, group.key, group.label, group.count, group.totalMinor])).toEqual([
+            ['counterparty', 'hmac-1', 'Maria Souza', 3, -900],
+            ['description', 'UBER TRIP', 'UBER* TRIP', 2, -5000]
+        ]);
+        expect(view.groups.map((group) => group.examples.map((example) => example.id))).toEqual([['m1'], ['u1']]);
     });
 });

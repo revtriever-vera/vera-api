@@ -5,7 +5,12 @@ export const MAX_SEARCH_CHARS: number = 60;
 export const transactionCategorizeInputSchema = z
     .object({
         categoryKey: z.string().min(1).max(64).describe('Category key from list_categories'),
-        always: z.boolean().optional().describe('True when the person wants every similar transaction to go to this category from now on'),
+        always: z
+            .boolean()
+            .optional()
+            .describe(
+                'Defaults to true: every similar transaction goes to this category from now on. False only when the person says it is just this one'
+            ),
         search: z
             .string()
             .trim()

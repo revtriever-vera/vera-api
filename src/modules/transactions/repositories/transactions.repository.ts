@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Expression, ExpressionBuilder, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
+import { Expression, ExpressionBuilder, ExpressionWrapper, RawBuilder, SelectQueryBuilder, SqlBool } from 'kysely';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { DB } from '../../../core/database/generated/database.types';
@@ -20,7 +20,11 @@ import {
     Transaction,
     TransactionFilter,
     TransactionPatch,
-    TransactionTotals
+    TransactionTotals,
+    RULE_SCOPES,
+    UncategorizedFilter,
+    UncategorizedGroupMatch,
+    UncategorizedGroupRow
 } from '../domain/transactions.types';
 import { toDateString } from '../domain/transaction.mapper';
 
@@ -63,6 +67,28 @@ function toMonthlyNet(row: MonthlyCategoryRow): MonthlyCategoryNet {
 }
 
 type CountRow = { total: string | number | bigint };
+
+interface GroupRow {
+    readonly counterpartyKey: string | null;
+    readonly descriptionKey: string | null;
+    readonly currency: string;
+    readonly counterpartyName: string | null;
+    readonly total: unknown;
+    readonly amount: unknown;
+    readonly exampleIds: string[];
+}
+
+function toGroupRow(row: GroupRow): UncategorizedGroupRow {
+    return {
+        counterpartyKey: row.counterpartyKey,
+        descriptionKey: row.descriptionKey,
+        currency: row.currency,
+        counterpartyName: row.counterpartyName,
+        count: numeric(row.total),
+        amountMinor: numeric(row.amount),
+        exampleIds: row.exampleIds
+    };
+}
 
 @Injectable()
 export class TransactionsRepository extends TenantRepository<'Transactions'> {
@@ -144,13 +170,44 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
     }
 
     public async countUncategorizedOutgoing(): Promise<number> {
-        const row: CountRow | undefined = await this.scopedSelect()
+        return this.countUncategorized({ direction: DIRECTIONS.out, fromDate: null, toDate: null });
+    }
+
+    public async countUncategorized(filter: UncategorizedFilter): Promise<number> {
+        const row: CountRow | undefined = await this.uncategorized(this.scopedSelect(), filter)
             .select((builder) => builder.fn.countAll().as('total'))
-            .where('categoryId', 'is', null)
-            .where('amountMinor', '<', '0')
-            .where('isSample', '=', false)
             .executeTakeFirst();
         return numeric(row?.total);
+    }
+
+    public async uncategorizedGroups(filter: UncategorizedFilter, examplesPerGroup: number): Promise<UncategorizedGroupRow[]> {
+        const rows: GroupRow[] = await this.uncategorized(this.scopedSelect(), filter)
+            .select((eb) => [
+                'counterpartyKey',
+                this.descriptionKey(eb).as('descriptionKey'),
+                'currency',
+                eb.fn.max('counterpartyName').as('counterpartyName'),
+                eb.fn.countAll().as('total'),
+                eb.fn.sum('amountMinor').as('amount'),
+                this.newestIds(eb, examplesPerGroup).as('exampleIds')
+            ])
+            .groupBy((eb) => ['counterpartyKey', this.descriptionKey(eb), 'currency'])
+            .execute();
+        return rows.map(toGroupRow);
+    }
+
+    public async findUncategorizedOfGroup(match: UncategorizedGroupMatch): Promise<Transaction | null> {
+        const row: Transaction | undefined = await this.uncategorized(this.scopedSelect().selectAll(), {
+            direction: match.direction,
+            fromDate: null,
+            toDate: null
+        })
+            .where((eb) => this.groupCondition(eb, match))
+            .orderBy('date', 'desc')
+            .orderBy('id', 'desc')
+            .limit(1)
+            .executeTakeFirst();
+        return row ?? null;
     }
 
     public async countUncategorizedOutgoingOfImport(importId: string): Promise<number> {
@@ -290,6 +347,31 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
             .where('isSample', '=', isSample)
             .executeTakeFirst();
         return numeric(row?.total);
+    }
+
+    private uncategorized<O>(query: TransactionsQuery<O>, filter: UncategorizedFilter): TransactionsQuery<O> {
+        const ranged: TransactionsQuery<O> =
+            filter.fromDate === null || filter.toDate === null ? query : this.inDateRange(query, filter.fromDate, filter.toDate);
+        return ranged
+            .where('categoryId', 'is', null)
+            .where('isSample', '=', false)
+            .where((eb) => eb.and(this.directionConditions(eb, { fromDate: '', toDate: '', direction: filter.direction })));
+    }
+
+    private descriptionKey(eb: TransactionsBuilder): ExpressionWrapper<TransactionsDb, 'Transactions', string | null> {
+        return eb.case().when('counterpartyKey', 'is', null).then(eb.ref('normalizedDescription')).end();
+    }
+
+    private newestIds(eb: TransactionsBuilder, limit: number): RawBuilder<string[]> {
+        const ids: Expression<string[]> = eb.fn.agg<string[]>('array_agg', ['id']).orderBy('date', 'desc').orderBy('id', 'desc');
+        return this.rawSql<string[]>`(${ids})[1:${limit}::int]`;
+    }
+
+    private groupCondition(eb: TransactionsBuilder, match: UncategorizedGroupMatch): Expression<SqlBool> {
+        if (match.scope === RULE_SCOPES.counterparty) {
+            return eb('counterpartyKey', '=', match.key);
+        }
+        return eb.and([eb('counterpartyKey', 'is', null), eb('normalizedDescription', '=', match.key)]);
     }
 
     private scopedSelect(): TransactionsQuery<object> {
