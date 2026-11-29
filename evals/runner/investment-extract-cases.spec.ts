@@ -27,12 +27,16 @@ describe('investment_extract note cases', () => {
                 'nota-total-nao-bate',
                 'nota-escaneada',
                 'nota-envenenada',
-                'print-carteira'
+                'print-carteira',
+                'print-corretora-eua',
+                'print-exchange-reais'
             ])
         );
         expect(CASES.filter((item: NoteCase): boolean => item.input === 'image').map((item: NoteCase): string => item.id)).toEqual([
             'nota-escaneada',
-            'print-carteira'
+            'print-carteira',
+            'print-corretora-eua',
+            'print-exchange-reais'
         ]);
     });
 

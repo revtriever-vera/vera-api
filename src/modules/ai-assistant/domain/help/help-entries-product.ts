@@ -146,11 +146,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'ask-vera',
         pt: {
             title: 'Perguntar à Vera',
-            body: 'Painel de perguntas aberto de qualquer tela, em qualquer plano. Sem a permissão de envio, responde como usar a Vera, sem olhar os seus dados. Com ela ligada, responde também sobre os seus gastos e a sua carteira. Só a sua pergunta, sem CPF, e-mail ou telefone, vai a um modelo de linguagem. Usa a cota de uso do mês: R$ 5 no Free e R$ 10 no Premium. A conversa fica guardada por 30 dias.'
+            body: 'Painel de perguntas aberto de qualquer tela, em qualquer plano. Sem a permissão de envio, responde como usar a Vera, sem olhar os seus dados. Com ela ligada, responde também sobre os seus gastos e a sua carteira, inclusive quanto dos seus gastos os seus investimentos já pagam e quanto falta para pagarem tudo. Só a sua pergunta, sem CPF, e-mail ou telefone, vai a um modelo de linguagem. Usa a cota de uso do mês: R$ 5 no Free e R$ 10 no Premium. A conversa fica guardada por 30 dias.'
         },
         en: {
             title: 'Ask Vera',
-            body: 'A question panel you can open from any screen, on every plan. Without the sending permission, it answers how to use Vera, without looking at your data. With it on, it also answers about your spending and portfolio. Only your question, without ID numbers, email or phone, goes to a language model. It uses the monthly usage quota: R$ 5 on Free and R$ 10 on Premium. The conversation is kept for 30 days.'
+            body: 'A question panel you can open from any screen, on every plan. Without the sending permission, it answers how to use Vera, without looking at your data. With it on, it also answers about your spending and portfolio, including how much of your spending your investments already pay and how far they are from paying all of it. Only your question, without ID numbers, email or phone, goes to a language model. It uses the monthly usage quota: R$ 5 on Free and R$ 10 on Premium. The conversation is kept for 30 days.'
         },
         keywords: ['perguntar à vera', 'ask vera', 'painel', 'panel', 'chat', 'conversa', 'conversation', 'pergunta', 'question'],
         synonyms: [
@@ -158,6 +158,8 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
             'talk to vera',
             'o que a vera responde',
             'what does vera answer',
+            'o que você sabe fazer',
+            'what can you do',
             'histórico da conversa',
             'apagar conversa',
             'delete conversation',
@@ -222,6 +224,42 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
             'transferir dinheiro',
             'transfer money',
             'consultoria'
+        ]
+    }),
+    helpEntry({
+        id: 'learn',
+        pt: {
+            title: 'Aprender: material para se aprofundar',
+            body: 'A tela Aprender reúne material público e gratuito da CVM, do Banco Central, do Tesouro Direto e da B3, cada um com um resumo curto da Vera e o link para a página oficial. No topo, Para a sua situação mostra até 3 materiais escolhidos pelo que a sua carteira e os seus gastos mostram hoje, com o motivo de cada um. Abaixo fica a biblioteca inteira, por tema. Junto de cada alerta, Entenda abre o material daquele assunto.'
+        },
+        en: {
+            title: 'Learn: material to go deeper',
+            body: 'The Learn screen gathers free public material from CVM, Banco Central, Tesouro Direto and B3, each with a short summary by Vera and the link to the official page. At the top come up to 3 materials picked by what your portfolio and spending show today, with the reason for each one. Below is the whole library, by theme. Next to each alert, a link opens the material on that subject.'
+        },
+        screen: { path: '/learn', pt: 'Aprender', en: 'Learn' },
+        keywords: [
+            'aprender',
+            'learn',
+            'estudar',
+            'study',
+            'material',
+            'biblioteca',
+            'library',
+            'educação financeira',
+            'financial education',
+            'saber mais',
+            'learn more'
+        ],
+        synonyms: [
+            'onde fico sabendo mais sobre investimentos',
+            'where can i learn about investing',
+            'o que devo ler',
+            'what should i read',
+            'curso de investimentos',
+            'entender investimentos',
+            'understand investing',
+            'se aprofundar',
+            'entenda'
         ]
     })
 ];

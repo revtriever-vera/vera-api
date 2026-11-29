@@ -1,12 +1,15 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnqueueMailRequest } from '../../src/core/mail/mailer.port';
 import { AskVeraToolRegistry } from '../../src/modules/ai-assistant/services/ask-vera-tool.registry';
 import { GoalNoticesApplication } from '../../src/modules/goal-notices/application/goal-notices.application';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
 import { GoalsReaderService } from '../../src/modules/goals/services/goals-reader.service';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
+import { NoticeClock } from '../../src/modules/notices/services/notice-clock.service';
+import { monthEndOf, monthOfDate } from '../../src/shared/utils/month.util';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { Account, AllocationHarness } from './support/allocation-harness';
+import { NOTICE_STATES_SQL, NoticeStateRow, withNoticeDelivery } from './support/notice-delivery';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
 const TODAY: string = DateUtil.todayInBrazil();
@@ -60,6 +63,10 @@ describe('aviso de objetivo atrasado por e-mail', () => {
         return publisher.ofType(MAIL_MESSAGE).map((message: PublishedMessage): EnqueueMailRequest => message.payload as EnqueueMailRequest);
     }
 
+    async function states(account: Account): Promise<NoticeStateRow[]> {
+        return (await harness.pg.query<NoticeStateRow>(NOTICE_STATES_SQL, [account.company.id])).rows;
+    }
+
     async function marksOf(account: Account): Promise<number> {
         const result = await harness.pg.query<{ total: string }>(
             `SELECT count(*) AS total FROM "GoalNoticeMarks" WHERE "companyId" = $1 AND "deletedAt" IS NULL`,
@@ -86,6 +93,33 @@ describe('aviso de objetivo atrasado por e-mail', () => {
         expect(second).toBe(0);
         expect(mails()).toHaveLength(1);
         expect(await marksOf(owner)).toBe(1);
+        expect((await states(owner)).map((row) => [row.type, row.key, row.status, row.reason, row.expiresOn])).toEqual([
+            ['goal_behind', TODAY, 'list_only', 'delivery_disabled', monthEndOf(monthOfDate(TODAY))]
+        ]);
+    });
+
+    it('com a central ligada não sai o e-mail antigo: o objetivo atrasado vira aviso na central, com a mesma regra de uma vez por mês', async () => {
+        const owner: Account = await harness.signUp('center-on');
+        await createBehind(owner, 'Viagem');
+        const clock = vi.spyOn(harness.app.get(NoticeClock, { strict: false }), 'now').mockReturnValue(new Date(`${TODAY}T15:00:00Z`));
+
+        try {
+            const first: number = await withNoticeDelivery(harness.app, async () => evaluate(owner));
+            await harness.pg.query(`DELETE FROM "NoticeSends" WHERE "companyId" = $1`, [owner.company.id]);
+            const second: number = await withNoticeDelivery(harness.app, async () => evaluate(owner));
+
+            expect(first).toBe(1);
+            expect(second).toBe(0);
+        } finally {
+            clock.mockRestore();
+        }
+
+        expect(mails()).toEqual([]);
+        expect(await marksOf(owner)).toBe(1);
+        const rows: NoticeStateRow[] = await states(owner);
+        expect(rows.map((row) => [row.type, row.status, row.userId])).toEqual([['goal_behind', 'pending', owner.user.id]]);
+        expect(rows[0]?.data).toMatchObject({ count: '1', name: 'Viagem' });
+        expect(publisher.ofType('notices.delivery.due')).toHaveLength(1);
     });
 
     it('com dois objetivos atrasados no mesmo dia sai um e-mail só, com os dois', async () => {
@@ -158,7 +192,7 @@ describe('aviso de objetivo atrasado por e-mail', () => {
         const registry: AskVeraToolRegistry = harness.app.get(AskVeraToolRegistry, { strict: false });
         const tool = registry.all().find((candidate) => candidate.name === 'goals_overview');
 
-        const output = await harness.inCompany(owner.company.id, async () => tool?.run({}));
+        const output = await harness.inCompany(owner.company.id, async () => tool?.run({}, { acceptsLink: true }));
 
         expect(tool?.kind).toBe('direct');
         expect(output?.text).toContain('- Viagem: R$ 0 / R$ 12.000 (0%). Atrasado.');

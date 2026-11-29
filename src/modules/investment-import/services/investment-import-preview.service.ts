@@ -34,6 +34,11 @@ export interface PreviewInput {
     readonly modelConsent?: boolean;
 }
 
+export interface PreviewReading {
+    readonly view: PreviewView;
+    readonly statement: ParsedInvestmentStatement;
+}
+
 export interface PreviewMeta {
     readonly documentType: string | null;
     readonly notes: readonly NoteView[];
@@ -78,6 +83,10 @@ export class InvestmentImportPreviewService {
     ) {}
 
     public async preview(upload: UploadedReport, input: PreviewInput): Promise<PreviewView> {
+        return (await this.previewWithReading(upload, input)).view;
+    }
+
+    public async previewWithReading(upload: UploadedReport, input: PreviewInput): Promise<PreviewReading> {
         const startedAt: number = Date.now();
         const holderUserId: string | null = input.holderUserId ?? null;
         const statement: ParsedInvestmentStatement = await this.reader.read(upload.buffer, input.modelConsent === true);
@@ -90,12 +99,19 @@ export class InvestmentImportPreviewService {
         const stored: InvestmentImportPreview = await this.store(upload, statement.source, holderUserId, { lines, fixedIncome });
         const previous: InvestmentImportRecord | null = await this.records.findCompletedByHash(stored.fileSha256);
         this.report(statement.source, evaluation, upload.size, Date.now() - startedAt, countByProposalStatus(fixedIncome));
+        return { view: this.freshViewOf(statement, { stored, evaluation, fixedIncome, previous }), statement };
+    }
+
+    private freshViewOf(
+        statement: ParsedInvestmentStatement,
+        parts: Pick<ViewParts, 'stored' | 'evaluation' | 'fixedIncome' | 'previous'>
+    ): PreviewView {
         const meta: PreviewMeta = { documentType: statement.documentType ?? null, notes: notesOf(statement) };
         const operations: PreviewView['operations'] = [
-            ...evaluation.lines.map(operationViewOf),
+            ...parts.evaluation.lines.map(operationViewOf),
             ...ignoredViewsOf(statement).map(ignoredOperationViewOf)
         ];
-        return viewOf({ stored, source: statement.source, meta, operations, evaluation, fixedIncome, previous }, this.proposals);
+        return viewOf({ ...parts, source: statement.source, meta, operations }, this.proposals);
     }
 
     public async rebuild(previewId: string, meta: PreviewMeta): Promise<PreviewView | null> {

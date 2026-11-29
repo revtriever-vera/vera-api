@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ANY_HOLDER } from '../../../shared/holder/holder-filter';
 import { GoalsReaderService } from '../../goals/services/goals-reader.service';
 import { PortfolioSnapshot, PortfolioSnapshotService } from '../../portfolio/services/portfolio-snapshot.service';
-import { ContributionTargetsNotSetError } from '../domain/contribution.errors';
+import { ContributionTargetsNotSetError, ContributionValuesUnknownError } from '../domain/contribution.errors';
 import { ClassSuggestion, ContributionSuggestion, PrioritizedSuggestion } from '../domain/contribution.types';
 import { allocateGoals, GoalAllocation, GoalWish } from '../domain/goal-allocation';
 import { buildSuggestion } from '../domain/suggestion-builder';
@@ -35,7 +35,8 @@ export class ContributionSuggestionApplication {
         this.logs.suggested({
             classesFunded: suggestion.classes.length,
             assetsFunded: suggestion.classes.reduce((sum: number, item: ClassSuggestion): number => sum + item.assets.length, 0),
-            warnings: suggestion.warnings.length
+            warnings: suggestion.warnings.length,
+            classesUnknown: suggestion.unknownClasses.length
         });
         return suggestion;
     }
@@ -47,6 +48,10 @@ export class ContributionSuggestionApplication {
             if (error instanceof ContributionTargetsNotSetError) {
                 this.metrics.suggestion('targets_not_set');
                 this.logs.targetsNotSet();
+            }
+            if (error instanceof ContributionValuesUnknownError) {
+                this.metrics.suggestion('values_unknown');
+                this.logs.valuesUnknown();
             }
             throw error;
         }

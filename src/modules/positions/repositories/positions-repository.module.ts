@@ -3,11 +3,12 @@ import { ContextModule } from '../../../core/context/context.module';
 import { DatabaseModule } from '../../../core/database/database.module';
 import { InvestmentImportsRepository } from './investment-imports.repository';
 import { InvestmentOperationsRepository } from './investment-operations.repository';
+import { ManualPricesRepository } from './manual-prices.repository';
 import { PositionsRepository } from './positions.repository';
 
 @Module({
     imports: [DatabaseModule, ContextModule],
-    providers: [PositionsRepository, InvestmentImportsRepository, InvestmentOperationsRepository],
-    exports: [PositionsRepository, InvestmentImportsRepository, InvestmentOperationsRepository]
+    providers: [PositionsRepository, InvestmentImportsRepository, InvestmentOperationsRepository, ManualPricesRepository],
+    exports: [PositionsRepository, InvestmentImportsRepository, InvestmentOperationsRepository, ManualPricesRepository]
 })
 export class PositionsRepositoryModule {}

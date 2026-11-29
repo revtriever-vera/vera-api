@@ -18,6 +18,7 @@ import { OnboardingStateDomain } from '../domain/onboarding-state.domain';
 import { OnboardingState } from '../domain/onboarding.types';
 import { ONBOARDING_FILES, ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
 import { FileStep, ScriptFile, ScriptFileOutcome } from '../domain/script/script-files';
+import { SustainCue, wroteDataIn } from '../domain/script/script-sustain';
 import {
     SCRIPT_MODULES,
     SCRIPT_STATUSES,
@@ -29,7 +30,7 @@ import {
     ScriptState,
     ScriptTurn
 } from '../domain/script/script.types';
-import { OnboardingEvolutionPreviewService } from '../services/onboarding-evolution-preview.service';
+import { OnboardingInsightsService } from '../services/onboarding-insights.service';
 import { OnboardingLogService } from '../services/onboarding-log.service';
 import { SpendingScriptService } from '../services/spending-script.service';
 import { OnboardingConversationView } from '../validation/onboarding-conversation.schemas';
@@ -88,7 +89,7 @@ export class OnboardingConversationApplication {
         private readonly currentUser: CurrentUserService,
         private readonly investmentFiles: InvestmentFileIntakeService,
         private readonly spending: SpendingScriptService,
-        private readonly evolution: OnboardingEvolutionPreviewService,
+        private readonly insights: OnboardingInsightsService,
         private readonly log: OnboardingLogService
     ) {}
 
@@ -100,8 +101,10 @@ export class OnboardingConversationApplication {
     @UsingTransaction()
     public async act(action: ScriptAction): Promise<OnboardingConversationView> {
         const session: ScriptSession = await this.session();
-        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(session.script, await this.prepared(session.script, action));
-        const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn);
+        const prepared: ScriptAction = await this.prepared(session.script, action);
+        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(session.script, prepared);
+        const cue: SustainCue = { before: session.script, wrote: wroteDataIn(prepared, turn) };
+        const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn, cue);
         this.log.scriptAction(action.type, session.script.status, saved.script.status);
         return this.viewOf(saved);
     }
@@ -157,7 +160,10 @@ export class OnboardingConversationApplication {
         turn: ScriptTurn,
         read: boolean
     ): Promise<OnboardingConversationView> {
-        const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn);
+        const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn, {
+            before: session.script,
+            wrote: read
+        });
         this.log.scriptFile(file.format, read, saved.script.status);
         return this.viewOf(saved);
     }
@@ -182,23 +188,29 @@ export class OnboardingConversationApplication {
             return { record, conversationId: conversation.id, script: withAccountModules(stored, await this.modules.current()) };
         }
         this.log.scriptStarted();
-        return this.persist(record, conversation.id, ONBOARDING_SCRIPT.initial(firstNameOf(user.name)));
+        return this.persist(record, conversation.id, ONBOARDING_SCRIPT.initial(firstNameOf(user.name)), null);
     }
 
-    private async persist(record: OnboardingState, conversationId: string, turn: ScriptTurn): Promise<ScriptSession> {
+    private async persist(
+        record: OnboardingState,
+        conversationId: string,
+        turn: ScriptTurn,
+        cue: SustainCue | null
+    ): Promise<ScriptSession> {
         const inserts: InsertedMessage[] = [];
         for (const effect of turn.effects) {
             inserts.push(...(await this.apply(effect)));
         }
-        await this.conversations.append(conversationId, withInserted(turn.messages, inserts).map(inputOf), new Date());
-        const finished: boolean = turn.state.status === SCRIPT_STATUSES.done;
-        const saved: OnboardingState = await this.onboarding.saveScript(record, turn.state, finished);
-        return { record: saved, conversationId, script: turn.state };
+        const said: ScriptTurn = await this.insights.sustainTold(cue, turn);
+        await this.conversations.append(conversationId, withInserted(said.messages, inserts).map(inputOf), new Date());
+        const finished: boolean = said.state.status === SCRIPT_STATUSES.done;
+        const saved: OnboardingState = await this.onboarding.saveScript(record, said.state, finished);
+        return { record: saved, conversationId, script: said.state };
     }
 
     private async apply(effect: ScriptEffect): Promise<InsertedMessage[]> {
         if (effect.type === 'evolutionPreview') {
-            const message: ScriptMessage | null = await this.evolution.messageOf();
+            const message: ScriptMessage | null = await this.insights.evolutionMessage();
             return message === null ? [] : [{ at: effect.at, message }];
         }
         if (effect.type === 'portfolioImport') {

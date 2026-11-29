@@ -16,6 +16,7 @@ import { PositionsApplicationModule } from '../../positions/application/position
 import { PortfolioWatchDomainModule } from '../domain/portfolio-watch-domain.module';
 import { MailModule } from '../../../core/mail/mail.module';
 import { PortfolioAgendaService } from '../services/portfolio-agenda.service';
+import { PortfolioIncomeHistoryService } from '../services/portfolio-income-history.service';
 import { PortfolioIncomeLedgerService } from '../services/portfolio-income-ledger.service';
 import { PortfolioWatchAccountEraser } from '../services/portfolio-watch-account.eraser';
 import { PortfolioWatchAccountExporter } from '../services/portfolio-watch-account.exporter';
@@ -31,6 +32,7 @@ import { PortfolioWatchLogService } from '../services/portfolio-watch-log.servic
 import { PortfolioWatchNoticeRegistrar } from '../services/portfolio-watch-notice.registrar';
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
 import { PortfolioNewsTool } from '../services/portfolio-news.tool';
+import { PortfolioActivitySummarySource, PortfolioSummarySource } from '../services/portfolio-summary.source';
 import { PortfolioChangesReaderService } from '../services/portfolio-changes-reader.service';
 import { MonthlyReviewBenchmarksService } from '../services/monthly-review-benchmarks.service';
 import { MonthlyReviewConcentrationService } from '../services/monthly-review-concentration.service';
@@ -95,9 +97,12 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioNewsTool,
         PortfolioAgendaService,
         PortfolioWatchNoticeRegistrar,
+        PortfolioSummarySource,
+        PortfolioActivitySummarySource,
         PortfolioWatchDigestTemplates,
         PortfolioWeeklyChangesTemplates,
         PortfolioIncomeLedgerService,
+        PortfolioIncomeHistoryService,
         PortfolioWatchAccountEraser,
         PortfolioWatchAccountExporter,
         PortfolioWatchLogService,
@@ -118,6 +123,7 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioChangesApplication,
         PortfolioChangesReaderService,
         PortfolioIncomeLedgerService,
+        PortfolioIncomeHistoryService,
         PortfolioHistoryRebuildApplication,
         PortfolioHistoryStatusService,
         PortfolioEvolutionApplication,

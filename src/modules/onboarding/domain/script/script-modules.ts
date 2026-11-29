@@ -1,7 +1,6 @@
 import { OnboardingActionOutOfStepError } from '../onboarding.errors';
-import { addPending, dropPending, emit, isWelcomeStep, me, say, withState } from './script-turn';
+import { addPending, dropPending, emit, isRunningStep, me, say, withState } from './script-turn';
 import {
-    DONE_STEP,
     MODULE_ENTRY_STEPS,
     ModuleAction,
     SCRIPT_STATUSES,
@@ -26,10 +25,6 @@ function outOfStep(state: ScriptState, action: ScriptAction): OnboardingActionOu
 
 export function offeredOf(state: ScriptState): ScriptPayload {
     return state.offered === null ? {} : { chips: state.offered };
-}
-
-function isRunningStep(state: ScriptState): boolean {
-    return state.status === SCRIPT_STATUSES.active && !isWelcomeStep(state.step) && state.step !== DONE_STEP;
 }
 
 export function configureChips(module: ScriptModule): readonly ScriptChip[] {

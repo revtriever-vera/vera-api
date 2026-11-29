@@ -14,7 +14,8 @@ export class WhatsAppGraphError extends Error {
     public constructor(
         public readonly kind: GraphFailureKind,
         public readonly errorCode: string,
-        public readonly httpStatus: number | null
+        public readonly httpStatus: number | null,
+        public readonly errorSubcode: string | null = null
     ) {
         super(`whatsapp_graph:${kind}:${errorCode}`);
         this.name = 'WhatsAppGraphError';

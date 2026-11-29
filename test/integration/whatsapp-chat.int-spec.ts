@@ -541,6 +541,8 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         const offered: string[] = (generate.mock.calls[0]?.[0].request.tools ?? []).map((tool: { name: string }): string => tool.name);
         expect(offered).toContain('spending_month_summary');
         expect(offered).toContain('reminder_create');
+        expect(offered).toContain('study_search');
+        expect(offered).toContain('study_for_me');
         expect(offered).not.toContain('secret_tool');
         generate.mockRestore();
     });

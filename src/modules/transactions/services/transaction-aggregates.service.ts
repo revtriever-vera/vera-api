@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { TransactionDomain } from '../domain/transaction.domain';
-import { MonthlyCategoryNet, MonthRange } from '../domain/transactions.types';
+import { CategoryNet, DateRange, MonthlyCategoryNet, MonthRange } from '../domain/transactions.types';
 
-export type { MonthlyCategoryNet, MonthRange };
+export type { CategoryNet, DateRange, MonthlyCategoryNet, MonthRange };
 
 @Injectable()
 export class TransactionAggregatesService {
@@ -18,5 +18,15 @@ export class TransactionAggregatesService {
 
     public async excludedCurrencyCount(month: string): Promise<number> {
         return this.transactions.countOtherCurrencies(month);
+    }
+
+    /** Soma por categoria das transações reais (sem as de exemplo) em reais, entre as duas datas inclusive, com o sinal do agregado mensal. */
+    public async realNetByCategoryBetween(range: DateRange): Promise<readonly CategoryNet[]> {
+        return this.transactions.realNetByCategoryBetween(range);
+    }
+
+    /** Data da transação real mais recente até `toDate` inclusive, ou null sem nenhuma. */
+    public async latestRealDateUntil(toDate: string): Promise<string | null> {
+        return this.transactions.latestRealDateUntil(toDate);
     }
 }

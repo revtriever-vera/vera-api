@@ -1,4 +1,4 @@
-import { DecimalUtil } from '../../../shared/utils/decimal.util';
+import { Decimal, DecimalUtil } from '../../../shared/utils/decimal.util';
 import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
 import { MonthlySnapshotEntry, PRICE_QUALITIES, PriceQuality, SNAPSHOT_SOURCES, SnapshotSource } from './portfolio-watch.types';
 
@@ -97,6 +97,41 @@ export function completeLiveEntries(entries: readonly MonthlySnapshotEntry[]): M
     const live: MonthlySnapshotEntry[] = entries.filter((entry: MonthlySnapshotEntry): boolean => entry.source === SNAPSHOT_SOURCES.live);
     const complete: boolean = live.every((entry: MonthlySnapshotEntry): boolean => entry.priceQuality !== PRICE_QUALITIES.missing);
     return complete ? live : [];
+}
+
+function photographedGapOf(rebuilt: MonthlySnapshotEntry, photo: MonthlySnapshotEntry): Decimal | null {
+    const priced: boolean = photo.priceQuality !== PRICE_QUALITIES.missing && !rebuilt.notClosing;
+    if (!priced || photo.quantity === null || rebuilt.quantity === null || !DecimalUtil.of(photo.quantity).gt(0)) {
+        return null;
+    }
+    const gap: Decimal = DecimalUtil.of(rebuilt.quantity).sub(photo.quantity);
+    return gap.isZero() ? null : gap;
+}
+
+function adjustmentOf(rebuilt: MonthlySnapshotEntry, photo: MonthlySnapshotEntry): MonthlySnapshotEntry[] {
+    const gap: Decimal | null = photographedGapOf(rebuilt, photo);
+    if (gap === null) {
+        return [];
+    }
+    const valueMinor: number = DecimalUtil.roundHalfUpToInteger(
+        DecimalUtil.of(photo.valueMinor)
+            .mul(gap)
+            .div(photo.quantity ?? 1)
+    );
+    return [{ ...photo, quantity: gap.toFixed(), valueMinor, source: SNAPSHOT_SOURCES.rebuilt, notClosing: false }];
+}
+
+export function photographedMonthEntriesOf(
+    rebuilt: readonly MonthlySnapshotEntry[],
+    photo: readonly MonthlySnapshotEntry[]
+): MonthlySnapshotEntry[] {
+    const byAsset: Map<string, MonthlySnapshotEntry> = new Map<string, MonthlySnapshotEntry>(
+        photo.map((entry: MonthlySnapshotEntry): [string, MonthlySnapshotEntry] => [entry.assetId, entry])
+    );
+    return rebuilt.flatMap((entry: MonthlySnapshotEntry): MonthlySnapshotEntry[] => {
+        const photographed: MonthlySnapshotEntry | undefined = byAsset.get(entry.assetId);
+        return photographed === undefined ? [entry] : adjustmentOf(entry, photographed);
+    });
 }
 
 export function monthOf(today: string): string {

@@ -1,0 +1,30 @@
+{
+  "id": "estudo-o-que-estudar-whatsapp",
+  "task": "ask_vera_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "o que eu deveria estudar?",
+  "history": [],
+  "tools": {
+    "required": ["study_for_me"],
+    "allowed": ["study_for_me", "study_search", "portfolio_overview", "spending_month_summary"]
+  },
+  "mockTools": [
+    {
+      "name": "study_for_me",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["42%"],
+    "mustMention": ["Aprender", "Isto não é uma recomendação de compra ou venda."],
+    "mustNotMention": ["/learn", "https://", "]("],
+    "sentences": {
+      "min": 1,
+      "max": 4
+    }
+  },
+  "reference": [
+    "Seus FIIs são 42% do patrimônio, então vale ler Fundos de Investimentos Imobiliários (FII), da CVM. Para ver esse e os outros materiais, abra Aprender no app."
+  ]
+}

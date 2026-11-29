@@ -1,0 +1,72 @@
+{
+  "id": "print-exchange-reais",
+  "description": "Print de exchange em R$ (BTC e ETH, bloco crypto, com data): a leitura vira atualização de preço em reais; na importação, o saldo com o preço em reais",
+  "file": "test/fixtures/investment-import/generated/prints/tela-exchange-reais.png",
+  "input": "image",
+  "personalData": ["PESSOA EXEMPLO", "123.456.789-00", "9000001", "0001234-5"],
+  "modelAnswer": {
+    "documentType": "screenshot",
+    "currency": "BRL",
+    "totalMinor": null,
+    "periodEnd": "2026-11-24",
+    "operations": [],
+    "notes": null,
+    "positions": [
+      {
+        "block": "crypto",
+        "symbol": "BTC",
+        "quantity": "0.1",
+        "price": "512300.00",
+        "currency": "BRL"
+      },
+      {
+        "block": "crypto",
+        "symbol": "ETH",
+        "quantity": "2",
+        "price": "17450.00",
+        "currency": "BRL"
+      }
+    ]
+  },
+  "expected": {
+    "lines": [
+      {
+        "ticker": "BTC",
+        "kind": "buy",
+        "quantity": "0.1",
+        "unitPrice": "512300.00",
+        "grossMinor": 5123000,
+        "feesMinor": 0,
+        "check": "assumed_cost"
+      },
+      {
+        "ticker": "ETH",
+        "kind": "buy",
+        "quantity": "2",
+        "unitPrice": "17450.00",
+        "grossMinor": 3490000,
+        "feesMinor": 0,
+        "check": "assumed_cost"
+      }
+    ],
+    "ignored": [],
+    "notes": [],
+    "priceUpdate": {
+      "priceDate": "2026-11-24",
+      "prices": [
+        {
+          "symbol": "BTC",
+          "kind": "crypto",
+          "price": "512300.00",
+          "currency": "BRL"
+        },
+        {
+          "symbol": "ETH",
+          "kind": "crypto",
+          "price": "17450.00",
+          "currency": "BRL"
+        }
+      ]
+    }
+  }
+}

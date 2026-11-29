@@ -7,6 +7,7 @@ export interface SuggestLogFields {
     readonly classesFunded: number;
     readonly assetsFunded: number;
     readonly warnings: number;
+    readonly classesUnknown: number;
 }
 
 @Injectable()
@@ -22,6 +23,14 @@ export class ContributionLogService {
             message: 'contribution refused: class targets not set',
             identifier: SUGGEST,
             meta: { result: 'targets_not_set' }
+        });
+    }
+
+    public valuesUnknown(): void {
+        this.logService.info({
+            message: 'contribution refused: every class with a target has an unknown value',
+            identifier: SUGGEST,
+            meta: { result: 'values_unknown' }
         });
     }
 }

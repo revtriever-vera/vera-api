@@ -32,6 +32,7 @@ export const MAX_AVAILABLE_MONTHS: number = 24;
 export const FIRST_SUPPORTED_MONTH: string = '2000-01';
 export const SUMMARY_CURRENCY = 'BRL' as const;
 export const BPS_BASE: number = 10_000;
+export const GROCERIES_SYSTEM_KEY: string = 'groceries';
 
 export interface SpendingSettingsView {
     readonly incomeMode: IncomeMode;

@@ -50,7 +50,7 @@ const TEXTS: Readonly<Record<AppLocale, LocaleTexts>> = {
     }
 };
 
-function moneyFormatter(locale: AppLocale): (minor: number) => string {
+export function moneyFormatter(locale: AppLocale): (minor: number) => string {
     const formatter: Intl.NumberFormat = new Intl.NumberFormat(locale, { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
     return (minor: number): string => formatter.format(Math.round(minor / MINOR_PER_MAJOR)).replaceAll(NO_BREAK_SPACE, ' ');
 }

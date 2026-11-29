@@ -21,7 +21,7 @@ export class QuotesChunkApplication {
             this.logs.invalidPayload(MESSAGE_TYPES.marketDataQuotesChunkRequested);
             return;
         }
-        const assets: QuotableAsset[] = await this.catalog.findManyByIds(parsed.data.assetIds);
+        const assets: QuotableAsset[] = await this.catalog.findManyByIdsAcrossCompanies(parsed.data.assetIds);
         await this.collector.collect(parsed.data.provider, assets);
     }
 
@@ -31,7 +31,7 @@ export class QuotesChunkApplication {
             this.logs.invalidPayload(MESSAGE_TYPES.marketDataQuoteOndemandRequested);
             return;
         }
-        const asset: QuotableAsset | null = await this.catalog.findById(parsed.data.assetId);
+        const asset: QuotableAsset | null = await this.catalog.findByIdAcrossCompanies(parsed.data.assetId);
         if (asset === null) {
             this.logs.invalidPayload(MESSAGE_TYPES.marketDataQuoteOndemandRequested);
             return;

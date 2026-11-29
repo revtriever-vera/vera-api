@@ -82,8 +82,16 @@ export class PortfolioWatchLogService {
         this.logService.info({ message: 'portfolio daily notices evaluated', identifier: LOG_IDENTIFIER, meta: { entries, emails } });
     }
 
+    public dailyRaised(notices: number, raised: number): void {
+        this.logService.info({ message: 'portfolio daily notices raised', identifier: LOG_IDENTIFIER, meta: { notices, raised } });
+    }
+
     public weeklyFanOut(companies: number): void {
         this.logService.info({ message: 'portfolio weekly changes fan-out queued', identifier: LOG_IDENTIFIER, meta: { companies } });
+    }
+
+    public weeklyReplacedBySummary(): void {
+        this.logService.info({ message: 'portfolio weekly changes replaced by the weekly summary', identifier: LOG_IDENTIFIER });
     }
 
     public weeklyEvaluated(items: number, emails: number): void {

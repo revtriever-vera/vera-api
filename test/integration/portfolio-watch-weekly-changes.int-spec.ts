@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { EnqueueMailRequest } from '../../src/core/mail/mailer.port';
 import { PortfolioChangesApplication } from '../../src/modules/portfolio-watch/application/portfolio-changes.application';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
+import { AppContext } from '../../src/core/context/app-context.port';
+import { NoticeSummaryScheduleService } from '../../src/modules/notices/services/notice-summary-schedule.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -166,5 +168,27 @@ describe('e-mail semanal "O que mudou"', () => {
             jobIds.some((jobId: string | undefined): boolean => (jobId ?? '').startsWith(`portfolio-watch-weekly-${premium.company.id}-`))
         ).toBe(true);
         expect(jobIds.every((jobId: string | undefined): boolean => !(jobId ?? '').includes(':'))).toBe(true);
+    });
+
+    it('com a chave da central desligada (o padrão), o e-mail sai como hoje e nenhum resumo nasce', async () => {
+        const premium: Account = await account('weekly-flag-off', true);
+        await document('alto', daysAgo(1), 3);
+        const scheduler: NoticeSummaryScheduleService = harness.app.get(NoticeSummaryScheduleService, { strict: false });
+
+        await harness.inCompany(premium.company.id, async () => scheduler.ensure(premium.company.id));
+        await harness.app.get(AppContext).run({ requestId: 'worker', locale: 'pt-BR' }, async () => scheduler.backfillAll());
+        await scheduler.requestBackfill();
+        await harness.app.get(PortfolioChangesApplication, { strict: false }).fanOutWeekly(NOW);
+        const sent: number = await evaluate(premium);
+
+        expect(sent).toBe(1);
+        expect(mails().map((mail: EnqueueMailRequest): string => mail.template)).toEqual(['portfolio-weekly-changes']);
+        expect(publisher.ofType('portfolio-watch.weekly-changes.company.requested').length).toBeGreaterThan(0);
+        expect(publisher.ofType('notices.summary.due')).toEqual([]);
+        expect(publisher.ofType('notices.summary.backfill.requested')).toEqual([]);
+        const chains = await harness.pg.query('SELECT 1 FROM "NoticeSummaryChains" WHERE "companyId" = $1', [premium.company.id]);
+        expect(chains.rows).toEqual([]);
+        const preferences = await harness.call<{ items: { type: string }[] }>(premium.token, 'GET', '/notifications/preferences');
+        expect(preferences.body.items.map((item: { type: string }): string => item.type)).toContain('portfolio_weekly_changes');
     });
 });

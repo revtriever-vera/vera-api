@@ -14,6 +14,7 @@ import { PortfolioApplicationModule } from '../../portfolio/application/portfoli
 import { SpendingCategoriesApplicationModule } from '../../spending-categories/application/spending-categories-application.module';
 import { SpendingCutsApplicationModule } from '../../spending-cuts/application/spending-cuts-application.module';
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
+import { StudyApplicationModule } from '../../study/application/study-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { AiAssistantDomainModule } from '../domain/ai-assistant-domain.module';
 import { AiTextRenderer } from '../domain/context/ai-text-renderer';
@@ -47,6 +48,8 @@ import { PortfolioOverviewTool } from '../services/tools/portfolio-overview.tool
 import { SpendingByCategoryTool } from '../services/tools/spending-by-category.tool';
 import { SpendingCutsTool } from '../services/tools/spending-cuts.tool';
 import { SpendingMonthSummaryTool } from '../services/tools/spending-month-summary.tool';
+import { StudyForMeTool } from '../services/tools/study-for-me.tool';
+import { StudySearchTool } from '../services/tools/study-search.tool';
 import { WhereIsTool } from '../services/tools/where-is.tool';
 import { MonthlyReviewSourceRegistry } from '../services/monthly-review-source.registry';
 import { MonthlyReviewSummaryService } from '../services/monthly-review-summary.service';
@@ -74,7 +77,8 @@ import { SummariesApplication } from './summaries.application';
         FixedIncomeScheduleApplicationModule,
         MarketBenchmarksApplicationModule,
         SpendingCategoriesApplicationModule,
-        TransactionsApplicationModule
+        TransactionsApplicationModule,
+        StudyApplicationModule
     ],
     providers: [
         AiConsentApplication,
@@ -115,7 +119,9 @@ import { SummariesApplication } from './summaries.application';
         ListCategoriesTool,
         HelpSearchTool,
         WhereIsTool,
-        DataLockedTool
+        DataLockedTool,
+        StudySearchTool,
+        StudyForMeTool
     ],
     exports: [
         AiConsentApplication,

@@ -5,10 +5,19 @@ import { CapReachedError } from '../../../core/usage/usage.errors';
 import { AppLocale } from '../../../shared/i18n/locale';
 import { AppError } from '../../../shared/errors/app.error';
 import { MemberDirectoryService } from '../../identity/services/member-directory.service';
-import { AskVeraAnswer, AskVeraInput, AskVeraProposal, AskVeraService, AskVeraTurn } from '../../ai-assistant/services/ask-vera.service';
-import { INVESTMENT_IMPORT_TOOL } from '../../investment-import/services/investment-import-assistant.service';
+import {
+    ASK_VERA_ATTACHMENTS,
+    AskVeraAnswer,
+    AskVeraInput,
+    AskVeraProposal,
+    AskVeraService,
+    AskVeraTurn
+} from '../../ai-assistant/services/ask-vera.service';
+import type { AskVeraToolPort } from '../../ai-assistant/services/ask-vera-tool.port';
+import { INVESTMENT_IMPORT_TOOL, MANUAL_PRICE_UPDATE_TOOL } from '../../investment-import/services/investment-import-assistant.service';
 import { withoutFileLine } from '../domain/attachment-line';
 import { ImportProposalTool } from '../services/import-proposal.tool';
+import { PriceUpdateProposalTool } from '../services/price-update-proposal.tool';
 import { AssistantMessage, MESSAGE_STATUSES, TURN_MODES, TurnMode } from '../domain/assistant-chat.types';
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
 import { appToolsOf } from '../domain/channel-tools';
@@ -21,25 +30,45 @@ import { TurnRequestedPayload } from '../validation/assistant-chat-jobs.schemas'
 const HISTORY_MESSAGES: number = 6;
 const NO_TOOLS: ReadonlySet<string> = new Set();
 
+type AttachedProposal = NonNullable<TurnRequestedPayload['importProposal']>;
+
 const IMPORT_QUESTIONS: Readonly<Record<AppLocale, string>> = {
     'pt-BR': 'Importa o arquivo que anexei.',
     en: 'Import the file I attached.'
 };
 
-function importQuestionOf(stored: string, locale: AppLocale): string {
+const PRICE_QUESTIONS: Readonly<Record<AppLocale, string>> = {
+    'pt-BR': 'Atualiza os preços pelo print que anexei.',
+    en: 'Update the prices from the print I attached.'
+};
+
+function isPriceUpdate(proposal: AttachedProposal): boolean {
+    return proposal.tool === MANUAL_PRICE_UPDATE_TOOL;
+}
+
+function importQuestionOf(stored: string, locale: AppLocale, proposal: AttachedProposal): string {
     const typed: string = withoutFileLine(stored);
-    return typed === '' ? IMPORT_QUESTIONS[locale] : typed;
+    if (typed !== '') {
+        return typed;
+    }
+    return isPriceUpdate(proposal) ? PRICE_QUESTIONS[locale] : IMPORT_QUESTIONS[locale];
 }
 
 const MS_PER_SECOND: number = 1000;
 
-function importInputOf(base: AskVeraInput, proposal: NonNullable<TurnRequestedPayload['importProposal']>): AskVeraInput {
+function attachedToolOf(proposal: AttachedProposal): AskVeraToolPort {
+    return isPriceUpdate(proposal)
+        ? new PriceUpdateProposalTool(proposal.summary, proposal.payload)
+        : new ImportProposalTool(proposal.summary, proposal.payload);
+}
+
+function importInputOf(base: AskVeraInput, proposal: AttachedProposal): AskVeraInput {
     return {
         ...base,
-        text: importQuestionOf(base.text, base.locale),
+        text: importQuestionOf(base.text, base.locale, proposal),
         allowedTools: NO_TOOLS,
-        importAttached: true,
-        extraTools: [new ImportProposalTool(proposal.summary, proposal.payload)]
+        attachment: isPriceUpdate(proposal) ? ASK_VERA_ATTACHMENTS.priceUpdate : ASK_VERA_ATTACHMENTS.import,
+        extraTools: [attachedToolOf(proposal)]
     };
 }
 
@@ -56,9 +85,10 @@ function proposalOf(mode: TurnMode, answer: AskVeraAnswer, request: TurnRequeste
     if (request.importProposal === undefined) {
         return mode === TURN_MODES.ai ? answer.proposals[0] : undefined;
     }
+    const tool: string = request.importProposal.tool ?? INVESTMENT_IMPORT_TOOL;
     return (
-        answer.proposals.find((proposal: AskVeraProposal): boolean => proposal.tool === INVESTMENT_IMPORT_TOOL) ?? {
-            tool: INVESTMENT_IMPORT_TOOL,
+        answer.proposals.find((proposal: AskVeraProposal): boolean => proposal.tool === tool) ?? {
+            tool,
             summary: request.importProposal.summary,
             payload: request.importProposal.payload
         }

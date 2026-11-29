@@ -37,6 +37,10 @@ export interface CalendarEnvironmentConfig {
     readonly driver: 'google' | null;
 }
 
+export interface WhatsAppEnvironmentConfig {
+    readonly driver: 'cloud' | null;
+}
+
 export interface EnvironmentConfig {
     readonly name: EnvironmentName;
     readonly account: string;
@@ -53,11 +57,13 @@ export interface EnvironmentConfig {
     readonly architecture: 'x86_64' | 'arm64';
     readonly spotCompute: boolean;
     readonly offHoursShutdown: boolean;
+    readonly mercadoBitcoinQuotes: boolean;
     readonly mailpit: MailpitEnvironmentConfig | null;
     readonly otlpEndpointParameter: string;
     readonly otlpHeadersParameter: string | null;
     readonly billing: BillingEnvironmentConfig;
     readonly calendar: CalendarEnvironmentConfig;
+    readonly whatsapp: WhatsAppEnvironmentConfig;
     readonly llm: LlmEnvironmentConfig;
 }
 
@@ -76,6 +82,7 @@ export interface EnvironmentSettings {
     readonly architecture: 'x86_64' | 'arm64';
     readonly spotCompute: boolean;
     readonly offHoursShutdown: boolean;
+    readonly mercadoBitcoinQuotes: boolean;
     readonly mailpit: MailpitSettings | null;
     readonly otlpEndpointParameter: string;
     readonly otlpHeadersParameter: string | null;
@@ -201,6 +208,17 @@ function calendar(env: NodeJS.ProcessEnv): CalendarEnvironmentConfig {
     return { driver };
 }
 
+function whatsapp(env: NodeJS.ProcessEnv): WhatsAppEnvironmentConfig {
+    const driver: string | null = optionalVariable(env, 'WHATSAPP_DRIVER');
+    if (driver === 'mock') {
+        throw new Error('WHATSAPP_DRIVER=mock não é aceito em ambiente hospedado: use cloud ou deixe em branco (WhatsApp desligado)');
+    }
+    if (driver !== null && driver !== 'cloud') {
+        throw new Error('WHATSAPP_DRIVER inválida: use cloud ou deixe em branco');
+    }
+    return { driver };
+}
+
 const DEFAULT_LLM_MODEL: string = 'meta/muse-spark-1.3-contributor';
 
 function llm(env: NodeJS.ProcessEnv): LlmEnvironmentConfig {
@@ -271,6 +289,7 @@ function operationalSettings(
     EnvironmentConfig,
     | 'billing'
     | 'calendar'
+    | 'whatsapp'
     | 'llm'
     | 'name'
     | 'account'
@@ -289,6 +308,7 @@ function operationalSettings(
         architecture: settings.architecture,
         spotCompute: settings.spotCompute,
         offHoursShutdown: settings.offHoursShutdown,
+        mercadoBitcoinQuotes: settings.mercadoBitcoinQuotes,
         mailpit: mailpit(settings, hosts),
         otlpEndpointParameter: settings.otlpEndpointParameter,
         otlpHeadersParameter: settings.otlpHeadersParameter
@@ -312,6 +332,7 @@ export function fromEnvironment(name: EnvironmentName, env: NodeJS.ProcessEnv): 
         imagePullAccounts: imagePullAccounts(env),
         billing: billing(env),
         calendar: calendar(env),
+        whatsapp: whatsapp(env),
         llm: llm(env),
         ...operationalSettings(settings, hosts)
     };

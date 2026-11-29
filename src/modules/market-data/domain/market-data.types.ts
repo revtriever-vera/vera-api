@@ -15,6 +15,7 @@ export const QUOTE_PROVIDER_IDS = {
     twelvedata: 'twelvedata',
     alphavantage: 'alphavantage',
     coingecko: 'coingecko',
+    mercadobitcoin: 'mercadobitcoin',
     tesouro: 'tesouro',
     cvm: 'cvm'
 } as const;
@@ -41,6 +42,7 @@ export const GROUP_BY_PROVIDER: Readonly<Record<QuoteProviderId, QuoteGroup>> = 
     twelvedata: QUOTE_GROUPS.usEquities,
     alphavantage: QUOTE_GROUPS.usEquities,
     coingecko: QUOTE_GROUPS.coingecko,
+    mercadobitcoin: QUOTE_GROUPS.coingecko,
     tesouro: QUOTE_GROUPS.tesouro,
     cvm: QUOTE_GROUPS.cvm
 };
@@ -72,6 +74,7 @@ export const FAILURE_REASONS = {
     formatInvalid: 'market-data.provider_format_invalid',
     symbolUnknown: 'market-data.symbol_unknown',
     budgetExhausted: 'market-data.budget_exhausted',
+    exchangeRateUnavailable: 'market-data.exchange_rate_unavailable',
     unexpected: 'market-data.unexpected'
 } as const;
 
