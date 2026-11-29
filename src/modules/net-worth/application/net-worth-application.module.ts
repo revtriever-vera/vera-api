@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ContextModule } from '../../../core/context/context.module';
+import { AiAssistantApplicationModule } from '../../ai-assistant/application/ai-assistant-application.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
 import { MarketDataApplicationModule } from '../../market-data/application/market-data-application.module';
 import { PortfolioApplicationModule } from '../../portfolio/application/portfolio-application.module';
@@ -8,6 +9,7 @@ import { NetWorthDomainModule } from '../domain/net-worth-domain.module';
 import { NetWorthAccountExporter } from '../services/net-worth-account.exporter';
 import { NetWorthAccountSpreadsheet } from '../services/net-worth-account.spreadsheet';
 import { NetWorthHolderDepartureHandler } from '../services/net-worth-holder-departure.handler';
+import { NetWorthOverviewTool } from '../services/net-worth-overview.tool';
 import { NetWorthReaderService } from '../services/net-worth-reader.service';
 import { NetWorthApplication } from './net-worth.application';
 
@@ -18,14 +20,16 @@ import { NetWorthApplication } from './net-worth.application';
         PortfolioApplicationModule,
         PortfolioWatchApplicationModule,
         MarketDataApplicationModule,
-        IdentityApplicationModule
+        IdentityApplicationModule,
+        AiAssistantApplicationModule
     ],
     providers: [
         NetWorthApplication,
         NetWorthReaderService,
         NetWorthAccountExporter,
         NetWorthAccountSpreadsheet,
-        NetWorthHolderDepartureHandler
+        NetWorthHolderDepartureHandler,
+        NetWorthOverviewTool
     ],
     exports: [NetWorthApplication, NetWorthReaderService]
 })

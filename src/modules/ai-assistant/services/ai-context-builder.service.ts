@@ -36,7 +36,10 @@ import { buildCutsContext } from '../domain/context/cuts.context';
 import { buildMaturitiesContext } from '../domain/context/maturities.context';
 import { buildMonthContext } from '../domain/context/month.context';
 import { buildMonthlyReviewContext } from '../domain/context/monthly-review.context';
+import { buildNetWorthContext, NetWorthContextSource } from '../domain/context/net-worth.context';
 import { buildPortfolioContext } from '../domain/context/portfolio.context';
+import { outputOfBuilt } from '../domain/ask-tool-output';
+import { AskVeraToolOutput } from '../domain/ask-vera.types';
 import { buildAssetLookupContext, buildFixedIncomeBenchmarkContext, buildFundPerformanceContext } from '../domain/context/research.context';
 
 @Injectable()
@@ -81,6 +84,10 @@ export class AiContextBuilderService {
 
     public fixedIncomeBenchmark(comparison: FixedIncomeComparison): BuiltContext<AiFixedIncomeBenchmarkContext> {
         return buildFixedIncomeBenchmarkContext(comparison, this.context.get().locale);
+    }
+
+    public netWorth(source: NetWorthContextSource): AskVeraToolOutput {
+        return outputOfBuilt(buildNetWorthContext(source, this.context.get().locale));
     }
 
     public hash(context: AiContext, task: LlmTask): string {

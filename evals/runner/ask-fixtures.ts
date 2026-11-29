@@ -21,6 +21,7 @@ import { transactionCategorizeInputSchema } from '../../src/modules/transactions
 import { buildBenchmarksContext } from '../../src/modules/ai-assistant/domain/context/benchmarks.context';
 import { buildConcentrationContext } from '../../src/modules/ai-assistant/domain/context/concentration.context';
 import { buildMaturitiesContext } from '../../src/modules/ai-assistant/domain/context/maturities.context';
+import { buildNetWorthContext, NetWorthContextSource } from '../../src/modules/ai-assistant/domain/context/net-worth.context';
 import {
     buildAssetLookupContext,
     buildFixedIncomeBenchmarkContext,
@@ -97,8 +98,13 @@ const DESCRIPTIONS: Readonly<Record<string, Readonly<Record<AppLocale, string>>>
         en: 'Compares a fixed income security of the portfolio with the 12-month CDI and IPCA; without the key it lists the securities.'
     },
     portfolio_overview: {
-        'pt-BR': 'Total da carteira, exposição ao dólar e cada classe de ativo contra a meta.',
-        en: 'Portfolio total, dollar exposure and each asset class against its target.'
+        'pt-BR': 'Total investido (só os investimentos; não é o patrimônio), exposição ao dólar e cada classe de ativo contra a meta.',
+        en: 'Total invested (investments only; not the net worth), dollar exposure and each asset class against its target.'
+    },
+    net_worth_overview: {
+        'pt-BR':
+            'Patrimônio líquido: o que a pessoa tem (total investido mais os bens informados), o que deve e cada item com tipo, valor, data, se está desatualizado e se é estimado.',
+        en: 'Net worth: what the person has (total invested plus the informed assets), what they owe and each item with type, value, date, whether it is out of date and whether it is estimated.'
     },
     contribution_suggestion: {
         'pt-BR': 'Sugestão de para onde vai um aporte de um valor dado.',
@@ -147,6 +153,50 @@ function categoriesPayload(month: SummaryCase): JsonObject {
     };
 }
 
+type NetWorthFixtureItem = NetWorthContextSource['items'][number];
+
+function netWorthItemOf(
+    item: Pick<NetWorthFixtureItem, 'kind' | 'side' | 'name' | 'valueMinor' | 'valueDate' | 'stale'>,
+    index: number
+): NetWorthFixtureItem {
+    return {
+        ...item,
+        id: `0199c5a0-0000-7000-8000-00000000000${String(index)}`,
+        nativeValueMinor: item.valueMinor,
+        endedOn: null,
+        holderUserId: null
+    };
+}
+
+const NET_WORTH_FIXTURE: NetWorthContextSource = {
+    baseCurrency: 'BRL',
+    asOf: ASK_TODAY,
+    netMinor: 65_780_000,
+    assetsMinor: 50_000_000,
+    debtsMinor: 25_420_000,
+    investments: { included: true, valueMinor: 41_200_000, missingQuotes: 0 },
+    missingRate: false,
+    items: [
+        netWorthItemOf({ kind: 'fgts', side: 'asset', name: null, valueMinor: 3_800_000, valueDate: '2026-03-02', stale: false }, 1),
+        netWorthItemOf(
+            { kind: 'real_estate', side: 'asset', name: 'Apartamento', valueMinor: 40_000_000, valueDate: '2025-11-10', stale: false },
+            2
+        ),
+        netWorthItemOf({ kind: 'vehicle', side: 'asset', name: null, valueMinor: 6_200_000, valueDate: '2024-12-15', stale: true }, 3),
+        {
+            ...netWorthItemOf(
+                { kind: 'mortgage', side: 'debt', name: null, valueMinor: 25_000_000, valueDate: '2026-03-05', stale: false },
+                4
+            ),
+            estimatedMinor: 25_000_000
+        },
+        netWorthItemOf(
+            { kind: 'card_installments', side: 'debt', name: null, valueMinor: 420_000, valueDate: '2026-03-10', stale: false },
+            5
+        )
+    ]
+};
+
 export function fixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
     const month: SummaryCase = referenceOf('summary_month', locale);
     const cuts: SummaryCase = referenceOf('summary_cuts', locale);
@@ -162,7 +212,10 @@ export function fixtureToolsOf(locale: AppLocale): readonly AskVeraTool[] {
         toolOf('spending_cuts', cutsInputSchema, locale, (): AskVeraToolOutput => outputOf(cuts, asJson(cuts))),
         toolOf('spending_by_category', byCategoryInputSchema, locale, (): AskVeraToolOutput => outputOf(month, asJson(month))),
         toolOf('portfolio_overview', noInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio))),
-        toolOf('contribution_suggestion', contributionInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio)))
+        toolOf('contribution_suggestion', contributionInputSchema, locale, (): AskVeraToolOutput => outputOf(portfolio, asJson(portfolio))),
+        toolOf('net_worth_overview', noInputSchema, locale, (): AskVeraToolOutput =>
+            outputOfBuilt(buildNetWorthContext(NET_WORTH_FIXTURE, locale))
+        )
     ];
 }
 

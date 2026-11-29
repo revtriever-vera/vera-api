@@ -29,6 +29,7 @@ describe('HELP_CATALOG', () => {
     it('cobre a primeira leva de assuntos', () => {
         const ids: ReadonlySet<string> = new Set(HELP_CATALOG.map((entry: HelpEntry): string => entry.id));
         for (const id of [
+            'net-worth',
             'portfolio-overview',
             'portfolio-assets',
             'portfolio-targets',
