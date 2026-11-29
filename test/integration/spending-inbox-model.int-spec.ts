@@ -137,6 +137,13 @@ describe('spending inbox read by the model', () => {
         return found;
     }
 
+    async function grantConsent(owner: Account): Promise<void> {
+        await harness.pg.query(
+            `INSERT INTO "AiConsents" ("id","companyId","grantedAt","noticeVersion","source") VALUES ($1,$2,now(),$3,'summary_card')`,
+            [crypto.randomUUID(), owner.company.id, AI_NOTICE_VERSION]
+        );
+    }
+
     async function allow(owner: Account, consent: boolean = true): Promise<void> {
         const reply: ApiResponse<SettingsBody> = await harness.call(owner.token, 'PATCH', '/spending/inbox/settings', {
             readAttachmentsWithModel: true
@@ -205,7 +212,7 @@ describe('spending inbox read by the model', () => {
         expect(imports.rows).toEqual([{ format: 'model' }]);
     });
 
-    it('sem a permissão, nada vai ao modelo e o item precisa de permissão; "ler este arquivo" lê só ele', async () => {
+    it('sem a permissão, nada vai ao modelo; "ler este arquivo" pede o consentimento de envio ao modelo e então lê só ele', async () => {
         const owner: Account = await harness.signUp('inbox_model_off');
         const itemId: string = await receive(owner, [pdf(await invoicePdf('B'))]);
         const before: number = sent.length;
@@ -220,6 +227,11 @@ describe('spending inbox read by the model', () => {
             null
         ]);
 
+        const refused: ApiResponse<ItemBody> = await harness.call<ItemBody>(owner.token, 'POST', `/spending/inbox/items/${itemId}/read`);
+        expect([refused.status, refused.body.status, refused.body.statusReason]).toEqual([200, 'needs_permission', 'ai_consent_missing']);
+        expect(sent).toHaveLength(before);
+
+        await grantConsent(owner);
         mock.enqueue(modelAnswer());
         const read: ApiResponse<ItemBody> = await harness.call<ItemBody>(owner.token, 'POST', `/spending/inbox/items/${itemId}/read`);
         expect([read.status, read.body.status]).toEqual([200, 'ready']);
