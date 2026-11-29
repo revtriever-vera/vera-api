@@ -2,6 +2,7 @@ import { AppLocale } from '../../../shared/i18n/locale';
 
 export type LinkTexts = {
     readonly welcome: string;
+    readonly welcomeAudio: string;
     readonly noticesWelcome: string;
     readonly invalidCode: string;
     readonly phoneInUse: string;
@@ -13,6 +14,9 @@ const TEXTS: Readonly<Record<AppLocale, LinkTexts>> = {
         welcome:
             'Número confirmado. Exemplos do que você pode mandar: "quanto gastei este mês?" ou "como está minha carteira?". ' +
             'Pix e pagamentos a Vera não faz.',
+        welcomeAudio:
+            'Número confirmado. Exemplos do que você pode mandar: "quanto gastei este mês?" ou "como está minha carteira?". ' +
+            'Pode mandar por áudio também, como "gastei 80 no mercado". Pix e pagamentos a Vera não faz.',
         noticesWelcome:
             'A Vera também te avisa por aqui do que importa na sua carteira e nos seus gastos. ' +
             'Para parar, toque em "Não avisar mais" ou mude em Configurações › Avisos.',
@@ -24,6 +28,9 @@ const TEXTS: Readonly<Record<AppLocale, LinkTexts>> = {
         welcome:
             'Number confirmed. Examples of what you can send: "how much did I spend this month?" or "how is my portfolio?". ' +
             'Vera does not make Pix transfers or payments.',
+        welcomeAudio:
+            'Number confirmed. Examples of what you can send: "how much did I spend this month?" or "how is my portfolio?". ' +
+            'You can send a voice note too, like "I spent 80 at the supermarket". Vera does not make Pix transfers or payments.',
         noticesWelcome:
             'Vera also sends you notices here about what matters in your portfolio and spending. ' +
             'To stop, tap "Stop these notices" or change it in Settings › Notices.',
@@ -37,7 +44,8 @@ export function linkTextsFor(locale: AppLocale): LinkTexts {
     return TEXTS[locale];
 }
 
-export function welcomeTextOf(locale: AppLocale, noticesEnabled: boolean): string {
+export function welcomeTextOf(locale: AppLocale, noticesEnabled: boolean, audioOn: boolean): string {
     const texts: LinkTexts = linkTextsFor(locale);
-    return noticesEnabled ? `${texts.welcome} ${texts.noticesWelcome}` : texts.welcome;
+    const base: string = audioOn ? texts.welcomeAudio : texts.welcome;
+    return noticesEnabled ? `${base} ${texts.noticesWelcome}` : base;
 }

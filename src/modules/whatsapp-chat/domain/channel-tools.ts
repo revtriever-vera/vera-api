@@ -16,13 +16,15 @@ export const WHATSAPP_CHANNEL_TOOLS: ReadonlySet<string> = new Set([
     'calendar_create_event',
     'reminder_list',
     'reminder_create',
-    'reminder_cancel'
+    'reminder_cancel',
+    'transaction_create'
 ]);
 
 const PENDING_KIND_BY_TOOL: ReadonlyMap<string, PendingKind> = new Map<string, PendingKind>([
     ['calendar_create_event', PENDING_KINDS.calendarCreate],
     ['reminder_create', PENDING_KINDS.reminderCreate],
-    ['reminder_cancel', PENDING_KINDS.reminderDelete]
+    ['reminder_cancel', PENDING_KINDS.reminderDelete],
+    ['transaction_create', PENDING_KINDS.transactionCreate]
 ]);
 
 export function pendingKindOfTool(tool: string): PendingKind | null {

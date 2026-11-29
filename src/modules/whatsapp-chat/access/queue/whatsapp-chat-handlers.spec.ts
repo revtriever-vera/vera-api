@@ -3,6 +3,8 @@ import { QueueEnvelope } from '../../../../core/queue/queue.types';
 import { AnswerApplication } from '../../application/answer.application';
 import { TurnApplication } from '../../application/turn.application';
 import { TurnAnsweredHandler } from './answer.handler';
+import { ConversationApplication } from '../../application/conversation.application';
+import { TranscriptionRequestedHandler } from './transcription.handler';
 import { TurnRequestedHandler } from './turn.handler';
 
 const ID: string = '0192b6c0-0000-7000-8000-000000000001';
@@ -14,10 +16,15 @@ function envelope(type: string, payload: unknown): QueueEnvelope {
 describe('handlers do turno do WhatsApp', () => {
     it('declaram a fila vera-whatsapp e o tipo de cada job', () => {
         expect(
-            [new TurnRequestedHandler({} as never), new TurnAnsweredHandler({} as never)].map((handler) => [handler.queue, handler.type])
+            [
+                new TurnRequestedHandler({} as never),
+                new TurnAnsweredHandler({} as never),
+                new TranscriptionRequestedHandler({} as never)
+            ].map((handler) => [handler.queue, handler.type])
         ).toEqual([
             ['vera-whatsapp', 'whatsapp.turn.requested'],
-            ['vera-whatsapp', 'whatsapp.turn.answered']
+            ['vera-whatsapp', 'whatsapp.turn.answered'],
+            ['vera-whatsapp', 'whatsapp.transcription.requested']
         ]);
     });
 
@@ -51,5 +58,17 @@ describe('handlers do turno do WhatsApp', () => {
 
         expect(run).not.toHaveBeenCalled();
         expect(deliver).not.toHaveBeenCalled();
+    });
+
+    it('o job de transcrição entrega o payload válido e descarta o inválido', async () => {
+        const hear = vi.fn().mockResolvedValue(undefined);
+        const handler: TranscriptionRequestedHandler = new TranscriptionRequestedHandler({ hear } as unknown as ConversationApplication);
+        const valid = { wamid: 'w', linkId: ID, channelKey: 'hosted', mediaId: 'm-1' };
+
+        await handler.handle(envelope('x', valid));
+        await handler.handle(envelope('x', { wamid: 'w', linkId: ID }));
+
+        expect(hear).toHaveBeenCalledOnce();
+        expect(hear).toHaveBeenCalledWith(valid);
     });
 });

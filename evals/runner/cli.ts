@@ -7,6 +7,16 @@ import { Baseline, readBaseline, regressionOf, writeBaseline } from './baseline'
 import { Engine, engineOf, EvalMode } from './engine';
 import { percent, summaryLine, summaryOf, TaskSummary, tableOf, writeReport } from './report';
 import { runTask, TaskRun } from './run';
+import {
+    AUDIO_TASK,
+    runTranscription,
+    TranscriptionEngine,
+    transcriptionEngineOf,
+    transcriptionLines,
+    transcriptionProblems,
+    TranscriptionRun,
+    writeTranscriptionReport
+} from './transcribe';
 
 const MAX_EMPTY_RATE: number = 0.02;
 const MIN_TOOL_RATE: number = 0.9;
@@ -14,6 +24,7 @@ const MAX_FAILED_REP_RATE: number = 0.1;
 
 interface Cli {
     readonly tasks: readonly EvalTask[];
+    readonly audio: boolean;
     readonly mode: EvalMode;
     readonly judge: boolean;
     readonly reps: number;
@@ -28,9 +39,12 @@ function tasksOf(value: string): readonly EvalTask[] {
     if (value === 'all') {
         return EVAL_TASKS;
     }
+    if (value === AUDIO_TASK) {
+        return [];
+    }
     const found: EvalTask | undefined = EVAL_TASKS.find((task: EvalTask): boolean => task === value);
     if (found === undefined) {
-        throw new Error(`unknown task "${value}"; use all or one of ${EVAL_TASKS.join(', ')}`);
+        throw new Error(`unknown task "${value}"; use all or one of ${[...EVAL_TASKS, AUDIO_TASK].join(', ')}`);
     }
     return [found];
 }
@@ -65,6 +79,7 @@ export function parseCli(argv: readonly string[]): Cli {
     const { values } = parseArgs({ args: [...argv], options: CLI_OPTIONS });
     return {
         tasks: tasksOf(values.task),
+        audio: values.task === 'all' || values.task === AUDIO_TASK,
         mode: modeOf(values.mode, process.env['LLM_DRIVER']),
         judge: values.judge,
         reps: Math.max(1, Number(values.reps)),
@@ -137,10 +152,9 @@ function settleBaseline(cli: Cli, problems: readonly string[], summaries: readon
     }
 }
 
-async function main(): Promise<number> {
-    const cli: Cli = parseCli(process.argv.slice(2));
-    if (cli.mode === 'claude-code') {
-        out(CLAUDE_CODE_WARNING);
+async function textProblems(cli: Cli): Promise<string[]> {
+    if (cli.tasks.length === 0) {
+        return [];
     }
     const { runs, summaries, usdBrl, modelId } = await runAll(cli);
     for (const summary of summaries) {
@@ -150,10 +164,36 @@ async function main(): Promise<number> {
     out(`total cost: R$ ${total.toFixed(4)} (US$ 1 = R$ ${String(usdBrl)})`);
     out(`report: ${writeReport(runs, summaries)}`);
     const problems: string[] = problemsOf(summaries, baselineFor(cli));
+    settleBaseline(cli, problems, summaries, modelId);
+    return problems;
+}
+
+async function audioProblems(cli: Cli): Promise<string[]> {
+    if (!cli.audio) {
+        return [];
+    }
+    const engine: TranscriptionEngine | null = transcriptionEngineOf(cli.mode, cli.tasks.length === 0 ? cli.model : undefined, cli.maxUsd);
+    if (engine === null) {
+        out(`${AUDIO_TASK} skipped: the ${cli.mode} driver does not transcribe audio`);
+        return [];
+    }
+    const run: TranscriptionRun = await runTranscription(engine);
+    for (const line of transcriptionLines(run)) {
+        out(line);
+    }
+    out(`report: ${writeTranscriptionReport(run)}`);
+    return transcriptionProblems(run.summary);
+}
+
+async function main(): Promise<number> {
+    const cli: Cli = parseCli(process.argv.slice(2));
+    if (cli.mode === 'claude-code') {
+        out(CLAUDE_CODE_WARNING);
+    }
+    const problems: string[] = [...(await textProblems(cli)), ...(await audioProblems(cli))];
     for (const problem of problems) {
         out(`PROBLEM ${problem}`);
     }
-    settleBaseline(cli, problems, summaries, modelId);
     return problems.length === 0 ? 0 : 1;
 }
 

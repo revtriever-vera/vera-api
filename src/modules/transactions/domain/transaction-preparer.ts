@@ -53,7 +53,8 @@ export function prepare(item: IncomingTransaction, tools: PreparationTools): Pre
         counterpartyKey: digits.length === 0 ? null : tools.hashDocument(digits),
         providerCategoryId: textOrNull(item.providerCategoryId, PROVIDER_CATEGORY_MAX_LENGTH),
         installmentNumber: installment.number,
-        installmentTotal: installment.total
+        installmentTotal: installment.total,
+        chosenCategoryId: item.categoryId ?? null
     };
 }
 

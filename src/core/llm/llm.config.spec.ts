@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { llmConfig } from './config/llm.config';
 
-const PRICED: string = JSON.stringify({ 'meta/muse-spark-1.3-contributor': { input: 0.1, output: 0.2, cacheRead: 0.002 } });
+const PRICED: string = JSON.stringify({
+    'meta/muse-spark-1.3-contributor': { input: 0.1, output: 0.2, cacheRead: 0.002 },
+    'microsoft/mai-transcribe-2': { perSecond: 0.00002778 }
+});
 
 const MANAGED: readonly string[] = [
     'IS_LOCAL',
@@ -12,6 +15,7 @@ const MANAGED: readonly string[] = [
     'LLM_MODEL_ID',
     'LLM_MODEL',
     'LLM_VISION_MODEL',
+    'LLM_TRANSCRIPTION_MODEL',
     'LLM_PRICE_TABLE',
     'LLM_TIMEOUT_MS',
     'LLM_MAX_RETRIES',
@@ -113,6 +117,22 @@ describe('llm.config', () => {
                 LLM_PRICE_TABLE: JSON.stringify({ ...JSON.parse(PRICED), 'vendor/visao': { input: 1, output: 2 } })
             }).LLM_VISION_MODEL
         ).toBe('vendor/visao');
+    });
+
+    it('o modelo de transcrição tem padrão e troca por variável, e a falta de preço por segundo não impede o boot', () => {
+        const base = { DEPLOYMENT_MODE: 'hosted', AI_GATEWAY_API_KEY: 'k', LLM_PRICE_TABLE: PRICED };
+
+        expect(load(base).LLM_TRANSCRIPTION_MODEL).toBe('microsoft/mai-transcribe-2');
+        expect(load({ ...base, LLM_TRANSCRIPTION_MODEL: '' }).LLM_TRANSCRIPTION_MODEL).toBe('microsoft/mai-transcribe-2');
+        expect(load({ ...base, LLM_TRANSCRIPTION_MODEL: 'vendor/ouvido' }).LLM_TRANSCRIPTION_MODEL).toBe('vendor/ouvido');
+        const withoutTranscription: string = JSON.stringify({ 'meta/muse-spark-1.3-contributor': { input: 0.1, output: 0.2 } });
+        expect(() => load({ ...base, LLM_PRICE_TABLE: withoutTranscription })).not.toThrow();
+    });
+
+    it('o preço por segundo entra sozinho na tabela, com os preços por token zerados', () => {
+        const config = load({ LLM_PRICE_TABLE: PRICED });
+
+        expect(config.LLM_PRICE_TABLE['microsoft/mai-transcribe-2']).toEqual({ input: 0, output: 0, cacheRead: 0, perSecond: 0.00002778 });
     });
 
     it('hospedada com chave e preço sobe', () => {

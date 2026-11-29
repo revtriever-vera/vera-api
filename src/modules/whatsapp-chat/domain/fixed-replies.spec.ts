@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatTextsFor, pausedText } from './fixed-replies';
+import { audioTextsFor, chatTextsFor, invitingTextsFor, pausedText, tooLongText } from './fixed-replies';
 
 describe('textos fixos', () => {
     it('trazem as frases do card em pt-BR', () => {
@@ -21,5 +21,32 @@ describe('textos fixos', () => {
             expect(en[key]).not.toBe(pt[key]);
         }
         expect(pausedText('en', 'December')).toBe('Monthly quota used up. Vera will answer again on December 1.');
+    });
+
+    it('com o áudio ligado, ajuda e mídia sem leitura convidam a mandar áudio; desligado, ficam como hoje', () => {
+        expect(invitingTextsFor('pt-BR', false)).toEqual({
+            unsupported: 'Por enquanto a Vera lê só texto.',
+            help: 'Pergunte sobre a carteira ou os gastos, peça para marcar uma reunião ou criar um lembrete.'
+        });
+        expect(invitingTextsFor('pt-BR', true)).toEqual({
+            unsupported: 'Por enquanto a Vera lê texto e áudio.',
+            help:
+                'Pergunte sobre a carteira ou os gastos, peça para marcar uma reunião ou criar um lembrete. ' +
+                'Pode mandar por áudio também, como "gastei 80 no mercado".'
+        });
+        expect(invitingTextsFor('en', false).unsupported).toBe('For now Vera reads text only.');
+        expect(invitingTextsFor('en', true).unsupported).toBe('For now Vera reads text and voice notes.');
+    });
+
+    it('as respostas do áudio trazem as frases do card', () => {
+        expect(audioTextsFor('pt-BR')).toMatchObject({
+            unclear: 'Não entendi o áudio. Pode repetir ou escrever?',
+            untranscribable: 'Esta instalação não transcreve áudio. Mande por texto.'
+        });
+        expect(tooLongText('pt-BR', 120)).toBe('Mande áudios de até 2 minutos.');
+        expect(tooLongText('pt-BR', 60)).toBe('Mande áudios de até 1 minuto.');
+        expect(tooLongText('en', 120)).toBe('Send voice notes of up to 2 minutes.');
+        expect(tooLongText('en', 30)).toBe('Send voice notes of up to 1 minute.');
+        expect(Object.keys(audioTextsFor('en'))).toEqual(Object.keys(audioTextsFor('pt-BR')));
     });
 });

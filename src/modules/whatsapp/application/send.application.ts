@@ -4,12 +4,14 @@ import { WhatsAppMessageDomain } from '../domain/whatsapp-message.domain';
 import { MESSAGE_KINDS, SentMessage, WhatsAppChannel, WhatsAppMessage } from '../domain/whatsapp.types';
 import { WhatsAppCloudPort, WhatsAppGraphError } from '../ports/whatsapp-cloud.port';
 import { isRetryable } from '../domain/graph-error.mapper';
-import { MockOutbox, MockSentMessage } from '../services/mock-outbox.service';
+import type { MockSentMessage } from '../services/mock-outbox.service';
+import { WhatsAppDevSandbox } from '../services/whatsapp-dev-sandbox.service';
 import { OutboundFailureRegistry } from '../services/outbound-failure.registry';
 import { WhatsAppChannelService } from '../services/whatsapp-channel.service';
 import { WhatsAppMetricsService } from '../services/whatsapp-metrics.service';
 import { WhatsAppWindowService } from '../services/whatsapp-window.service';
 import { outboundPayloadSchema } from '../validation/whatsapp-jobs.schemas';
+import { DevAudio } from '../validation/whatsapp-webhook.schemas';
 
 @Injectable()
 export class SendApplication {
@@ -19,13 +21,17 @@ export class SendApplication {
         private readonly channels: WhatsAppChannelService,
         private readonly window: WhatsAppWindowService,
         private readonly port: WhatsAppCloudPort,
-        private readonly outbox: MockOutbox,
+        private readonly sandbox: WhatsAppDevSandbox,
         private readonly metrics: WhatsAppMetricsService,
         private readonly failures: OutboundFailureRegistry
     ) {}
 
     public devOutbox(): readonly MockSentMessage[] {
-        return this.outbox.list();
+        return this.sandbox.sent();
+    }
+
+    public devVoiceNote(audio: DevAudio): string {
+        return this.sandbox.voiceNote(audio);
     }
 
     public async process(messageId: string, lastAttempt: boolean): Promise<void> {

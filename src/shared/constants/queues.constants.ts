@@ -60,6 +60,7 @@ export const MESSAGE_TYPES = {
     whatsappLinksStaleRequested: 'whatsapp.links.stale.requested',
     whatsappTurnRequested: 'whatsapp.turn.requested',
     whatsappTurnAnswered: 'whatsapp.turn.answered',
+    whatsappTranscriptionRequested: 'whatsapp.transcription.requested',
     remindersFireRequested: 'reminders.fire.requested',
     remindersSweepRequested: 'reminders.sweep.requested',
     remindersGaugeRequested: 'reminders.gauge.requested',

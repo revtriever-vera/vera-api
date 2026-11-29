@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ChatRouteName } from '../domain/whatsapp-chat.types';
-import { WhatsAppChatLogService } from './whatsapp-chat-log.service';
+import { AudioHeardLog, WhatsAppChatLogService } from './whatsapp-chat-log.service';
 import { WhatsAppChatMetricsService } from './whatsapp-chat-metrics.service';
 
 @Injectable()
@@ -24,6 +24,11 @@ export class ChatTelemetry {
 
     public limited(): void {
         this.metrics.limited();
+    }
+
+    public audio(entry: AudioHeardLog): void {
+        this.metrics.audio(entry.outcome);
+        this.logs.audio(entry);
     }
 
     public turnFailed(code: string, linkId: string): void {

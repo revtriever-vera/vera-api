@@ -1,4 +1,5 @@
 import type { InboundKind } from '../../whatsapp/services/inbound-dispatch.port';
+import type { AudioAvailability } from '../../whatsapp/services/whatsapp-audio.service';
 import { isHelpRequest } from './help-request';
 import { isPaymentRequest } from './pix-refusal';
 import { ReminderCommand, parseReminderCommand } from './reminder-command';
@@ -12,6 +13,7 @@ export type RouterFacts = {
     readonly remindersAvailable: boolean;
     readonly gate: GateState;
     readonly consentGranted: boolean;
+    readonly audio: AudioAvailability;
 };
 
 export type ChatRoute =
@@ -27,7 +29,10 @@ export type ChatRoute =
               | typeof CHAT_ROUTES.paused
               | typeof CHAT_ROUTES.disabled
               | typeof CHAT_ROUTES.noConsent
-              | typeof CHAT_ROUTES.ask;
+              | typeof CHAT_ROUTES.ask
+              | typeof CHAT_ROUTES.audio
+              | typeof CHAT_ROUTES.audioUntranscribable
+              | typeof CHAT_ROUTES.audioUnavailable;
       };
 
 const GATE_ROUTES: Readonly<Record<Exclude<GateState, 'available'>, ChatRoute>> = {
@@ -35,6 +40,25 @@ const GATE_ROUTES: Readonly<Record<Exclude<GateState, 'available'>, ChatRoute>> 
     paused: { name: CHAT_ROUTES.paused },
     disabled: { name: CHAT_ROUTES.disabled }
 };
+
+const AUDIO_ROUTES: Readonly<Record<Exclude<AudioAvailability, 'off'>, ChatRoute>> = {
+    on: { name: CHAT_ROUTES.audio },
+    untranscribable: { name: CHAT_ROUTES.audioUntranscribable },
+    unavailable: { name: CHAT_ROUTES.audioUnavailable }
+};
+
+function audioRouteOf(facts: RouterFacts): ChatRoute | null {
+    if (facts.kind !== 'audio' || facts.text.length > 0) {
+        return null;
+    }
+    if (facts.audio === 'off') {
+        return { name: CHAT_ROUTES.unsupported };
+    }
+    if (facts.gate !== 'available') {
+        return GATE_ROUTES[facts.gate];
+    }
+    return facts.consentGranted ? AUDIO_ROUTES[facts.audio] : { name: CHAT_ROUTES.noConsent };
+}
 
 function fixedRouteOf(facts: RouterFacts): ChatRoute | null {
     if (facts.kind === 'button') {
@@ -66,7 +90,7 @@ function gatedRouteOf(facts: RouterFacts): ChatRoute {
 }
 
 export function routeOf(facts: RouterFacts): ChatRoute {
-    return fixedRouteOf(facts) ?? reminderRouteOf(facts) ?? gatedRouteOf(facts);
+    return audioRouteOf(facts) ?? fixedRouteOf(facts) ?? reminderRouteOf(facts) ?? gatedRouteOf(facts);
 }
 
 export function isFreeQuestion(text: string): boolean {
@@ -76,7 +100,8 @@ export function isFreeQuestion(text: string): boolean {
         pendingOpen: false,
         remindersAvailable: true,
         gate: 'available',
-        consentGranted: true
+        consentGranted: true,
+        audio: 'on'
     };
     return routeOf(facts).name === CHAT_ROUTES.ask;
 }

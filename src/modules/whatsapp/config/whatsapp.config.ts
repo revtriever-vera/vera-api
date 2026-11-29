@@ -12,6 +12,10 @@ const DEFAULT_TIMEOUT_MS: number = 10_000;
 const DEFAULT_RETENTION_DAYS: number = 30;
 const MAX_RETENTION_DAYS: number = 365;
 const ANY_RECIPIENT: string = '*';
+const DEFAULT_AUDIO_MAX_BYTES: number = 1_048_576;
+const MAX_AUDIO_MAX_BYTES: number = 16 * 1_048_576;
+const DEFAULT_AUDIO_MAX_SECONDS: number = 120;
+const MAX_AUDIO_MAX_SECONDS: number = 600;
 
 function flag(fallback: 'true' | 'false'): z.ZodType<'true' | 'false', z.ZodTypeDef, unknown> {
     return z.preprocess(blankAsUndefined, z.enum(['true', 'false']).default(fallback));
@@ -36,6 +40,15 @@ const schema = z.object({
         z.coerce.number().int().positive().max(MAX_RETENTION_DAYS).default(DEFAULT_RETENTION_DAYS)
     ),
     WHATSAPP_DISPLAY_NUMBER: z.preprocess(blankAsUndefined, z.string().trim().optional()),
+    WHATSAPP_AUDIO_ENABLED: z.preprocess(blankAsUndefined, z.enum(['true', 'false']).optional()),
+    WHATSAPP_AUDIO_MAX_BYTES: z.preprocess(
+        blankAsUndefined,
+        z.coerce.number().int().positive().max(MAX_AUDIO_MAX_BYTES).default(DEFAULT_AUDIO_MAX_BYTES)
+    ),
+    WHATSAPP_AUDIO_MAX_SECONDS: z.preprocess(
+        blankAsUndefined,
+        z.coerce.number().int().positive().max(MAX_AUDIO_MAX_SECONDS).default(DEFAULT_AUDIO_MAX_SECONDS)
+    ),
     NOTICES_WHATSAPP_ENABLED: flag('false')
 });
 
@@ -50,6 +63,10 @@ export interface WhatsAppSettings {
     readonly WHATSAPP_TEXT_RETENTION_DAYS: number;
     readonly WHATSAPP_DISPLAY_NUMBER: string | null;
     readonly WHATSAPP_DEV_ROUTES: boolean;
+    /** Vazio vale ligado só no local; fora do local liga só com `true`. */
+    readonly WHATSAPP_AUDIO_ENABLED: boolean;
+    readonly WHATSAPP_AUDIO_MAX_BYTES: number;
+    readonly WHATSAPP_AUDIO_MAX_SECONDS: number;
     /** Os templates dos avisos (`vera_aviso`, `vera_resumo`) só entram na sincronização com `NOTICES_WHATSAPP_ENABLED=true`. */
     readonly WHATSAPP_NOTICE_TEMPLATES: boolean;
 }
@@ -82,6 +99,9 @@ export function parseWhatsAppConfig(env: NodeJS.ProcessEnv): WhatsAppSettings {
         WHATSAPP_TEXT_RETENTION_DAYS: parsed.WHATSAPP_TEXT_RETENTION_DAYS,
         WHATSAPP_DISPLAY_NUMBER: parsed.WHATSAPP_DISPLAY_NUMBER ?? null,
         WHATSAPP_DEV_ROUTES: isLocal && driver === 'mock',
+        WHATSAPP_AUDIO_ENABLED: (parsed.WHATSAPP_AUDIO_ENABLED ?? (isLocal ? 'true' : 'false')) === 'true',
+        WHATSAPP_AUDIO_MAX_BYTES: parsed.WHATSAPP_AUDIO_MAX_BYTES,
+        WHATSAPP_AUDIO_MAX_SECONDS: parsed.WHATSAPP_AUDIO_MAX_SECONDS,
         WHATSAPP_NOTICE_TEMPLATES: parsed.NOTICES_WHATSAPP_ENABLED === 'true'
     };
 }

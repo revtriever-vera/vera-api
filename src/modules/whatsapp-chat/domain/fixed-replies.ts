@@ -53,6 +53,51 @@ const TEXTS: Readonly<Record<AppLocale, ChatTexts>> = {
     }
 };
 
+export type AudioTexts = {
+    readonly unsupported: string;
+    readonly help: string;
+    readonly unclear: string;
+    readonly untranscribable: string;
+};
+
+const AUDIO_TEXTS: Readonly<Record<AppLocale, AudioTexts>> = {
+    'pt-BR': {
+        unsupported: 'Por enquanto a Vera lê texto e áudio.',
+        help:
+            'Pergunte sobre a carteira ou os gastos, peça para marcar uma reunião ou criar um lembrete. ' +
+            'Pode mandar por áudio também, como "gastei 80 no mercado".',
+        unclear: 'Não entendi o áudio. Pode repetir ou escrever?',
+        untranscribable: 'Esta instalação não transcreve áudio. Mande por texto.'
+    },
+    en: {
+        unsupported: 'For now Vera reads text and voice notes.',
+        help:
+            'Ask about your portfolio or spending, or ask me to book a meeting or create a reminder. ' +
+            'You can send a voice note too, like "I spent 80 at the supermarket".',
+        unclear: 'I could not understand the voice note. Can you say it again or type it?',
+        untranscribable: 'This installation does not transcribe voice notes. Please type it.'
+    }
+};
+
+export function audioTextsFor(locale: AppLocale): AudioTexts {
+    return AUDIO_TEXTS[locale];
+}
+
+export function invitingTextsFor(locale: AppLocale, audioOn: boolean): Pick<ChatTexts, 'unsupported' | 'help'> {
+    const source: Pick<ChatTexts, 'unsupported' | 'help'> = audioOn ? AUDIO_TEXTS[locale] : TEXTS[locale];
+    return { unsupported: source.unsupported, help: source.help };
+}
+
+const SECONDS_PER_MINUTE: number = 60;
+
+export function tooLongText(locale: AppLocale, maxSeconds: number): string {
+    const minutes: number = Math.max(1, Math.floor(maxSeconds / SECONDS_PER_MINUTE));
+    if (locale === 'en') {
+        return `Send voice notes of up to ${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}.`;
+    }
+    return `Mande áudios de até ${String(minutes)} ${minutes === 1 ? 'minuto' : 'minutos'}.`;
+}
+
 export function chatTextsFor(locale: AppLocale): ChatTexts {
     return TEXTS[locale];
 }

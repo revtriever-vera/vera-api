@@ -840,6 +840,12 @@
     "direction": "out"
   },
   {
+    "pattern": "MERCADO",
+    "match": "exact",
+    "category": "groceries",
+    "direction": "out"
+  },
+  {
     "pattern": "MERCADO LIVRE",
     "match": "contains",
     "category": "shopping",

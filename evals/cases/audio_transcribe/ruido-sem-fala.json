@@ -1,0 +1,8 @@
+{
+  "id": "ruido-sem-fala",
+  "locale": "pt-BR",
+  "audio": "audio/ruido-sem-fala.ogg",
+  "phrase": "",
+  "keywords": [],
+  "expectEmpty": true
+}

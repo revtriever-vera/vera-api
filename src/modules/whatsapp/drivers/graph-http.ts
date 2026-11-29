@@ -1,3 +1,4 @@
+import type { ReadableStreamReadResult } from 'node:stream/web';
 import { SafeParseReturnType, ZodType } from 'zod';
 import { graphErrorOf } from '../domain/graph-error.mapper';
 
@@ -8,6 +9,31 @@ export type GraphRequest = {
     readonly body?: unknown;
     readonly query?: Readonly<Record<string, string>>;
 };
+
+function joined(chunks: readonly Uint8Array[], total: number): Uint8Array {
+    const bytes: Uint8Array = new Uint8Array(total);
+    let offset: number = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return bytes;
+}
+
+async function readLimited(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array | null> {
+    const reader: ReadableStreamDefaultReader<Uint8Array> = body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total: number = 0;
+    for (let read: ReadableStreamReadResult<Uint8Array> = await reader.read(); !read.done; read = await reader.read()) {
+        total += read.value.length;
+        if (total > maxBytes) {
+            await reader.cancel();
+            return null;
+        }
+        chunks.push(read.value);
+    }
+    return joined(chunks, total);
+}
 
 async function readJson(response: Response): Promise<unknown> {
     try {
@@ -35,6 +61,34 @@ export class GraphHttp {
             throw graphErrorOf(null, null);
         }
         return parsed.data;
+    }
+
+    public async download(url: string, accessToken: string, maxBytes: number): Promise<Uint8Array | null> {
+        const response: Response = await this.fetchMedia(url, accessToken);
+        if (!response.ok || response.body === null) {
+            throw graphErrorOf(response.status, null);
+        }
+        if (Number(response.headers.get('content-length') ?? '0') > maxBytes) {
+            await response.body.cancel();
+            return null;
+        }
+        try {
+            return await readLimited(response.body, maxBytes);
+        } catch {
+            throw graphErrorOf(null, null);
+        }
+    }
+
+    private async fetchMedia(url: string, accessToken: string): Promise<Response> {
+        try {
+            return await fetch(url, {
+                method: 'GET',
+                headers: { authorization: `Bearer ${accessToken}` },
+                signal: AbortSignal.timeout(this.timeoutMs)
+            });
+        } catch {
+            throw graphErrorOf(null, null);
+        }
     }
 
     private async execute(request: GraphRequest): Promise<Response> {

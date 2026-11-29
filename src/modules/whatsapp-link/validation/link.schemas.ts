@@ -31,7 +31,8 @@ export const linkViewSchema = z.object({
         .enum(['stale', 'premium_ended', 'member_removed', 'opt_out', 'user_chat', 'user_app', 'account_deleted'])
         .nullable()
         .describe('Why the last link ended, null when there is a link or there never was one'),
-    consentRequired: z.boolean().describe('The account still has to allow sending aggregated figures to a language model')
+    consentRequired: z.boolean().describe('The account still has to allow sending aggregated figures to a language model'),
+    audioEnabled: z.boolean().describe('Voice notes sent to Vera are transcribed and answered like text on this installation')
 });
 
 export type IssueCodeRequest = z.infer<typeof issueCodeRequestSchema>;

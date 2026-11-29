@@ -28,6 +28,14 @@ export const displayNumberResponseSchema = z.object({ display_phone_number: z.st
 
 export const successSchema = z.object({ success: z.boolean().optional() });
 
+export const mediaResponseSchema = z.object({
+    url: z.string().url(),
+    mime_type: z.string().optional(),
+    file_size: z.coerce.number().optional()
+});
+
+export type MediaResponse = z.infer<typeof mediaResponseSchema>;
+
 export type DisplayNumberResponse = z.infer<typeof displayNumberResponseSchema>;
 export type SendResponse = z.infer<typeof sendResponseSchema>;
 export type TemplatesResponse = z.infer<typeof templatesResponseSchema>;

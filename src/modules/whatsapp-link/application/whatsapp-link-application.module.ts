@@ -15,6 +15,7 @@ import { LinkBinder } from '../services/link-binder.service';
 import { LinkCodeIssuer } from '../services/link-code-issuer.service';
 import { LinkContactService } from '../services/link-contact.service';
 import { LinkConversationService } from '../services/link-conversation.service';
+import { LinkWelcomeService } from '../services/link-welcome.service';
 import { LinkViewService } from '../services/link-view.service';
 import { LinkResolverService } from '../services/link-resolver.service';
 import { LinkUnlinkService } from '../services/link-unlink.service';
@@ -55,6 +56,7 @@ import { UnlinkApplication } from './unlink.application';
         LinkBinder,
         LinkCodeIssuer,
         LinkConversationService,
+        LinkWelcomeService,
         LinkViewService,
         PhoneVault,
         ReminderCancellationRegistry,

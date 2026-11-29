@@ -11,6 +11,17 @@ export class TransactionNotFoundError extends AppError {
     }
 }
 
+export class TransactionNotManualError extends AppError {
+    public constructor(transactionId: string, source: string) {
+        super({
+            code: 'transactions.transaction_not_manual',
+            status: 409,
+            detail: 'Only transactions recorded by hand can be deleted one by one.',
+            meta: { transactionId, source }
+        });
+    }
+}
+
 export class AccountNotFoundError extends AppError {
     public constructor(accountId: string) {
         super({

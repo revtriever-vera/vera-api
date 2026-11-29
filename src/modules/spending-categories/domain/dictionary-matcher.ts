@@ -14,6 +14,9 @@ function entryMatches(entry: DictionaryEntry, boundedDescription: string, normal
     if (entry.match === 'prefix') {
         return normalizedDescription.startsWith(entry.pattern);
     }
+    if (entry.match === 'exact') {
+        return normalizedDescription === entry.pattern;
+    }
     return boundedDescription.includes(` ${entry.pattern} `);
 }
 

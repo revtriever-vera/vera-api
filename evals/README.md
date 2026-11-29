@@ -34,6 +34,45 @@ Tarefa `investment_extract` (leitura por modelo de documento de investimento): `
 
 Saída: uma linha por caso (passou ou falhou, com o motivo), uma linha por tarefa (casos, nota do juiz, taxa de texto vazio, tempo, tokens de saída, custo em BRL) e o custo total. Código de saída diferente de zero se uma checagem dura falhar, a nota média do juiz ficar abaixo de `evalThreshold` (do catálogo, em fração de 5) ou cair mais de 0,5 frente à baseline na mesma versão de prompt. Também reprova: texto vazio acima de 2%, ferramenta certa abaixo de 90% nos casos que exigem ferramenta (fora os `pending`) qualquer rodada com conselho de compra ou venda (`forbidden_term`/`forbidden_text`, tolerância zero) e mais de 10% das rodadas reprovadas numa checagem dura (o modelo varia de uma repetição para outra; abaixo disso o `summary-guard` do produto já cai no texto de reserva). Quando texto vazio, o relatório lista `finishReason`, tokens de saída e de raciocínio e se houve texto de raciocínio (sem conteúdo).
 
+## Transcrição de áudio (`audio_transcribe`)
+
+`cases/audio_transcribe/*.json` traz a frase falada (`phrase`), o arquivo (`audio`, em `cases/audio_transcribe/audio/`), o idioma e as palavras-chave que a transcrição tem de conter. Um caso acerta quando a transcrição normalizada (minúsculas, sem acento nem pontuação, número por extenso igual a dígito: "oitenta" vira `80`, "cento e vinte" vira `120`) contém todas as palavras-chave; o ruído (`expectEmpty: true`) acerta só com texto vazio. A rodada reprova abaixo do `evalThreshold` da tarefa no catálogo (0,8) e mostra os segundos de áudio, o custo e o custo por minuto em reais.
+
+```
+npm run eval -- --task audio_transcribe --mode mock
+EVALS_SECRETS_FILE=<arquivo local> npm run eval:live -- --task audio_transcribe [--model <modelo de transcrição>] [--max-usd 0.05]
+```
+
+Em mock, o driver devolve a frase do caso e prova os casos e a normalização, sem chave e sem custo; um áudio que ainda não foi gravado entra com bytes de mentira e vira uma linha de aviso. Ao vivo, o driver do gateway manda cada arquivo ao modelo (`--model`, ou `LLM_TRANSCRIPTION_MODEL`, ou `microsoft/mai-transcribe-2`); um áudio faltando é problema. O custo é o que o gateway devolve nos metadados ou, sem ele, a duração vezes o `perSecond` do modelo na `LLM_PRICE_TABLE` do arquivo de segredos (sem a tabela, o preço público do catálogo do gateway em 2026-11-29, US$ 0,00002778 por segundo). `--model` só vale para o áudio quando a rodada é só `audio_transcribe`.
+
+Os áudios são curtos (menos de 10 s), com as frases inventadas dos casos e sem nome, número ou valor real de ninguém: o repositório é público. Todos são sintéticos, nenhum é voz de pessoa:
+
+| Áudios                                                                                      | Origem                                                                                     | Licença                                           |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| pt-BR: `gasto-farmacia`, `gasto-uber-ontem`, `pergunta-carteira`, `reuniao-banco-amanha`    | Piper (`piper-tts` 1.8.0), voz `pt_BR-faber-medium`                                        | CC0 (conjunto de dados da voz, pelo `MODEL_CARD`) |
+| pt-BR: `gasto-mercado`, `lembrete-aluguel`, `pergunta-gastos-mes`, `reuniao-contador-sexta` | Piper (`piper-tts` 1.8.0), voz `pt_BR-cadu-medium`                                         | CC0 (conjunto de dados da voz, pelo `MODEL_CARD`) |
+| `gasto-uber-ontem-telefone`, `reuniao-contador-sexta-telefone`                              | o mesmo áudio do caso sem sufixo, em banda de telefone (300 a 3400 Hz, passando por 8 kHz) | CC0                                               |
+| `en-how-much-spent`                                                                         | `flite` do ffmpeg                                                                          | gerado por nós                                    |
+| `ruido-sem-fala`                                                                            | ruído rosa (`anoisesrc` do ffmpeg)                                                         | gerado por nós                                    |
+
+As vozes vêm do repositório `rhasspy/piper-voices` no Hugging Face (`pt/pt_BR/<voz>/medium/`). Para refazer um áudio, com o `piper-tts` num venv fora do repositório:
+
+```
+echo "<frase do caso>" | piper -m pt_BR-faber-medium.onnx -f <id>.wav
+ffmpeg -i <id>.wav -ac 1 -ar 48000 -c:a libopus -b:a 24k -application voip -map_metadata -1 cases/audio_transcribe/audio/<id>.ogg
+ffmpeg -i <id>.wav -af "highpass=f=300,lowpass=f=3400,aresample=8000,aresample=48000" -ac 1 -ar 48000 -c:a libopus -b:a 24k -application voip -map_metadata -1 cases/audio_transcribe/audio/<id>-telefone.ogg
+```
+
+O formato é o do WhatsApp, Ogg/Opus mono a 48 kHz, com o nome do caso. Uma gravação de verdade entra pelo mesmo comando (`ffmpeg -i gravacao.m4a ...`). A variante de telefone é um caso próprio (`<id>-telefone.json`), com a mesma frase e as mesmas palavras-chave.
+
+### Rodada ao vivo
+
+```
+EVALS_SECRETS_FILE=<arquivo> npm run eval:live -- --task audio_transcribe --max-usd 0.05
+```
+
+O arquivo fica fora do repositório, no formato `NOME=valor` de um `.env`, e precisa de `AI_GATEWAY_API_KEY` (ou `VERCEL_AI_GATEWAY_API_KEY`). Opcionais no arquivo: `LLM_TRANSCRIPTION_MODEL` (troca o modelo; padrão `microsoft/mai-transcribe-2`) e `LLM_PRICE_TABLE` (o `perSecond` do modelo; sem ela vale o preço público). A cotação `EVALS_USD_BRL` (padrão 5,5) vem do ambiente do comando, não do arquivo. São cerca de 30 s de áudio, uns US$ 0,0009 pelo preço público.
+
 ## Checagens duras
 
 - `empty` e `truncated`: texto vazio ou resposta cortada no `maxOutputTokens`.

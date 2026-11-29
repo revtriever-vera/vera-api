@@ -44,10 +44,16 @@ export class WhatsAppMessageDomain {
             direction: 'in',
             kind: message.kind === 'text' ? MESSAGE_KINDS.text : message.kind,
             body: message.text ?? message.buttonPayload ?? null,
+            payload:
+                message.media === undefined ? null : JSON.stringify({ media: { id: message.media.id, mimeType: message.media.mimeType } }),
             externalId: message.wamid,
             status: MESSAGE_STATUSES.received,
             sentAt: message.timestamp
         });
+    }
+
+    public async recordTranscript(wamid: string, text: string): Promise<boolean> {
+        return this.messages.setTranscript(wamid, text);
     }
 
     public async findInbound(wamid: string): Promise<WhatsAppMessage | null> {

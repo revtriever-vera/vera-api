@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
 import { ContextModule } from '../../../core/context/context.module';
+import { LlmModule } from '../../../core/llm/llm.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
 import { ThrottleModule } from '../../../core/throttle/throttle.module';
@@ -14,7 +15,9 @@ import { WhatsAppLinkApplicationModule } from '../../whatsapp-link/application/w
 import { whatsappChatConfig } from '../config/whatsapp-chat.config';
 import { WhatsAppChatDomainModule } from '../domain/whatsapp-chat-domain.module';
 import { ChatAnswerComposer } from '../services/chat-answer.composer';
+import { ChatAudioListener } from '../services/chat-audio.listener';
 import { ChatContextRunner } from '../services/chat-context.runner';
+import { ChatConversation } from '../services/chat-conversation.service';
 import { ChatExtensionsRegistry } from '../services/chat-extensions.registry';
 import { ChatFactsService } from '../services/chat-facts.service';
 import { ChatInteractionsService } from '../services/chat-interactions.service';
@@ -45,13 +48,16 @@ import { TurnApplication } from './turn.application';
         ThrottleModule,
         QueueModule,
         ContextModule,
-        ObservabilityModule
+        ObservabilityModule,
+        LlmModule
     ],
     providers: [
         ConversationApplication,
         TurnApplication,
         AnswerApplication,
         ChatIntakeService,
+        ChatConversation,
+        ChatAudioListener,
         ChatReplier,
         ChatFactsService,
         ChatInteractionsService,

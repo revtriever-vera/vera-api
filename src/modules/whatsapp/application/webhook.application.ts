@@ -8,6 +8,7 @@ import { WebhookVerificationFailedError, WhatsAppMisconfiguredError, WhatsAppPro
 import {
     InboundMessage,
     StatusUpdate,
+    VOICE_MIME_TYPE,
     WEBHOOK_EVENT_STATUSES,
     WebhookEvent,
     WebhookEventStatus,
@@ -107,12 +108,12 @@ export class WebhookApplication {
         this.metrics.message('out', 'status', advanced ? update.status : 'ignored');
     }
 
-    public async simulateInbound(input: DevInboundBody): Promise<void> {
+    public async simulateInbound(input: DevInboundBody, mediaId: string | null): Promise<void> {
         const channel: WhatsAppChannel | null = await this.devChannel(input.phoneNumberId);
         if (channel === null) {
             throw new WhatsAppProviderDisabledError();
         }
-        const rawBody: string = JSON.stringify(devPayloadOf(channel.phoneNumberId, input));
+        const rawBody: string = JSON.stringify(devPayloadOf(channel.phoneNumberId, input, mediaId));
         await this.receive(rawBody, this.signature.sign(rawBody, channel.appSecret));
     }
 
@@ -203,21 +204,27 @@ export class WebhookApplication {
     }
 }
 
-function devMessageOf(input: DevInboundBody): Record<string, unknown> {
+function devContentOf(input: DevInboundBody, mediaId: string | null): Record<string, unknown> {
+    if (mediaId !== null) {
+        return { type: 'audio', audio: { id: mediaId, mime_type: VOICE_MIME_TYPE, voice: true } };
+    }
+    return { type: 'text', text: { body: input.text ?? '' } };
+}
+
+function devMessageOf(input: DevInboundBody, mediaId: string | null): Record<string, unknown> {
     return {
         from: input.from,
         id: `wamid.dev.${IdUtil.newId()}`,
         timestamp: String(Math.floor(Date.now() / MILLISECONDS)),
-        type: 'text',
-        text: { body: input.text }
+        ...devContentOf(input, mediaId)
     };
 }
 
-function devPayloadOf(phoneNumberId: string, input: DevInboundBody): Record<string, unknown> {
+function devPayloadOf(phoneNumberId: string, input: DevInboundBody, mediaId: string | null): Record<string, unknown> {
     const value: Record<string, unknown> = {
         messaging_product: 'whatsapp',
         metadata: { phone_number_id: phoneNumberId },
-        messages: [devMessageOf(input)]
+        messages: [devMessageOf(input, mediaId)]
     };
     return { object: 'whatsapp_business_account', entry: [{ id: 'dev', changes: [{ field: 'messages', value }] }] };
 }

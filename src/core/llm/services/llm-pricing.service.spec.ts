@@ -5,6 +5,7 @@ import { LlmLogService } from './llm-log.service';
 import { LlmPricingService } from './llm-pricing.service';
 
 const MODEL: string = 'vendor/model-a';
+const TRANSCRIPTION_MODEL: string = 'microsoft/mai-transcribe-2';
 
 function config(mode: 'hosted' | 'self_hosted' = 'hosted'): LlmConfig {
     return {
@@ -14,7 +15,11 @@ function config(mode: 'hosted' | 'self_hosted' = 'hosted'): LlmConfig {
         LLM_CLAUDE_CODE_TIMEOUT_MS: 180_000,
         AI_GATEWAY_API_KEY: 'k',
         LLM_MODEL_ID: MODEL,
-        LLM_PRICE_TABLE: { [MODEL]: { input: 0.1, output: 0.2, cacheRead: 0.002 } },
+        LLM_TRANSCRIPTION_MODEL: TRANSCRIPTION_MODEL,
+        LLM_PRICE_TABLE: {
+            [MODEL]: { input: 0.1, output: 0.2, cacheRead: 0.002 },
+            [TRANSCRIPTION_MODEL]: { input: 0, output: 0, cacheRead: 0, perSecond: 0.00002778 }
+        },
         LLM_TIMEOUT_MS: 30_000,
         LLM_MAX_RETRIES: 2,
         LLM_REPEAT_LIMIT: 3,
@@ -35,6 +40,20 @@ function build(rate: string, mode: 'hosted' | 'self_hosted' = 'hosted') {
 }
 
 describe('LlmPricingService', () => {
+    it('custa 15 s de áudio pelo preço por segundo da tabela e converte pela mesma cotação das outras chamadas', async () => {
+        const { service } = build('5.5000');
+
+        expect(await service.secondsCostMicros(TRANSCRIPTION_MODEL, 15)).toBe(2292);
+    });
+
+    it('modelo sem preço por segundo custa zero e avisa uma vez na hospedada', async () => {
+        const { service, logs } = build('5.5000');
+
+        expect(await service.secondsCostMicros(MODEL, 15)).toBe(0);
+        expect(await service.secondsCostMicros(MODEL, 30)).toBe(0);
+        expect(logs.unpricedModel).toHaveBeenCalledTimes(1);
+    });
+
     it('custa entrada, saída e cache pela tabela e converte pela PTAX', async () => {
         const { service } = build('5.0000');
 
