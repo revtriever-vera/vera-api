@@ -57,6 +57,15 @@ interface Meter {
     sent: string[];
 }
 
+function endsDirect(item: AskCase): boolean {
+    const direct: ReadonlySet<string> = new Set(
+        (isApp(item) ? appToolsOf(item) : fixtureToolsOf(item.locale))
+            .filter((tool): boolean => tool.kind === 'direct')
+            .map((tool): string => tool.name)
+    );
+    return item.mockTools.some((tool): boolean => direct.has(tool.name));
+}
+
 function enqueueMock(engine: Engine, item: AskCase): void {
     const mock: MockLlmDriver | null = engine.mock();
     if (mock === null) {
@@ -72,7 +81,9 @@ function enqueueMock(engine: Engine, item: AskCase): void {
             }))
         });
     }
-    mock.enqueue(item.reference.join(' '));
+    if (!endsDirect(item)) {
+        mock.enqueue(item.reference.join(' '));
+    }
 }
 
 function userTextsOf(request: LlmGenerationRequest): string[] {

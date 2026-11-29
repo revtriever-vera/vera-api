@@ -37,6 +37,18 @@ export class InvestmentOperationDomain {
         return this.operations.listTradedBetween(from, to);
     }
 
+    public async listKindTradedBetween(kind: string, from: string, to: string): Promise<InvestmentOperation[]> {
+        return this.operations.listKindTradedBetween(kind, from, to);
+    }
+
+    public async firstTradeDate(): Promise<string | null> {
+        return this.operations.firstTradeDate();
+    }
+
+    public async firstKindTradeDate(kind: string): Promise<string | null> {
+        return this.operations.firstKindTradeDate(kind);
+    }
+
     public async hasAny(): Promise<boolean> {
         return this.operations.hasAny();
     }

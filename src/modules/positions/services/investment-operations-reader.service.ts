@@ -86,6 +86,19 @@ export class InvestmentOperationsReaderService {
         return rows.map(recordOf);
     }
 
+    public async incomeTradedBetween(from: string, to: string): Promise<OperationRecord[]> {
+        const rows: InvestmentOperation[] = await this.operations.listKindTradedBetween(OPERATION_KINDS.income, from, to);
+        return rows.map(recordOf);
+    }
+
+    public async firstTradeDate(): Promise<string | null> {
+        return this.operations.firstTradeDate();
+    }
+
+    public async firstIncomeDate(): Promise<string | null> {
+        return this.operations.firstKindTradeDate(OPERATION_KINDS.income);
+    }
+
     public async historyOperations(): Promise<HistoryOperation[]> {
         const rows: InvestmentOperation[] = await this.operations.listEvery();
         return rows.map(historyOf);

@@ -6,6 +6,7 @@ import {
     monthOf,
     monthlySnapshotEntriesOf,
     monthsBefore,
+    photographedMonthEntriesOf,
     priceQualityOf,
     snapshotSourceOf
 } from './monthly-snapshot-entries';
@@ -166,5 +167,52 @@ describe('completeLiveEntries', () => {
         expect(snapshotSourceOf('other')).toBe('rebuilt');
         expect(priceQualityOf('estimated')).toBe('estimated');
         expect(priceQualityOf('other')).toBe('missing');
+    });
+});
+
+describe('photographedMonthEntriesOf', () => {
+    function entry(overrides: Partial<MonthlySnapshotEntry>): MonthlySnapshotEntry {
+        return {
+            assetId: 'a1',
+            holdingKind: 'position',
+            classId: 'c1',
+            quantity: '60',
+            price: '40',
+            priceDate: '2026-11-28',
+            valueMinor: 240_000,
+            currency: 'BRL',
+            source: 'live',
+            priceQuality: 'exact',
+            notClosing: false,
+            ...overrides
+        };
+    }
+
+    const rebuilt: (overrides: Partial<MonthlySnapshotEntry>) => MonthlySnapshotEntry = (overrides: Partial<MonthlySnapshotEntry>) =>
+        entry({ source: 'rebuilt', price: '35', valueMinor: 315_000, priceQuality: 'estimated', quantity: '90', ...overrides });
+
+    it('ativo que a foto não tem entra inteiro; o que a foto tem com a mesma quantidade não entra', () => {
+        const title: MonthlySnapshotEntry = rebuilt({ assetId: 't1', holdingKind: 'fixed_income', quantity: null });
+        expect(photographedMonthEntriesOf([title, rebuilt({ quantity: '60' })], [entry({})])).toEqual([title]);
+    });
+
+    it('a diferença de quantidade entra como linha rebuilt avaliada pelo valor unitário da foto', () => {
+        expect(photographedMonthEntriesOf([rebuilt({})], [entry({})])).toEqual([
+            entry({ source: 'rebuilt', quantity: '30', valueMinor: 120_000 })
+        ]);
+        expect(photographedMonthEntriesOf([rebuilt({ quantity: '45' })], [entry({ priceQuality: 'estimated' })])).toEqual([
+            entry({ source: 'rebuilt', quantity: '-15', valueMinor: -60_000, priceQuality: 'estimated' })
+        ]);
+        expect(photographedMonthEntriesOf([rebuilt({ quantity: '61' })], [entry({ quantity: '3', valueMinor: 100 })])).toEqual([
+            entry({ source: 'rebuilt', quantity: '58', valueMinor: 1933 })
+        ]);
+    });
+
+    it('sem preço na foto, sem quantidade, foto zerada ou reconstrução que não fecha: nenhum ajuste', () => {
+        expect(photographedMonthEntriesOf([rebuilt({})], [entry({ priceQuality: 'missing', valueMinor: 0 })])).toEqual([]);
+        expect(photographedMonthEntriesOf([rebuilt({})], [entry({ quantity: null })])).toEqual([]);
+        expect(photographedMonthEntriesOf([rebuilt({ quantity: null })], [entry({})])).toEqual([]);
+        expect(photographedMonthEntriesOf([rebuilt({})], [entry({ quantity: '0', valueMinor: 0 })])).toEqual([]);
+        expect(photographedMonthEntriesOf([rebuilt({ notClosing: true })], [entry({})])).toEqual([]);
     });
 });

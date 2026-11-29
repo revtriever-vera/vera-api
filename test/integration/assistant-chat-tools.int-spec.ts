@@ -8,6 +8,10 @@ import { IndexSyncApplication } from '../../src/modules/fixed-income/application
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
 import { MarketIndexSyncService } from '../../src/modules/market-data/services/market-index-sync.service';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
+import { forbiddenTermIn } from '../../src/modules/ai-assistant/domain/forbidden-terms';
+import type { Sustain } from '../../src/modules/self-sustain/services/sustain-reader.service';
+import type { SustainProjection } from '../../src/modules/self-sustain/services/sustain-projection.service';
+import { SustainTextService } from '../../src/modules/self-sustain/services/sustain-text.service';
 import { IncomingTransaction } from '../../src/modules/transactions/domain/transactions.types';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { SpendingDataset, SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
@@ -50,6 +54,7 @@ const READ_TOOLS: readonly string[] = [
     'portfolio_news',
     'portfolio_overview',
     'recurring_overview',
+    'self_sustain',
     'spending_by_category',
     'spending_cuts',
     'spending_month_summary',
@@ -488,6 +493,62 @@ describe('assistant chat: ferramentas de leitura no app', () => {
             (await sentOf(owner, started.turnId)).body.sent[0]?.payload as { por_emissor: { emissor: string }[] }
         ).por_emissor.map((row) => row.emissor);
         expect(mine).not.toContain('Bradesco');
+    });
+
+    async function askSustain(account: Account, text: string): Promise<TurnBody> {
+        llm.enqueue({ text: '', toolUses: [toolUse('self_sustain')] });
+        const started = await harness.call<StartedBody>(account.token, 'POST', '/assistant/turns', {
+            text,
+            screen: { path: '/portfolio' }
+        });
+        expect(started.status).toBe(202);
+        await drain(account);
+        return turn(account, started.body.turnId);
+    }
+
+    async function sustainTextOf(account: Account): Promise<string> {
+        const response = await harness.call<Sustain & { projection: SustainProjection }>(account.token, 'GET', '/sustain');
+        expect(response.status).toBe(200);
+        return harness.app.get(SustainTextService, { strict: false }).answer(response.body, response.body.projection, 'pt-BR');
+    }
+
+    it('sustento: a resposta sai pronta do mesmo cálculo do GET /sustain, sem segunda chamada ao modelo, e conta na cota de IA', async () => {
+        const owner: Account = await richAccount('tools-sustain');
+        const sustain = await harness.call<Sustain>(owner.token, 'GET', '/sustain');
+        expect(sustain.body.state).toBe('ready');
+
+        const answered: TurnBody = await askSustain(owner, 'quanto falta para eu viver de renda?');
+
+        const text: string = answered.answer?.text ?? '';
+        expect(answered.status).toBe('done');
+        expect(text).toBe(await sustainTextOf(owner));
+        expect(text).toContain(`${String(Math.floor((sustain.body.coverage?.totalBps ?? 0) / 100))}%`);
+        expect(text).toContain('Estimativa em dinheiro de hoje, com 4% ao ano acima da inflação');
+        expect(forbiddenTermIn(text)).toBe(false);
+        expect(requests).toHaveLength(1);
+        const calls = await harness.pg.query<{ feature: string }>('SELECT "feature" FROM "LlmCalls" WHERE "companyId" = $1', [
+            owner.company.id
+        ]);
+        expect(calls.rows.map((row) => row.feature)).toEqual(['ai']);
+    });
+
+    it('sustento com Investimentos desligado não revela a carteira; em outra moeda base, só diz que a conta é em reais', async () => {
+        const owner: Account = await richAccount('tools-sustain-modules');
+        const portfolioTotal: number = (await harness.call<Sustain>(owner.token, 'GET', '/sustain')).body.portfolio?.totalMinor ?? 0;
+        expect((await harness.call(owner.token, 'PATCH', '/account/modules', { portfolio: false })).status).toBe(200);
+
+        const spendingOnly: string = (await askSustain(owner, 'meus dividendos pagam minhas contas?')).answer?.text ?? '';
+
+        expect(spendingOnly).toBe(await sustainTextOf(owner));
+        expect(spendingOnly).toContain('Se você ligar os Investimentos');
+        expect(spendingOnly).not.toMatch(/\d+%/);
+        expect(spendingOnly).not.toContain(new Intl.NumberFormat('pt-BR').format(Math.floor(portfolioTotal / 100)));
+        expect((await harness.call(owner.token, 'PATCH', '/account/modules', { portfolio: true })).status).toBe(200);
+        expect((await harness.call(owner.token, 'PUT', '/allocation/settings', { baseCurrency: 'USD' })).status).toBe(200);
+
+        const usd: string = (await askSustain(owner, 'quando meus investimentos vão pagar meus gastos?')).answer?.text ?? '';
+
+        expect(usd).toBe('A conta do sustento só existe para carteira em reais, por enquanto.');
     });
 
     it('turno em help devolve sent vazio', async () => {

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ANY_HOLDER } from '../../../../shared/holder/holder-filter';
 import { AppLocale } from '../../../../shared/i18n/locale';
 import { ContributionPlannerService, ContributionSuggestion } from '../../../contribution/services/contribution-planner.service';
-import { PortfolioSnapshot, PortfolioSnapshotService } from '../../../portfolio/services/portfolio-snapshot.service';
+import { ClassSummary, PortfolioSnapshot, PortfolioSnapshotService } from '../../../portfolio/services/portfolio-snapshot.service';
 import { ASK_VERA_FEATURE, ASK_VERA_TOOL_KINDS, AskVeraToolKind, AskVeraToolOutput } from '../../domain/ask-vera.types';
 import { outputOfBuilt, statusOutput } from '../../domain/ask-tool-output';
 import { AiContextBuilderService } from '../ai-context-builder.service';
@@ -37,6 +37,10 @@ export class ContributionSuggestionTool extends AskVeraToolPort {
             return statusOutput('no_portfolio');
         }
         const planned: ContributionSuggestion | null = this.planner.planOrNull(snapshot, parsed.amountMinor);
-        return planned === null ? statusOutput('no_targets') : outputOfBuilt(this.builder.portfolio(snapshot, planned));
+        return planned === null ? statusOutput(this.refusalOf(snapshot)) : outputOfBuilt(this.builder.portfolio(snapshot, planned));
+    }
+
+    private refusalOf(snapshot: PortfolioSnapshot): string {
+        return snapshot.classes.some((summary: ClassSummary): boolean => summary.targetBps > 0) ? 'values_unknown' : 'no_targets';
     }
 }

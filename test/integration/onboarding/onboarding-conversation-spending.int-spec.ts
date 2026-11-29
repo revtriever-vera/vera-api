@@ -160,7 +160,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
             [owner.company.id]
         );
         const span: { start: string; end: string } | undefined = period.rows[0];
-        expect(last(read)?.text.split('\n\n')[0]).toBe(
+        expect(read.messages.at(-2)?.text.split('\n\n')[0]).toBe(
             `Li ${String(OFX_TRANSACTIONS)} transações de ${span?.start ?? ''} a ${span?.end ?? ''} e salvei em Itaú.`
         );
         expect(await count('Transactions', owner)).toBe(OFX_TRANSACTIONS);
@@ -172,7 +172,9 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(imports.rows).toEqual([{ format: 'ofx', inserted: OFX_TRANSACTIONS }]);
         const uncategorized: number = await uncategorizedOutgoing(owner);
         expect(uncategorized).toBeGreaterThan(0);
-        expect(last(read)?.text).toContain(`${String(uncategorized)} ${uncategorized === 1 ? 'ficou' : 'ficaram'} sem categoria`);
+        expect(read.messages.at(-2)?.text).toContain(`${String(uncategorized)} ${uncategorized === 1 ? 'ficou' : 'ficaram'} sem categoria`);
+        expect(last(read)?.text).toMatch(/^Para seus investimentos pagarem seus gastos de R\$ [\d.]+ por mês, o alvo é R\$ [\d.]+\./);
+        expect(last(read)?.payload?.chips?.length).toBeGreaterThan(0);
         const later: Conversation = await act(owner, { type: 'REVIEW_UNCATEGORIZED', now: false });
         expect(later.pending.map((item: { key: string }): string => item.key)).toEqual(['spending.uncategorized']);
 

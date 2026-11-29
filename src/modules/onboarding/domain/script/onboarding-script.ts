@@ -107,6 +107,7 @@ const INITIAL_STATE: ScriptState = {
     pending: [],
     offered: null,
     moduleOffer: null,
+    sustainTold: null,
     portfolio: INITIAL_PORTFOLIO_STATE,
     spending: INITIAL_SPENDING_STATE
 };

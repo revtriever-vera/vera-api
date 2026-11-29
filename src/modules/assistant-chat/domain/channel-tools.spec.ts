@@ -26,6 +26,7 @@ describe('ferramentas do app por modo', () => {
             'portfolio_news',
             'portfolio_overview',
             'recurring_overview',
+            'self_sustain',
             'spending_by_category',
             'spending_cuts',
             'spending_month_summary',

@@ -146,11 +146,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'ask-vera',
         pt: {
             title: 'Perguntar à Vera',
-            body: 'Painel de perguntas aberto de qualquer tela, em qualquer plano. Sem a permissão de envio, responde como usar a Vera, sem olhar os seus dados. Com ela ligada, responde também sobre os seus gastos e a sua carteira. Só a sua pergunta, sem CPF, e-mail ou telefone, vai a um modelo de linguagem. Usa a cota de uso do mês: R$ 5 no Free e R$ 10 no Premium. A conversa fica guardada por 30 dias.'
+            body: 'Painel de perguntas aberto de qualquer tela, em qualquer plano. Sem a permissão de envio, responde como usar a Vera, sem olhar os seus dados. Com ela ligada, responde também sobre os seus gastos e a sua carteira, inclusive quanto dos seus gastos os seus investimentos já pagam e quanto falta para pagarem tudo. Só a sua pergunta, sem CPF, e-mail ou telefone, vai a um modelo de linguagem. Usa a cota de uso do mês: R$ 5 no Free e R$ 10 no Premium. A conversa fica guardada por 30 dias.'
         },
         en: {
             title: 'Ask Vera',
-            body: 'A question panel you can open from any screen, on every plan. Without the sending permission, it answers how to use Vera, without looking at your data. With it on, it also answers about your spending and portfolio. Only your question, without ID numbers, email or phone, goes to a language model. It uses the monthly usage quota: R$ 5 on Free and R$ 10 on Premium. The conversation is kept for 30 days.'
+            body: 'A question panel you can open from any screen, on every plan. Without the sending permission, it answers how to use Vera, without looking at your data. With it on, it also answers about your spending and portfolio, including how much of your spending your investments already pay and how far they are from paying all of it. Only your question, without ID numbers, email or phone, goes to a language model. It uses the monthly usage quota: R$ 5 on Free and R$ 10 on Premium. The conversation is kept for 30 days.'
         },
         keywords: ['perguntar à vera', 'ask vera', 'painel', 'panel', 'chat', 'conversa', 'conversation', 'pergunta', 'question'],
         synonyms: [
@@ -158,6 +158,8 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
             'talk to vera',
             'o que a vera responde',
             'what does vera answer',
+            'o que você sabe fazer',
+            'what can you do',
             'histórico da conversa',
             'apagar conversa',
             'delete conversation',

@@ -24,7 +24,8 @@ export const APP_AI_TOOLS: ReadonlySet<string> = new Set([
     'fund_performance',
     'fixed_income_vs_benchmark',
     'portfolio_news',
-    'study_for_me'
+    'study_for_me',
+    'self_sustain'
 ]);
 
 export const APP_WRITE_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize']);

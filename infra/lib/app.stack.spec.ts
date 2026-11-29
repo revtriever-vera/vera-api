@@ -106,6 +106,12 @@ describe('a task do serviço', () => {
         expect(JSON.stringify(api.Secrets)).toContain('parameter/vera/ai-gateway-api-key');
     });
 
+    it('liga o cartão da evolução no onboarding', () => {
+        const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
+
+        expect(api.Environment).toContainEqual({ Name: 'ONBOARDING_EVOLUTION_CARD_ENABLED', Value: 'true' });
+    });
+
     it('entrega JWT_SECRET pelo SSM e marca o cookie de sessão como seguro', () => {
         const api: ContainerResource = container(taskContainers(appTemplate('prod'), 'vera-api-prod'), 'api');
         const plainNames: string[] = (api.Environment ?? []).map((entry): string => entry.Name);
