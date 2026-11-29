@@ -11,10 +11,7 @@ export class InboxModelGate {
     ) {}
 
     public async refusalFor(trigger: ReadTrigger): Promise<PermissionReason | null> {
-        if (trigger === READ_TRIGGERS.person) {
-            return null;
-        }
-        if (!(await this.settings.readsAttachmentsWithModel())) {
+        if (trigger !== READ_TRIGGERS.person && !(await this.settings.readsAttachmentsWithModel())) {
             return PERMISSION_REASONS.attachmentsPermissionOff;
         }
         return (await this.consent.isGranted()) ? null : PERMISSION_REASONS.aiConsentMissing;

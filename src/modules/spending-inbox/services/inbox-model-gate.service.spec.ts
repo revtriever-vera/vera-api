@@ -11,12 +11,12 @@ function build(permission: boolean, consent: boolean) {
 }
 
 describe('InboxModelGate', () => {
-    it('o toque da pessoa vale como permissão daquele item, sem olhar a conta', async () => {
-        const { gate, settings, consents } = build(false, false);
+    it('o toque da pessoa dispensa a permissão de ler anexos, mas não a permissão de envio ao modelo', async () => {
+        const without = build(false, false);
+        await expect(without.gate.refusalFor('person')).resolves.toBe('ai_consent_missing');
+        expect(without.settings.readsAttachmentsWithModel).not.toHaveBeenCalled();
 
-        await expect(gate.refusalFor('person')).resolves.toBeNull();
-        expect(settings.readsAttachmentsWithModel).not.toHaveBeenCalled();
-        expect(consents.isGranted).not.toHaveBeenCalled();
+        await expect(build(false, true).gate.refusalFor('person')).resolves.toBeNull();
     });
 
     it('na chegada, pede a permissão da conta e depois a permissão de envio ao modelo', async () => {
