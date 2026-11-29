@@ -1,12 +1,14 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnqueueMailRequest } from '../../src/core/mail/mailer.port';
 import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
+import { NoticeClock } from '../../src/modules/notices/services/notice-clock.service';
 import { PortfolioWatchDailyApplication } from '../../src/modules/portfolio-watch/application/portfolio-watch-daily.application';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedAsset, seedPrototypeAssets, seedUsdRate } from './support/portfolio-seed';
+import { NOTICE_STATES_SQL, NoticeStateRow, withNoticeDelivery } from './support/notice-delivery';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
 process.env['FIXED_INCOME_INDEX_DRIVER'] = 'mock';
@@ -129,6 +131,19 @@ describe('agenda da carteira e avisos por e-mail', () => {
 
     function entriesOf(request: EnqueueMailRequest | undefined): EntryBody[] {
         return JSON.parse(request?.props['entries'] ?? '[]') as EntryBody[];
+    }
+
+    async function states(account: Account): Promise<NoticeStateRow[]> {
+        return (await harness.pg.query<NoticeStateRow>(NOTICE_STATES_SQL, [account.company.id])).rows;
+    }
+
+    async function evaluateWithCenter(account: Account): Promise<number> {
+        const clock = vi.spyOn(harness.app.get(NoticeClock, { strict: false }), 'now').mockReturnValue(new Date(`${TODAY}T15:00:00Z`));
+        try {
+            return await withNoticeDelivery(harness.app, async () => evaluate(account));
+        } finally {
+            clock.mockRestore();
+        }
     }
 
     function tokenOf(request: EnqueueMailRequest, type: string): string {
@@ -274,6 +289,51 @@ describe('agenda da carteira e avisos por e-mail', () => {
         expect(second).toBe(0);
         expect(none).toBe(0);
         expect(mails()).toHaveLength(2);
+        const listed: NoticeStateRow[] = await states(owner);
+        expect(listed).toHaveLength(8);
+        expect(listed.every((row) => row.status === 'list_only' && row.reason === 'delivery_disabled')).toBe(true);
+        expect(publisher.ofType('notices.delivery.due')).toEqual([]);
+    });
+
+    it('com a central ligada não sai o e-mail da agenda: cada item vira um aviso, o provento com o valor para a conta e o vencimento em até 30 dias', async () => {
+        await seedStocks('AGC0', 'AGD0');
+        const owner: Account = await harness.signUp('center-on');
+        await addPosition(owner, 'AGC0', '100');
+        await addTitle(owner, addDays(TODAY, 25));
+        await addTitle(owner, addDays(TODAY, 40));
+        await addEvent('AGC0', 'dividend', { exDate: addDays(TODAY, -10), paymentDate: TODAY }, '0.842');
+
+        const raised: number = await evaluateWithCenter(owner);
+        const again: number = await evaluateWithCenter(owner);
+
+        expect(raised).toBe(2);
+        expect(again).toBe(0);
+        expect(mails()).toEqual([]);
+        const rows: NoticeStateRow[] = await states(owner);
+        expect(rows.map((row) => [row.type, row.status, row.expiresOn])).toEqual([
+            ['fixed_income_maturity_soon', 'pending', addDays(TODAY, 25)],
+            ['portfolio_payment_today', 'pending', TODAY]
+        ]);
+        expect(rows[0]?.data['days']).toBe('25');
+        expect(rows[1]?.data['amountForAccountMinor']).toBe('8420');
+        const feed = await harness.call<{ items: { type: string; text: string }[] }>(owner.token, 'GET', '/notifications/feed');
+        expect(feed.body.items.map((item) => item.text)).toContain('Hoje cai o provento de AGC0: cerca de R$ 84,20 para você.');
+    });
+
+    it('quem já recebeu o aviso de 15 dias de um título não recebe outro quando a central liga', async () => {
+        const owner: Account = await harness.signUp('center-switch');
+        await addTitle(owner, addDays(TODAY, 15));
+
+        const before: number = await evaluate(owner);
+        const after: number = await evaluateWithCenter(owner);
+
+        expect(before).toBe(1);
+        expect(entriesOf(mails()[0]).map((entry) => entry.type)).toEqual(['fixed_income_maturity_soon']);
+        expect(after).toBe(0);
+        expect((await states(owner)).map((row) => [row.type, row.status, row.reason])).toEqual([
+            ['fixed_income_maturity_soon', 'list_only', 'delivery_disabled']
+        ]);
+        expect(mails()).toHaveLength(1);
     });
 
     it('quem desligou um tipo não recebe aquele aviso, e o descadastro pelo link do tipo desliga só ele', async () => {

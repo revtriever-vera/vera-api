@@ -357,6 +357,60 @@ describe('central de avisos com uma entrega por dia', () => {
         expect((await states(account)).map((row) => [row.status, row.reason])).toEqual([['list_only', 'delivery_disabled']]);
     });
 
+    it('com a entrega desligada a central não reserva a chave, e o e-mail antigo da mesma chave continua saindo', async () => {
+        const account: Account = await harness.signUp('disabled-legacy');
+        const config: NoticesSettings = harness.app.get<NoticesSettings>(noticesConfig.KEY, { strict: false });
+        const original: NoticesSettings['center'] = config.center;
+        Reflect.set(config, 'center', { ...original, enabled: false });
+        at('2026-11-27T15:00:00Z');
+        try {
+            await raise(account, { type: EVENT, key: 'legacy-key' });
+            await harness.inCompany(account.company.id, async () =>
+                harness.app
+                    .get(NoticeService, { strict: false })
+                    .notify(account.company.id, { type: EVENT, key: 'legacy-key', props: {}, userId: account.user.id })
+            );
+            const again: RaiseOutcome = await raise(account, { type: EVENT, key: 'legacy-key' });
+            expect(again).toEqual({ raised: 0, skipped: 1 });
+        } finally {
+            Reflect.set(config, 'center', original);
+        }
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.template).toBe('probe');
+        expect((await states(account)).map((row) => [row.type, row.status, row.reason])).toEqual([
+            [EVENT, 'list_only', 'delivery_disabled']
+        ]);
+        const afterSwitch: RaiseOutcome = await raise(account, { type: EVENT, key: 'legacy-key' });
+        expect(afterSwitch).toEqual({ raised: 0, skipped: 1 });
+        expect(deliveries()).toEqual([]);
+    });
+
+    it('a conta que vence amanhã e o provento que cai hoje saem num e-mail só, com a conta primeiro', async () => {
+        const account: Account = await harness.signUp('bill-and-income');
+        at('2026-11-27T15:00:00Z');
+        await raise(account, {
+            type: 'portfolio_payment_today',
+            data: { name: 'ITUB4', date: '2026-11-27', days: '0', amountForAccountMinor: '8420', currency: 'BRL' },
+            expiresOn: '2026-11-27'
+        });
+        await raise(account, {
+            type: 'recurring_due',
+            data: { name: 'Conta de luz', amountMinor: '18990', estimate: 'true' },
+            expiresOn: '2026-11-28'
+        });
+
+        at('2026-11-27T15:10:00Z');
+        await deliver(account, '2026-11-27');
+
+        expect(sent).toHaveLength(1);
+        expect(linesOf(sent[0])).toEqual([
+            'Amanhã vence Conta de luz: cerca de R$ 189,90.',
+            'Hoje cai o provento de ITUB4: cerca de R$ 84,20 para você.'
+        ]);
+        expect(sent[0]?.to.email).toBe(account.user.email);
+    });
+
     it('com a pausa o aviso fica só na lista com o motivo pausa, o pendente não sai e, desfeita a pausa, a entrega volta', async () => {
         const account: Account = await harness.signUp('pause');
         at('2026-11-27T15:00:00Z');

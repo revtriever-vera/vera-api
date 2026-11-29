@@ -1,21 +1,16 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { ConfigType } from '@nestjs/config';
+import { Injectable } from '@nestjs/common';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
-import { NoticeService } from '../../notices/services/notice.service';
 import { RecentAlert, RecurringUpcomingService, UpcomingDebit } from '../../recurring/services/recurring-upcoming.service';
 import { addDays } from '../domain/notice-dates';
-import { duePropsOf, weekPropsOf, DueProps, WeekAlert, WeekEntry } from '../domain/notice-props';
+import { weekPropsOf, DueProps, WeekAlert, WeekEntry } from '../domain/notice-props';
 import { RecurringNoticePrefDomain } from '../domain/recurring-notice-pref.domain';
 import { ALERT_LOOKBACK_DAYS, NOTICE_TYPES, WEEK_SPAN_DAYS } from '../domain/recurring-notices.types';
 import { RecurringNoticePublisherService } from '../services/recurring-notice-publisher.service';
 import { RecurringNoticeSchedulerService } from '../services/recurring-notice-scheduler.service';
+import { RecurringNoticeSenderService } from '../services/recurring-notice-sender.service';
 import { RecurringNoticesLogService } from '../services/recurring-notices-log.service';
-import { recurringNoticesConfig } from '../config/recurring-notices.config';
-
-type NoticeOutcome = Awaited<ReturnType<NoticeService['notify']>>;
-type NoticeRequest = Parameters<NoticeService['notify']>[1];
 
 function entryOf(debit: UpcomingDebit): WeekEntry {
     return {
@@ -49,11 +44,10 @@ export class RecurringNoticeDeliveryApplication {
         private readonly upcoming: RecurringUpcomingService,
         private readonly prefs: RecurringNoticePrefDomain,
         private readonly scheduler: RecurringNoticeSchedulerService,
-        private readonly notices: NoticeService,
+        private readonly sender: RecurringNoticeSenderService,
         private readonly timezones: CompanyTimezoneService,
         private readonly publisher: RecurringNoticePublisherService,
-        private readonly logs: RecurringNoticesLogService,
-        @Inject(recurringNoticesConfig.KEY) private readonly config: ConfigType<typeof recurringNoticesConfig>
+        private readonly logs: RecurringNoticesLogService
     ) {}
 
     public async fanOutDaily(now: Date = new Date()): Promise<number> {
@@ -81,7 +75,7 @@ export class RecurringNoticeDeliveryApplication {
         }
         const alerts: RecentAlert[] = await this.upcoming.recentAlerts(today, ALERT_LOOKBACK_DAYS);
         const props: Record<string, string> = weekPropsOf(debits.map(entryOf), alerts.map(alertOf));
-        await this.deliver(companyId, { type: NOTICE_TYPES.week, key: `week-${monday}`, props });
+        await this.sender.sendWeek(companyId, `week-${monday}`, props);
     }
 
     @AsCompany()
@@ -91,7 +85,7 @@ export class RecurringNoticeDeliveryApplication {
             this.logs.skipped(NOTICE_TYPES.due, 'not_applicable');
             return;
         }
-        await this.deliver(companyId, { type: NOTICE_TYPES.due, key: `${seriesId}-${date}`, userId, props: duePropsOf(dueOf(debit)) });
+        await this.sender.sendDue(companyId, { userId, key: `${seriesId}-${date}`, date, due: dueOf(debit) });
     }
 
     private async dueDebit(seriesId: string, userId: string, date: string): Promise<UpcomingDebit | null> {
@@ -100,13 +94,5 @@ export class RecurringNoticeDeliveryApplication {
             return null;
         }
         return this.upcoming.debitOfSeriesOn(seriesId, date);
-    }
-
-    private async deliver(companyId: string, request: NoticeRequest): Promise<void> {
-        const outcome: NoticeOutcome = await this.notices.notify(companyId, {
-            ...request,
-            props: { ...request.props, appUrl: this.config.APP_URL }
-        });
-        this.logs.delivered(request.type, outcome.sent, outcome.skipped);
     }
 }

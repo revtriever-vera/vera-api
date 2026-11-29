@@ -3,7 +3,7 @@ import { compareCodeUnits } from '../../../shared/utils/compare-code-units';
 import { NoticeTypeWithoutLineError, UnknownNoticeTypeError } from '../domain/notices.errors';
 import { NoticeGroup, NoticeLineRenderer, NoticeTypeDefinition } from '../domain/notices.types';
 
-export type { NoticeData, NoticeGroup, NoticeLine, NoticeTypeDefinition } from '../domain/notices.types';
+export type { NoticeData, NoticeGroup, NoticeLine, NoticeLineRenderer, NoticeTypeDefinition } from '../domain/notices.types';
 
 @Injectable()
 export class NoticeTypeRegistry {

@@ -3,6 +3,7 @@ import { AppContext } from '../../src/core/context/app-context.port';
 import { EnqueueMailRequest, MailerPort } from '../../src/core/mail/mailer.port';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
 import { MemberDepartureRegistry } from '../../src/modules/identity/services/member-departure.registry';
+import { NoticeClock } from '../../src/modules/notices/services/notice-clock.service';
 import { RecurringNoticeDeliveryApplication } from '../../src/modules/recurring-notices/application/recurring-notice-delivery.application';
 import { nextWeekSlot } from '../../src/modules/recurring-notices/domain/notice-dates';
 import { RecurringDetectionApplication } from '../../src/modules/recurring/application/recurring-detection.application';
@@ -14,6 +15,7 @@ import { MESSAGE_TYPES } from '../../src/shared/constants/queues.constants';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
 import { Account, AllocationHarness } from './support/allocation-harness';
+import { NOTICE_STATES_SQL, NoticeStateRow, withNoticeDelivery } from './support/notice-delivery';
 import { CapturingPublisher } from './support/queue';
 
 const TODAY: string = DateUtil.todayInBrazil();
@@ -116,6 +118,10 @@ describe('avisos de recorrências por e-mail e ferramenta no WhatsApp', () => {
         return harness.app.get(AppContext).run({ requestId: 'worker', locale: 'pt-BR' }, fn);
     }
 
+    async function states(account: Account): Promise<NoticeStateRow[]> {
+        return (await harness.pg.query<NoticeStateRow>(NOTICE_STATES_SQL, [account.company.id])).rows;
+    }
+
     function delivery(): RecurringNoticeDeliveryApplication {
         return harness.app.get(RecurringNoticeDeliveryApplication, { strict: false });
     }
@@ -215,10 +221,40 @@ describe('avisos de recorrências por e-mail e ferramenta no WhatsApp', () => {
             account: 'Cartão Nubank',
             lastDate: monthBefore(tomorrow)
         });
+        expect((await states(owner)).map((row) => [row.type, row.key, row.status, row.reason, row.userId, row.expiresOn])).toEqual([
+            ['recurring_due', `${id}-${tomorrow}`, 'list_only', 'delivery_disabled', viewer.user.id, tomorrow]
+        ]);
         await harness.call(viewer.token, 'PUT', `/spending/recurring/${id}/notice-before`, { enabled: false });
         sent.length = 0;
         await asWorker(async () => delivery().sendDue(owner.company.id, id, viewer.user.id, tomorrow));
         expect(sent).toHaveLength(0);
+    });
+
+    it('com a central ligada a véspera não sai pelo e-mail antigo: vira aviso na central para quem ligou a série, válido até o débito', async () => {
+        const owner: Account = await harness.signUp('due-center');
+        const tomorrow: string = plusDays(TODAY, 1);
+        const id: string = await confirmedSeries(owner, tomorrow);
+        await harness.call(owner.token, 'PUT', `/spending/recurring/${id}/notice-before`, { enabled: true });
+        const clock = vi.spyOn(harness.app.get(NoticeClock, { strict: false }), 'now').mockReturnValue(new Date(`${TODAY}T15:00:00Z`));
+
+        try {
+            await withNoticeDelivery(harness.app, async () =>
+                asWorker(async () => delivery().sendDue(owner.company.id, id, owner.user.id, tomorrow))
+            );
+            await withNoticeDelivery(harness.app, async () =>
+                asWorker(async () => delivery().sendDue(owner.company.id, id, owner.user.id, tomorrow))
+            );
+        } finally {
+            clock.mockRestore();
+        }
+
+        expect(sent).toEqual([]);
+        const rows: NoticeStateRow[] = await states(owner);
+        expect(rows.map((row) => [row.type, row.status, row.userId, row.expiresOn])).toEqual([
+            ['recurring_due', 'pending', owner.user.id, tomorrow]
+        ]);
+        expect(rows[0]?.data).toEqual({ name: 'Netflix', amountMinor: '5590', estimate: 'false' });
+        expect(publisher.ofType(MESSAGE_TYPES.noticeDeliveryDue)).toHaveLength(1);
     });
 
     it('a tick diária pede o agendamento das companies com série confirmada e o agendamento põe a segunda e as vésperas na fila', async () => {

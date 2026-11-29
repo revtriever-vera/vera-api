@@ -22,4 +22,12 @@ export class RecurringNoticesLogService {
     public delivered(type: string, sent: number, skipped: number): void {
         this.logService.info({ message: 'recurring notice delivered', identifier: LOG_IDENTIFIER, meta: { type, sent, skipped } });
     }
+
+    public raised(type: string, raised: number, skipped: number): void {
+        this.logService.info({
+            message: 'recurring notice raised in the center',
+            identifier: LOG_IDENTIFIER,
+            meta: { type, raised, skipped }
+        });
+    }
 }

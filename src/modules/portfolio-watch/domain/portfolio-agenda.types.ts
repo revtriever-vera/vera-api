@@ -30,6 +30,7 @@ export const WATCH_NOTICE_TYPES = {
 export const WATCH_DIGEST_TEMPLATE: string = 'portfolio-watch-digest';
 export const ASSEMBLY_NOTICE_DAYS: number = 3;
 export const MATURITY_NOTICE_DAYS: number = 15;
+export const MATURITY_NOTICE_WINDOW_DAYS: number = 30;
 
 export interface AgendaItem {
     readonly id: string;

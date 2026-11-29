@@ -19,5 +19,8 @@ describe('PortfolioWatchNoticeRegistrar', () => {
         expect(registry.require('portfolio_payment_today').template).toBe('portfolio-watch-digest');
         expect(registry.require('portfolio_weekly_changes').template).toBe('portfolio-weekly-changes');
         expect(registry.require('portfolio_monthly_review').template).toBe('portfolio-monthly-review');
+        expect(registry.lineOf('portfolio_payment_today')).not.toBeNull();
+        expect(registry.lineOf('fixed_income_maturity_soon')).not.toBeNull();
+        expect(registry.lineOf('portfolio_weekly_changes')).toBeNull();
     });
 });
