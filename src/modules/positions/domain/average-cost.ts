@@ -91,10 +91,14 @@ function buy(holding: Holding | null, operation: CostOperation): Holding | null 
     if (bought.isZero()) {
         return holding;
     }
+    const quantity: Decimal = (holding?.quantity ?? DecimalUtil.of(0)).add(bought);
+    if (operation.unitPrice === null) {
+        return { quantity, average: holding?.average ?? null };
+    }
     const priced: PricedPart = pricedPartOf(holding);
     const cost: Decimal = bought.mul(operation.unitPrice).add(feesOf(operation));
     const average: Decimal = priced.cost.add(cost).div(priced.quantity.add(bought));
-    return { quantity: (holding?.quantity ?? DecimalUtil.of(0)).add(bought), average };
+    return { quantity, average };
 }
 
 function sell(holding: Holding | null, operation: CostOperation): Holding | null | 'exceeds' {
