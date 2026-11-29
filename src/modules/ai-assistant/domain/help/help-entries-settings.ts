@@ -105,12 +105,12 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'settings-whatsapp',
         pt: {
             title: 'Vera no WhatsApp',
-            body: 'Vincule o seu número para perguntar sobre carteira e gastos, marcar reuniões e criar lembretes por mensagem. A Vera só responde ao número que mandar o código. Pix e pagamentos ficam de fora: ela só lê os seus dados. É do Premium.',
+            body: 'Vincule o seu número para perguntar sobre carteira e gastos, marcar reuniões e criar lembretes por mensagem. A Vera só responde ao número que mandar o código. Pix e pagamentos ficam de fora: ela não move dinheiro. Um gasto dito na conversa só é lançado depois de você confirmar. É do Premium.',
             steps: ['Abra WhatsApp, em Configurações.', 'Escolha Vincular seu WhatsApp.', 'Mande o código pelo celular ou pelo QR.']
         },
         en: {
             title: 'Vera on WhatsApp',
-            body: 'Link your number to ask about portfolio and spending, schedule meetings and create reminders by message. Vera only answers the number that sends the code. Pix and payments are out: it only reads your data. It is a Premium feature.',
+            body: 'Link your number to ask about portfolio and spending, schedule meetings and create reminders by message. Vera only answers the number that sends the code. Pix and payments are out: it does not move money. An expense you mention is only recorded after you confirm it. It is a Premium feature.',
             steps: ['Open WhatsApp, in Settings.', 'Choose Link your WhatsApp.', 'Send the code from your phone or by QR.']
         },
         screen: { path: '/settings/whatsapp', pt: 'WhatsApp', en: 'WhatsApp' },

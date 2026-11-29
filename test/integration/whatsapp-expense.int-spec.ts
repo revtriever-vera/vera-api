@@ -328,7 +328,7 @@ describe('gasto lançado pela conversa do WhatsApp (hospedada, drivers mock)', (
 
         await say(phone, 'gastei 80 reais no mercado');
 
-        expect(bodiesTo(phone).at(-1)).toMatch(/^Lançar R\$ 80,00 em Mercado( \([^)]+\))?, hoje, na conta Dinheiro\?$/);
+        expect(bodiesTo(phone).at(-1)).toBe('Lançar R$ 80,00 em Mercado (Mercado), hoje, na conta Dinheiro?');
         expect(await transactionsOf(account)).toEqual([]);
         expect(await cashAccounts(account)).toEqual([]);
 
@@ -466,7 +466,7 @@ describe('gasto lançado pela conversa do WhatsApp (hospedada, drivers mock)', (
 
             await speak(phone, 'gastei 80 reais no mercado');
 
-            expect(bodiesTo(phone).at(-1)).toMatch(/^Lançar R\$ 80,00 em Mercado( \([^)]+\))?, hoje, na conta Dinheiro\?$/);
+            expect(bodiesTo(phone).at(-1)).toBe('Lançar R$ 80,00 em Mercado (Mercado), hoje, na conta Dinheiro?');
             expect(await transactionsOf(account)).toEqual([]);
 
             await speak(phone, 'sim');
