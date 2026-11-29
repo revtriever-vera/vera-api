@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { compareCodeUnits } from '../../../shared/utils/compare-code-units';
 import { NoticeTypeWithoutLineError, UnknownNoticeTypeError } from '../domain/notices.errors';
-import { NoticeLineRenderer, NoticeTypeDefinition } from '../domain/notices.types';
+import { NoticeGroup, NoticeLineRenderer, NoticeTypeDefinition } from '../domain/notices.types';
 
 export type { NoticeData, NoticeGroup, NoticeLine, NoticeTypeDefinition } from '../domain/notices.types';
 
@@ -35,6 +35,15 @@ export class NoticeTypeRegistry {
 
     public has(type: string): boolean {
         return this.definitions.has(type);
+    }
+
+    public typesOfGroup(group: NoticeGroup): string[] {
+        return this.types().filter((type: string): boolean => this.definitions.get(type)?.group === group);
+    }
+
+    public sameGroupAs(types: readonly string[]): string[] {
+        const groups: Set<NoticeGroup> = new Set(types.map((type: string): NoticeGroup => this.require(type).group));
+        return this.types().filter((type: string): boolean => groups.has(this.require(type).group));
     }
 
     public types(): string[] {

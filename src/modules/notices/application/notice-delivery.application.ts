@@ -18,6 +18,7 @@ import {
     NoticeMessageRow,
     NoticeRow
 } from '../domain/notices.types';
+import { NoticeAudienceService } from '../services/notice-audience.service';
 import { NoticeDispatcher } from '../services/notice-dispatcher.service';
 import { NoticeMoment, NoticeScheduleService } from '../services/notice-schedule.service';
 import { NoticesLogService } from '../services/notices-log.service';
@@ -56,6 +57,7 @@ export class NoticeDeliveryApplication {
         private readonly recipients: MemberRecipientsService,
         private readonly dispatcher: NoticeDispatcher,
         private readonly schedule: NoticeScheduleService,
+        private readonly audience: NoticeAudienceService,
         private readonly logs: NoticesLogService
     ) {}
 
@@ -68,6 +70,10 @@ export class NoticeDeliveryApplication {
             this.logs.deferred(userId, date, 'member_gone');
             return { deferUntil: null };
         }
+        if (await this.audience.isPaused(userId)) {
+            await this.holdForPause(run);
+            return { deferUntil: null };
+        }
         if (this.schedule.settings.enabled && !this.schedule.isOpen(run)) {
             this.logs.deferred(userId, date, 'outside_window');
             return { deferUntil: this.schedule.nextSlot(run).at };
@@ -75,6 +81,20 @@ export class NoticeDeliveryApplication {
         await this.resumePrepared({ ...run, recipient });
         await this.settle({ ...run, recipient });
         return { deferUntil: null };
+    }
+
+    private async holdForPause(run: DeliveryRun): Promise<void> {
+        let held: number = 0;
+        for (const message of await this.preparedToday(run)) {
+            await this.messages.failed(message.id);
+            held += await this.items.unsendMessage(message.id, LIST_ONLY_REASONS.paused);
+        }
+        const due: NoticeRow[] = (await this.items.pendingOfUser(run.userId)).filter((row: NoticeRow): boolean => isDue(row, run.today));
+        held += await this.items.keepInList(
+            due.map((row: NoticeRow): string => row.id),
+            LIST_ONLY_REASONS.paused
+        );
+        this.logs.heldByPause(run.userId, held);
     }
 
     @AsCompany()

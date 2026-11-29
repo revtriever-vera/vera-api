@@ -1,5 +1,5 @@
 import { Insertable, Selectable } from 'kysely';
-import { NoticeMessages, NoticePreferences, Notices, NoticeSends } from '../../../core/database/generated/database.types';
+import { NoticeMessages, NoticePauses, NoticePreferences, Notices, NoticeSends } from '../../../core/database/generated/database.types';
 import { AppLocale } from '../../../shared/i18n/locale';
 
 export type NoticePreference = Selectable<NoticePreferences>;
@@ -7,6 +7,9 @@ export type NoticeSend = Selectable<NoticeSends>;
 export type NoticeRow = Selectable<Notices>;
 export type NewNoticeRow = Insertable<Notices>;
 export type NoticeMessageRow = Selectable<NoticeMessages>;
+export type NoticePause = Selectable<NoticePauses>;
+
+export const NOTICE_PAUSE_DAYS: number = 7;
 
 export const NOTICE_GROUPS = ['weekly_summary', 'income_maturity', 'bills', 'goals', 'portfolio_events', 'monthly_review'] as const;
 export type NoticeGroup = (typeof NOTICE_GROUPS)[number];
@@ -41,7 +44,8 @@ export const LIST_ONLY_REASONS = {
     weeklyLimit: 'weekly_limit',
     failed: 'failed',
     deliveryDisabled: 'delivery_disabled',
-    windowClosed: 'window_closed'
+    windowClosed: 'window_closed',
+    paused: 'paused'
 } as const;
 export type ListOnlyReason = (typeof LIST_ONLY_REASONS)[keyof typeof LIST_ONLY_REASONS];
 
@@ -161,6 +165,12 @@ export interface NoticeOutcome {
 export interface NoticeSetting {
     readonly type: string;
     readonly enabled: boolean;
+}
+
+export interface NoticeGroupSetting {
+    readonly key: NoticeGroup;
+    readonly enabled: boolean;
+    readonly types: readonly string[];
 }
 
 export const EXPORT_PAGE: number = 500;

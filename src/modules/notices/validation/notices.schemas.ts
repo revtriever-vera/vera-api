@@ -7,8 +7,41 @@ export const noticeSettingSchema = z.object({
     enabled: z.boolean().describe('Whether the signed-in person receives this notice by e-mail; true until they turn it off')
 });
 
+const GROUP_KEYS: string = NOTICE_GROUPS.map((group: string): string => `\`${group}\``).join(', ');
+
+export const noticeGroupSettingSchema = z.object({
+    key: z.string().describe(`Notice group key, one of ${GROUP_KEYS}`),
+    enabled: z.boolean().describe('Whether the signed-in person receives this group: true when at least one type of the group is on'),
+    types: z.array(z.string()).describe('Notice type codes that belong to this group, sorted by type')
+});
+
 export const noticePreferencesSchema = z.object({
-    items: z.array(noticeSettingSchema).describe('One entry per notice type the platform can send, sorted by type')
+    items: z.array(noticeSettingSchema).describe('One entry per notice type the platform can send, sorted by type'),
+    groups: z
+        .array(noticeGroupSettingSchema)
+        .describe('One entry per notice group that has at least one registered type, in the fixed order of the groups'),
+    pausedUntil: z
+        .string()
+        .datetime()
+        .nullable()
+        .describe('Until when every notice of the signed-in person is paused (ISO 8601, UTC); null when not paused')
+});
+
+export const updateNoticeGroupSchema = z
+    .object({
+        key: z.string().trim().min(1).max(64).describe('Notice group key, one of the groups returned by GET /notifications/preferences'),
+        enabled: z.boolean().describe('true to receive every notice of the group, false to stop receiving all of them')
+    })
+    .strict();
+
+export class UpdateNoticeGroupDto extends createZodDto(updateNoticeGroupSchema) {}
+
+export const noticePauseSchema = z.object({
+    pausedUntil: z
+        .string()
+        .datetime()
+        .nullable()
+        .describe('Until when every notice of the signed-in person is paused (ISO 8601, UTC); null after the pause is undone')
 });
 
 export const updateNoticePreferenceSchema = z
@@ -36,6 +69,8 @@ export const unsubscribeResultSchema = z.object({
 
 export type NoticePreferencesView = z.infer<typeof noticePreferencesSchema>;
 export type NoticeSettingView = z.infer<typeof noticeSettingSchema>;
+export type NoticeGroupSettingView = z.infer<typeof noticeGroupSettingSchema>;
+export type NoticePauseView = z.infer<typeof noticePauseSchema>;
 export type UnsubscribeResult = z.infer<typeof unsubscribeResultSchema>;
 
 export const noticesDailyLinesSchema = z

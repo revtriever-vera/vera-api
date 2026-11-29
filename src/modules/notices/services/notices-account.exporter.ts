@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { AccountDataExporterPort } from '../../identity/services/account-data-exporter.port';
 import { NoticeItemDomain } from '../domain/notice-item.domain';
 import { NoticeMessageDomain } from '../domain/notice-message.domain';
+import { NoticePauseDomain } from '../domain/notice-pause.domain';
 import { NoticePreferenceDomain } from '../domain/notice-preference.domain';
-import { EXPORT_PAGE, NoticeMessageRow, NoticePreference, NoticeRow } from '../domain/notices.types';
+import { EXPORT_PAGE, NoticeMessageRow, NoticePause, NoticePreference, NoticeRow } from '../domain/notices.types';
 
 export const NOTICES_EXPORT_AREA: string = 'notices';
 
@@ -40,8 +41,15 @@ export interface NoticeMessageExport {
     readonly createdAt: string;
 }
 
+export interface NoticePauseExport {
+    readonly userId: string;
+    readonly pausedUntil: string | null;
+    readonly updatedAt: string;
+}
+
 export interface NoticesExport {
     readonly preferences: NoticePreferenceExport[];
+    readonly pauses: NoticePauseExport[];
     readonly notices: NoticeExport[];
     readonly messages: NoticeMessageExport[];
 }
@@ -72,6 +80,10 @@ function noticeOf(row: NoticeRow): NoticeExport {
     };
 }
 
+function pauseOf(row: NoticePause): NoticePauseExport {
+    return { userId: row.userId, pausedUntil: row.pausedUntil?.toISOString() ?? null, updatedAt: row.updatedAt.toISOString() };
+}
+
 function messageOf(row: NoticeMessageRow): NoticeMessageExport {
     return {
         id: row.id,
@@ -93,7 +105,8 @@ export class NoticesAccountExporter extends AccountDataExporterPort {
     public constructor(
         private readonly preferences: NoticePreferenceDomain,
         private readonly items: NoticeItemDomain,
-        private readonly messages: NoticeMessageDomain
+        private readonly messages: NoticeMessageDomain,
+        private readonly pauses: NoticePauseDomain
     ) {
         super();
     }
@@ -104,6 +117,7 @@ export class NoticesAccountExporter extends AccountDataExporterPort {
         );
         const notices: NoticeRow[] = await allPages(async (offset: number, limit: number) => this.items.listAll(offset, limit));
         const messages: NoticeMessageRow[] = await allPages(async (offset: number, limit: number) => this.messages.listAll(offset, limit));
+        const pauses: NoticePause[] = await allPages(async (offset: number, limit: number) => this.pauses.listAll(offset, limit));
         return {
             preferences: preferences.map((row: NoticePreference): NoticePreferenceExport => ({
                 userId: row.userId,
@@ -111,6 +125,7 @@ export class NoticesAccountExporter extends AccountDataExporterPort {
                 enabled: row.enabled,
                 updatedAt: row.updatedAt.toISOString()
             })),
+            pauses: pauses.map(pauseOf),
             notices: notices.map(noticeOf),
             messages: messages.map(messageOf)
         };
