@@ -55,11 +55,11 @@ export class StatementModelPreviewService {
         return this.reader.accepts(bytes);
     }
 
-    public async preview(upload: UploadedStatement, consent: boolean): Promise<ImportPreview> {
+    public async preview(upload: UploadedStatement, consent: boolean, keepUntil: Date | null): Promise<ImportPreview> {
         const startedAt: number = Date.now();
         await this.reader.assertConsented(consent);
         const sha256: string = createHash('sha256').update(upload.buffer).digest('hex');
-        const open: OpenModelPreview = (await this.previews.findOpenByHash(sha256)) ?? (await this.readAndStore(upload, sha256));
+        const open: OpenModelPreview = await this.openPreview(upload, sha256, keepUntil);
         const preview: ImportPreview = await this.viewOf(open);
         this.logs.record('previewed', {
             format: MODEL_FORMAT,
@@ -76,12 +76,28 @@ export class StatementModelPreviewService {
         this.logs.previewExpired(previewId, await this.previews.removeExpired(previewId));
     }
 
-    private async readAndStore(upload: UploadedStatement, sha256: string): Promise<OpenModelPreview> {
+    private async openPreview(upload: UploadedStatement, sha256: string, keepUntil: Date | null): Promise<OpenModelPreview> {
+        const found: OpenModelPreview | null = await this.previews.findOpenByHash(sha256);
+        if (found === null) {
+            return this.readAndStore(upload, sha256, keepUntil);
+        }
+        if (keepUntil === null) {
+            return found;
+        }
+        const kept: OpenModelPreview = await this.previews.keepOpenUntil(found, keepUntil);
+        if (kept.preview.expiresAt.getTime() !== found.preview.expiresAt.getTime()) {
+            await this.scheduleExpiry(kept);
+        }
+        return kept;
+    }
+
+    private async readAndStore(upload: UploadedStatement, sha256: string, keepUntil: Date | null): Promise<OpenModelPreview> {
         const open: OpenModelPreview = await this.previews.create({
             createdBy: this.context.getOrNull()?.userId ?? null,
             fileSha256: sha256,
             fileName: sanitizeFileName(upload.originalname),
-            reading: await this.reader.read(upload.buffer)
+            reading: await this.reader.read(upload.buffer),
+            keepUntil
         });
         await this.scheduleExpiry(open);
         return open;
@@ -94,7 +110,7 @@ export class StatementModelPreviewService {
                 QUEUES.statementImport,
                 MESSAGE_TYPES.statementImportPreviewExpired,
                 { previewId: open.preview.id },
-                { jobId: `statement-preview-expired-${open.preview.id}`, delayMs }
+                { jobId: `statement-preview-expired-${open.preview.id}-${String(open.preview.expiresAt.getTime())}`, delayMs }
             );
         } catch (error: unknown) {
             this.logs.expiryNotScheduled(open.preview.id, error instanceof Error ? error.name : 'unknown');

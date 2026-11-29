@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BankConnectionReaderService } from '../../bank-connections/services/bank-connection-reader.service';
 import { CredentialsVaultService } from '../../bank-connections/services/credentials-vault.service';
 import { SpendingSettingsWriterService } from '../../spending-summary/services/spending-settings-writer.service';
+import { IMPORT_CHANNELS } from '../../transactions/services/transaction-import.service';
 import {
     StatementFileFormat,
     StatementFileIntakeService,
@@ -64,10 +65,11 @@ export class SpendingScriptService {
         if (!(await this.statements.isOpen(review.previewId))) {
             return { type: action.type, stale: true };
         }
-        const saved: StatementImported = await this.statements.commitReading(review.previewId, {
-            accountId: review.suggestedAccountId,
-            accountName: bankLabelOf(state.spending.bank)
-        });
+        const saved: StatementImported = await this.statements.commitReading(
+            review.previewId,
+            { accountId: review.suggestedAccountId, accountName: bankLabelOf(state.spending.bank) },
+            IMPORT_CHANNELS.upload
+        );
         return { type: action.type, saved };
     }
 }

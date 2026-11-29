@@ -622,6 +622,74 @@ export interface Goals {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface InboxAddresses {
+    codeHash: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    enabled: Generated<boolean>;
+    id: string;
+    rotatedAt: Timestamp | null;
+    seed: string;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface InboxAttachments {
+    companyId: string;
+    contentType: string;
+    createdAt: Generated<Timestamp>;
+    fileName: string;
+    id: string;
+    itemId: string;
+    kind: string;
+    modelPreviewId: string | null;
+    position: number;
+    readAt: Timestamp | null;
+    reading: Json | null;
+    readReason: string | null;
+    readStatus: string | null;
+    sealed: string;
+    sha256: string;
+    sizeBytes: number;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface InboxItems {
+    attachmentsDiscarded: Generated<number>;
+    companyId: string;
+    confirmedAt: Timestamp | null;
+    createdAt: Generated<Timestamp>;
+    expiresAt: Timestamp;
+    forwardingCode: string | null;
+    fromEmail: string;
+    id: string;
+    messageId: string;
+    senderStatus: string;
+    sentAt: Timestamp | null;
+    sizeBytes: number;
+    status: string;
+    statusReason: string | null;
+    subject: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface InboxSenders {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    email: string;
+    id: string;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface InboxSettings {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    id: string;
+    readAttachmentsWithModel: Generated<boolean>;
+    updatedAt: Generated<Timestamp>;
+    updatedByUserId: string | null;
+}
+
 export interface IndexSeriesPoints {
     date: Timestamp;
     fetchedAt: Generated<Timestamp>;
@@ -1345,6 +1413,7 @@ export interface Throttles {
 
 export interface TransactionImports {
     accountId: string;
+    channel: Generated<string>;
     companyId: string;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
@@ -1579,6 +1648,11 @@ export interface DB {
     GoalHoldings: GoalHoldings;
     GoalNoticeMarks: GoalNoticeMarks;
     Goals: Goals;
+    InboxAddresses: InboxAddresses;
+    InboxAttachments: InboxAttachments;
+    InboxItems: InboxItems;
+    InboxSenders: InboxSenders;
+    InboxSettings: InboxSettings;
     IndexSeriesPoints: IndexSeriesPoints;
     IntegrationCredentials: IntegrationCredentials;
     InvestmentImportPreviews: InvestmentImportPreviews;

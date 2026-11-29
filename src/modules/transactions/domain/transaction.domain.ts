@@ -14,7 +14,10 @@ import {
     Transaction,
     TransactionFilter,
     TransactionPatch,
-    TransactionTotals
+    TransactionTotals,
+    UncategorizedFilter,
+    UncategorizedGroupMatch,
+    UncategorizedGroupRow
 } from './transactions.types';
 
 export type { ExportCursor, RowSelection };
@@ -118,6 +121,18 @@ export class TransactionDomain {
 
     public async countUncategorizedOutgoing(): Promise<number> {
         return this.transactions.countUncategorizedOutgoing();
+    }
+
+    public async countUncategorized(filter: UncategorizedFilter): Promise<number> {
+        return this.transactions.countUncategorized(filter);
+    }
+
+    public async uncategorizedGroups(filter: UncategorizedFilter, examplesPerGroup: number): Promise<UncategorizedGroupRow[]> {
+        return this.transactions.uncategorizedGroups(filter, examplesPerGroup);
+    }
+
+    public async findUncategorizedOfGroup(match: UncategorizedGroupMatch): Promise<Transaction | null> {
+        return this.transactions.findUncategorizedOfGroup(match);
     }
 
     public async countUncategorizedOutgoingOfImport(importId: string): Promise<number> {

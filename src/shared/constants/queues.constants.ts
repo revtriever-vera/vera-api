@@ -20,6 +20,7 @@ export const QUEUES = {
     billing: 'vera-billing',
     investmentImport: 'vera-investment-import',
     statementImport: 'vera-statement-import',
+    spendingInbox: 'vera-spending-inbox',
     portfolioEvents: 'vera-portfolio-events',
     marketDocuments: 'vera-market-documents'
 } as const;
@@ -47,6 +48,8 @@ export const MESSAGE_TYPES = {
     usageGaugeRequested: 'usage.gauge.requested',
     investmentImportPreviewsPurgeRequested: 'investment-import.previews.purge.requested',
     statementImportPreviewExpired: 'statement-import.preview.expired',
+    spendingInboxItemExpired: 'spending-inbox.item.expired',
+    spendingInboxItemReceived: 'spending-inbox.item.received',
     aiSummariesRetentionRequested: 'ai-assistant.summaries.retention.requested',
     assistantTurnRequested: 'assistant-chat.turn.requested',
     assistantRetentionRequested: 'assistant-chat.retention.requested',

@@ -55,6 +55,7 @@ import { RecurringNoticesModule } from './modules/recurring-notices/recurring-no
 import { SpendingCategoriesModule } from './modules/spending-categories/spending-categories.module';
 import { SpendingCutsModule } from './modules/spending-cuts/spending-cuts.module';
 import { SpendingSummaryModule } from './modules/spending-summary/spending-summary.module';
+import { SpendingInboxModule } from './modules/spending-inbox/spending-inbox.module';
 import { StatementImportModule } from './modules/statement-import/statement-import.module';
 import { TransactionsExportModule } from './modules/transactions-export/transactions-export.module';
 import { TransactionsModule } from './modules/transactions/transactions.module';
@@ -68,6 +69,8 @@ const REDACTED_PATHS: string[] = [
     'req.headers.authorization',
     'req.headers.cookie',
     'req.headers["x-revtriever-signature"]',
+    'req.headers["x-vera-signature"]',
+    'req.headers["x-vera-recipient"]',
     'res.headers["set-cookie"]'
 ];
 
@@ -134,6 +137,7 @@ const REDACTED_PATHS: string[] = [
         SpendingCutsModule,
         TransactionsExportModule,
         StatementImportModule,
+        SpendingInboxModule,
         BankConnectionsModule,
         PlansModule,
         BillingModule,

@@ -52,6 +52,20 @@ export const IMPORT_FORMATS = {
 
 export type ImportFormat = (typeof IMPORT_FORMATS)[keyof typeof IMPORT_FORMATS];
 
+export const IMPORT_CHANNELS = {
+    upload: 'upload',
+    email: 'email'
+} as const;
+
+export type ImportChannel = (typeof IMPORT_CHANNELS)[keyof typeof IMPORT_CHANNELS];
+
+export const INGESTION_CHANNELS = {
+    ...IMPORT_CHANNELS,
+    pluggy: 'pluggy'
+} as const;
+
+export type IngestionChannel = (typeof INGESTION_CHANNELS)[keyof typeof INGESTION_CHANNELS];
+
 export const IMPORT_STATUSES = {
     processing: 'processing',
     completed: 'completed',
@@ -99,6 +113,7 @@ export const ACCOUNT_LIST_LIMIT: number = 100;
 export const IMPORT_LIST_PAGE_SIZE: number = 50;
 export const BASE_CURRENCY: string = 'BRL';
 export const LABEL_MAX_LENGTH: number = 80;
+export const UNCATEGORIZED_EXAMPLES_PER_GROUP: number = 3;
 
 export interface IncomingTransaction {
     readonly externalId: string;
@@ -118,6 +133,7 @@ export interface IngestionBatch {
     readonly accountId: string;
     readonly source: TransactionSource;
     readonly importId?: string | null;
+    readonly channel?: ImportChannel;
     readonly isSample?: boolean;
     readonly items: readonly IncomingTransaction[];
 }
@@ -160,6 +176,46 @@ export interface TransactionFilter {
     readonly direction?: Direction;
     readonly search?: string;
     readonly excludeSamples?: boolean;
+}
+
+export interface UncategorizedFilter {
+    readonly direction: Direction;
+    readonly fromDate: string | null;
+    readonly toDate: string | null;
+}
+
+export interface UncategorizedGroupMatch {
+    readonly scope: RuleScope;
+    readonly key: string;
+    readonly direction: Direction;
+}
+
+export interface UncategorizedGroupRow {
+    readonly counterpartyKey: string | null;
+    readonly descriptionKey: string | null;
+    readonly currency: string;
+    readonly counterpartyName: string | null;
+    readonly count: number;
+    readonly amountMinor: number;
+    readonly exampleIds: readonly string[];
+}
+
+export interface UncategorizedGroupView {
+    readonly scope: RuleScope;
+    readonly key: string;
+    readonly label: string;
+    readonly direction: Direction;
+    readonly currency: string;
+    readonly count: number;
+    readonly totalMinor: number;
+    readonly examples: readonly TransactionView[];
+}
+
+export interface UncategorizedGroupsView {
+    readonly month: string | null;
+    readonly direction: Direction;
+    readonly count: number;
+    readonly groups: readonly UncategorizedGroupView[];
 }
 
 export interface TransactionTotals {
@@ -266,6 +322,7 @@ export interface ImportView {
     readonly id: string;
     readonly accountId: string;
     readonly format: ImportFormat;
+    readonly channel: ImportChannel;
     readonly fileName: string;
     readonly rows: number;
     readonly inserted: number;
@@ -307,6 +364,7 @@ export interface CashAccountInput {
 export interface RecordImportInput {
     readonly accountId: string;
     readonly format: ImportFormat;
+    readonly channel: ImportChannel;
     readonly fileName: string;
     readonly fileSha256: string;
     readonly rows: number;

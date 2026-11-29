@@ -13,6 +13,8 @@ import {
     FinancialAccount,
     INGESTION_CHUNK_SIZE,
     IngestionBatch,
+    INGESTION_CHANNELS,
+    IngestionChannel,
     IncomingTransaction,
     IngestionResult,
     NewTransaction,
@@ -44,6 +46,13 @@ interface CategoryFields {
 
 type Counter = keyof IngestionResult;
 
+type NewBySource = ReadonlyMap<string, number>;
+
+interface ChunkOutcome {
+    readonly result: IngestionResult;
+    readonly newBySource: NewBySource;
+}
+
 type ContentColumn =
     | 'date'
     | 'amountMinor'
@@ -62,6 +71,22 @@ function bump(result: IngestionResult, counter: Counter, amount: number = 1): In
     return { ...result, [counter]: result[counter] + amount };
 }
 
+function channelOf(batch: IngestionBatch): IngestionChannel | null {
+    if (batch.source === TRANSACTION_SOURCES.pluggy) {
+        return INGESTION_CHANNELS.pluggy;
+    }
+    if (batch.source === TRANSACTION_SOURCES.sample || batch.isSample === true) {
+        return null;
+    }
+    return batch.channel ?? INGESTION_CHANNELS.upload;
+}
+
+function addCounts(target: Map<string, number>, counts: NewBySource): void {
+    for (const [source, amount] of counts) {
+        target.set(source, (target.get(source) ?? 0) + amount);
+    }
+}
+
 function merge(left: IngestionResult, right: IngestionResult): IngestionResult {
     return {
         inserted: left.inserted + right.inserted,
@@ -71,6 +96,33 @@ function merge(left: IngestionResult, right: IngestionResult): IngestionResult {
         superseded: left.superseded + right.superseded,
         rejected: left.rejected + right.rejected
     };
+}
+
+interface CategoryProbe {
+    readonly amountMinor: number;
+    readonly normalizedDescription: string;
+    readonly counterpartyKey: string | null;
+    readonly providerCategoryId: string | null;
+}
+
+function categorizationInputOf(item: PreparedTransaction): CategoryProbe {
+    return {
+        amountMinor: item.amountMinor,
+        normalizedDescription: item.normalizedDescription,
+        counterpartyKey: item.counterpartyKey,
+        providerCategoryId: item.providerCategoryId
+    };
+}
+
+function newBySourceOf(rows: readonly NewTransaction[], inserted: ReadonlySet<string>): NewBySource {
+    const counts: Map<string, number> = new Map<string, number>();
+    for (const row of rows) {
+        if (inserted.has(row.externalId) && row.absorbedExternalId === null) {
+            const source: string = row.categorySource;
+            counts.set(source, (counts.get(source) ?? 0) + 1);
+        }
+    }
+    return counts;
 }
 
 @Injectable()
@@ -98,15 +150,34 @@ export class TransactionIngestionService {
         const account: FinancialAccount = await this.accounts.require(batch.accountId);
         const prepared: PreparedBatch = this.prepareBatch(batch.items);
         let total: IngestionResult = { ...EMPTY_RESULT, rejected: prepared.rejected, duplicates: prepared.duplicates };
+        const newBySource: Map<string, number> = new Map<string, number>();
         for (const chunk of chunkOf(prepared.items, INGESTION_CHUNK_SIZE)) {
-            total = merge(total, await this.ingestChunk(batch, account, chunk));
+            const outcome: ChunkOutcome = await this.ingestChunk(batch, account, chunk);
+            total = merge(total, outcome.result);
+            addCounts(newBySource, outcome.newBySource);
         }
         this.metrics.ingested(batch.source, total);
+        this.countNew(batch, newBySource);
         this.logs.ingested(batch.source, account.id, total, Date.now() - startedAt);
         if (total.inserted + total.updated + total.superseded > 0) {
             await this.changed.notify();
         }
         return total;
+    }
+
+    public async countUncategorizedOutgoing(items: readonly IncomingTransaction[]): Promise<number> {
+        const outgoing: PreparedTransaction[] = items
+            .filter((item: IncomingTransaction): boolean => isIngestible(item) && item.amountMinor < 0)
+            .map((item: IncomingTransaction): PreparedTransaction => prepare(item, this.tools));
+        const results: readonly CategorizationOutcome[] = await this.categorizer.previewMany(outgoing.map(categorizationInputOf));
+        return results.filter((result: CategorizationOutcome): boolean => result.categoryId === null).length;
+    }
+
+    private countNew(batch: IngestionBatch, newBySource: NewBySource): void {
+        const channel: IngestionChannel | null = channelOf(batch);
+        if (channel !== null) {
+            this.metrics.newTransactions(channel, newBySource);
+        }
     }
 
     private prepareBatch(incoming: IngestionBatch['items']): PreparedBatch {
@@ -129,7 +200,7 @@ export class TransactionIngestionService {
         batch: IngestionBatch,
         account: FinancialAccount,
         items: readonly PreparedTransaction[]
-    ): Promise<IngestionResult> {
+    ): Promise<ChunkOutcome> {
         await this.accounts.lock(account.id);
         const context: PlanContext = await this.loadContext(batch.source, account.id, items);
         const planned: PlannedItem[] = plan(items, context);
@@ -173,14 +244,7 @@ export class TransactionIngestionService {
         const pending: PreparedTransaction[] = planned
             .filter((entry: PlannedItem): boolean => this.needsCategory(entry))
             .map((entry: PlannedItem): PreparedTransaction => entry.item);
-        const results: readonly CategorizationOutcome[] = await this.categorizer.categorizeMany(
-            pending.map((item: PreparedTransaction) => ({
-                amountMinor: item.amountMinor,
-                normalizedDescription: item.normalizedDescription,
-                counterpartyKey: item.counterpartyKey,
-                providerCategoryId: item.providerCategoryId
-            }))
-        );
+        const results: readonly CategorizationOutcome[] = await this.categorizer.categorizeMany(pending.map(categorizationInputOf));
         return new Map<string, CategorizationOutcome>(
             pending.map((item: PreparedTransaction, index: number): [string, CategorizationOutcome] => [
                 item.externalId,
@@ -205,7 +269,7 @@ export class TransactionIngestionService {
         account: FinancialAccount,
         planned: readonly PlannedItem[],
         outcomes: ReadonlyMap<string, CategorizationOutcome>
-    ): Promise<IngestionResult> {
+    ): Promise<ChunkOutcome> {
         const rows: NewTransaction[] = planned.flatMap((entry: PlannedItem): NewTransaction[] =>
             this.newRow(batch, account, entry, outcomes)
         );
@@ -215,7 +279,7 @@ export class TransactionIngestionService {
         for (const entry of planned) {
             result = bump(result, await this.apply(batch, entry, inserted, outcomes));
         }
-        return result;
+        return { result, newBySource: newBySourceOf(rows, inserted) };
     }
 
     private newRow(

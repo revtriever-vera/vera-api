@@ -40,6 +40,14 @@ export class TransactionsLogService {
         });
     }
 
+    public groupCategorized(scope: string, ruleCreated: boolean, recategorized: number): void {
+        this.logService.info({
+            message: 'uncategorized group categorized by the user',
+            identifier: RECATEGORIZE,
+            meta: { scope, ruleCreated, recategorized }
+        });
+    }
+
     public removed(transactionId: string): void {
         this.logService.info({ message: 'transaction deleted by the user', identifier: REMOVE, meta: { transactionId } });
     }

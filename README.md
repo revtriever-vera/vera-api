@@ -84,6 +84,14 @@ npm run tick -- <parte-do-nome-da-fila> [parte-do-tipo]
 
 Publica uma mensagem de fumaça na fila cujo nome contém o argumento, com o mesmo `BULL_PREFIX` e `QUEUES` do app. Fila inexistente falha listando as disponíveis. O mapa `TICK_TYPE_BY_QUEUE` em `scripts/tick.ts` está vazio: cada épico acrescenta a entrada da sua fila.
 
+### Extrato por e-mail sem o Worker
+
+```bash
+npm run inbox:send -- --to <endereço da conta> [--from <remetente>] [--api http://localhost:3333]
+```
+
+Monta uma mensagem de exemplo com um OFX e um PDF anexos, assina com `INBOX_SIGNING_SECRET` (no local, o padrão de desenvolvimento) e faz o que o Worker de e-mail faria: chama `POST /inbound/email/check` e, depois, `POST /inbound/email`. O endereço sai de `GET /spending/inbox/address`. Sem `--from`, o remetente é um banco de exemplo e o item chega como remetente novo; com o e-mail de login de um membro, chega como conhecido. O prazo de 7 dias é um job atrasado da fila `vera-spending-inbox`, que o painel de filas mostra e permite promover.
+
 ### Túnel Cloudflare (opcional)
 
 Só para quem precisa receber chamadas externas no computador de desenvolvimento. Nada disso é necessário para desenvolver.

@@ -12,6 +12,7 @@ export class TransactionImportDomain {
         return this.imports.create({
             accountId: input.accountId,
             format: input.format,
+            channel: input.channel,
             fileName: input.fileName,
             fileSha256: input.fileSha256,
             rows: input.rows,

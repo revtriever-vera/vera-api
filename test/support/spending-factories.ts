@@ -106,6 +106,7 @@ export function makeTransactionImport(overrides: Partial<TransactionImport> = {}
         companyId: 'company-1',
         accountId: 'account-1',
         format: 'ofx',
+        channel: 'upload',
         fileName: 'extrato.ofx',
         fileSha256: 'a'.repeat(64),
         rows: 3,

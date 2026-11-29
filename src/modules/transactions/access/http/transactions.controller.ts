@@ -1,13 +1,16 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiNoContentResponse, ApiOperation, ApiParam, ApiParamOptions, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodQuery, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
 import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
-import { TransactionListApplication, TransactionListView } from '../../application/transaction-list.application';
-import { RecategorizedView, TransactionWriteApplication } from '../../application/transaction-write.application';
+import { TransactionListApplication, TransactionListView, UncategorizedGroupsView } from '../../application/transaction-list.application';
+import { GroupCategorizedView, RecategorizedView, TransactionWriteApplication } from '../../application/transaction-write.application';
 import {
+    CategorizeGroupDto,
+    categorizeGroupSchema,
+    groupCategorizedSchema,
     ListQueryDto,
     listQueryBaseSchema,
     RecategorizeDto,
@@ -15,7 +18,12 @@ import {
     recategorizedSchema,
     TransactionIdParamsDto,
     transactionListSchema,
-    uncategorizedCountSchema
+    UncategorizedCountQueryDto,
+    uncategorizedCountQuerySchema,
+    uncategorizedCountSchema,
+    UncategorizedGroupsQueryDto,
+    uncategorizedGroupsQuerySchema,
+    uncategorizedGroupsSchema
 } from '../../validation/transactions.schemas';
 
 const UNAUTHORIZED: string = 'Missing or invalid access token (identity.unauthorized)';
@@ -84,17 +92,102 @@ export class TransactionsController {
     @Get('uncategorized-count')
     @ApiOperation({
         summary: 'Count the outgoing transactions without category',
-        description: 'Counts all time, example data excluded. Feeds the counter of the menu.'
+        description: 'Counts all time, or only `month` when sent; example data excluded. Without `month` it feeds the counter of the menu.'
     })
+    @ApiZodQuery(uncategorizedCountQuerySchema)
     @ApiZodResponse({
         status: 200,
         description: 'Number of uncategorized outgoing transactions',
         schema: uncategorizedCountSchema,
         example: { count: 2 }
     })
+    @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
-    public async uncategorizedCount(): Promise<{ count: number }> {
-        return this.list.uncategorizedCount();
+    public async uncategorizedCount(@Query() query: UncategorizedCountQueryDto): Promise<{ count: number }> {
+        return this.list.uncategorizedCount(query);
+    }
+
+    @Get('uncategorized-groups')
+    @ApiOperation({
+        summary: 'Group the transactions without category by payee or description',
+        description:
+            'Groups by the key a rule would use: the payee when the transaction has one, otherwise the normalized description; ' +
+            'one group per currency. Largest group first. Example data excluded. Without `month`, all time. With the default ' +
+            'direction `out`, `count` equals `uncategorized-count` for the same month.'
+    })
+    @ApiZodQuery(uncategorizedGroupsQuerySchema)
+    @ApiZodResponse({
+        status: 200,
+        description: 'Groups of uncategorized transactions',
+        schema: uncategorizedGroupsSchema,
+        example: {
+            month: '2026-09',
+            direction: 'out',
+            count: 12,
+            groups: [
+                {
+                    scope: 'description',
+                    key: 'UBER TRIP',
+                    label: 'UBER* TRIP',
+                    direction: 'out',
+                    currency: 'BRL',
+                    count: 12,
+                    totalMinor: -24830,
+                    examples: [{ ...TRANSACTION_EXAMPLE, description: 'UBER* TRIP', categoryId: null, categorySource: 'none' }]
+                }
+            ]
+        }
+    })
+    @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
+    @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
+    public async uncategorizedGroups(@Query() query: UncategorizedGroupsQueryDto): Promise<UncategorizedGroupsView> {
+        return this.list.uncategorizedGroups(query);
+    }
+
+    @Post('uncategorized-groups/categorize')
+    @HttpCode(200)
+    @RequiresRole('editor')
+    @ApiOperation({
+        summary: 'Categorize a group of transactions without category',
+        description:
+            'Creates or updates the rule "always to this category" for the key of the group and applies it to the past, all in one ' +
+            'database transaction, through the same path as a correction with `rule`. A transaction the user corrected by hand keeps ' +
+            'its category. `recategorized` counts every transaction that changed, the group included.'
+    })
+    @ApiZodBody(categorizeGroupSchema)
+    @ApiZodResponse({
+        status: 200,
+        description: 'Rule saved and transactions recategorized',
+        schema: groupCategorizedSchema,
+        example: {
+            rule: {
+                id: '0199c3a0-3333-7c52-9d0e-3f6a1b2c4d5e',
+                matchType: 'description',
+                label: 'UBER TRIP',
+                appliesTo: 'out',
+                categoryId: '0199c3a0-1111-7c52-9d0e-3f6a1b2c4d5e',
+                createdAt: '2026-10-12T10:00:00.000Z',
+                updatedAt: '2026-10-12T10:00:00.000Z'
+            },
+            recategorized: 12
+        }
+    })
+    @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
+    @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
+    @ApiProblemResponse({
+        status: 404,
+        description: 'The category does not exist in this company (categories.category_not_found)',
+        example: { type: 'categories.category_not_found', title: 'CategoryNotFoundError', status: 404 }
+    })
+    @ApiProblemResponse({
+        status: 422,
+        description:
+            'Empty key or no uncategorized transaction in the group (categories.invalid_rule), income category on an outgoing ' +
+            'group (transactions.category_kind_mismatch) or the 500 rules limit (categories.limit_reached)',
+        example: { type: 'categories.invalid_rule', title: 'InvalidCorrectionRuleError', status: 422, meta: { reason: 'group_empty' } }
+    })
+    public async categorizeGroup(@Body() body: CategorizeGroupDto): Promise<GroupCategorizedView> {
+        return this.writes.categorizeGroup(body);
     }
 
     @Patch(':id')

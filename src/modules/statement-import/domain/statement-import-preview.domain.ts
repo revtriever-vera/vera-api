@@ -11,6 +11,7 @@ export interface NewModelPreview {
     readonly fileSha256: string;
     readonly fileName: string;
     readonly reading: ModelReading;
+    readonly keepUntil: Date | null;
 }
 
 export interface OpenModelPreview {
@@ -36,9 +37,17 @@ export class StatementImportPreviewDomain {
             fileSha256: input.fileSha256,
             fileName: input.fileName,
             payload: JSON.stringify(input.reading),
-            expiresAt: new Date(now.getTime() + MODEL_PREVIEW_TTL_SECONDS * MS_PER_SECOND)
+            expiresAt: input.keepUntil ?? new Date(now.getTime() + MODEL_PREVIEW_TTL_SECONDS * MS_PER_SECOND)
         });
         return { preview, reading: input.reading };
+    }
+
+    public async keepOpenUntil(open: OpenModelPreview, until: Date): Promise<OpenModelPreview> {
+        if (open.preview.expiresAt.getTime() >= until.getTime()) {
+            return open;
+        }
+        const extended: StatementImportPreview | null = await this.previews.extendExpiry(open.preview.id, until);
+        return extended === null ? open : { preview: extended, reading: open.reading };
     }
 
     public async findOpenByHash(fileSha256: string, now: Date = new Date()): Promise<OpenModelPreview | null> {

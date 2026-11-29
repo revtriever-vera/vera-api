@@ -321,7 +321,7 @@ describe('transactions ingestion', () => {
             item('ofx:u2', '2026-09-15', -1500, 'COMPRA D')
         ];
         const record = await harness.inCompany(owner.company.id, async () =>
-            imports.record({ accountId, format: 'ofx', fileName: 'extrato.ofx', fileSha256: 'a'.repeat(64), rows: 2 })
+            imports.record({ accountId, format: 'ofx', channel: 'upload', fileName: 'extrato.ofx', fileSha256: 'a'.repeat(64), rows: 2 })
         );
         const result: IngestionResult = await ingest(owner, accountId, 'ofx', file, record.id);
         await harness.inCompany(owner.company.id, async () =>
@@ -391,7 +391,7 @@ describe('transactions ingestion', () => {
         const owner: Account = await harness.signUp('cascade');
         const accountId: string = await providerAccount(owner, 'acc-10');
         const record = await harness.inCompany(owner.company.id, async () =>
-            imports.record({ accountId, format: 'ofx', fileName: 'x.ofx', fileSha256: 'c'.repeat(64), rows: 1 })
+            imports.record({ accountId, format: 'ofx', channel: 'upload', fileName: 'x.ofx', fileSha256: 'c'.repeat(64), rows: 1 })
         );
         await ingest(owner, accountId, 'ofx', [item('ofx:cascade', '2026-09-01', -100, 'COMPRA')], record.id);
 

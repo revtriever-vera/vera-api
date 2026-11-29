@@ -27,8 +27,8 @@ export class TransactionCategorizeTool extends AskVeraToolPort {
 
     public description(locale: AppLocale): string {
         return locale === 'pt-BR'
-            ? 'Propõe categorizar uma transação numa categoria (chave de list_categories); com always, também cria a regra "sempre para". A pessoa escolhe a transação no cartão e confirma: você não vê descrições de transações nem executa nada. Nunca diga que a transação foi categorizada.'
-            : 'Proposes categorizing a transaction into a category (key from list_categories); with always, it also creates the "always for" rule. The person picks the transaction on the card and confirms: you see no transaction descriptions and run nothing. Never say the transaction was categorized.';
+            ? 'Propõe categorizar uma transação numa categoria (chave de list_categories); por padrão também cria a regra "sempre para"; mande always false só quando a pessoa disser que é só esta. A pessoa escolhe a transação no cartão e confirma: você não vê descrições de transações nem executa nada. Nunca diga que a transação foi categorizada.'
+            : 'Proposes categorizing a transaction into a category (key from list_categories); by default it also creates the "always for" rule; send always false only when the person says it is just this one. The person picks the transaction on the card and confirms: you see no transaction descriptions and run nothing. Never say the transaction was categorized.';
     }
 
     public async run(input: unknown): Promise<AskVeraToolOutput> {

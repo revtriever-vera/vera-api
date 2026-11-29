@@ -21,6 +21,11 @@ export class StatementImportPreviewsRepository extends BareTenantRepository<'Sta
         return this.findMany({ fileSha256 });
     }
 
+    public async extendExpiry(id: string, until: Date): Promise<StatementImportPreview | null> {
+        const rows: StatementImportPreview[] = await this.updateManyRows({ id, expiresAt: { '<': until } }, { expiresAt: until });
+        return rows[0] ?? null;
+    }
+
     public async consume(id: string): Promise<boolean> {
         return (await this.hardDeleteWhere({ id }, 1)) === 1;
     }

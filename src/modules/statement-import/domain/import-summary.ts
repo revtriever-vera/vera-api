@@ -4,6 +4,7 @@ export interface ImportRecord {
     readonly id: string;
     readonly accountId: string;
     readonly format: StoredImportFormat;
+    readonly channel: ImportSummary['channel'];
     readonly fileName: string;
     readonly rows: number;
     readonly inserted: number;
@@ -21,6 +22,7 @@ export function toImportSummary(record: ImportRecord, accountName: string): Impo
         accountId: record.accountId,
         accountName,
         format: record.format,
+        channel: record.channel,
         fileName: record.fileName,
         rows: record.rows,
         inserted: record.inserted,

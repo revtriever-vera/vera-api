@@ -228,6 +228,9 @@ export const importViewSchema = z.object({
     accountId: z.string().uuid().describe('Financial account that received the rows'),
     accountName: z.string().describe('Name of that account'),
     format: storedFormatSchema.describe('Format of the file; `model` when a PDF or an image was read by the language model'),
+    channel: z
+        .enum(['upload', 'email'])
+        .describe('How the file reached the Vera: `upload` when sent on the screen or in the chat, `email` when it came by e-mail'),
     fileName: z.string().describe('Base name of the uploaded file'),
     rows: z.number().int().describe('Valid rows of the file'),
     inserted: z.number().int().describe('Rows that became new transactions'),

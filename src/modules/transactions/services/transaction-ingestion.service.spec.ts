@@ -20,6 +20,7 @@ interface Built {
     readonly lock: ReturnType<typeof vi.fn>;
     readonly ingested: ReturnType<typeof vi.fn>;
     readonly metricsIngested: ReturnType<typeof vi.fn>;
+    readonly newTransactions: ReturnType<typeof vi.fn>;
     readonly sha256Hex: ReturnType<typeof vi.fn>;
     readonly notify: ReturnType<typeof vi.fn>;
 }
@@ -61,19 +62,20 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
         );
     const ingested: ReturnType<typeof vi.fn> = vi.fn();
     const metricsIngested: ReturnType<typeof vi.fn> = vi.fn();
+    const newTransactions: ReturnType<typeof vi.fn> = vi.fn();
     const sha256Hex: ReturnType<typeof vi.fn> = vi.fn().mockReturnValue(KEY);
     const notify: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const service: TransactionIngestionService = new TransactionIngestionService(
         { require: vi.fn().mockResolvedValue(account), lock } as unknown as FinancialAccountDomain,
         domain as unknown as TransactionDomain,
-        { categorizeMany: categorize } as unknown as TransactionCategorizerService,
+        { categorizeMany: categorize, previewMany: categorize } as unknown as TransactionCategorizerService,
         { normalize: (text: string): string => text.toUpperCase() },
         { sha256Hex },
         { ingested } as unknown as TransactionsLogService,
-        { ingested: metricsIngested } as unknown as TransactionsMetricsService,
+        { ingested: metricsIngested, newTransactions } as unknown as TransactionsMetricsService,
         { notify } as unknown as TransactionsChangedService
     );
-    return { service, domain, categorize, lock, ingested, metricsIngested, sha256Hex, notify };
+    return { service, domain, categorize, lock, ingested, metricsIngested, newTransactions, sha256Hex, notify };
 }
 
 function insertedRows(built: Built): NewTransaction[] {
@@ -106,6 +108,44 @@ describe('TransactionIngestionService', () => {
         expect(built.ingested).toHaveBeenCalled();
         expect(built.metricsIngested).toHaveBeenCalledWith('pluggy', result);
         expect(built.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('conta as transações novas por canal e pela origem da categoria', async () => {
+        const account: FinancialAccount = makeFinancialAccount({ id: 'acc', currency: 'BRL' });
+        const pluggy: Built = build(account);
+        await pluggy.service.ingest({ accountId: 'acc', source: 'pluggy', items: [incoming('pluggy:1'), incoming('pluggy:2')] });
+        expect(pluggy.newTransactions).toHaveBeenCalledWith('pluggy', new Map([['dictionary', 2]]));
+
+        const email: Built = build(account);
+        await email.service.ingest({ accountId: 'acc', source: 'ofx', channel: 'email', importId: 'imp', items: [incoming('ofx:1')] });
+        expect(email.newTransactions).toHaveBeenCalledWith('email', new Map([['dictionary', 1]]));
+
+        const upload: Built = build(account);
+        await upload.service.ingest({ accountId: 'acc', source: 'csv', importId: 'imp', items: [incoming('csv:1')] });
+        expect(upload.newTransactions).toHaveBeenCalledWith('upload', new Map([['dictionary', 1]]));
+
+        const sample: Built = build(account);
+        await sample.service.ingest({ accountId: 'acc', source: 'sample', items: [incoming('sample:1')] });
+        expect(sample.newTransactions).not.toHaveBeenCalled();
+    });
+
+    it('a prévia conta só as saídas que ficariam sem categoria, sem gravar nem medir', async () => {
+        const account: FinancialAccount = makeFinancialAccount({ id: 'acc', currency: 'BRL' });
+        const built: Built = build(account);
+        built.categorize.mockResolvedValueOnce([
+            { categoryId: null, source: 'none', ruleId: null },
+            { categoryId: 'cat-1', source: 'rule', ruleId: 'r-1' }
+        ]);
+
+        const count: number = await built.service.countUncategorizedOutgoing([
+            incoming('x:1'),
+            incoming('x:2'),
+            incoming('x:3', { amountMinor: 900 })
+        ]);
+
+        expect(count).toBe(1);
+        expect(built.categorize.mock.calls[0]?.[0]).toHaveLength(2);
+        expect(built.domain['insertMany']).not.toHaveBeenCalled();
     });
 
     it('lançamento à mão com categoria escolhida grava como escolha do usuário, sem passar pelo categorizador', async () => {

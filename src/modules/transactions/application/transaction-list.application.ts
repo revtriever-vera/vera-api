@@ -4,7 +4,18 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { DescriptionNormalizerService } from '../../spending-categories/services/description-normalizer.service';
 import { firstDayOf, lastDayOf, monthOf } from '../domain/calendar';
 import { TransactionDomain } from '../domain/transaction.domain';
-import { Direction, TransactionFilter, TransactionTotals, TransactionView } from '../domain/transactions.types';
+import { buildUncategorizedGroups, exampleIdsOf } from '../domain/uncategorized-groups';
+import {
+    Direction,
+    DIRECTIONS,
+    TransactionFilter,
+    TransactionTotals,
+    TransactionView,
+    UNCATEGORIZED_EXAMPLES_PER_GROUP,
+    UncategorizedFilter,
+    UncategorizedGroupRow,
+    UncategorizedGroupsView
+} from '../domain/transactions.types';
 import { TransactionViewService } from '../services/transaction-view.service';
 
 export interface ListPayload {
@@ -19,6 +30,13 @@ export interface ListPayload {
     readonly page: number;
     readonly pageSize: number;
 }
+
+export interface UncategorizedQuery {
+    readonly month?: string;
+    readonly direction?: Direction;
+}
+
+export type { UncategorizedGroupsView } from '../domain/transactions.types';
 
 export interface TransactionListView extends Page<TransactionView> {
     readonly totals: TransactionTotals;
@@ -51,8 +69,31 @@ export class TransactionListApplication {
         };
     }
 
-    public async uncategorizedCount(): Promise<{ count: number }> {
-        return { count: await this.transactions.countUncategorizedOutgoing() };
+    public async uncategorizedCount(query: UncategorizedQuery): Promise<{ count: number }> {
+        return { count: await this.transactions.countUncategorized(this.uncategorizedFilter(query)) };
+    }
+
+    public async uncategorizedGroups(query: UncategorizedQuery): Promise<UncategorizedGroupsView> {
+        const filter: UncategorizedFilter = this.uncategorizedFilter(query);
+        const rows: UncategorizedGroupRow[] = await this.transactions.uncategorizedGroups(filter, UNCATEGORIZED_EXAMPLES_PER_GROUP);
+        const examples: TransactionView[] = await this.views.of(await this.transactions.listByIds(exampleIdsOf(rows)));
+        const views: Map<string, TransactionView> = new Map<string, TransactionView>(
+            examples.map((view: TransactionView): [string, TransactionView] => [view.id, view])
+        );
+        return {
+            month: query.month ?? null,
+            direction: filter.direction,
+            count: rows.reduce((total: number, row: UncategorizedGroupRow): number => total + row.count, 0),
+            groups: buildUncategorizedGroups(rows, views, filter.direction)
+        };
+    }
+
+    private uncategorizedFilter(query: UncategorizedQuery): UncategorizedFilter {
+        return {
+            direction: query.direction ?? DIRECTIONS.out,
+            fromDate: query.month === undefined ? null : firstDayOf(query.month),
+            toDate: query.month === undefined ? null : lastDayOf(query.month)
+        };
     }
 
     private async filterOf(payload: ListPayload): Promise<TransactionFilter> {

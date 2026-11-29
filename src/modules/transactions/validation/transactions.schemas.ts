@@ -6,6 +6,7 @@ import {
     ACCOUNT_NAME_MAX_LENGTH,
     CATEGORY_ORIGINS,
     DEFAULT_PAGE_SIZE,
+    DESCRIPTION_MAX_LENGTH,
     DIRECTIONS,
     MAX_PAGE_SIZE,
     MAX_RANGE_DAYS,
@@ -119,8 +120,63 @@ export const transactionListSchema = z.object({
 });
 
 export const uncategorizedCountSchema = z.object({
-    count: z.number().int().describe('Outgoing transactions without category, of all time, example data excluded')
+    count: z.number().int().describe('Outgoing transactions without category, of all time or of `month`, example data excluded')
 });
+
+const uncategorizedMonthSchema = z
+    .string()
+    .regex(MONTH_PATTERN)
+    .optional()
+    .describe('Calendar month, YYYY-MM. Without it, all time (what the counter of the menu shows)');
+
+export const uncategorizedCountQuerySchema = z.object({
+    month: uncategorizedMonthSchema
+});
+
+export const uncategorizedGroupsQuerySchema = z.object({
+    month: uncategorizedMonthSchema,
+    direction: z
+        .nativeEnum(DIRECTIONS)
+        .optional()
+        .describe('`out` (default) groups the money out, the same transactions `uncategorized-count` counts; `in` groups the money in')
+});
+
+export const uncategorizedGroupSchema = z.object({
+    scope: z
+        .nativeEnum(RULE_SCOPES)
+        .describe('`counterparty` when the transactions share a payee, `description` when they share the normalized description'),
+    key: z
+        .string()
+        .describe('What the rule matches: the payee key (never the document) or the normalized description. Send it back to categorize'),
+    label: z.string().describe('Text to show for the group: the payee name, or the description as the bank reported it'),
+    direction: z.nativeEnum(DIRECTIONS).describe('`out` for money out, `in` for money in'),
+    currency: z.string().length(3).describe('Currency of the transactions of the group, ISO 4217'),
+    count: z.number().int().describe('Transactions without category in the group'),
+    totalMinor: z.number().int().describe('Signed sum of the group in the smallest unit of the currency; negative is money out'),
+    examples: z.array(transactionViewSchema).max(3).describe('Up to three transactions of the group, newest first')
+});
+
+export const uncategorizedGroupsSchema = z.object({
+    month: z.string().nullable().describe('Month of the query, YYYY-MM; null for all time'),
+    direction: z.nativeEnum(DIRECTIONS).describe('Direction of the query'),
+    count: z
+        .number()
+        .int()
+        .describe('Sum of the counts of the groups; equals `uncategorized-count` for the same month when direction is `out`'),
+    groups: z.array(uncategorizedGroupSchema).describe('Groups from the largest (most transactions) to the smallest')
+});
+
+export const categorizeGroupSchema = z
+    .object({
+        scope: z.nativeEnum(RULE_SCOPES).describe('`scope` of the group'),
+        key: z.string().max(DESCRIPTION_MAX_LENGTH).describe('`key` of the group; empty answers 422 categories.invalid_rule'),
+        direction: z.nativeEnum(DIRECTIONS).describe('`direction` of the group'),
+        categoryId: z
+            .string()
+            .uuid()
+            .describe('Category for every transaction of the group, and from now on for the same payee or description')
+    })
+    .strict();
 
 export const transactionIdParamsSchema = z.object({
     id: z.string().uuid().describe('Transaction id')
@@ -152,6 +208,11 @@ export const ruleViewSchema = z.object({
     categoryId: z.string().uuid().describe('Category the rule assigns'),
     createdAt: z.string().datetime().describe('Creation instant, ISO 8601 UTC'),
     updatedAt: z.string().datetime().describe('Last change instant, ISO 8601 UTC')
+});
+
+export const groupCategorizedSchema = z.object({
+    rule: ruleViewSchema.describe('The rule "always to this category" created or updated for the group'),
+    recategorized: z.number().int().describe('Transactions whose category changed because of the rule, the group included')
 });
 
 export const recategorizedSchema = z.object({
@@ -210,6 +271,9 @@ export const accountIdParamsSchema = z.object({
 export class ListQueryDto extends createZodDto(listQuerySchema) {}
 export class TransactionIdParamsDto extends createZodDto(transactionIdParamsSchema) {}
 export class RecategorizeDto extends createZodDto(recategorizeSchema) {}
+export class UncategorizedCountQueryDto extends createZodDto(uncategorizedCountQuerySchema) {}
+export class UncategorizedGroupsQueryDto extends createZodDto(uncategorizedGroupsQuerySchema) {}
+export class CategorizeGroupDto extends createZodDto(categorizeGroupSchema) {}
 export class RenameAccountDto extends createZodDto(renameAccountSchema) {}
 export class AccountIdParamsDto extends createZodDto(accountIdParamsSchema) {}
 

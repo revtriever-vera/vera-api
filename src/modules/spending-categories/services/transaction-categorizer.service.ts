@@ -39,10 +39,17 @@ export class TransactionCategorizerService {
         if (inputs.length === 0) {
             return [];
         }
-        const context: CategorizationContext = await this.loadContext();
-        const results: CategorizationResult[] = inputs.map((input: CategorizationInput) => this.categorizeOne(context, input));
+        const results: readonly CategorizationResult[] = await this.previewMany(inputs);
         this.recordSources(results);
         return results;
+    }
+
+    public async previewMany(inputs: readonly CategorizationInput[]): Promise<readonly CategorizationResult[]> {
+        if (inputs.length === 0) {
+            return [];
+        }
+        const context: CategorizationContext = await this.loadContext();
+        return inputs.map((input: CategorizationInput) => this.categorizeOne(context, input));
     }
 
     private async loadContext(): Promise<CategorizationContext> {
