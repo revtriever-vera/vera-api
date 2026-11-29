@@ -1,0 +1,77 @@
+import { Injectable } from '@nestjs/common';
+import { IdUtil } from '../../../shared/utils/id.util';
+import { InboxItemsRepository } from '../repositories/inbox-items.repository';
+import { InboxAttachmentDomain } from './inbox-attachment.domain';
+import {
+    InboxAttachmentSummary,
+    InboxItem,
+    ITEM_STATUSES,
+    ItemWithAttachments,
+    NewItemInput,
+    StoredItem,
+    UNCONFIRMED_STATUSES
+} from './spending-inbox.types';
+
+function groupByItem(attachments: readonly InboxAttachmentSummary[]): Map<string, InboxAttachmentSummary[]> {
+    const grouped: Map<string, InboxAttachmentSummary[]> = new Map();
+    for (const attachment of attachments) {
+        grouped.set(attachment.itemId, [...(grouped.get(attachment.itemId) ?? []), attachment]);
+    }
+    return grouped;
+}
+
+@Injectable()
+export class InboxItemDomain {
+    public constructor(
+        private readonly items: InboxItemsRepository,
+        private readonly attachments: InboxAttachmentDomain
+    ) {}
+
+    public async findByMessageId(messageId: string): Promise<InboxItem | null> {
+        return this.items.findByMessageId(messageId);
+    }
+
+    public async create(input: NewItemInput): Promise<StoredItem> {
+        const created: InboxItem | null = await this.items.createIfNew({
+            id: IdUtil.newId(),
+            messageId: input.message.messageId,
+            fromEmail: input.message.fromEmail,
+            subject: input.message.subject,
+            sentAt: input.message.sentAt,
+            senderStatus: input.senderStatus,
+            status: ITEM_STATUSES.received,
+            sizeBytes: input.message.sizeBytes,
+            attachmentsDiscarded: input.message.discarded,
+            expiresAt: input.expiresAt
+        });
+        if (created === null) {
+            return { item: await this.requireByMessageId(input.message.messageId), duplicate: true };
+        }
+        await this.attachments.attach(created.id, input.attachments);
+        return { item: created, duplicate: false };
+    }
+
+    public async countCreatedSince(since: Date): Promise<number> {
+        return this.items.countCreatedSince(since);
+    }
+
+    public async listOpen(now: Date, limit: number): Promise<ItemWithAttachments[]> {
+        const items: InboxItem[] = await this.items.listOpen(now, limit);
+        const grouped: Map<string, InboxAttachmentSummary[]> = groupByItem(
+            await this.attachments.summariesOf(items.map((item: InboxItem): string => item.id))
+        );
+        return items.map((item: InboxItem): ItemWithAttachments => ({ item, attachments: grouped.get(item.id) ?? [] }));
+    }
+
+    public async removeExpiredUnconfirmed(id: string, now: Date): Promise<number> {
+        return this.items.removeExpired(id, UNCONFIRMED_STATUSES, now);
+    }
+
+    private async requireByMessageId(messageId: string): Promise<InboxItem> {
+        const found: InboxItem | null = await this.items.findByMessageId(messageId);
+        if (found === null) {
+            throw new Error('inbox item conflicted on Message-ID but could not be read');
+        }
+        return found;
+    }
+}
