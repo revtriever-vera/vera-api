@@ -621,6 +621,56 @@ export interface Goals {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface InboxAddresses {
+    codeHash: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    enabled: Generated<boolean>;
+    id: string;
+    rotatedAt: Timestamp | null;
+    seed: string;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface InboxAttachments {
+    companyId: string;
+    contentType: string;
+    createdAt: Generated<Timestamp>;
+    fileName: string;
+    id: string;
+    itemId: string;
+    kind: string;
+    position: number;
+    sealed: string;
+    sha256: string;
+    sizeBytes: number;
+}
+
+export interface InboxItems {
+    attachmentsDiscarded: Generated<number>;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    expiresAt: Timestamp;
+    fromEmail: string;
+    id: string;
+    messageId: string;
+    senderStatus: string;
+    sentAt: Timestamp | null;
+    sizeBytes: number;
+    status: string;
+    subject: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface InboxSenders {
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    email: string;
+    id: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface IndexSeriesPoints {
     date: Timestamp;
     fetchedAt: Generated<Timestamp>;
@@ -1461,6 +1511,10 @@ export interface DB {
     GoalHoldings: GoalHoldings;
     GoalNoticeMarks: GoalNoticeMarks;
     Goals: Goals;
+    InboxAddresses: InboxAddresses;
+    InboxAttachments: InboxAttachments;
+    InboxItems: InboxItems;
+    InboxSenders: InboxSenders;
     IndexSeriesPoints: IndexSeriesPoints;
     IntegrationCredentials: IntegrationCredentials;
     InvestmentImportPreviews: InvestmentImportPreviews;
