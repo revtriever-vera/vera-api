@@ -142,6 +142,24 @@ describe('holdersOf', () => {
         expect(closed.description).toBe('Posição encerrada em 2025.');
     });
 
+    it('leaves out of a year an asset first bought in the next year, though held today (revtriever-vera/vera#526)', () => {
+        const holders: TaxReportHolder[] = report([op('buy', '30', '55', '2025-04-07')], [position('30', '55')], 2024);
+
+        expect(holders.flatMap((holder: TaxReportHolder) => holder.assets)).toEqual([]);
+    });
+
+    it('leaves out of a year an asset sold whole in an earlier year (revtriever-vera/vera#526)', () => {
+        const holders: TaxReportHolder[] = report([op('buy', '10', '20', '2023-05-02'), op('sell', '10', '25', '2024-03-02')], [], 2025);
+
+        expect(holders.flatMap((holder: TaxReportHolder) => holder.assets)).toEqual([]);
+    });
+
+    it('keeps an asset bought and sold inside the year, without calling it a position closed in the year', () => {
+        const roundTrip: TaxReportAsset = only(report([op('buy', '10', '20', '2025-02-03'), op('sell', '10', '25', '2025-06-02')], []));
+
+        expect([roundTrip.previous?.quantity, roundTrip.current?.quantity, roundTrip.description]).toEqual(['0', '0', null]);
+    });
+
     it('lists what to fetch from the statements under its holder, even a holder without B3 assets', () => {
         const elsewhere: HeldElsewhere[] = [
             { holderUserId: PERSON, label: 'CDB Banco X', institution: 'Banco X', reason: 'fixed_income' },

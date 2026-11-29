@@ -90,7 +90,8 @@ const taxReportAssetSchema = z.object({
         .describe(
             'Text for the Discriminação field of the return, in Portuguese as the Receita program expects, built from the holding at ' +
                 'current.date: quantity, name, symbol, CNPJ when known and average cost per unit when known; "Posição encerrada em <year>." ' +
-                'when the quantity is zero. null when current is null'
+                'when the quantity is zero and the asset was held at previous.date. null when current is null, or when the asset was ' +
+                'bought and sold inside the year'
         )
 });
 
