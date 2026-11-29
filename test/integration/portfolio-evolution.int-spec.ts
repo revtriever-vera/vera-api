@@ -7,7 +7,12 @@ import { AlphaVantageQuoteDriver } from '../../src/modules/market-data/drivers/a
 import { CoinGeckoQuoteDriver } from '../../src/modules/market-data/drivers/coingecko-quote.driver';
 import { FinnhubQuoteDriver } from '../../src/modules/market-data/drivers/finnhub-quote.driver';
 import { TwelveDataQuoteDriver } from '../../src/modules/market-data/drivers/twelvedata-quote.driver';
+import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
+import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
 import { PortfolioHistoryRebuildApplication } from '../../src/modules/portfolio-watch/application/portfolio-history-rebuild.application';
+import { PortfolioWatchSnapshotApplication } from '../../src/modules/portfolio-watch/application/portfolio-watch-snapshot.application';
+import { PortfolioMonthlySnapshotDomain } from '../../src/modules/portfolio-watch/domain/portfolio-monthly-snapshot.domain';
+import { MonthlySnapshotEntry } from '../../src/modules/portfolio-watch/domain/portfolio-watch.types';
 import { EvolutionResponse, evolutionResponseSchema } from '../../src/modules/portfolio-watch/validation/portfolio-evolution.schemas';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { monthEndOf, shiftMonth } from '../../src/shared/utils/month.util';
@@ -265,6 +270,77 @@ describe('série da evolução do patrimônio', () => {
         expectClosing(body.points);
         expect(body.points[2]).toMatchObject({ contributionMinor: 30_000, appreciationMinor: -25_000 });
         expect(publisher.ofType(REBUILD_REQUESTED)).toEqual([]);
+    });
+
+    async function snapshotRowsOf(account: Account, month: string): Promise<{ assetId: string; source: string; valueMinor: string }[]> {
+        const result = await harness.pg.query<{ assetId: string; source: string; valueMinor: string }>(
+            `SELECT "assetId","source","valueMinor" FROM "PortfolioMonthlySnapshots" WHERE "companyId" = $1 AND "month" = $2 ORDER BY "assetId"`,
+            [account.company.id, month]
+        );
+        return result.rows;
+    }
+
+    async function completeLive(account: Account, month: string): Promise<MonthlySnapshotEntry[]> {
+        const domain: PortfolioMonthlySnapshotDomain = harness.app.get(PortfolioMonthlySnapshotDomain, { strict: false });
+        return harness.inCompany(account.company.id, async () => domain.completeLiveEntriesOf(month));
+    }
+
+    it('título com aplicação antiga e operação antiga importada depois da foto ao vivo entram no mês da foto, as contas fecham, Hoje não ganha valorização falsa e o Raio-X segue com a foto', async () => {
+        const sync: IndexSyncApplication = harness.app.get(IndexSyncApplication, { strict: false });
+        await sync.syncWindow({ series: 'cdi_daily', from: addDays(TODAY, -400), to: TODAY });
+        const account: Account = await harness.signUp('evolution-title-after-live');
+        await importFile(account, stripped('b3-negociacao.csv', ['HGLG11']), 'negociacao.csv');
+        await rebuild(account);
+        const snapshot: PortfolioWatchSnapshotApplication = harness.app.get(PortfolioWatchSnapshotApplication, { strict: false });
+        expect(await harness.inCompany(account.company.id, async () => snapshot.snapshotCompany(account.company.id))).toBeGreaterThan(0);
+        const liveBefore: { assetId: string; source: string; valueMinor: string }[] = await snapshotRowsOf(account, CURRENT_MONTH);
+        const reviewBefore: MonthlySnapshotEntry[] = await completeLive(account, CURRENT_MONTH);
+        expect(reviewBefore).toHaveLength(liveBefore.length);
+
+        const title = await harness.call<{ id: string }>(account.token, 'POST', '/fixed-income/titles', {
+            kind: 'cdb',
+            name: 'CDB Banco',
+            indexer: 'cdi_percent',
+            rateBps: 11000,
+            appliedMinor: 1_500_000,
+            appliedAt: addDays(TODAY, -300),
+            maturityDate: addDays(TODAY, 900)
+        });
+        expect(title.status).toBe(201);
+        const header: string = stripped('b3-negociacao.csv').toString('utf8').split('\n')[0] as string;
+        const oldTrade: string = stripped('b3-negociacao.csv')
+            .toString('utf8')
+            .split('\n')
+            .find((row: string) => row.includes('HGLG11')) as string;
+        await importFile(account, Buffer.from(`${header}\n${oldTrade}`, 'utf8'), 'negociacao-hglg11.csv');
+        await rebuild(account);
+
+        const body: EvolutionResponse = await evolution(account);
+        expectClosing(body.points);
+        const months: Point[] = body.points.filter((point: Point) => point.kind === 'month');
+        const live: Point = months.at(-1) as Point;
+        const today: Point = body.points.at(-1) as Point;
+        expect(live.month).toBe(CURRENT_MONTH);
+
+        const rows: { assetId: string; source: string; valueMinor: string }[] = await snapshotRowsOf(account, CURRENT_MONTH);
+        expect(rows.filter((row) => row.source === 'live')).toEqual(liveBefore);
+        const titleRow = rows.find((row) => row.assetId === title.body.id);
+        expect(titleRow?.source).toBe('rebuilt');
+        expect(Number(titleRow?.valueMinor)).toBeGreaterThan(1_500_000);
+        const importedRow = rows.find((row) => row.assetId === assetIds['HGLG11']);
+        expect(importedRow?.source).toBe('rebuilt');
+        const liveTotal: number = liveBefore.reduce((sum: number, row) => sum + Number(row.valueMinor), 0);
+        expect(live.totalMinor).toBe(liveTotal + Number(titleRow?.valueMinor) + Number(importedRow?.valueMinor));
+        const holdings = await harness.call<{ data: { id: string; assetId: string | null; valueMinor: number }[] }>(
+            account.token,
+            'GET',
+            '/portfolio/holdings'
+        );
+        const titleToday: number = holdings.body.data.find((item) => item.id === title.body.id)?.valueMinor ?? 0;
+        const importedToday: number = holdings.body.data.find((item) => item.assetId === assetIds['HGLG11'])?.valueMinor ?? 0;
+        expect(today.contributionMinor).toBe(0);
+        expect(today.appreciationMinor).toBe(titleToday - Number(titleRow?.valueMinor) + importedToday - Number(importedRow?.valueMinor));
+        expect(await completeLive(account, CURRENT_MONTH)).toEqual(reviewBefore);
     });
 
     it('conta sem nada devolve empty sem erro; com posição e sem reconstrução pede uma e responde building até ela rodar', async () => {

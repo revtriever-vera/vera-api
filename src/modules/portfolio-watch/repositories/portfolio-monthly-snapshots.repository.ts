@@ -13,6 +13,8 @@ import {
     SnapshotSource
 } from '../domain/portfolio-watch.types';
 
+const DERIVED_SOURCES: SnapshotSource[] = [SNAPSHOT_SOURCES.rebuilt, SNAPSHOT_SOURCES.report];
+
 @Injectable()
 export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'PortfolioMonthlySnapshots'> {
     public constructor(database: DatabaseClient, context: AppContext) {
@@ -27,13 +29,16 @@ export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'Portf
         );
     }
 
-    public async liveMonths(): Promise<string[]> {
-        const rows: { month: string }[] = await this.selectScoped()
-            .select('month')
-            .distinct()
-            .where('source', '=', SNAPSHOT_SOURCES.live)
-            .execute();
-        return rows.map((row: { month: string }): string => row.month);
+    public async replaceDerivedOfMonth(month: string, entries: readonly MonthlySnapshotEntry[]): Promise<void> {
+        const companyId: string = this.companyId;
+        await this.replaceRows(
+            { companyId, month, source: DERIVED_SOURCES },
+            entries.map((entry: MonthlySnapshotEntry) => ({ id: IdUtil.newId(), companyId, month, ...entry }))
+        );
+    }
+
+    public async liveKeys(): Promise<{ month: string; assetId: string }[]> {
+        return this.selectScoped().select(['month', 'assetId']).where('source', '=', SNAPSHOT_SOURCES.live).execute();
     }
 
     public async listBySource(source: SnapshotSource): Promise<MonthlySnapshotRow[]> {
@@ -41,12 +46,11 @@ export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'Portf
     }
 
     public async removeDerivedMonthsExcept(keep: readonly string[]): Promise<number> {
-        const derived: SnapshotSource[] = [SNAPSHOT_SOURCES.rebuilt, SNAPSHOT_SOURCES.report];
         const kept: ReadonlySet<string> = new Set<string>(keep);
         const months: string[] = (await this.derivedMonths()).filter((month: string): boolean => !kept.has(month));
         let removed: number = 0;
         for (const month of months) {
-            removed += await this.hardDeleteWhere({ month, source: derived }, PRUNE_BATCH);
+            removed += await this.hardDeleteWhere({ month, source: DERIVED_SOURCES }, PRUNE_BATCH);
         }
         return removed;
     }
@@ -55,7 +59,7 @@ export class PortfolioMonthlySnapshotsRepository extends TenantRepository<'Portf
         const rows: { month: string }[] = await this.selectScoped()
             .select('month')
             .distinct()
-            .where('source', 'in', [SNAPSHOT_SOURCES.rebuilt, SNAPSHOT_SOURCES.report])
+            .where('source', 'in', DERIVED_SOURCES)
             .execute();
         return rows.map((row: { month: string }): string => row.month);
     }

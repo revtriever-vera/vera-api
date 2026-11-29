@@ -232,7 +232,7 @@ describe('reconstrução dos meses passados a partir das operações', () => {
         expect(status).toMatchObject({ status: 'ready', building: false, monthsWritten: months.length });
     });
 
-    it('desfazer a importação reconstrói, apaga os meses sem ativo e não muda um mês ao vivo', async () => {
+    it('desfazer a importação reconstrói, apaga os meses sem ativo e não muda a foto de um mês ao vivo, só completa o que ela não tem', async () => {
         const account: Account = await harness.signUp('history-undo');
         const imports: { negotiation: string; movement: string } = await importB3(account);
         const liveMonth: string = '2025-06';
@@ -242,9 +242,15 @@ describe('reconstrução dos meses passados a partir das operações', () => {
             [crypto.randomUUID(), account.company.id, liveMonth, assetIds['VALE3'], `${liveMonth}-01`]
         );
         await rebuild(account);
-        expect((await rowsOf(account)).filter((row: SnapshotRow) => row.month === liveMonth)).toEqual([
+        const photographed: SnapshotRow[] = (await rowsOf(account)).filter((row: SnapshotRow) => row.month === liveMonth);
+        expect(photographed.filter((row: SnapshotRow) => row.source === 'live')).toEqual([
             expect.objectContaining({ assetId: assetIds['VALE3'], source: 'live', valueMinor: '9900' })
         ]);
+        expect(photographed.length).toBeGreaterThan(1);
+        expect(photographed.filter((row: SnapshotRow) => row.assetId === assetIds['VALE3'])).toHaveLength(1);
+        expect(photographed.filter((row: SnapshotRow) => row.source !== 'live').every((row: SnapshotRow) => row.source === 'rebuilt')).toBe(
+            true
+        );
 
         publisher.published.length = 0;
         expect((await harness.call(account.token, 'DELETE', `/investment-imports/${imports.movement}`)).status).toBeLessThan(300);
