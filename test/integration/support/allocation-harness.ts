@@ -51,6 +51,8 @@ export class AllocationHarness {
         process.env['NODE_ENV'] = 'test';
         process.env['IS_LOCAL'] = 'true';
         process.env['DEPLOY_ENV'] = 'local';
+        process.env['MARKET_DATA_DRIVER'] ??= 'mock';
+        process.env['LLM_DRIVER'] ??= 'mock';
         const builder: TestingModuleBuilder = Test.createTestingModule({ imports: [AppModule, ...extraModules] });
         const testing: TestingModule = await (
             publisher === undefined ? builder : builder.overrideProvider(QueuePublisherPort).useValue(publisher)
