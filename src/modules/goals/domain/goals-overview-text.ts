@@ -26,7 +26,8 @@ const TEXTS: Readonly<Record<AppLocale, OverviewTexts>> = {
             [GOAL_STATUSES.done]: 'Concluído',
             [GOAL_STATUSES.overdue]: 'Prazo vencido',
             [GOAL_STATUSES.behind]: 'Atrasado',
-            [GOAL_STATUSES.onTrack]: 'Em dia'
+            [GOAL_STATUSES.onTrack]: 'Em dia',
+            [GOAL_STATUSES.noDate]: 'Sem prazo'
         }
     },
     en: {
@@ -36,7 +37,8 @@ const TEXTS: Readonly<Record<AppLocale, OverviewTexts>> = {
             [GOAL_STATUSES.done]: 'Done',
             [GOAL_STATUSES.overdue]: 'Past the date',
             [GOAL_STATUSES.behind]: 'Behind',
-            [GOAL_STATUSES.onTrack]: 'On track'
+            [GOAL_STATUSES.onTrack]: 'On track',
+            [GOAL_STATUSES.noDate]: 'No date'
         }
     }
 };

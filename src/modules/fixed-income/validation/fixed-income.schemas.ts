@@ -1,7 +1,13 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { CURRENCIES, INDEXERS, TAX_REGIMES, VALUATION_SOURCES, VALUATION_STATUSES } from '../domain/curve/curve.types';
-import { MAX_TITLES_PER_COMPANY, TITLE_KINDS, TITLE_NAME_MAX_LENGTH, TITLE_NAME_MIN_LENGTH } from '../domain/fixed-income.types';
+import {
+    MAX_TITLES_PER_COMPANY,
+    TITLE_KINDS,
+    TITLE_LIQUIDITIES,
+    TITLE_NAME_MAX_LENGTH,
+    TITLE_NAME_MIN_LENGTH
+} from '../domain/fixed-income.types';
 import { isRateWithinRange } from '../domain/terms-validation';
 
 const CONTROL_CHARACTERS: RegExp = /^[^\p{Cc}]*$/u;
@@ -55,6 +61,14 @@ const holderUserIdSchema = z
     .nullable()
     .describe('Holder of the security: id of an active person of the account; null is the whole account ("Conta toda")');
 
+const liquiditySchema = z
+    .nativeEnum(TITLE_LIQUIDITIES)
+    .nullable()
+    .describe(
+        'When the money can be redeemed: `daily` (any day, at the curve value) or `at_maturity`; null when the person does not know. ' +
+            'Only `daily` counts for an emergency reserve goal'
+    );
+
 const termsShape = {
     kind: kindSchema,
     indexer: indexerSchema,
@@ -77,7 +91,8 @@ export const createFixedIncomeTitleSchema = z
         name: nameSchema,
         issuerId: issuerIdSchema.optional().describe('Issuer of the security; optional, but the app asks for it on new securities'),
         classId: z.string().uuid().optional().describe('Class of the security; omitted uses the class suggested by the indexer'),
-        holderUserId: holderUserIdSchema.optional()
+        holderUserId: holderUserIdSchema.optional(),
+        liquidity: liquiditySchema.optional().describe('Liquidity of the security; omitted is null (not informed)')
     })
     .strict()
     .refine(rateMatchesIndexer, RATE_ISSUE);
@@ -93,7 +108,8 @@ export const updateFixedIncomeTitleSchema = z
         appliedMinor: appliedMinorSchema.optional(),
         appliedAt: appliedAtSchema.optional(),
         maturityDate: maturityDateSchema.optional(),
-        holderUserId: holderUserIdSchema.optional()
+        holderUserId: holderUserIdSchema.optional(),
+        liquidity: liquiditySchema.optional().describe('New liquidity; null clears it')
     })
     .strict();
 
@@ -140,6 +156,7 @@ export const fixedIncomeTitleViewSchema = z.object({
     maturityDate: z.string().describe('Maturity date, YYYY-MM-DD'),
     classId: z.string().uuid().describe('Asset class the security belongs to'),
     holderUserId: z.string().uuid().nullable().describe('Holder of the security; null is the whole account'),
+    liquidity: liquiditySchema,
     issuer: titleIssuerSchema.nullable().describe('Issuer with its conglomerate; null for securities registered without one'),
     needsIssuer: z.boolean().describe('True when the security has no issuer and the user should complete the registration'),
     createdAt: z.string().describe('Creation instant, ISO 8601'),

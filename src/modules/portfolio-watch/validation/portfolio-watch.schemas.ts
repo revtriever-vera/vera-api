@@ -7,7 +7,9 @@ import { ChangesWindow } from '../domain/portfolio-changes.types';
 
 const ISO_DATE: RegExp = /^\d{4}-\d{2}-\d{2}$/;
 
-export const snapshotPayloadSchema = z.object({ companyId: z.string().uuid() });
+const MONTH: RegExp = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export const snapshotPayloadSchema = z.object({ companyId: z.string().uuid(), month: z.string().regex(MONTH).optional() });
 
 export type SnapshotPayload = z.infer<typeof snapshotPayloadSchema>;
 

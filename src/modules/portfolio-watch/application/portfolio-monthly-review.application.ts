@@ -49,6 +49,7 @@ export class PortfolioMonthlyReviewApplication {
         }
         const recorded: boolean = await this.stored.record(month, review);
         this.logs.reviewSaved(month, recorded);
+        await this.publisher.reviewRecorded(companyId, month);
         await this.announcer.announce(companyId, await this.get(month));
         return recorded;
     }

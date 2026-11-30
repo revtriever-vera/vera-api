@@ -18,6 +18,7 @@ import { IdUtil } from '../../../shared/utils/id.util';
 import {
     ASSET_STATUSES,
     Asset,
+    AssetLogo,
     AssetSearchCriteria,
     AssetsDatabase,
     AssetStatus,
@@ -80,6 +81,11 @@ const OVERWRITTEN_COLUMNS: readonly string[] = [
 ];
 
 type AssetColumn = Exclude<keyof Asset, 'maturityDate'>;
+
+interface StoredLogo {
+    readonly id: string;
+    readonly logoUrl: string | null;
+}
 
 type AssetsQuery = SelectQueryBuilder<AssetsDatabase, 'Assets', Asset>;
 
@@ -252,6 +258,23 @@ export class AssetsRepository extends BareGlobalRepository<'Assets'> {
                 )
                 .execute();
         }
+    }
+
+    public async recordLogos(logos: readonly AssetLogo[]): Promise<number> {
+        const ids: string[] = logos.map((logo: AssetLogo): string => logo.assetId);
+        const urls: string[] = logos.map((logo: AssetLogo): string => logo.logoUrl);
+        const statement: RawBuilder<never> = this.rawSql<never>`
+            UPDATE "Assets" SET "logoUrl" = "incoming"."logoUrl", "updatedAt" = now()
+            FROM unnest(${ids}::uuid[], ${urls}::text[]) AS "incoming"("assetId", "logoUrl")
+            WHERE "Assets"."id" = "incoming"."assetId" AND "Assets"."companyId" IS NULL
+            AND "Assets"."logoUrl" IS DISTINCT FROM "incoming"."logoUrl"`;
+        // eslint-disable-next-line local/repository-escape -- o logo é da linha global do catálogo (companyId IS NULL) e o lote casa id e logo por unnest, que o builder não monta
+        const result: { numAffectedRows?: bigint } = await statement.execute(this.db);
+        return Number(result.numAffectedRows ?? 0n);
+    }
+
+    public async findLogos(ids: readonly string[]): Promise<StoredLogo[]> {
+        return this.selectSkipConstraint().select(['id', 'logoUrl']).where('id', 'in', ids).where('logoUrl', 'is not', null).execute();
     }
 
     public async delistUnseen(market: CatalogMarket, seenBefore: Date): Promise<number> {

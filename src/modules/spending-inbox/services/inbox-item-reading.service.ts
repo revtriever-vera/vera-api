@@ -50,7 +50,7 @@ export class InboxItemReading {
         if (!(await this.models.hasPending(item.id))) {
             return this.settle(item, null, READ_TRIGGERS.arrival, now);
         }
-        const refusal: PermissionReason | null = await this.gate.refusalFor(READ_TRIGGERS.arrival);
+        const refusal: PermissionReason | null = await this.gate.refusal();
         if (refusal !== null) {
             return this.settleModel(item, { status: ITEM_STATUSES.needsPermission, reason: refusal }, READ_TRIGGERS.arrival, now);
         }
@@ -62,7 +62,7 @@ export class InboxItemReading {
         if (!(await this.models.hasPending(item.id))) {
             return this.settle(item, null, READ_TRIGGERS.person, now);
         }
-        const refusal: PermissionReason | null = await this.gate.refusalFor(READ_TRIGGERS.person);
+        const refusal: PermissionReason | null = await this.gate.refusal();
         if (refusal !== null) {
             return this.settleModel(item, { status: ITEM_STATUSES.needsPermission, reason: refusal }, READ_TRIGGERS.person, now);
         }

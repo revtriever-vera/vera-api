@@ -18,7 +18,6 @@ import { MarketDocumentTextService } from '../services/market-document-text.serv
 import { MarketDocumentsCollectorService } from '../services/market-documents-collector.service';
 import { MarketDocumentsReaderService } from '../services/market-documents-reader.service';
 import { MarketDocumentsExtractorService } from '../services/market-documents-extractor.service';
-import { MarketDocumentsRetentionService } from '../services/market-documents-retention.service';
 import { MarketDocumentsLogService } from '../services/market-documents-log.service';
 import { MarketDocumentsMetricsService } from '../services/market-documents-metrics.service';
 import { MarketDocumentsSweepApplication } from './market-documents-sweep.application';
@@ -39,7 +38,6 @@ import { MarketDocumentsSweepApplication } from './market-documents-sweep.applic
         MarketDocumentsExtractorService,
         MarketDocumentTextService,
         MarketDocumentSummarizerService,
-        MarketDocumentsRetentionService,
         MarketDocumentsReaderService,
         MarketDocumentSourceRegistryService,
         MarketDocumentsLogService,

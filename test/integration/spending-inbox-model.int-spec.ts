@@ -32,10 +32,6 @@ interface ItemBody {
     readonly type?: string;
 }
 
-interface SettingsBody {
-    readonly readAttachmentsWithModel: boolean;
-}
-
 const HOLDER: string = 'TITULAR SENTINELA EMAIL QZ';
 const MERCHANT: string = 'PADARIA SENTINELA EMAIL';
 const BANK: string = 'faturas@banco-exemplo.com.br';
@@ -144,41 +140,36 @@ describe('spending inbox read by the model', () => {
         );
     }
 
-    async function allow(owner: Account, consent: boolean = true): Promise<void> {
-        const reply: ApiResponse<SettingsBody> = await harness.call(owner.token, 'PATCH', '/spending/inbox/settings', {
-            readAttachmentsWithModel: true
-        });
-        expect(reply.body.readAttachmentsWithModel).toBe(true);
-        if (consent) {
-            await harness.pg.query(
-                `INSERT INTO "AiConsents" ("id","companyId","grantedAt","noticeVersion","source") VALUES ($1,$2,now(),$3,'summary_card')`,
-                [crypto.randomUUID(), owner.company.id, AI_NOTICE_VERSION]
-            );
-        }
-    }
-
     function pdf(bytes: Buffer): SampleAttachment {
         return { fileName: 'fatura.pdf', contentType: 'application/pdf', bytes };
     }
 
-    it('a permissão começa desligada, e só Dono ou Editor a liga', async () => {
+    it('a leitura dos PDFs e das imagens não tem mais ajuste: o endpoint saiu, um "desligado" antigo é ignorado e o Leitor não lê', async () => {
         const owner: Account = await harness.signUp('inbox_model_settings');
         const viewer: Account = await asRole(harness, owner, 'viewer');
 
-        expect((await harness.call<SettingsBody>(viewer.token, 'GET', '/spending/inbox/settings')).body.readAttachmentsWithModel).toBe(
-            false
-        );
-        expect((await harness.call(viewer.token, 'PATCH', '/spending/inbox/settings', { readAttachmentsWithModel: true })).status).toBe(
-            403
+        expect((await harness.call(owner.token, 'GET', '/spending/inbox/settings')).status).toBe(404);
+        expect((await harness.call(owner.token, 'PATCH', '/spending/inbox/settings', { readAttachmentsWithModel: false })).status).toBe(
+            404
         );
         expect((await harness.call(viewer.token, 'POST', `/spending/inbox/items/${crypto.randomUUID()}/read`)).status).toBe(403);
-        await allow(owner, false);
-        expect((await harness.call<SettingsBody>(owner.token, 'GET', '/spending/inbox/settings')).body.readAttachmentsWithModel).toBe(true);
+
+        await harness.pg.query(`INSERT INTO "InboxSettings" ("id","companyId","readAttachmentsWithModel") VALUES ($1,$2,false)`, [
+            crypto.randomUUID(),
+            owner.company.id
+        ]);
+        await grantConsent(owner);
+        const itemId: string = await receive(owner, [pdf(await invoicePdf('L'))]);
+        mock.enqueue(modelAnswer());
+
+        await arrive(owner, itemId);
+
+        expect((await itemOf(owner, itemId)).status).toBe('ready');
     });
 
-    it('com a permissão, o PDF chega pronto, o custo entra na cota como statement_extract e o confirm grava como lido pelo modelo', async () => {
+    it('sem ligar nada, o PDF chega pronto, o custo entra na cota como statement_extract e o confirm grava como lido pelo modelo', async () => {
         const owner: Account = await harness.signUp('inbox_model_on');
-        await allow(owner);
+        await grantConsent(owner);
         const itemId: string = await receive(owner, [pdf(await invoicePdf('A'))]);
         mock.enqueue(modelAnswer());
 
@@ -212,7 +203,7 @@ describe('spending inbox read by the model', () => {
         expect(imports.rows).toEqual([{ format: 'model' }]);
     });
 
-    it('sem a permissão, nada vai ao modelo; "ler este arquivo" pede o consentimento de envio ao modelo e então lê só ele', async () => {
+    it('sem a permissão de envio ao modelo, nada vai ao modelo; "ler agora" segue pedindo o consentimento e, com ele, lê só este', async () => {
         const owner: Account = await harness.signUp('inbox_model_off');
         const itemId: string = await receive(owner, [pdf(await invoicePdf('B'))]);
         const before: number = sent.length;
@@ -223,7 +214,7 @@ describe('spending inbox read by the model', () => {
         const waiting: ItemBody = await itemOf(owner, itemId);
         expect([waiting.status, waiting.statusReason, waiting.attachments[0]?.reading]).toEqual([
             'needs_permission',
-            'attachments_permission_off',
+            'ai_consent_missing',
             null
         ]);
 
@@ -241,18 +232,6 @@ describe('spending inbox read by the model', () => {
         expect(sent).toHaveLength(before + 1);
     });
 
-    it('com a permissão da conta mas sem a permissão de envio ao modelo, o item espera com esse motivo', async () => {
-        const owner: Account = await harness.signUp('inbox_model_consent');
-        await allow(owner, false);
-        const itemId: string = await receive(owner, [pdf(await invoicePdf('C'))]);
-        const before: number = sent.length;
-
-        await arrive(owner, itemId);
-
-        expect(sent).toHaveLength(before);
-        expect((await itemOf(owner, itemId)).statusReason).toBe('ai_consent_missing');
-    });
-
     it('com a cota estourada, nada vai ao modelo, o item fica no limite e "ler agora" responde 429', async () => {
         const owner: Account = await harness.signUp('inbox_model_cap');
         await harness.pg.query(
@@ -260,7 +239,7 @@ describe('spending inbox read by the model', () => {
              VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary_month','seed',100000000,'answered')`,
             [crypto.randomUUID(), owner.company.id]
         );
-        await allow(owner);
+        await grantConsent(owner);
         const itemId: string = await receive(owner, [pdf(await invoicePdf('D'))]);
         const before: number = sent.length;
 
@@ -277,7 +256,7 @@ describe('spending inbox read by the model', () => {
 
     it('um PDF ilegível fica ilegível com o motivo, e o remetente novo não é lido', async () => {
         const owner: Account = await harness.signUp('inbox_model_unreadable');
-        await allow(owner);
+        await grantConsent(owner);
         const broken: string = await receive(owner, [pdf(Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'latin1'))]);
         const fromBank: string = await receive(owner, [pdf(await invoicePdf('E'))], BANK);
         const before: number = sent.length;

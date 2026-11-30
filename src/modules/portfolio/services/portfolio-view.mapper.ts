@@ -63,10 +63,20 @@ function flagsOf(
     holding: Holding
 ): Pick<
     HoldingResponse,
-    'dollarExposure' | 'sector' | 'issuerGroupId' | 'issuerId' | 'missingQuote' | 'stale' | 'estimated' | 'matured' | 'missingRate'
+    | 'dollarExposure'
+    | 'dailyLiquidity'
+    | 'sector'
+    | 'issuerGroupId'
+    | 'issuerId'
+    | 'missingQuote'
+    | 'stale'
+    | 'estimated'
+    | 'matured'
+    | 'missingRate'
 > {
     return {
         dollarExposure: holding.dollarExposure,
+        dailyLiquidity: holding.dailyLiquidity,
         sector: holding.sector,
         issuerGroupId: holding.issuerGroupId,
         issuerId: holding.issuerId,

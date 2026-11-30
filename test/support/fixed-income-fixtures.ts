@@ -38,6 +38,7 @@ export function makeTitle(overrides: Partial<FixedIncomeTitle> = {}): FixedIncom
         name: 'CDB Banco Exemplo',
         issuerId: null,
         holderUserId: null,
+        liquidity: null,
         indexer: 'cdi_percent',
         rateBps: 11000,
         currency: 'BRL',

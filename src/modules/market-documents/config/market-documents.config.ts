@@ -27,7 +27,6 @@ const schema = z.object({
     MARKET_DOC_EXTRACT_BATCH: withDefault('20').pipe(positiveInteger),
     MARKET_DOC_SUMMARY_BATCH: withDefault('20').pipe(positiveInteger),
     MARKET_DOC_MAX_ATTEMPTS: withDefault('3').pipe(positiveInteger),
-    MARKET_DOC_RETENTION_DAYS: withDefault('365').pipe(positiveInteger),
     MARKET_DOC_REQUEST_SPACING_MS: withDefault('10000').pipe(nonNegativeInteger),
     MARKET_DOC_HTTP_TIMEOUT_MS: withDefault('15000').pipe(positiveInteger),
     MARKET_DOC_USER_AGENT: withDefault('Mozilla/5.0 (compatible; market-documents)')

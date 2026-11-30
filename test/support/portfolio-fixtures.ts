@@ -295,6 +295,7 @@ function titlesOf(): SourceTitle[] {
         id: `title-${seed.name}`,
         name: seed.name,
         titleKind: 'cdb',
+        liquidity: null,
         issuerId: null,
         issuerGroupId: null,
         indexDataMissing: false,

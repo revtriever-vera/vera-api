@@ -2,7 +2,7 @@ import type { NoticeData, NoticeLine, NoticeLineRenderer } from '../../notices/s
 import { AppLocale } from '../../../shared/i18n/locale';
 import { WATCH_NOTICE_TYPES } from './portfolio-agenda.types';
 
-const AGENDA_PATH: string = '/portfolio/agenda';
+const ASSETS_PATH: string = '/portfolio/assets';
 const NO_BREAK_SPACE: string = String.fromCodePoint(0xa0);
 const NARROW_NO_BREAK_SPACE: string = String.fromCodePoint(0x202f);
 const MAX_UNIT_FRACTION_DIGITS: number = 8;
@@ -124,7 +124,7 @@ function formatOf(locale: AppLocale): Format {
 }
 
 function lineOf(text: string): NoticeLine {
-    return { text, path: AGENDA_PATH };
+    return { text, path: ASSETS_PATH };
 }
 
 export const paymentTodayLine: NoticeLineRenderer = (data: NoticeData, locale: AppLocale): NoticeLine =>

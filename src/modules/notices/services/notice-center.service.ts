@@ -65,7 +65,7 @@ export class NoticeCenterService {
             raised += (await this.raiseFor(companyId, recipient.userId, request, definition, moment)) ? 1 : 0;
         }
         this.logs.raised(request.type, raised, candidates.length - raised);
-        if (raised > 0) {
+        if (raised > 0 && definition.inAppOnly !== true) {
             await this.summaries.ensure(companyId);
         }
         return { raised, skipped: candidates.length - raised };
@@ -102,13 +102,21 @@ export class NoticeCenterService {
             data: request.data,
             priority: request.priority ?? definition.priority,
             expiresOn: request.expiresOn,
-            ...this.stateOf(userId, request.expiresOn, moment)
+            ...this.stateOf(userId, request.expiresOn, moment, definition)
         };
     }
 
-    private stateOf(userId: string, expiresOn: string, moment: RaiseMoment): Pick<NoticeInsert, 'status' | 'deliverOn' | 'reason'> {
+    private stateOf(
+        userId: string,
+        expiresOn: string,
+        moment: RaiseMoment,
+        definition: NoticeTypeDefinition
+    ): Pick<NoticeInsert, 'status' | 'deliverOn' | 'reason'> {
         if (expiresOn < moment.today) {
             return { status: NOTICE_STATUSES.expired, deliverOn: null, reason: null };
+        }
+        if (definition.inAppOnly === true) {
+            return { status: NOTICE_STATUSES.listOnly, deliverOn: null, reason: LIST_ONLY_REASONS.inAppOnly };
         }
         if (moment.paused.has(userId)) {
             return { status: NOTICE_STATUSES.listOnly, deliverOn: null, reason: LIST_ONLY_REASONS.paused };

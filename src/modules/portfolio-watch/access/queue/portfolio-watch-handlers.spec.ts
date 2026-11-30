@@ -11,14 +11,24 @@ function envelope(payload: unknown): QueueEnvelope {
 }
 
 describe('handlers da foto mensal', () => {
-    it('tira a foto da empresa do payload', async () => {
+    it('tira a foto da empresa do payload, com o mês pedido', async () => {
+        const snapshotCompany = vi.fn().mockResolvedValue(1);
+
+        await new PortfolioWatchSnapshotHandler({ snapshotCompany } as unknown as PortfolioWatchSnapshotApplication).handle(
+            envelope({ companyId: COMPANY, month: '2026-12' })
+        );
+
+        expect(snapshotCompany).toHaveBeenCalledWith(COMPANY, '2026-12');
+    });
+
+    it('um job antigo, sem mês no payload, segue aceito', async () => {
         const snapshotCompany = vi.fn().mockResolvedValue(1);
 
         await new PortfolioWatchSnapshotHandler({ snapshotCompany } as unknown as PortfolioWatchSnapshotApplication).handle(
             envelope({ companyId: COMPANY })
         );
 
-        expect(snapshotCompany).toHaveBeenCalledWith(COMPANY);
+        expect(snapshotCompany).toHaveBeenCalledWith(COMPANY, null);
     });
 
     it('payload inválido é descartado sem tentar de novo', async () => {

@@ -85,10 +85,18 @@ export interface StudyText {
     readonly summary: string;
 }
 
+export const STUDY_IMAGE_HOSTS: Readonly<Record<StudySource, string | null>> = {
+    cvm: null,
+    bcb: null,
+    tesouro_direto: null,
+    b3: 'b3.com.br'
+};
+
 export interface StudyMaterial {
     readonly id: string;
     readonly source: StudySource;
     readonly url: string;
+    readonly imageUrl: string | null;
     readonly format: StudyFormat;
     readonly contentLocale: StudyContentLocale;
     readonly theme: StudyTheme;
@@ -104,6 +112,7 @@ export interface StudyMaterialSpec {
     readonly id: string;
     readonly source: StudySource;
     readonly url: string;
+    readonly imageUrl?: string;
     readonly format?: StudyFormat;
     readonly theme: StudyTheme;
     readonly triggers?: readonly StudyTrigger[];
@@ -119,6 +128,7 @@ export interface StudyMaterialView {
     readonly id: string;
     readonly source: StudySource;
     readonly url: string;
+    readonly imageUrl: string | null;
     readonly format: StudyFormat;
     readonly contentLocale: StudyContentLocale;
     readonly theme: StudyTheme;

@@ -8,6 +8,7 @@ const DRAFT = {
     name: 'LCA',
     issuerId: null,
     holderUserId: null,
+    liquidity: null,
     indexer: 'prefixed' as const,
     rateBps: 1100,
     currency: 'BRL' as const,

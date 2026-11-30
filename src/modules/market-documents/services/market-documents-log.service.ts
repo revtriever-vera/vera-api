@@ -14,10 +14,6 @@ export class MarketDocumentsLogService {
         this.logService.info({ message: 'sweep finished', identifier: SWEEP, meta: { held, issuers, collected, extracted, summarized } });
     }
 
-    public retentionApplied(deleted: number): void {
-        this.logService.info({ message: 'retention applied', identifier: SWEEP, meta: { deleted } });
-    }
-
     public sourceFailed(source: string, reason: string): void {
         this.logService.warn({ message: 'source failed', identifier: COLLECT, meta: { source, reason } });
     }

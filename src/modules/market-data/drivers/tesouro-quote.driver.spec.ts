@@ -27,8 +27,15 @@ describe('TesouroQuoteDriver', () => {
 
         expect(read).toHaveBeenCalledWith({ ignoreCache: true });
         expect(result.quotes).toEqual([
-            { assetId: 'id-prefixado:2029-03-01', price: '711.90', currency: 'BRL', priceDate: '2026-10-08', source: 'tesouro' },
-            { assetId: 'id-ipca:2035-05-15', price: '2095.30', currency: 'BRL', priceDate: '2026-10-08', source: 'tesouro' }
+            {
+                assetId: 'id-prefixado:2029-03-01',
+                price: '711.90',
+                currency: 'BRL',
+                priceDate: '2026-10-08',
+                source: 'tesouro',
+                logoUrl: null
+            },
+            { assetId: 'id-ipca:2035-05-15', price: '2095.30', currency: 'BRL', priceDate: '2026-10-08', source: 'tesouro', logoUrl: null }
         ]);
         expect(result.failures).toEqual([{ assetId: 'id-selic:2031-03-01', stage: 'not_found', reason: 'market-data.symbol_unknown' }]);
     });

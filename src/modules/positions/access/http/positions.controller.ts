@@ -6,8 +6,11 @@ import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { PositionApplication } from '../../application/position.application';
+import { PositionBuyApplication } from '../../application/position-buy.application';
 import { PositionView } from '../../domain/positions.types';
 import {
+    BuyDto,
+    buySchema,
     CreatePositionDto,
     createPositionSchema,
     PositionIdParamsDto,
@@ -26,7 +29,10 @@ const POSITION_ID_PARAM: ApiParamOptions = { name: 'id', format: 'uuid', descrip
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('positions')
 export class PositionsController {
-    public constructor(private readonly positions: PositionApplication) {}
+    public constructor(
+        private readonly positions: PositionApplication,
+        private readonly buys: PositionBuyApplication
+    ) {}
 
     @Post()
     @RequiresRole('editor')
@@ -70,6 +76,54 @@ export class PositionsController {
     })
     public async create(@Body() body: CreatePositionDto): Promise<PositionView> {
         return this.positions.create(body);
+    }
+
+    @Post('buys')
+    @RequiresRole('editor')
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({
+        summary: 'Record a dated buy (contribution) of a priced asset',
+        description:
+            'Records a buy operation with its date, quantity and unit price in the currency of the asset, and applies it to the ' +
+            'position in the same transaction: the quantity grows and the average price becomes the weighted average of what was held ' +
+            'and what was bought. Without a position for the asset and holder, the buy creates it with classId (or the class suggested ' +
+            'by the catalog). The operation enters the history, the evolution and the tax report like an imported one, and the ' +
+            'holdings-changed event fires. The date cannot be after today in the time zone of the company.'
+    })
+    @ApiZodBody(buySchema)
+    @ApiZodResponse({ status: 201, description: 'Position after the buy', schema: positionViewSchema })
+    @ApiProblemResponse({
+        status: 400,
+        description: INVALID,
+        example: { type: 'validation_failed', title: 'ZodValidationException', status: 400 }
+    })
+    @ApiProblemResponse({
+        status: 401,
+        description: UNAUTHORIZED,
+        example: { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 }
+    })
+    @ApiProblemResponse({
+        status: 404,
+        description:
+            'The asset (catalog.asset_not_found), the class (allocation.class_not_found), the holder or the position of that asset ' +
+            '(positions.position_not_found) does not exist',
+        example: { type: 'positions.position_not_found', title: 'PositionNotFoundError', status: 404 }
+    })
+    @ApiProblemResponse({
+        status: 422,
+        description:
+            'Date after today (positions.trade_date_in_future), too many decimal places for the asset (positions.invalid_quantity), ' +
+            'no class to record (positions.class_required), asset no longer listed (positions.asset_not_available) or position ' +
+            'limit reached (positions.limit_reached)',
+        example: {
+            type: 'positions.trade_date_in_future',
+            title: 'TradeDateInFutureError',
+            status: 422,
+            meta: { tradeDate: '2026-12-01' }
+        }
+    })
+    public async buy(@Body() body: BuyDto): Promise<PositionView> {
+        return this.buys.buy(body);
     }
 
     @Get(':id')

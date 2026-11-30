@@ -9,6 +9,7 @@ export type GoalHoldingRow = Selectable<GoalHoldings>;
 export const GOAL_KINDS = {
     emergencyReserve: 'emergency_reserve',
     travel: 'travel',
+    car: 'car',
     homeDownPayment: 'home_down_payment',
     other: 'other'
 } as const;
@@ -26,7 +27,8 @@ export const GOAL_STATUSES = {
     done: 'done',
     overdue: 'overdue',
     behind: 'behind',
-    onTrack: 'on_track'
+    onTrack: 'on_track',
+    noDate: 'no_date'
 } as const;
 
 export type GoalStatus = (typeof GOAL_STATUSES)[keyof typeof GOAL_STATUSES];
@@ -68,7 +70,7 @@ export interface Goal {
     readonly kind: GoalKind;
     readonly name: string;
     readonly targetMinor: number;
-    readonly targetDate: string;
+    readonly targetDate: string | null;
     readonly holderUserId: string | null;
     readonly manualMinor: number;
     readonly manualUpdatedAt: Date | null;
@@ -83,6 +85,7 @@ export interface Goal {
 export interface LinkValue {
     readonly shareBps: number;
     readonly holdingValueMinor: number | null;
+    readonly ignored: boolean;
 }
 
 export interface GoalProgress {
@@ -95,13 +98,14 @@ export interface GoalProgress {
     readonly status: GoalStatus;
     readonly monthDeltaMinor: number | null;
     readonly removedHoldings: number;
+    readonly ignoredHoldings: number;
 }
 
 export interface NewGoalData {
     readonly kind: GoalKind;
     readonly name: string;
     readonly targetMinor: number;
-    readonly targetDate: string;
+    readonly targetDate: string | null;
     readonly holderUserId: string | null;
     readonly manualMinor: number;
     readonly plan: GoalPlan;
@@ -113,7 +117,7 @@ export interface NewGoalData {
 export interface GoalChanges {
     readonly name?: string;
     readonly targetMinor?: number;
-    readonly targetDate?: string;
+    readonly targetDate?: string | null;
     readonly holderUserId?: string | null;
     readonly manualMinor?: number;
     readonly plan?: GoalPlan;
@@ -124,7 +128,7 @@ export interface CreateGoalInput {
     readonly kind: GoalKind;
     readonly name: string;
     readonly targetMinor: number;
-    readonly targetDate: string;
+    readonly targetDate?: string | null;
     readonly holderUserId?: string | null;
     readonly manualMinor?: number;
     readonly reserveMonths?: number;
@@ -134,7 +138,7 @@ export interface CreateGoalInput {
 export interface UpdateGoalInput {
     readonly name?: string;
     readonly targetMinor?: number;
-    readonly targetDate?: string;
+    readonly targetDate?: string | null;
     readonly holderUserId?: string | null;
     readonly manualMinor?: number;
     readonly reserveMonths?: number;

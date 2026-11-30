@@ -12,6 +12,7 @@ import {
     ApplyResult,
     BalanceState,
     FAILURE_REASONS,
+    IMPORT_SOURCES,
     InvestmentImport,
     InvestmentOperation,
     IMPORT_STATUSES,
@@ -34,7 +35,8 @@ import {
     PositionChangedSinceImportError,
     PositionLimitReachedError,
     SellExceedsPositionError,
-    UndoBlockedByLaterImportError
+    UndoBlockedByLaterImportError,
+    UndoBlockedByManualContributionError
 } from '../domain/positions.errors';
 import { ACTIVE_ASSET_STATUS, MAX_POSITIONS_PER_COMPANY, POSITION_SUBJECT_TYPE, Position } from '../domain/positions.types';
 import { fitsDecimals, normalizeDecimal } from '../domain/quantity';
@@ -58,6 +60,17 @@ interface SortKey {
     readonly tradeDate: string;
     readonly lineNumber: number;
 }
+
+export interface ManualBuy {
+    readonly createdBy: string | null;
+    readonly holderUserId: string | null;
+    readonly classId: string | null;
+    readonly operation: OperationInput;
+}
+
+type ChosenClasses = ReadonlyMap<string, string>;
+
+const NO_CHOSEN_CLASSES: ChosenClasses = new Map();
 
 export interface AssetSimulation {
     readonly effect: PositionEffect;
@@ -114,6 +127,28 @@ export class PositionOperationsService {
 
     @UsingTransaction()
     public async apply(importId: string, holderUserId: string | null, operations: readonly OperationInput[]): Promise<ApplyResult> {
+        return this.applyWith(importId, holderUserId, operations, NO_CHOSEN_CLASSES);
+    }
+
+    @UsingTransaction()
+    public async recordBuy(buy: ManualBuy): Promise<ApplyResult> {
+        const created: InvestmentImport = await this.imports.create({
+            createdBy: buy.createdBy,
+            source: IMPORT_SOURCES.manual,
+            fileSha256: '',
+            fileName: '',
+            noteNumbers: []
+        });
+        const chosen: ChosenClasses = buy.classId === null ? NO_CHOSEN_CLASSES : new Map([[buy.operation.assetId, buy.classId]]);
+        return this.applyWith(created.id, buy.holderUserId, [buy.operation], chosen);
+    }
+
+    private async applyWith(
+        importId: string,
+        holderUserId: string | null,
+        operations: readonly OperationInput[],
+        chosen: ChosenClasses
+    ): Promise<ApplyResult> {
         await this.requireOpenImport(importId);
         await this.assertHolder(holderUserId);
         const fresh: OperationInput[] = await this.withoutDuplicates(holderUserId, operations);
@@ -122,7 +157,7 @@ export class PositionOperationsService {
         await this.assertRoom(planned);
         const before: PositionSnapshotEntry[] = await this.snapshotsOf(holderUserId, planned);
         await this.store(importId, holderUserId, planned);
-        const after: PositionSnapshotEntry[] = await this.write(holderUserId, planned);
+        const after: PositionSnapshotEntry[] = await this.write(holderUserId, planned, chosen);
         await this.imports.saveSnapshots(importId, before, after);
         await this.events.changed();
         return {
@@ -272,20 +307,29 @@ export class PositionOperationsService {
         };
     }
 
-    private async write(holderUserId: string | null, planned: readonly PlannedAsset[]): Promise<PositionSnapshotEntry[]> {
+    private async write(
+        holderUserId: string | null,
+        planned: readonly PlannedAsset[],
+        chosen: ChosenClasses
+    ): Promise<PositionSnapshotEntry[]> {
         const entries: PositionSnapshotEntry[] = [];
         for (const item of planned) {
-            entries.push(await this.writeAsset(holderUserId, item));
+            entries.push(await this.writeAsset(holderUserId, item, chosen.get(item.effect.assetId) ?? null));
         }
         return entries;
     }
 
-    private async writeAsset(holderUserId: string | null, item: PlannedAsset): Promise<PositionSnapshotEntry> {
+    private async writeAsset(
+        holderUserId: string | null,
+        item: PlannedAsset,
+        chosenClassId: string | null
+    ): Promise<PositionSnapshotEntry> {
         const { assetId, before, after } = item.effect;
         if (item.position !== null && sameBalance(before, after)) {
             return { assetId, holderUserId, state: before === null ? null : { ...before, classId: await this.classOf(item.position) } };
         }
-        const classId: string = item.position === null ? await this.suggestedClassOf(assetId) : await this.classOf(item.position);
+        const classId: string =
+            item.position === null ? (chosenClassId ?? (await this.suggestedClassOf(assetId))) : await this.classOf(item.position);
         if (item.position === null) {
             const created: PositionSnapshotEntry['state'] =
                 after === null ? null : await this.create(assetId, holderUserId, after, classId);
@@ -347,8 +391,7 @@ export class PositionOperationsService {
             (operation: InvestmentOperation): boolean => operation.importId !== importId
         );
         if (later !== undefined) {
-            const laterImport: InvestmentImport = await this.requireImport(later.importId);
-            throw new UndoBlockedByLaterImportError(laterImport.id, DateUtil.onlyDateString(laterImport.createdAt));
+            throw laterImportError(await this.requireImport(later.importId));
         }
     }
 
@@ -430,6 +473,13 @@ function unavailable(
         quantityDecimals: 0,
         failures: group.map((operation: OperationInput): OperationFailure => failureOf(operation, FAILURE_REASONS.assetNotAvailable))
     };
+}
+
+function laterImportError(later: InvestmentImport): Error {
+    const date: string = DateUtil.onlyDateString(later.createdAt);
+    return later.source === IMPORT_SOURCES.manual
+        ? new UndoBlockedByManualContributionError(later.id, date)
+        : new UndoBlockedByLaterImportError(later.id, date);
 }
 
 function assertPlanned(item: PlannedAsset): void {

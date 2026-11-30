@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { decimalStringOf } from '../../../shared/utils/decimal.util';
+import { AssetLogo, AssetLogoService } from '../../catalog/services/asset-logo.service';
 import { AssetQuoteDomain } from '../domain/asset-quote.domain';
 import { QuoteFetchFailureDomain } from '../domain/quote-fetch-failure.domain';
 import {
@@ -10,7 +11,8 @@ import {
     QuotableAsset,
     QuoteGroup,
     QuoteMarket,
-    QuoteRecord
+    QuoteRecord,
+    QuoteWrite
 } from '../domain/market-data.types';
 import { expectedPriceDate } from '../domain/quote-staleness';
 import { ProviderAsset, ProviderBatchResult, ProviderFailure, ProviderQuote, QuoteProviderPort } from '../ports/quote-provider.port';
@@ -33,6 +35,16 @@ function signatureOf(quote: { readonly price: string; readonly priceDate: string
     return `${quote.priceDate}|${decimalStringOf(quote.price)}`;
 }
 
+function writeOf(quote: ProviderQuote): QuoteWrite {
+    return { assetId: quote.assetId, price: quote.price, currency: quote.currency, priceDate: quote.priceDate, source: quote.source };
+}
+
+function logosOf(quotes: readonly ProviderQuote[]): AssetLogo[] {
+    return quotes.flatMap((quote: ProviderQuote): AssetLogo[] =>
+        quote.logoUrl === null ? [] : [{ assetId: quote.assetId, logoUrl: quote.logoUrl }]
+    );
+}
+
 export function toProviderAsset(asset: QuotableAsset): ProviderAsset {
     return {
         assetId: asset.id,
@@ -50,7 +62,8 @@ export class QuoteCollectorService {
         private readonly quotes: AssetQuoteDomain,
         private readonly failures: QuoteFetchFailureDomain,
         private readonly logs: MarketDataLogService,
-        private readonly metrics: MarketDataMetricsService
+        private readonly metrics: MarketDataMetricsService,
+        private readonly logos: AssetLogoService
     ) {}
 
     public async collect(group: QuoteGroup, assets: readonly QuotableAsset[], now: Date = new Date()): Promise<CollectOutcome> {
@@ -95,6 +108,7 @@ export class QuoteCollectorService {
             const changed: ProviderQuote[] = await this.changedQuotes(port, result.quotes);
             await this.saveAll(changed);
             await this.failures.resolveForAssets(result.quotes.map((quote): string => quote.assetId));
+            await this.recordLogos(port, result.quotes);
         }
         this.metrics.fetched(port.provider, FETCH_RESULTS.ok, result.quotes.length);
         this.metrics.fetched(port.provider, FETCH_RESULTS.failed, result.failures.length);
@@ -104,7 +118,19 @@ export class QuoteCollectorService {
 
     private async saveAll(quotes: readonly ProviderQuote[]): Promise<void> {
         if (quotes.length > 0) {
-            await this.quotes.save(quotes, new Date());
+            await this.quotes.save(quotes.map(writeOf), new Date());
+        }
+    }
+
+    private async recordLogos(port: QuoteProviderPort, quotes: readonly ProviderQuote[]): Promise<void> {
+        const logos: AssetLogo[] = logosOf(quotes);
+        if (logos.length === 0) {
+            return;
+        }
+        try {
+            await this.logos.record(logos);
+        } catch (error: unknown) {
+            this.logs.logosFailed(port.provider, logos.length, error);
         }
     }
 

@@ -31,8 +31,14 @@ export const GOALS_SPREADSHEET_LABELS: Readonly<Record<AppLocale, GoalsSpreadshe
         },
         links: { sheet: 'Objetivos · ativos', goal: 'Objetivo', asset: 'Ativo', share: 'Parte' },
         wholeAccount: 'Conta toda',
-        kinds: { emergency_reserve: 'Reserva de emergência', travel: 'Viagem', home_down_payment: 'Entrada do imóvel', other: 'Outro' },
-        statuses: { done: 'Concluído', on_track: 'Em dia', behind: 'Atrasado', overdue: 'Prazo vencido' }
+        kinds: {
+            emergency_reserve: 'Reserva de emergência',
+            travel: 'Viagem',
+            car: 'Carro',
+            home_down_payment: 'Entrada do imóvel',
+            other: 'Outro'
+        },
+        statuses: { done: 'Concluído', on_track: 'Em dia', behind: 'Atrasado', overdue: 'Prazo vencido', no_date: 'Sem prazo' }
     },
     en: {
         goals: {
@@ -47,7 +53,13 @@ export const GOALS_SPREADSHEET_LABELS: Readonly<Record<AppLocale, GoalsSpreadshe
         },
         links: { sheet: 'Goals · assets', goal: 'Goal', asset: 'Asset', share: 'Share' },
         wholeAccount: 'Whole account',
-        kinds: { emergency_reserve: 'Emergency reserve', travel: 'Travel', home_down_payment: 'Home down payment', other: 'Other' },
-        statuses: { done: 'Done', on_track: 'On track', behind: 'Behind', overdue: 'Past due' }
+        kinds: {
+            emergency_reserve: 'Emergency reserve',
+            travel: 'Travel',
+            car: 'Car',
+            home_down_payment: 'Home down payment',
+            other: 'Other'
+        },
+        statuses: { done: 'Done', on_track: 'On track', behind: 'Behind', overdue: 'Past due', no_date: 'No date' }
     }
 };

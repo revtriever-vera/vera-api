@@ -8,7 +8,7 @@ export const WEEKLY_MIN_RELEVANCE: number = 2;
 export const WEEKLY_MAX_ITEMS: number = 5;
 export const WEEKLY_ITEMS_PROP: string = 'items';
 export const WEEKLY_PORTFOLIO_URL_PROP: string = 'portfolioUrl';
-const PORTFOLIO_PATH: string = '/portfolio';
+const LEARN_ASSETS_PATH: string = '/learn?filter=assets';
 const THURSDAY_OFFSET: number = 3;
 const DAYS_PER_WEEK: number = 7;
 const MS_PER_DAY: number = 86_400_000;
@@ -37,6 +37,6 @@ function propOf(item: ChangeItem): WeeklyChangeProp {
 export function weeklyChangesProps(items: readonly ChangeItem[], appUrl: string): Record<string, string> {
     return {
         [WEEKLY_ITEMS_PROP]: JSON.stringify(items.map(propOf)),
-        [WEEKLY_PORTFOLIO_URL_PROP]: `${appUrl}${PORTFOLIO_PATH}`
+        [WEEKLY_PORTFOLIO_URL_PROP]: `${appUrl}${LEARN_ASSETS_PATH}`
     };
 }

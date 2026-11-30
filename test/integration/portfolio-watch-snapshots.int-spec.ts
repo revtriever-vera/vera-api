@@ -15,6 +15,9 @@ process.env['FIXED_INCOME_INDEX_DRIVER'] = 'mock';
 
 const TODAY: string = DateUtil.todayInBrazil();
 const MONTH: string = TODAY.slice(0, 7);
+const FIRST_OF_MONTH: Date = new Date(`${MONTH}-01T07:00:00Z`);
+const SECOND_OF_MONTH: Date = new Date(`${MONTH}-02T07:00:00Z`);
+const REBUILD_REQUESTED_TYPE: string = 'portfolio-history.rebuild.requested';
 const SNAPSHOT_COMPANY_TYPE: string = 'portfolio-watch.monthly-snapshot.company.requested';
 
 interface SnapshotRow {
@@ -50,9 +53,9 @@ describe('foto mensal da carteira e livro de proventos', () => {
         publisher.published.length = 0;
     });
 
-    async function snapshot(account: Account): Promise<number> {
+    async function snapshot(account: Account, now: Date = FIRST_OF_MONTH): Promise<number> {
         const application: PortfolioWatchSnapshotApplication = harness.app.get(PortfolioWatchSnapshotApplication, { strict: false });
-        return harness.inCompany(account.company.id, async () => application.snapshotCompany(account.company.id));
+        return harness.inCompany(account.company.id, async () => application.snapshotCompany(account.company.id, MONTH, now));
     }
 
     async function rowsOf(account: Account): Promise<SnapshotRow[]> {
@@ -133,6 +136,17 @@ describe('foto mensal da carteira e livro de proventos', () => {
         await snapshot(account);
 
         expect((await rowsOf(account)).map((row: SnapshotRow) => row.assetId)).toEqual([assetIds['ITUB4']]);
+    });
+
+    it('fora do dia 1 não grava a foto ao vivo e pede a reconstrução da conta', async () => {
+        const account: Account = await harness.signUp('snap-off-day');
+        await addPosition(account, 'ITUB4', '10');
+
+        expect(await snapshot(account, SECOND_OF_MONTH)).toBe(0);
+
+        expect(await rowsOf(account)).toEqual([]);
+        const rebuilds: string[] = publisher.ofType(REBUILD_REQUESTED_TYPE).map((message) => message.options?.jobId ?? '');
+        expect(rebuilds).toEqual([`portfolio-history-rebuild-${account.company.id}`]);
     });
 
     it('conta sem carteira não grava foto', async () => {

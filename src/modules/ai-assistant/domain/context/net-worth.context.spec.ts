@@ -62,7 +62,7 @@ describe('buildNetWorthContext', () => {
             bens_informados: 'R$ 400.000',
             o_que_deve: 'R$ 250.000',
             sem_itens: false,
-            onde_informar: { tela: 'Patrimônio', link: '/net-worth' }
+            onde_informar: { tela: 'Visão geral', link: '/net-worth' }
         });
         expect(payload).not.toHaveProperty('sem_valor');
     });

@@ -80,6 +80,7 @@ describe('StudyForMeTool', () => {
             id: 'cvm-fii',
             source: 'cvm',
             url: 'https://www.gov.br/investidor/pt-br/investir/tipos-de-investimentos/fundos-de-investimentos-imobiliarios-fii',
+            imageUrl: null,
             format: 'page',
             contentLocale: 'pt-BR',
             theme: 'fiis',

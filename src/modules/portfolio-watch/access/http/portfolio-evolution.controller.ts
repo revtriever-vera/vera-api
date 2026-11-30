@@ -66,7 +66,37 @@ const EVOLUTION_EXAMPLE: EvolutionResponse = {
             endShareBps: 10000
         }
     ],
-    firstContribution: { month: '2026-09', totalMinor: 1_100_000 }
+    firstContribution: { month: '2026-09', totalMinor: 1_100_000 },
+    simulation: {
+        status: 'ready',
+        fromDate: '2026-09-11',
+        toDate: '2026-11-28',
+        coverageBps: 8500,
+        points: [
+            {
+                kind: 'week',
+                date: '2026-09-11',
+                totalMinor: 930_000,
+                byClass: [{ classId: CLASS_ID, valueMinor: 930_000, shareBps: 10000 }],
+                estimated: false
+            },
+            {
+                kind: 'week',
+                date: '2026-11-20',
+                totalMinor: 965_000,
+                byClass: [{ classId: CLASS_ID, valueMinor: 965_000, shareBps: 10000 }],
+                estimated: false
+            },
+            {
+                kind: 'today',
+                date: '2026-11-28',
+                totalMinor: 977_500,
+                byClass: [{ classId: CLASS_ID, valueMinor: 977_500, shareBps: 10000 }],
+                estimated: false
+            }
+        ],
+        excluded: [{ key: '0195d3f0-7c2a-7b1e-9a40-5f1c2d3e4f50', holdingKind: 'position', valueMinor: 172_500, reason: 'no_free_history' }]
+    }
 };
 
 @ApiTags('portfolio')
@@ -86,7 +116,10 @@ export class PortfolioEvolutionController {
             'the value is estimated or has no price; holdings without price stay out of the value and of the contribution, so ' +
             'every point closes to the cent. Also returns the totals of the window, the classes ranked by variation and the ' +
             'contributions since the first one. Reading an account whose history was never rebuilt asks for the rebuild and ' +
-            'answers `building`. Amounts are integers in minor units of the base currency; shares are basis points.'
+            'answers `building`. While the real history is short (no imported operation and fewer than 3 monthly photos), ' +
+            '`simulation` brings a separate weekly series of the last 12 closed weeks: the holdings of today at the closes of ' +
+            'each week, from free sources only, never mixed with the real points; reading it may queue the fetch of the weeks ' +
+            'still missing. Amounts are integers in minor units of the base currency; shares are basis points.'
     })
     @ApiZodQuery(evolutionQueryFieldsSchema)
     @ApiZodResponse({

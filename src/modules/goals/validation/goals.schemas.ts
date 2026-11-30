@@ -30,6 +30,13 @@ export const targetDateSchema = z
     .refine(isCalendarDate, 'not a calendar date')
     .describe('Target date, YYYY-MM-DD, a calendar date without time zone. Must be after today in the company time zone');
 
+const optionalTargetDateSchema = targetDateSchema
+    .nullable()
+    .describe(
+        'Target date, YYYY-MM-DD, after today in the company time zone. Null (or omitted on create) only for `emergency_reserve`, ' +
+            'which may have no date: it then has no monthly amount and the status `no_date`. Other kinds without a date fail with `goals.target_date_required`'
+    );
+
 export const manualMinorSchema = minorSchema.describe('Money kept outside the portfolio for this goal, in BRL cents (0 or more)');
 
 export const goalNameSchema = z.string().trim().min(1).max(MAX_NAME_LENGTH).describe('Name of the goal, up to 60 characters');
@@ -68,14 +75,18 @@ const holdingsSchema = z
             items.length,
         'the same holding appears twice'
     )
-    .describe('Holdings linked to the goal. The sum of the shares of one holding across all goals is at most 10000 bps');
+    .describe(
+        'Holdings linked to the goal. The sum of the shares of one holding across all goals is at most 10000 bps. ' +
+            'An `emergency_reserve` only takes fixed income with daily liquidity (`dailyLiquidity` in GET /portfolio/holdings); ' +
+            'any other holding fails with `goals.reserve_holding_not_daily_liquidity`'
+    );
 
 export const createGoalSchema = z
     .object({
-        kind: z.nativeEnum(GOAL_KINDS).describe('Template of the goal'),
+        kind: z.nativeEnum(GOAL_KINDS).describe('Template of the goal: emergency_reserve, travel, car, home_down_payment or other'),
         name: goalNameSchema,
         targetMinor: targetMinorSchema,
-        targetDate: targetDateSchema,
+        targetDate: optionalTargetDateSchema.optional(),
         holderUserId: holderUserIdSchema.optional(),
         manualMinor: manualMinorSchema.optional(),
         reserveMonths: reserveMonthsSchema.optional(),
@@ -87,7 +98,7 @@ export const updateGoalSchema = z
     .object({
         name: goalNameSchema.optional(),
         targetMinor: targetMinorSchema.optional(),
-        targetDate: targetDateSchema.optional(),
+        targetDate: optionalTargetDateSchema.optional().describe('New target date; null removes it (emergency reserve only)'),
         holderUserId: holderUserIdSchema.optional(),
         manualMinor: manualMinorSchema.optional(),
         reserveMonths: reserveMonthsSchema.optional(),
@@ -104,6 +115,11 @@ const goalHoldingViewSchema = z.object({
     holdingId: z.string().uuid(),
     shareBps: z.number().int().describe('Linked part, in basis points'),
     removed: z.boolean().describe('True when the holding is no longer in the portfolio; it adds nothing to the balance'),
+    ignored: z
+        .boolean()
+        .describe(
+            'True when the goal is an emergency reserve and the holding is not fixed income with daily liquidity: the link is kept but adds nothing to the balance'
+        ),
     symbol: z.string().nullable().describe('Symbol of the asset; null for fixed income or a removed holding'),
     name: z.string().nullable().describe('Name of the holding; null when it was removed'),
     valueMinor: z.number().int().nullable().describe('Part of the holding that counts for the goal today, in BRL cents; null when removed')
@@ -154,19 +170,33 @@ export const goalViewSchema = z.object({
     kind: z.nativeEnum(GOAL_KINDS),
     name: z.string(),
     targetMinor: z.number().int().describe('Amount to reach, BRL cents'),
-    targetDate: z.string().describe('Target date, YYYY-MM-DD'),
+    targetDate: z.string().nullable().describe('Target date, YYYY-MM-DD; null for an emergency reserve without a date'),
     holderUserId: z.string().uuid().nullable().describe('Holder of the goal; null is the whole account'),
     manualMinor: z.number().int().describe('Money outside the portfolio, BRL cents'),
     manualUpdatedAt: z.string().datetime().nullable().describe('When the manual value last changed'),
     balanceMinor: z.number().int().describe('Manual value plus the linked part of each holding, BRL cents'),
     remainingMinor: z.number().int().describe('What is missing to reach the target, never negative'),
-    monthlyMinor: z.number().int().describe('Remaining divided by the calendar months left (current month not counted), rounded up'),
-    monthsRemaining: z.number().int().describe('Calendar months from the current one to the one of the target date, at least 1'),
-    status: z.nativeEnum(GOAL_STATUSES).describe('`done`, `overdue` (date passed), `behind` (below the reference plan) or `on_track`'),
+    monthlyMinor: z
+        .number()
+        .int()
+        .describe('Remaining divided by the calendar months left (current month not counted), rounded up; 0 without a target date'),
+    monthsRemaining: z
+        .number()
+        .int()
+        .describe('Calendar months from the current one to the one of the target date, at least 1; 0 without a target date'),
+    status: z
+        .nativeEnum(GOAL_STATUSES)
+        .describe(
+            '`done`, `overdue` (date passed), `behind` (below the reference plan), `on_track`, or `no_date` (emergency reserve without a date, not done)'
+        ),
     expectedMinor: z.number().int().describe('Balance the reference plan expects for the current month'),
     planMonthlyMinor: z.number().int().describe('Monthly amount of the reference plan'),
     monthDeltaMinor: z.number().int().nullable().describe('Change since the start of the month; null when the start of month is unknown'),
     removedHoldings: z.number().int().describe('How many linked holdings were removed from the portfolio'),
+    ignoredHoldings: z
+        .number()
+        .int()
+        .describe('How many linked holdings do not count because the reserve only takes fixed income with daily liquidity'),
     reserve: reserveReviewSchema,
     holdings: z.array(goalHoldingViewSchema),
     createdAt: z.string().datetime(),
@@ -177,7 +207,10 @@ export const goalsListSchema = z.object({
     items: z.array(goalViewSchema),
     totals: z.object({
         count: z.number().int(),
-        monthlyNeededMinor: z.number().int().describe('Sum of the monthly amount of the goals not yet done, BRL cents'),
+        monthlyNeededMinor: z
+            .number()
+            .int()
+            .describe('Sum of the monthly amount of the goals not yet done, BRL cents; a goal without a date adds nothing'),
         onTrackCount: z.number().int(),
         behindCount: z.number().int().describe('Goals `behind` or `overdue`'),
         doneCount: z.number().int()

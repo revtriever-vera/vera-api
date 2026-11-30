@@ -74,6 +74,12 @@ export const holdingSchema = z.object({
         .nullable()
         .describe('Date of the quote or of the price entered by the account, or the valuation date of the title (YYYY-MM-DD)'),
     dollarExposure: z.boolean().describe('True when the holding is quoted in USD or its asset has exposure to the dollar'),
+    dailyLiquidity: z
+        .boolean()
+        .describe(
+            'True for fixed income the person can redeem on any day: a title registered with daily liquidity, or Tesouro Selic. ' +
+                'Only these count for an emergency reserve goal'
+        ),
     sector: z
         .string()
         .nullable()

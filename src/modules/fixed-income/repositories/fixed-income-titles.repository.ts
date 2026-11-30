@@ -13,6 +13,7 @@ type TitleFields = Pick<
     | 'name'
     | 'issuerId'
     | 'holderUserId'
+    | 'liquidity'
     | 'indexer'
     | 'rateBps'
     | 'currency'

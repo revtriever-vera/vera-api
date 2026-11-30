@@ -169,7 +169,12 @@ export const SUSPICIOUS_DROP_RATIO: number = 0.8;
 
 type StoredAsset = Selectable<Assets>;
 
-export type Asset = Omit<StoredAsset, 'maturityDate'> & { readonly maturityDate: string | null };
+export type Asset = Omit<StoredAsset, 'maturityDate' | 'logoUrl'> & { readonly maturityDate: string | null };
+
+export interface AssetLogo {
+    readonly assetId: string;
+    readonly logoUrl: string;
+}
 export type CatalogSyncRun = Selectable<CatalogSyncRuns>;
 
 export type AssetWrite = Omit<Asset, 'id' | 'companyId' | 'createdAt' | 'updatedAt' | 'seenAt' | 'status' | 'popularRank' | 'rank'> & {

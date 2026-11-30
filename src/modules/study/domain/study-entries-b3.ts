@@ -3,12 +3,14 @@ import { StudyMaterial } from './study.types';
 
 const CHECKED_AT: string = '2026-11-28';
 const BASE: string = 'https://borainvestir.b3.com.br';
+const IMAGES: string = 'https://cdn.borainvestir.b3.com.br';
 
 export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
     studyMaterial({
         id: 'b3-fiis',
         source: 'b3',
         url: `${BASE}/tipos-de-investimentos/o-que-sao-fiis-veja-como-investir-no-setor-de-imoveis/`,
+        imageUrl: `${IMAGES}/borainvestir/2022/07/28163214/fundos-imobiliarios-investindo-no-setor-de-imoveis-fii-.jpg`,
         theme: 'fiis',
         triggers: ['class_concentration'],
         classKeys: ['fii'],
@@ -28,6 +30,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-diversificar',
         source: 'b3',
         url: `${BASE}/objetivos-financeiros/investir-melhor/voce-esta-diversificando-ou-apenas-pulverizando-seus-investimentos/`,
+        imageUrl: `${IMAGES}/2023/05/10161249/ovos.jpg`,
         theme: 'diversificacao',
         triggers: ['issuer_concentration', 'class_concentration'],
         checkedAt: CHECKED_AT,
@@ -46,6 +49,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-rebalanceamento',
         source: 'b3',
         url: `${BASE}/objetivos-financeiros/investir-melhor/o-que-e-rebalanceamento-da-carteira-e-como-fazer/`,
+        imageUrl: `${IMAGES}/2022/09/12181917/266_investindo-melhor-analisando-balanco-de-empresas-1.jpeg`,
         theme: 'carteira_alvo',
         triggers: ['target_deviation'],
         checkedAt: CHECKED_AT,
@@ -91,6 +95,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-fgc-escolha',
         source: 'b3',
         url: `${BASE}/objetivos-financeiros/investir-melhor/cobertura-do-fgc-nao-deve-determinar-escolha-do-investimento-diz-diretor-do-fundo/`,
+        imageUrl: `${IMAGES}/2023/08/14111820/daniel-lima-fgc.jpg`,
         theme: 'fgc',
         triggers: ['fgc_over_limit'],
         checkedAt: CHECKED_AT,
@@ -109,6 +114,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-reserva',
         source: 'b3',
         url: `${BASE}/objetivos-financeiros/investir-melhor/reserva-de-emergencia-o-que-e-e-como-montar-a-sua/`,
+        imageUrl: `${IMAGES}/2022/11/07121609/Reserva_de_emergencia.jpg`,
         theme: 'reserva',
         checkedAt: CHECKED_AT,
         keywords: ['reserva de emergência', 'emergency reserve', 'emergency fund', 'reserva', 'colchão'],
@@ -126,6 +132,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-vender-antes',
         source: 'b3',
         url: `${BASE}/tipos-de-investimentos/renda-fixa/tesouro-direto/posso-vender-titulo-do-tesouro-nacional-antes-do-vencimento/`,
+        imageUrl: `${IMAGES}/borainvestir/2022/08/19173014/133_vender-titulo-do-tesouro-direto-antes-do-vencimento.jpg`,
         theme: 'vencimento',
         triggers: ['maturity_soon'],
         checkedAt: CHECKED_AT,
@@ -144,6 +151,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-orcamento',
         source: 'b3',
         url: `${BASE}/objetivos-financeiros/organizar-as-contas/como-fazer-um-orcamento-mensal-e-nao-dever-nunca-mais/`,
+        imageUrl: `${IMAGES}/2022/09/23145308/economizar-dinheiro-e-se-livrando-das-dividas-1.jpeg`,
         theme: 'orcamento',
         triggers: ['spending_above_average'],
         checkedAt: CHECKED_AT,
@@ -162,6 +170,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-cdb',
         source: 'b3',
         url: `${BASE}/tipos-de-investimentos/cdb-guia-completo-sobre-esse-investimento/`,
+        imageUrl: `${IMAGES}/borainvestir/2022/07/19183727/cdb.jpg`,
         theme: 'renda_fixa',
         classKeys: ['rf_pos'],
         checkedAt: CHECKED_AT,
@@ -180,6 +189,7 @@ export const B3_STUDY_MATERIALS: readonly StudyMaterial[] = [
         id: 'b3-dividas',
         source: 'b3',
         url: `${BASE}/objetivos-financeiros/organizar-as-contas/aprenda-os-onze-passos-para-se-livrar-das-dividas/`,
+        imageUrl: `${IMAGES}/2022/09/23094551/economizar-dinheiro-e-se-livrando-das-dividas.jpeg`,
         theme: 'dividas',
         triggers: ['cut_suggested'],
         checkedAt: CHECKED_AT,

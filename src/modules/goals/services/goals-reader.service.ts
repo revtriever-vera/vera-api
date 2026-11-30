@@ -32,11 +32,13 @@ export interface BehindGoalsDue {
     readonly goals: readonly BehindGoal[];
 }
 
-function isBehind(view: GoalView): boolean {
-    return view.status === GOAL_STATUSES.behind || view.status === GOAL_STATUSES.overdue;
+type DatedView = GoalView & { readonly targetDate: string };
+
+function isBehind(view: GoalView): view is DatedView {
+    return view.targetDate !== null && (view.status === GOAL_STATUSES.behind || view.status === GOAL_STATUSES.overdue);
 }
 
-function behindOf(view: GoalView): BehindGoal {
+function behindOf(view: DatedView): BehindGoal {
     return {
         id: view.id,
         name: view.name,

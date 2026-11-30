@@ -218,7 +218,7 @@ export class InvestmentImportsController {
     @ApiProblemResponse({
         status: 409,
         description:
-            'A later import or an edit of the position blocks it (import.undo_blocked), or it was already undone (positions.import_not_open)',
+            'A later import, a contribution recorded later or an edit of the position blocks it (import.undo_blocked, meta.reason later_import, manual_contribution or position_changed), or it was already undone (positions.import_not_open)',
         example: PROBLEM_EXAMPLES.undoBlocked
     })
     public async undo(@Param() params: ImportIdParamsDto): Promise<{ undone: boolean }> {

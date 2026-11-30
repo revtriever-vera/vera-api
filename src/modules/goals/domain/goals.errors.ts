@@ -61,6 +61,28 @@ export class GoalTargetDateInPastError extends AppError {
     }
 }
 
+export class GoalTargetDateRequiredError extends AppError {
+    public constructor(kind: string) {
+        super({
+            code: 'goals.target_date_required',
+            status: 422,
+            detail: 'Only an emergency reserve goal may have no target date.',
+            meta: { kind }
+        });
+    }
+}
+
+export class ReserveHoldingNotDailyLiquidityError extends AppError {
+    public constructor(holdingKind: string, holdingId: string) {
+        super({
+            code: 'goals.reserve_holding_not_daily_liquidity',
+            status: 422,
+            detail: 'An emergency reserve only takes fixed income with daily liquidity (a title marked daily, or Tesouro Selic).',
+            meta: { holdingKind, holdingId }
+        });
+    }
+}
+
 export class ReserveMonthsNotAllowedError extends AppError {
     public constructor(kind: string) {
         super({

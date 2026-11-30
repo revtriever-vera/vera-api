@@ -124,6 +124,22 @@ export interface AssetIssuerLinks {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface AssetPeriodCloses {
+    adjustedPrice: Numeric | null;
+    assetId: string;
+    createdAt: Generated<Timestamp>;
+    currency: string;
+    fetchedAt: Generated<Timestamp>;
+    id: string;
+    missedAt: Timestamp | null;
+    periodEnd: Timestamp;
+    periodKind: string;
+    price: Numeric | null;
+    priceDate: Timestamp | null;
+    source: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface AssetQuotes {
     assetId: string;
     currency: string;
@@ -142,6 +158,7 @@ export interface Assets {
     externalId: string;
     id: string;
     kind: string;
+    logoUrl: string | null;
     market: string;
     maturityDate: Timestamp | null;
     name: string;
@@ -514,6 +531,7 @@ export interface FixedIncomeTitles {
     isSample: Generated<boolean>;
     issuerId: string | null;
     kind: string;
+    liquidity: string | null;
     maturityDate: Timestamp;
     name: string;
     rateBps: number;
@@ -617,7 +635,7 @@ export interface Goals {
     planStartMonth: Timestamp;
     reserveBaseMinor: Int8 | null;
     reserveMonths: number | null;
-    targetDate: Timestamp;
+    targetDate: Timestamp | null;
     targetMinor: Int8;
     updatedAt: Generated<Timestamp>;
 }
@@ -1401,6 +1419,17 @@ export interface StatementImportPreviews {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface SustainCoverageMonths {
+    companyId: string;
+    coverageBps: number;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    milestoneBps: number | null;
+    month: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface Throttles {
     count: Generated<number>;
     createdAt: Generated<Timestamp>;
@@ -1610,6 +1639,7 @@ export interface DB {
     AssetClassAssignments: AssetClassAssignments;
     AssetClasses: AssetClasses;
     AssetIssuerLinks: AssetIssuerLinks;
+    AssetPeriodCloses: AssetPeriodCloses;
     AssetQuotes: AssetQuotes;
     Assets: Assets;
     AssistantConversations: AssistantConversations;
@@ -1704,6 +1734,7 @@ export interface DB {
     SpendingCategories: SpendingCategories;
     SpendingSettings: SpendingSettings;
     StatementImportPreviews: StatementImportPreviews;
+    SustainCoverageMonths: SustainCoverageMonths;
     Throttles: Throttles;
     TransactionImports: TransactionImports;
     Transactions: Transactions;

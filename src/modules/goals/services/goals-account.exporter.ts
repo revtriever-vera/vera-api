@@ -10,7 +10,7 @@ export interface GoalExport {
     readonly kind: string;
     readonly name: string;
     readonly targetMinor: number;
-    readonly targetDate: string;
+    readonly targetDate: string | null;
     readonly holderUserId: string | null;
     readonly manualMinor: number;
     readonly reserveMonths: number | null;

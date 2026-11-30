@@ -18,6 +18,10 @@ const COPY: Readonly<
     }
 };
 
+export function unavailableSummaryOf(locale: AppLocale): string {
+    return COPY[locale].unavailable;
+}
+
 const MIN_VISIBLE_BPS: number = 10;
 const BPS_IN_ONE: number = 10_000;
 
@@ -33,7 +37,7 @@ export function weightLineOf(symbol: string, weightBps: number | null, locale: A
     return copy.line(symbol, share);
 }
 
-function heaviestOf(document: PublicDocumentView, held: ReadonlyMap<string, HeldAsset>): HeldAsset | null {
+export function heaviestOf(document: PublicDocumentView, held: ReadonlyMap<string, HeldAsset>): HeldAsset | null {
     let chosen: HeldAsset | null = null;
     for (const assetId of document.assetIds) {
         const candidate: HeldAsset | undefined = held.get(assetId);

@@ -32,7 +32,7 @@ describe('AlphaVantageQuoteDriver', () => {
         const result = await driver.fetchBatch([AAPL]);
 
         expect(result.quotes).toEqual([
-            { assetId: 'id-AAPL', price: '228.12', currency: 'USD', priceDate: '2026-10-09', source: 'alphavantage' }
+            { assetId: 'id-AAPL', price: '228.12', currency: 'USD', priceDate: '2026-10-09', source: 'alphavantage', logoUrl: null }
         ]);
         expect((fetchMock.mock.calls[0] as [string])[0]).toContain('function=GLOBAL_QUOTE&symbol=AAPL');
     });

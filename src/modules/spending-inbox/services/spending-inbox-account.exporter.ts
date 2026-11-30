@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { AccountDataExporterPort } from '../../identity/services/account-data-exporter.port';
 import { InboxSenderDomain } from '../domain/inbox-sender.domain';
-import { InboxSettingsDomain } from '../domain/inbox-settings.domain';
 import { InboxSender } from '../domain/spending-inbox.types';
 import { InboxAddressService } from './inbox-address.service';
 
@@ -13,7 +12,6 @@ const PAGE: number = 200;
 export interface SpendingInboxExport {
     readonly address: { readonly address: string | null; readonly enabled: boolean } | null;
     readonly acceptedSenders: readonly { readonly email: string; readonly acceptedAt: string }[];
-    readonly readAttachmentsWithModel: boolean;
 }
 
 @Injectable()
@@ -22,8 +20,7 @@ export class SpendingInboxAccountExporter extends AccountDataExporterPort {
 
     public constructor(
         private readonly addresses: InboxAddressService,
-        private readonly senders: InboxSenderDomain,
-        private readonly settings: InboxSettingsDomain
+        private readonly senders: InboxSenderDomain
     ) {
         super();
     }
@@ -38,8 +35,7 @@ export class SpendingInboxAccountExporter extends AccountDataExporterPort {
         }
         return {
             address: await this.addresses.exportedAddress(),
-            acceptedSenders: accepted,
-            readAttachmentsWithModel: await this.settings.readsAttachmentsWithModel()
+            acceptedSenders: accepted
         };
     }
 }

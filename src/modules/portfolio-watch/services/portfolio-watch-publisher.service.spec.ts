@@ -15,7 +15,7 @@ describe('PortfolioWatchPublisherService', () => {
         expect(publish).toHaveBeenCalledWith(
             'vera-portfolio-watch',
             'portfolio-watch.monthly-snapshot.company.requested',
-            { companyId: 'c1' },
+            { companyId: 'c1', month: '2026-12' },
             { jobId: 'portfolio-watch-snapshot-c1-2026-12', replaceExisting: true }
         );
     });

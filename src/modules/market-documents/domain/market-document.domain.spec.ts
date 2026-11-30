@@ -24,7 +24,7 @@ function rig() {
         findPending: vi.fn(),
         transitionPending: vi.fn().mockResolvedValue(true),
         transitionExtracted: vi.fn().mockResolvedValue(true),
-        deleteOlderThan: vi.fn().mockResolvedValue(3)
+        findFeedPage: vi.fn().mockResolvedValue([])
     };
     return { repository, domain: new MarketDocumentDomain(repository as never) };
 }
@@ -95,11 +95,15 @@ describe('MarketDocumentDomain', () => {
         expect(repository.transitionExtracted).toHaveBeenCalledWith('x', { status: 'summarized', extractedText: null });
     });
 
-    it('deletes what is older than the retention window', async () => {
+    it('reads no page without assets or with no room, without touching the database', async () => {
         const { domain, repository } = rig();
+        const query = { assetIds: ['a1'], before: null, search: null, limit: 20, locales: ['pt-BR' as const] };
 
-        await expect(domain.applyRetention(365)).resolves.toBe(3);
+        await expect(domain.findFeedPage({ ...query, assetIds: [] })).resolves.toEqual([]);
+        await expect(domain.findFeedPage({ ...query, limit: 0 })).resolves.toEqual([]);
+        expect(repository.findFeedPage).not.toHaveBeenCalled();
 
-        expect(repository.deleteOlderThan).toHaveBeenCalledWith(new Date('2025-11-25T15:00:00Z'));
+        await domain.findFeedPage(query);
+        expect(repository.findFeedPage).toHaveBeenCalledWith(query);
     });
 });

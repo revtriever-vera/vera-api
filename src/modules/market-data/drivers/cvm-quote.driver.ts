@@ -35,7 +35,14 @@ export class CvmQuoteDriver extends QuoteProviderPort {
                 failures.push(failureOf(asset, FAILURE_STAGES.notFound, FAILURE_REASONS.symbolUnknown));
                 continue;
             }
-            quotes.push({ assetId: asset.assetId, price: found.quota, currency: 'BRL', priceDate: found.date, source: this.provider });
+            quotes.push({
+                assetId: asset.assetId,
+                price: found.quota,
+                currency: 'BRL',
+                priceDate: found.date,
+                source: this.provider,
+                logoUrl: null
+            });
         }
         return { quotes, failures };
     }

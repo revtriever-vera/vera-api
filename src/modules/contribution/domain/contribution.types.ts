@@ -64,7 +64,7 @@ export interface ContributionSuggestion {
     readonly unknownClasses: UnknownClass[];
 }
 
-export type GoalKindKey = 'emergency_reserve' | 'travel' | 'home_down_payment' | 'other';
+export type GoalKindKey = 'emergency_reserve' | 'travel' | 'car' | 'home_down_payment' | 'other';
 
 export interface GoalSuggestion {
     readonly goalId: string;

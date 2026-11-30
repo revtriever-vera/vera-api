@@ -12,6 +12,7 @@ describe('fixed income title mapper', () => {
             name: 'LCI',
             issuerId: 'banco-inter',
             holderUserId: null,
+            liquidity: 'daily',
             indexer: 'prefixed',
             rateBps: 1150,
             currency: 'BRL',

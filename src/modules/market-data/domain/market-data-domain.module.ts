@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MarketDataRepositoryModule } from '../repositories/market-data-repository.module';
+import { AssetPeriodCloseDomain } from './asset-period-close.domain';
 import { AssetQuoteDomain } from './asset-quote.domain';
 import { ExchangeRateDomain } from './exchange-rate.domain';
 import { FundCoverageDomain } from './fund-coverage.domain';
@@ -11,6 +12,7 @@ import { QuoteFetchFailureDomain } from './quote-fetch-failure.domain';
 @Module({
     imports: [MarketDataRepositoryModule],
     providers: [
+        AssetPeriodCloseDomain,
         AssetQuoteDomain,
         ExchangeRateDomain,
         FundCoverageDomain,
@@ -20,6 +22,7 @@ import { QuoteFetchFailureDomain } from './quote-fetch-failure.domain';
         ProviderUsageDomain
     ],
     exports: [
+        AssetPeriodCloseDomain,
         AssetQuoteDomain,
         ExchangeRateDomain,
         FundCoverageDomain,

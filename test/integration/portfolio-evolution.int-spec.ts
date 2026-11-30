@@ -25,6 +25,7 @@ process.env['FIXED_INCOME_INDEX_DRIVER'] = 'mock';
 
 const TODAY: string = DateUtil.todayInBrazil();
 const CURRENT_MONTH: string = TODAY.slice(0, 7);
+const FIRST_OF_MONTH: Date = new Date(`${CURRENT_MONTH}-01T07:00:00Z`);
 const B3_SAMPLES: string = join(__dirname, '../fixtures/investment-import/generated/b3');
 const B3_SYMBOLS: readonly string[] = ['PETR4', 'VALE3', 'ITUB4', 'BOVA11', 'HGLG11', 'AAPL34', 'XPML11', 'IVVB11'];
 const REBUILD_REQUESTED: string = 'portfolio-history.rebuild.requested';
@@ -292,7 +293,11 @@ describe('série da evolução do patrimônio', () => {
         await importFile(account, stripped('b3-negociacao.csv', ['HGLG11']), 'negociacao.csv');
         await rebuild(account);
         const snapshot: PortfolioWatchSnapshotApplication = harness.app.get(PortfolioWatchSnapshotApplication, { strict: false });
-        expect(await harness.inCompany(account.company.id, async () => snapshot.snapshotCompany(account.company.id))).toBeGreaterThan(0);
+        expect(
+            await harness.inCompany(account.company.id, async () =>
+                snapshot.snapshotCompany(account.company.id, CURRENT_MONTH, FIRST_OF_MONTH)
+            )
+        ).toBeGreaterThan(0);
         const liveBefore: { assetId: string; source: string; valueMinor: string }[] = await snapshotRowsOf(account, CURRENT_MONTH);
         const reviewBefore: MonthlySnapshotEntry[] = await completeLive(account, CURRENT_MONTH);
         expect(reviewBefore).toHaveLength(liveBefore.length);
@@ -348,7 +353,11 @@ describe('série da evolução do patrimônio', () => {
         await importFile(account, stripped('b3-negociacao.csv'), 'negociacao.csv');
         await rebuild(account);
         const snapshot: PortfolioWatchSnapshotApplication = harness.app.get(PortfolioWatchSnapshotApplication, { strict: false });
-        expect(await harness.inCompany(account.company.id, async () => snapshot.snapshotCompany(account.company.id))).toBeGreaterThan(0);
+        expect(
+            await harness.inCompany(account.company.id, async () =>
+                snapshot.snapshotCompany(account.company.id, CURRENT_MONTH, FIRST_OF_MONTH)
+            )
+        ).toBeGreaterThan(0);
         const liveBefore: { assetId: string; source: string; valueMinor: string }[] = await snapshotRowsOf(account, CURRENT_MONTH);
         const reviewBefore: MonthlySnapshotEntry[] = await completeLive(account, CURRENT_MONTH);
         const before: EvolutionResponse = await evolution(account);

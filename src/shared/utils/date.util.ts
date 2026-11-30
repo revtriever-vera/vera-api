@@ -4,6 +4,10 @@ const DAY_MS: number = 86_400_000;
 
 const BRAZIL_UTC_OFFSET: string = '-03:00';
 
+const FRIDAY: number = 5;
+
+const DAYS_PER_WEEK: number = 7;
+
 const FORMATTERS: Map<string, Intl.DateTimeFormat> = new Map();
 
 interface DateParts {
@@ -67,6 +71,15 @@ export class DateUtil {
 
     public static subtractHours(date: Date, hours: number): Date {
         return DateUtil.addHours(date, -hours);
+    }
+
+    public static shiftIsoDate(isoDate: string, days: number): string {
+        return new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+    }
+
+    public static fridayOfWeek(isoDate: string): string {
+        const weekday: number = new Date(`${isoDate}T00:00:00Z`).getUTCDay();
+        return DateUtil.shiftIsoDate(isoDate, (FRIDAY - weekday + DAYS_PER_WEEK) % DAYS_PER_WEEK);
     }
 
     public static onlyDateString(date: Date): string {

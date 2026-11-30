@@ -13,6 +13,18 @@ import { budgetFailures, chunksOf, failureOf, failuresFor, mergeResults } from '
 import { requestJson } from './provider-http';
 
 const MAX_BATCH: number = 20;
+const PLACEHOLDER_LOGO: string = '/BRAPI.svg';
+
+export function brapiLogoOf(logourl: string | null | undefined): string | null {
+    if (logourl === null || logourl === undefined) {
+        return null;
+    }
+    const url: URL | null = URL.canParse(logourl) ? new URL(logourl) : null;
+    if (url?.protocol !== 'https:' || url.pathname.toUpperCase().endsWith(PLACEHOLDER_LOGO.toUpperCase())) {
+        return null;
+    }
+    return url.toString();
+}
 type BrapiResult = BrapiResponse['results'][number];
 
 @Injectable()
@@ -96,7 +108,8 @@ export class BrapiQuoteDriver extends QuoteProviderPort {
             price: decimalStringOf(result.regularMarketPrice),
             currency: asset.currency,
             priceDate: DateUtil.localDateIn(DateUtil.BRAZIL_TIMEZONE, traded),
-            source: this.provider
+            source: this.provider,
+            logoUrl: brapiLogoOf(result.logourl)
         };
     }
 }

@@ -34,7 +34,7 @@ const REVIEW = {
 
 function make(overrides: { build?: unknown; record?: unknown; find?: unknown; list?: unknown } = {}) {
     ContextHolder.set({ get: () => ({}), run: (_context: unknown, fn: () => Promise<unknown>) => fn() } as unknown as AppContext);
-    const publisher = { requestMonthlyReview: vi.fn().mockResolvedValue(undefined) };
+    const publisher = { requestMonthlyReview: vi.fn().mockResolvedValue(undefined), reviewRecorded: vi.fn().mockResolvedValue(undefined) };
     const reviews = { build: vi.fn().mockResolvedValue(overrides.build ?? REVIEW) };
     const stored = {
         record: vi.fn().mockResolvedValue(overrides.record ?? true),
@@ -87,13 +87,22 @@ describe('revisão mensal', () => {
         expect(announcer.announce).toHaveBeenCalledWith(COMPANY, REVIEW);
     });
 
+    it('publica que a revisão do mês está guardada, também numa nova tentativa, para quem depende dela', async () => {
+        const { application, publisher } = make({ record: false });
+
+        await application.reviewCompany(COMPANY, '2026-10');
+
+        expect(publisher.reviewRecorded).toHaveBeenCalledWith(COMPANY, '2026-10');
+    });
+
     it('sem foto completa no fim do mês não grava nem avisa', async () => {
-        const { application, stored, reviews, announcer } = make();
+        const { application, stored, reviews, announcer, publisher } = make();
         reviews.build.mockResolvedValue(null);
 
         expect(await application.reviewCompany(COMPANY, '2026-10')).toBe(false);
         expect(stored.record).not.toHaveBeenCalled();
         expect(announcer.announce).not.toHaveBeenCalled();
+        expect(publisher.reviewRecorded).not.toHaveBeenCalled();
     });
 
     it('a revisão sai com o parágrafo que o texto guardado devolver, nulo quando não há', async () => {

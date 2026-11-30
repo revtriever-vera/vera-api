@@ -39,6 +39,16 @@ export interface CreatePositionInput {
     readonly holderUserId?: string | null;
 }
 
+export interface BuyInput {
+    readonly assetId: string;
+    readonly positionId?: string;
+    readonly tradeDate: string;
+    readonly quantity: string;
+    readonly unitPrice: string;
+    readonly classId?: string;
+    readonly holderUserId?: string | null;
+}
+
 export interface UpdatePositionInput {
     readonly quantity?: string;
     readonly averagePrice?: string | null;

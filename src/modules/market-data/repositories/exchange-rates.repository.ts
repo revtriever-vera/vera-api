@@ -36,4 +36,14 @@ export class ExchangeRatesRepository extends BareGlobalRepository<'ExchangeRates
             .execute();
         return rows[0] ?? null;
     }
+
+    public async listBetween(currency: string, from: string, to: string): Promise<StoredRate[]> {
+        return this.selectScoped()
+            .select(['currency', 'brlPerUnit', 'source', this.rawSql<string>`to_char("date", 'YYYY-MM-DD')`.as('date')])
+            .where('currency', '=', currency)
+            .where('date', '>=', this.rawSql<Date>`${from}::date`)
+            .where('date', '<=', this.rawSql<Date>`${to}::date`)
+            .orderBy('date', 'asc')
+            .execute();
+    }
 }

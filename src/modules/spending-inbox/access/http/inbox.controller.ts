@@ -15,13 +15,9 @@ import {
     inboxItemListSchema,
     inboxItemSchema,
     InboxItemView,
-    InboxSettingsView,
-    inboxSettingsSchema,
     ItemIdParamDto,
     UpdateAddressBodyDto,
-    updateAddressBodySchema,
-    UpdateSettingsBodyDto,
-    updateSettingsBodySchema
+    updateAddressBodySchema
 } from '../../validation/spending-inbox.schemas';
 
 const NO_STORE: string = 'no-store';
@@ -97,8 +93,6 @@ const READ_EXAMPLE: InboxItemView = {
     ],
     attachmentsDiscarded: 0
 };
-
-const SETTINGS_EXAMPLE: InboxSettingsView = { readAttachmentsWithModel: true, updatedAt: '2026-11-28T12:00:00.000Z' };
 
 const UNAUTHORIZED: Record<string, unknown> = { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 };
 const FORBIDDEN: Record<string, unknown> = { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 };
@@ -202,37 +196,6 @@ export class InboxController {
         return this.items.list();
     }
 
-    @Get('settings')
-    @RequiresRole('viewer')
-    @ApiOperation({
-        summary: 'How the account handles what arrives by e-mail',
-        description: 'Returns whether the PDFs and images that arrive by e-mail are read by the language model on arrival. Off by default.'
-    })
-    @ApiZodResponse({ status: 200, description: 'The settings', schema: inboxSettingsSchema, example: SETTINGS_EXAMPLE })
-    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token (identity.unauthorized)', example: UNAUTHORIZED })
-    public async settings(): Promise<InboxSettingsView> {
-        return this.items.settings();
-    }
-
-    @Patch('settings')
-    @RequiresRole('editor')
-    @ApiOperation({
-        summary: 'Let the language model read the PDFs and images that arrive by e-mail',
-        description:
-            'Turns the permanent permission of the account on or off. While on, a PDF or image from a known sender is read by the ' +
-            'model when it arrives, if the account also accepted sending data to the model and has room in its monthly AI limit; ' +
-            'the cost enters that limit. Transaction descriptions, which may hold names of shops and people, go to the model. ' +
-            'Turning it on does not read items that are already waiting: those are read with POST /spending/inbox/items/:id/read.'
-    })
-    @ApiZodBody(updateSettingsBodySchema)
-    @ApiZodResponse({ status: 200, description: 'The settings with the new state', schema: inboxSettingsSchema, example: SETTINGS_EXAMPLE })
-    @ApiProblemResponse({ status: 400, description: 'Invalid body (zod validation details in meta.errors)' })
-    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token (identity.unauthorized)', example: UNAUTHORIZED })
-    @ApiProblemResponse({ status: 403, description: 'The Viewer role cannot change the permission', example: FORBIDDEN })
-    public async updateSettings(@Body() body: UpdateSettingsBodyDto): Promise<InboxSettingsView> {
-        return this.items.updateSettings(body.readAttachmentsWithModel);
-    }
-
     @Post('items/:id/read')
     @ApiParam(ITEM_ID_PARAM)
     @RequiresRole('editor')
@@ -240,7 +203,7 @@ export class InboxController {
     @ApiOperation({
         summary: 'Read the attachments of one item now',
         description:
-            'The tap on "read this file": the person agrees to send this item to the model, so the account permission is not needed. ' +
+            'Reads the item again on request, after the AI limit or the consent to send data to the model held it. ' +
             'Reads the attachments not read yet: OFX and CSV directly, PDF and image by the model, which shares the hourly limit of ' +
             '30 model readings of the account with the statement upload and enters the monthly AI limit. A PDF with a password is ' +
             'never sent to the model. An item already ready with nothing left to read comes back as it is, without a new reading. ' +

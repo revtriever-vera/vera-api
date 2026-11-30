@@ -13,12 +13,18 @@ import { GoalRulesService, reserveOf, reviewOf } from '../services/goal-rules.se
 import { balanceOfLinks, HoldingIndex, toGoalsList, toGoalView } from '../services/goal-view.mapper';
 import { EmergencySuggestion, GoalsList, GoalView } from '../validation/goals.schemas';
 
-function restartedPlanOf(current: Goal, input: UpdateGoalInput, holdings: HoldingIndex, today: string): GoalPlan {
+function restartedPlanOf(
+    current: Goal,
+    input: UpdateGoalInput,
+    holdings: HoldingIndex,
+    today: string,
+    targetDate: string | null
+): GoalPlan {
     const month: string = firstOfMonth(today);
     return {
         startMonth: month,
-        startMinor: balanceOfLinks(input.manualMinor ?? current.manualMinor, input.holdings ?? current.holdings, holdings),
-        months: planMonthsBetween(month, input.targetDate ?? current.targetDate)
+        startMinor: balanceOfLinks(current.kind, input.manualMinor ?? current.manualMinor, input.holdings ?? current.holdings, holdings),
+        months: planMonthsBetween(month, targetDate)
     };
 }
 
@@ -77,7 +83,7 @@ export class GoalsApplication {
         const today: string = await this.timezones.todayInCompany();
         const holdings: HoldingIndex = await this.rules.holdingIndex();
         if (input.holdings !== undefined) {
-            await this.rules.assertLinks(input.holdings, holdings, id);
+            await this.rules.assertLinks(current.kind, input.holdings, holdings, id);
         }
         const changes: GoalChanges = await this.changesOf(current, input, holdings, today);
         const updated: Goal | null = await this.goals.update(id, changes, input.holdings);
@@ -106,10 +112,10 @@ export class GoalsApplication {
     private async changesOf(current: Goal, input: UpdateGoalInput, holdings: HoldingIndex, today: string): Promise<GoalChanges> {
         const holderUserId: string | null | undefined = await this.newHolderOf(current, input.holderUserId);
         if (input.targetDate !== undefined && input.targetDate !== current.targetDate) {
-            this.rules.assertFuture(input.targetDate, today);
+            this.rules.assertDate(current.kind, input.targetDate, today);
         }
         const targetMinor: number = input.targetMinor ?? current.targetMinor;
-        const targetDate: string = input.targetDate ?? current.targetDate;
+        const targetDate: string | null = input.targetDate === undefined ? current.targetDate : input.targetDate;
         const planChanged: boolean = targetMinor !== current.targetMinor || targetDate !== current.targetDate;
         return {
             name: input.name,
@@ -117,7 +123,7 @@ export class GoalsApplication {
             targetDate: input.targetDate,
             holderUserId,
             manualMinor: input.manualMinor,
-            plan: planChanged ? restartedPlanOf(current, input, holdings, today) : undefined,
+            plan: planChanged ? restartedPlanOf(current, input, holdings, today, targetDate) : undefined,
             reserve: reserveChangeOf(current, input, targetMinor)
         };
     }

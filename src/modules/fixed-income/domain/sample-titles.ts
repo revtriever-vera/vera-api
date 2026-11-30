@@ -2,7 +2,7 @@ import { AppLocale } from '../../../shared/i18n/locale';
 import { addDays } from './curve/business-days';
 import { CURRENCIES, INDEXERS, Indexer } from './curve/curve.types';
 import { TitleDraft } from './fixed-income-title.domain';
-import { TITLE_KINDS, TitleKind } from './fixed-income.types';
+import { TITLE_KINDS, TITLE_LIQUIDITIES, TitleKind, TitleLiquidity } from './fixed-income.types';
 
 const YEAR_IN_DAYS: number = 365;
 /** Matures inside the "soon" window of the overview, so the sample account shows the maturity alert. */
@@ -17,6 +17,7 @@ interface SampleTitleSpec {
     readonly appliedMinor: number;
     readonly appliedDaysAgo: number;
     readonly maturityDaysAhead: number;
+    readonly liquidity: TitleLiquidity;
 }
 
 /**
@@ -32,7 +33,8 @@ const SAMPLE_TITLE_SPECS: readonly SampleTitleSpec[] = [
         rateBps: 11000,
         appliedMinor: 2_500_000,
         appliedDaysAgo: YEAR_IN_DAYS,
-        maturityDaysAhead: SOON_MATURITY_DAYS
+        maturityDaysAhead: SOON_MATURITY_DAYS,
+        liquidity: TITLE_LIQUIDITIES.daily
     },
     {
         kind: TITLE_KINDS.lci,
@@ -42,7 +44,8 @@ const SAMPLE_TITLE_SPECS: readonly SampleTitleSpec[] = [
         rateBps: 1150,
         appliedMinor: 18_000_000,
         appliedDaysAgo: 180,
-        maturityDaysAhead: 3 * YEAR_IN_DAYS
+        maturityDaysAhead: 3 * YEAR_IN_DAYS,
+        liquidity: TITLE_LIQUIDITIES.atMaturity
     },
     {
         kind: TITLE_KINDS.cdb,
@@ -52,7 +55,8 @@ const SAMPLE_TITLE_SPECS: readonly SampleTitleSpec[] = [
         rateBps: 600,
         appliedMinor: 12_000_000,
         appliedDaysAgo: 2 * YEAR_IN_DAYS,
-        maturityDaysAhead: 5 * YEAR_IN_DAYS
+        maturityDaysAhead: 5 * YEAR_IN_DAYS,
+        liquidity: TITLE_LIQUIDITIES.atMaturity
     }
 ];
 
@@ -67,6 +71,7 @@ export function sampleTitleDrafts(today: string, locale: AppLocale): TitleDraft[
         appliedMinor: spec.appliedMinor,
         appliedAt: addDays(today, -spec.appliedDaysAgo),
         maturityDate: addDays(today, spec.maturityDaysAhead),
-        holderUserId: null
+        holderUserId: null,
+        liquidity: spec.liquidity
     }));
 }

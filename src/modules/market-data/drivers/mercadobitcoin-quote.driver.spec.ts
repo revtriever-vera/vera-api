@@ -52,8 +52,22 @@ describe('MercadoBitcoinQuoteDriver', () => {
         expect(reader.latest).toHaveBeenCalledWith('USD', expect.any(Date));
         expect(result.failures).toEqual([]);
         expect(result.quotes).toEqual([
-            { assetId: 'id-bitcoin', price: '62702.22222222', currency: 'USD', priceDate: '2026-10-09', source: 'mercadobitcoin' },
-            { assetId: 'id-ethereum', price: '1753.88888889', currency: 'USD', priceDate: '2026-10-09', source: 'mercadobitcoin' }
+            {
+                assetId: 'id-bitcoin',
+                price: '62702.22222222',
+                currency: 'USD',
+                priceDate: '2026-10-09',
+                source: 'mercadobitcoin',
+                logoUrl: null
+            },
+            {
+                assetId: 'id-ethereum',
+                price: '1753.88888889',
+                currency: 'USD',
+                priceDate: '2026-10-09',
+                source: 'mercadobitcoin',
+                logoUrl: null
+            }
         ]);
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe('https://mercadobitcoin.test/api/v4/tickers?symbols=BTC-BRL,ETH-BRL');

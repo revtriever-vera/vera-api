@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { balanceOf, expectedOf, monthsRemaining, planMonthlyOf, planMonthsBetween, progressOf, shareOfMinor } from './goal-calculator';
-import { Goal, GoalPlan, LinkValue } from './goals.types';
+import { Goal, GoalPlan, GoalProgress, LinkValue } from './goals.types';
 
 const PLAN: GoalPlan = { startMonth: '2026-11-01', startMinor: 0, months: 12 };
 
@@ -43,9 +43,9 @@ describe('goal calculator', () => {
 
     it('rounds each link and ignores removed holdings', () => {
         const links: LinkValue[] = [
-            { shareBps: 5000, holdingValueMinor: 101 },
-            { shareBps: 5000, holdingValueMinor: 101 },
-            { shareBps: 10000, holdingValueMinor: null }
+            { shareBps: 5000, holdingValueMinor: 101, ignored: false },
+            { shareBps: 5000, holdingValueMinor: 101, ignored: false },
+            { shareBps: 10000, holdingValueMinor: null, ignored: false }
         ];
 
         expect(balanceOf(1000, links)).toBe(1000 + 51 + 51);
@@ -90,10 +90,37 @@ describe('goal calculator', () => {
 
     it('counts the removed holdings', () => {
         const links: LinkValue[] = [
-            { shareBps: 100, holdingValueMinor: null },
-            { shareBps: 100, holdingValueMinor: 50 }
+            { shareBps: 100, holdingValueMinor: null, ignored: false },
+            { shareBps: 100, holdingValueMinor: 50, ignored: false }
         ];
 
         expect(progressOf(goalOf(), links, '2026-11-23').removedHoldings).toBe(1);
+    });
+
+    it('leaves a reserve without a date with no monthly amount and the no_date status', () => {
+        const reserve: Goal = goalOf({ kind: 'emergency_reserve', targetDate: null, manualMinor: 300_000 });
+
+        const progress: GoalProgress = progressOf(reserve, [], '2026-11-23');
+
+        expect(progress.status).toBe('no_date');
+        expect(progress.monthlyMinor).toBe(0);
+        expect(progress.monthsRemaining).toBe(0);
+        expect(progress.remainingMinor).toBe(900_000);
+        expect(planMonthsBetween('2026-11-01', null)).toBe(1);
+        expect(progressOf(goalOf({ targetDate: null, manualMinor: 1_200_000 }), [], '2026-11-23').status).toBe('done');
+    });
+
+    it('keeps an ignored link out of the balance and counts it apart from the removed ones', () => {
+        const links: LinkValue[] = [
+            { shareBps: 10000, holdingValueMinor: 500_000, ignored: true },
+            { shareBps: 10000, holdingValueMinor: 200_000, ignored: false },
+            { shareBps: 10000, holdingValueMinor: null, ignored: false }
+        ];
+
+        const progress: GoalProgress = progressOf(goalOf(), links, '2026-11-23');
+
+        expect(progress.balanceMinor).toBe(200_000);
+        expect(progress.ignoredHoldings).toBe(1);
+        expect(progress.removedHoldings).toBe(1);
     });
 });

@@ -51,8 +51,10 @@ export class PreviewExpiredError extends AppError {
     }
 }
 
+export type UndoBlockReason = 'later_import' | 'manual_contribution' | 'position_changed';
+
 export class ImportUndoBlockedError extends AppError {
-    public constructor(reason: 'later_import' | 'position_changed', cause: AppError) {
+    public constructor(reason: UndoBlockReason, cause: AppError) {
         super({
             code: 'import.undo_blocked',
             status: 409,

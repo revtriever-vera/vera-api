@@ -6,11 +6,11 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'spending-summary',
         pt: {
             title: 'Resumo do mês',
-            body: 'Mostra a renda, os gastos e quanto sobrou no mês, por categoria. Meses ainda abertos têm números parciais. Transações sem categoria ficam fora da conta até você categorizar. Escolha outro mês para comparar.'
+            body: 'Abre com cinco indicadores: Renda, Gastos, Guardado, Meta e, com carteira, Seus investimentos pagam, a parte dos seus gastos que a renda dos investimentos cobre. Abaixo, Para onde foi o dinheiro mostra o gasto de cada categoria contra a sua média, e depois vêm as assinaturas e contas. Meses ainda abertos têm números parciais. Transações sem categoria ficam fora da conta até você categorizar. Escolha outro mês para comparar.'
         },
         en: {
             title: 'Month summary',
-            body: 'Shows income, spending and what is left for the month, by category. Months still open have partial numbers. Transactions with no category stay out of the math until you categorize them. Pick another month to compare.'
+            body: 'It opens with five indicators: Income, Spending, Saved, Goal and, with a portfolio, Your investments pay, the part of your spending that the income of your investments covers. Below, Where the money went shows each category spending against your average, followed by subscriptions and bills. Months still open have partial numbers. Transactions with no category stay out of the math until you categorize them. Pick another month to compare.'
         },
         screen: { path: '/spending', pt: 'Resumo do mês', en: 'Month summary' },
         keywords: [
@@ -31,7 +31,9 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
             'gastos por categoria',
             'spending by category',
             'balanço do mês',
-            'fechamento do mês'
+            'fechamento do mês',
+            'seus investimentos pagam',
+            'your investments pay'
         ]
     }),
     helpEntry({
@@ -96,11 +98,11 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'spending-cuts',
         pt: {
             title: 'Onde cortar',
-            body: 'Compara sua meta de economia com o que você guardou e sugere um limite por categoria. Começa pelo que subiu acima da sua média e só passa disso se ainda faltar. Mexer no controle apenas simula; a meta só vale no resumo do mês depois de salva.'
+            body: 'Em Sua meta, você move a meta de economia e vê quanto ela dá por mês e quanto você guardou. Em Limites, a Vera sugere um teto só para os gastos flexíveis: corta primeiro o que subiu acima da sua média e só passa disso se ainda faltar; as categorias sem corte ficam agrupadas. Com objetivos, dá para usar o que eles pedem por mês como meta. Mexer no controle só simula; a meta vale no resumo do mês depois de Salvar meta.'
         },
         en: {
             title: 'Where to cut',
-            body: 'Compares your savings goal with what you saved and suggests a limit for each category. It starts with what rose above your average and goes beyond that only if something is still missing. Moving the slider only simulates; the goal counts in the month summary once saved.'
+            body: 'In Your goal, you move the savings goal and see what it means per month and how much you saved. In Limits, Vera suggests a cap only for flexible spending: it cuts first what rose above your average and goes beyond that only if something is still missing; categories with no cut are grouped. With goals, you can use what they ask per month as the target. Moving the slider only simulates; the goal counts in the month summary after Save goal.'
         },
         screen: { path: '/spending/cuts', pt: 'Onde cortar', en: 'Where to cut' },
         keywords: [
@@ -121,12 +123,12 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'savings-goal',
         pt: {
             title: 'Meta de economia',
-            body: 'É a parte da renda que você quer guardar por mês, em porcentagem. Você a ajusta em Onde cortar e salva. Sem renda registrada no mês, a meta não é calculada. Se você guardar mais que a meta, o que passou pode ir direto para Onde aportar.',
+            body: 'É a parte da renda que você quer guardar por mês, em porcentagem. Você a ajusta em Onde cortar e salva. Sem renda registrada no mês, a meta não é calculada. Se você guardar mais que a meta, o botão Aportar leva o que passou para a carteira.',
             steps: ['Abra Onde cortar.', 'Mova o controle Meta de economia.', 'Escolha Salvar meta.']
         },
         en: {
             title: 'Savings goal',
-            body: 'It is the share of your income you want to save each month, as a percentage. You adjust it in Where to cut and save it. With no income recorded for the month, the goal is not calculated. If you save more than the goal, the extra can go straight to Where to contribute.',
+            body: 'It is the share of your income you want to save each month, as a percentage. You adjust it in Where to cut and save it. With no income recorded for the month, the goal is not calculated. If you save more than the goal, the Invest button takes the extra to the portfolio.',
             steps: ['Open Where to cut.', 'Move the Savings goal slider.', 'Choose Save goal.']
         },
         screen: { path: '/spending/cuts', pt: 'Onde cortar', en: 'Where to cut' },
@@ -145,15 +147,23 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'categories-and-rules',
         pt: {
             title: 'Categorias e regras',
-            body: 'Uma regra manda as transações parecidas sempre para a mesma categoria. Ela vale mais que o dicionário e que o banco, e menos que uma correção sua. A regra compara a descrição inteira ou parte dela, para saídas, entradas ou ambas. Excluir uma regra devolve as transações à categorização automática.',
-            steps: ['Abra Regras.', 'Escolha Nova regra.', 'Defina o texto, o sentido e a categoria.']
+            body: 'Fica em Transações, no painel Categorias e regras. Uma regra manda as transações parecidas sempre para a mesma categoria. Ela vale mais que o dicionário e que o banco, e menos que uma correção sua. A regra compara a descrição inteira ou parte dela, para saídas, entradas ou ambas. Excluir uma regra devolve as transações à categorização automática.',
+            steps: [
+                'Abra Gastos › Transações e escolha Categorias e regras.',
+                'Escolha Nova regra.',
+                'Defina o texto, o sentido e a categoria.'
+            ]
         },
         en: {
             title: 'Categories and rules',
-            body: 'A rule always sends similar transactions to the same category. It outranks the dictionary and the bank, and ranks below a correction of yours. The rule matches the whole description or part of it, for outflows, inflows or both. Deleting a rule returns the transactions to automatic categorization.',
-            steps: ['Open Rules.', 'Choose New rule.', 'Set the text, the direction and the category.']
+            body: 'It is in Transactions, in the Categories and rules panel. A rule always sends similar transactions to the same category. It outranks the dictionary and the bank, and ranks below a correction of yours. The rule matches the whole description or part of it, for outflows, inflows or both. Deleting a rule returns the transactions to automatic categorization.',
+            steps: [
+                'Open Spending › Transactions and choose Categories and rules.',
+                'Choose New rule.',
+                'Set the text, the direction and the category.'
+            ]
         },
-        screen: { path: '/spending/rules', pt: 'Regras', en: 'Rules' },
+        screen: { path: '/spending/transactions', pt: 'Transações', en: 'Transactions' },
         minRole: 'editor',
         keywords: ['regras', 'rules', 'categorias', 'categories', 'regra de categoria', 'category rule', 'nova regra', 'new rule'],
         synonyms: [
@@ -214,7 +224,7 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'spending-inbox',
         pt: {
             title: 'Extrato por e-mail',
-            body: 'Cada conta tem um endereço de e-mail da Vera. Encaminhe para ele o extrato ou a fatura que o banco mandou, ou configure o Gmail ou o Outlook para encaminhar automaticamente. A Vera lê só os anexos (OFX, CSV, PDF ou imagem) e nunca abre os links. Você confere o que chegou e toca em Salvar nos gastos. A Vera lê PDF e imagem quando você liga Ler com a Vera os PDFs e as imagens ou toca em Ler este arquivo, e essa leitura conta no limite mensal do seu plano. Só o Dono ou um Editor vê o endereço e salva.',
+            body: 'Cada conta tem um endereço de e-mail da Vera. Encaminhe para ele o extrato ou a fatura do banco, ou configure o Gmail ou o Outlook para encaminhar automaticamente. A Vera lê só os anexos (OFX, CSV, PDF ou imagem) e nunca abre os links. PDF e imagem são lidos por um modelo de linguagem: as descrições das transações vão para ele e cada leitura conta no limite mensal do plano. O e-mail de um remetente novo espera você tocar em Aceitar e ler; os próximos dele chegam lidos. Você confere o que chegou e toca em Salvar nos gastos. Só o Dono ou um Editor vê o endereço e salva.',
             steps: [
                 'Abra Gastos › Extrato por e-mail.',
                 'Copie o seu endereço da Vera e encaminhe para ele o e-mail do banco com o extrato anexado.',
@@ -223,7 +233,7 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         },
         en: {
             title: 'Statements by e-mail',
-            body: 'Each account has a Vera e-mail address. Forward to it the statement or invoice your bank sent, or set Gmail or Outlook to forward them automatically. Vera reads only the attachments (OFX, CSV, PDF or image) and never opens links. You check what arrived and tap Save to spending. Vera reads PDFs and images when you turn on Read PDFs and images with Vera or tap Read this file, and that reading counts toward the monthly limit of your plan. Only the Owner or an Editor sees the address and saves.',
+            body: 'Each account has a Vera e-mail address. Forward the bank statement or invoice to it, or set Gmail or Outlook to forward them for you. Vera reads only the attachments (OFX, CSV, PDF or image) and never opens links. PDFs and images are read by a language model: the transaction descriptions go to it and each reading counts toward the monthly limit of the plan. An e-mail from a new sender waits until you tap Accept and read; the next ones from it arrive read. You check what arrived and tap Save to spending. Only the Owner or an Editor sees the address and saves.',
             steps: [
                 'Open Spending › Statements by e-mail.',
                 'Copy your Vera address and forward the bank e-mail with the statement attached to it.',

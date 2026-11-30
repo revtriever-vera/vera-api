@@ -20,12 +20,12 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'settings-plan',
         pt: {
             title: 'Plano e uso',
-            body: 'Mostra o seu plano, a cota de uso do mês, a assinatura e a forma de pagamento, em Pix ou cartão. Só o Dono da conta muda o plano. Um Premium por conta vale para todas as pessoas. Cancele quando quiser, sem multa.',
+            body: 'Mostra o seu plano, os créditos do mês, a assinatura e a forma de pagamento, em Pix ou cartão. Só o Dono da conta muda o plano. Um Premium por conta vale para todas as pessoas. Cancele quando quiser, sem multa.',
             steps: ['Abra Configurações.', 'Escolha a aba Plano e uso.']
         },
         en: {
             title: 'Plan and usage',
-            body: 'Shows your plan, the usage quota for the month, the subscription and the payment method, Pix or card. Only the account Owner changes the plan. One Premium per account covers every person. Cancel any time, with no fee.',
+            body: 'Shows your plan, the credits for the month, the subscription and the payment method, Pix or card. Only the account Owner changes the plan. One Premium per account covers every person. Cancel any time, with no fee.',
             steps: ['Open Settings.', 'Choose the Plan and usage tab.']
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },

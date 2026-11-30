@@ -33,6 +33,8 @@ import { PortfolioWatchNoticeRegistrar } from '../services/portfolio-watch-notic
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
 import { PortfolioNewsTool } from '../services/portfolio-news.tool';
 import { PortfolioActivitySummarySource, PortfolioSummarySource } from '../services/portfolio-summary.source';
+import { MonthlyReviewPostsService } from '../services/monthly-review-posts.service';
+import { HeldDocumentsFeedService } from '../services/held-documents-feed.service';
 import { PortfolioChangesReaderService } from '../services/portfolio-changes-reader.service';
 import { MonthlyReviewBenchmarksService } from '../services/monthly-review-benchmarks.service';
 import { MonthlyReviewConcentrationService } from '../services/monthly-review-concentration.service';
@@ -49,6 +51,9 @@ import { ModulesEvolutionSourceDriver } from '../drivers/modules-evolution-sourc
 import { EvolutionSourcePort } from '../ports/evolution-source.port';
 import { PortfolioEvolutionReaderService } from '../services/portfolio-evolution-reader.service';
 import { PortfolioEvolutionApplication } from './portfolio-evolution.application';
+import { PortfolioSimulationPricesApplication } from './portfolio-simulation-prices.application';
+import { ModulesSimulationSourceDriver } from '../drivers/modules-simulation-source.driver';
+import { SimulationSourcePort } from '../ports/simulation-source.port';
 import { PortfolioHistoryRebuildApplication } from './portfolio-history-rebuild.application';
 import { PortfolioMonthlyReviewApplication } from './portfolio-monthly-review.application';
 import { PortfolioAgendaApplication } from './portfolio-agenda.application';
@@ -94,6 +99,8 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioAgendaApplication,
         PortfolioChangesApplication,
         PortfolioChangesReaderService,
+        HeldDocumentsFeedService,
+        MonthlyReviewPostsService,
         PortfolioNewsTool,
         PortfolioAgendaService,
         PortfolioWatchNoticeRegistrar,
@@ -112,8 +119,10 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioHistoryStatusService,
         { provide: HistorySourcePort, useClass: ModulesHistorySourceDriver },
         PortfolioEvolutionApplication,
+        PortfolioSimulationPricesApplication,
         PortfolioEvolutionReaderService,
-        { provide: EvolutionSourcePort, useClass: ModulesEvolutionSourceDriver }
+        { provide: EvolutionSourcePort, useClass: ModulesEvolutionSourceDriver },
+        { provide: SimulationSourcePort, useClass: ModulesSimulationSourceDriver }
     ],
     exports: [
         PortfolioWatchSnapshotApplication,
@@ -122,11 +131,14 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioAgendaApplication,
         PortfolioChangesApplication,
         PortfolioChangesReaderService,
+        HeldDocumentsFeedService,
+        MonthlyReviewPostsService,
         PortfolioIncomeLedgerService,
         PortfolioIncomeHistoryService,
         PortfolioHistoryRebuildApplication,
         PortfolioHistoryStatusService,
         PortfolioEvolutionApplication,
+        PortfolioSimulationPricesApplication,
         PortfolioEvolutionReaderService
     ]
 })

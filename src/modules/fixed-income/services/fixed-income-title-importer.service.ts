@@ -64,6 +64,22 @@ function sameTitle(probe: TitleProbe, title: FixedIncomeTitle): boolean {
     );
 }
 
+function fullDraftOf(draft: ImportedTitleDraft, holderUserId: string | null): TitleDraft {
+    return {
+        name: draft.name,
+        kind: draft.kind,
+        issuerId: draft.issuerId,
+        indexer: draft.indexer,
+        rateBps: draft.rateBps,
+        appliedMinor: draft.appliedMinor,
+        appliedAt: draft.appliedAt,
+        maturityDate: draft.maturityDate,
+        currency: draft.currency ?? CURRENCIES.brl,
+        holderUserId,
+        liquidity: null
+    };
+}
+
 @Injectable()
 export class FixedIncomeTitleImporterService {
     public constructor(
@@ -152,18 +168,7 @@ export class FixedIncomeTitleImporterService {
     }
 
     private async createOne(draft: ImportedTitleDraft, importId: string, holderUserId: string | null): Promise<string> {
-        const full: TitleDraft = {
-            name: draft.name,
-            kind: draft.kind,
-            issuerId: draft.issuerId,
-            indexer: draft.indexer,
-            rateBps: draft.rateBps,
-            appliedMinor: draft.appliedMinor,
-            appliedAt: draft.appliedAt,
-            maturityDate: draft.maturityDate,
-            currency: draft.currency ?? CURRENCIES.brl,
-            holderUserId
-        };
+        const full: TitleDraft = fullDraftOf(draft, holderUserId);
         assertValidTerms(full, DateUtil.todayInBrazil());
         this.assertIssuer(full);
         const classId: string =

@@ -53,7 +53,8 @@ export class MockQuoteDriver extends QuoteProviderPort {
             price: mockPriceOf(asset),
             currency: asset.currency,
             priceDate: expectedPriceDate(asset.market, now),
-            source: MOCK_SOURCE
+            source: MOCK_SOURCE,
+            logoUrl: null
         }));
         return Promise.resolve({ quotes, failures: [] });
     }

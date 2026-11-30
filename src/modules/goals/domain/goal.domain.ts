@@ -2,9 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { HolderFilter } from '../../../shared/holder/holder-filter';
 import { GoalHoldingsRepository } from '../repositories/goal-holdings.repository';
 import { GoalsRepository } from '../repositories/goals.repository';
+import { DateUtil } from '../../../shared/utils/date.util';
+import { monthOf } from './goal-calculator';
 import { isFirstOfMonth, noticeLeadDate } from './goal-notice-due';
 import { toGoal } from './goal.mapper';
 import { Goal, GOAL_KINDS, GoalChanges, GoalHoldingLink, GoalHoldingRow, GoalPatch, GoalRow, NewGoalData } from './goals.types';
+
+const RELEASED_RESERVE_MONTHS: number = 12;
 
 export function holdingKeyOf(kind: string, holdingId: string): string {
     return `${kind}:${holdingId}`;
@@ -57,7 +61,8 @@ export class GoalDomain {
 
     /**
      * The person left the account: what was theirs becomes the whole account's. A reserve cannot sit next to another
-     * whole-account reserve (one per holder), so it turns into a plain goal and loses its spending-based basis.
+     * whole-account reserve (one per holder), so it turns into a plain goal and loses its spending-based basis; a plain goal
+     * needs a date, so a reserve without one gets the end of the plan a year ahead.
      */
     public async releaseHolder(userId: string): Promise<number> {
         const rows: GoalRow[] = await this.goals.listOfHolder(userId);
@@ -66,7 +71,13 @@ export class GoalDomain {
             await this.goals.patch(
                 row.id,
                 collides
-                    ? { holderUserId: null, kind: GOAL_KINDS.other, reserveMonths: null, reserveBaseMinor: null }
+                    ? {
+                          holderUserId: null,
+                          kind: GOAL_KINDS.other,
+                          reserveMonths: null,
+                          reserveBaseMinor: null,
+                          targetDate: row.targetDate ?? `${monthOf(DateUtil.todayInBrazil(), RELEASED_RESERVE_MONTHS)}-01`
+                      }
                     : { holderUserId: null }
             );
         }

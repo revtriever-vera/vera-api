@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LogService } from '../../../core/observability/log.service';
+import { ProviderError } from '../domain/market-data.errors';
 import { QuoteGroup } from '../domain/market-data.types';
 
 const SWEEP: string = 'market-data-sweep';
@@ -10,6 +11,7 @@ const BUDGET: string = 'market-data-budget';
 const INDEX: string = 'market-data-index';
 const FUND_HISTORY: string = 'market-data-fund-history';
 const PRICE_HISTORY: string = 'market-data-price-history';
+const PERIOD_CLOSES: string = 'market-data-period-closes';
 
 @Injectable()
 export class MarketDataLogService {
@@ -21,6 +23,10 @@ export class MarketDataLogService {
 
     public groupWithoutProvider(group: QuoteGroup): void {
         this.logService.warn({ message: 'group without provider', identifier: SWEEP, meta: { group } });
+    }
+
+    public logosFailed(provider: string, logos: number, error: unknown): void {
+        this.logService.warn({ message: 'asset logos not recorded', identifier: CHUNK, meta: { provider, logos }, error });
     }
 
     public chunkFinished(provider: string, requested: number, stored: number, failed: number): void {
@@ -68,7 +74,13 @@ export class MarketDataLogService {
     }
 
     public historyFailed(group: string, error: unknown): void {
-        this.logService.warn({ message: 'historical price source failed', identifier: PRICE_HISTORY, meta: { group }, error });
+        const providerMessage: string | null = error instanceof ProviderError ? error.providerMessage : null;
+        this.logService.warn({
+            message: 'historical price source failed',
+            identifier: PRICE_HISTORY,
+            meta: { group, providerMessage },
+            error
+        });
     }
 
     public historyRead(group: string, assets: number, dates: number, closes: number): void {
@@ -77,5 +89,13 @@ export class MarketDataLogService {
 
     public fundHistoryPruned(points: number, funds: number): void {
         this.logService.info({ message: 'fund history pruned', identifier: FUND_HISTORY, meta: { points, funds } });
+    }
+
+    public periodClosesEnsured(meta: Readonly<Record<string, number>>): void {
+        this.logService.info({ message: 'period closes ensured', identifier: PERIOD_CLOSES, meta });
+    }
+
+    public periodClosesPruned(rows: number): void {
+        this.logService.info({ message: 'period closes pruned', identifier: PERIOD_CLOSES, meta: { rows } });
     }
 }

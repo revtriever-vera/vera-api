@@ -149,4 +149,32 @@ describe('TesouroCsvReaderService', () => {
             expect(fetchMock).toHaveBeenCalledTimes(2);
         });
     });
+
+    describe('readWeekCloses', () => {
+        const WEEKS: string = [
+            'Tipo Titulo;Data Vencimento;Data Base;Taxa Compra Manha;Taxa Venda Manha;PU Compra Manha;PU Venda Manha;PU Base Manha',
+            'Tesouro Selic;01/03/2029;03/11/2026;0,10;0,11;17010,00;17000,10;17000,10',
+            'Tesouro Selic;01/03/2029;06/11/2026;0,10;0,11;17030,00;17020,50;17020,50',
+            'Tesouro Selic;01/03/2029;05/11/2026;0,10;0,11;17020,00;17010,00;17010,00',
+            'Tesouro Selic;01/03/2029;19/11/2026;0,10;0,11;17080,00;17070,40;17070,40',
+            'Tesouro Selic;01/03/2029;18/11/2026;0,10;0,11;17070,00;17060,40;17060,40'
+        ].join('\n');
+
+        it('guarda o último PU de cada semana, na sexta da semana, e lê o arquivo uma vez para mês e semana', async () => {
+            const fetchMock: ReturnType<typeof vi.fn> = vi.fn().mockImplementation(async () => Promise.resolve(csv(WEEKS)));
+            vi.stubGlobal('fetch', fetchMock);
+            const reader: TesouroCsvReaderService = service();
+
+            const weeks = await reader.readWeekCloses(new Date('2026-11-28T12:00:00Z'));
+            await reader.readMonthCloses(new Date('2026-11-28T13:00:00Z'));
+
+            expect(weeks.get('selic:2029-03-01')).toEqual(
+                new Map([
+                    ['2026-11-06', { baseDate: '2026-11-06', price: '17020.50' }],
+                    ['2026-11-20', { baseDate: '2026-11-19', price: '17070.40' }]
+                ])
+            );
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+    });
 });

@@ -11,9 +11,9 @@ export const goalCreateInputSchema = z
             .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
             .describe('Month the person wants to reach the amount by, YYYY-MM'),
         kind: z
-            .enum([GOAL_KINDS.travel, GOAL_KINDS.homeDownPayment, GOAL_KINDS.other])
+            .enum([GOAL_KINDS.travel, GOAL_KINDS.car, GOAL_KINDS.homeDownPayment, GOAL_KINDS.other])
             .optional()
-            .describe('travel, home_down_payment or other; defaults to other')
+            .describe('travel, car, home_down_payment or other; defaults to other')
     })
     .strict();
 

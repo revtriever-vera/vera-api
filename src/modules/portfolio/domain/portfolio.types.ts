@@ -101,6 +101,7 @@ export interface SourceTitle {
     readonly id: string;
     readonly name: string;
     readonly titleKind: string;
+    readonly liquidity: string | null;
     readonly issuerId: string | null;
     readonly issuerGroupId: string | null;
     readonly indexDataMissing: boolean;
@@ -175,6 +176,7 @@ export interface Holding {
     readonly issuerGroupId: string | null;
     readonly issuerId: string | null;
     readonly titleKind: string | null;
+    readonly dailyLiquidity: boolean;
     readonly missingQuote: boolean;
     readonly stale: boolean;
     readonly estimated: boolean;

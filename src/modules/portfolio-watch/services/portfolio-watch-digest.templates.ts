@@ -11,8 +11,8 @@ import { WatchDigestEntry, watchDigestEntriesSchema, watchDigestUnsubscribeSchem
 const HTML_ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const HTML_SPECIALS: RegExp = /[&<>"']/g;
 const DOCUMENT_LABEL: Readonly<Record<AppLocale, string>> = { 'pt-BR': 'Documento', en: 'Document' };
-const AGENDA_LABEL: Readonly<Record<AppLocale, string>> = { 'pt-BR': 'Ver a agenda', en: 'See the agenda' };
-const AGENDA_PATH: string = '/portfolio/agenda';
+const ASSETS_LABEL: Readonly<Record<AppLocale, string>> = { 'pt-BR': 'Ver meus ativos', en: 'See my assets' };
+const ASSETS_PATH: string = '/portfolio/assets';
 const STOP_LABEL: Readonly<Record<AppLocale, string>> = { 'pt-BR': 'Parar de receber', en: 'Stop receiving' };
 
 function escapeHtml(value: string): string {
@@ -51,12 +51,12 @@ function documentLinkOf(line: WatchDigestLine, locale: AppLocale): string {
 
 function agendaUrlOf(props: TemplateProps): string | undefined {
     const appUrl: string | undefined = props[DIGEST_APP_URL_PROP];
-    return appUrl === undefined || appUrl === '' ? undefined : `${appUrl}${AGENDA_PATH}`;
+    return appUrl === undefined || appUrl === '' ? undefined : `${appUrl}${ASSETS_PATH}`;
 }
 
 function agendaButtonOf(locale: AppLocale, props: TemplateProps): { ctaLabel?: string; ctaUrl?: string } {
     const url: string | undefined = agendaUrlOf(props);
-    return url === undefined ? {} : { ctaLabel: AGENDA_LABEL[locale], ctaUrl: escapeHtml(url) };
+    return url === undefined ? {} : { ctaLabel: ASSETS_LABEL[locale], ctaUrl: escapeHtml(url) };
 }
 
 function htmlOf(copy: WatchDigestCopy, stops: readonly [string, string][], locale: AppLocale, props: TemplateProps): string {
@@ -78,7 +78,7 @@ function htmlOf(copy: WatchDigestCopy, stops: readonly [string, string][], local
 
 function agendaTextOf(locale: AppLocale, props: TemplateProps): string[] {
     const url: string | undefined = agendaUrlOf(props);
-    return url === undefined ? [] : [`${AGENDA_LABEL[locale]}: ${url}`, ''];
+    return url === undefined ? [] : [`${ASSETS_LABEL[locale]}: ${url}`, ''];
 }
 
 function textOf(copy: WatchDigestCopy, stops: readonly [string, string][], locale: AppLocale, props: TemplateProps): string {

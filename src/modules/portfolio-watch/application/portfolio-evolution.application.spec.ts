@@ -10,6 +10,7 @@ import { EvolutionSourceData } from '../ports/evolution-source.port';
 import { PortfolioEvolutionReaderService } from '../services/portfolio-evolution-reader.service';
 import { PortfolioWatchLogService } from '../services/portfolio-watch-log.service';
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
+import { SimulationSourceData } from '../domain/simulation.types';
 import { PortfolioEvolutionApplication } from './portfolio-evolution.application';
 
 const NOW: Date = new Date('2026-11-28T15:00:00Z');
@@ -25,6 +26,7 @@ const OVERVIEW: PortfolioSnapshot = {
             assetId: 'petr4',
             classId: CLASS_ID,
             valueMinor: 11_000,
+            quantity: '1',
             nativeCurrency: 'BRL',
             missingQuote: false,
             missingRate: false,
@@ -61,10 +63,57 @@ function entry(valueMinor: number): MonthlySnapshotEntry {
     };
 }
 
-function build(data: EvolutionSourceData, rebuild: HistoryRebuildView, history: Map<string, MonthlySnapshotEntry[]> = new Map()) {
-    const publisher = { requestHistoryRebuild: vi.fn().mockResolvedValue(undefined) };
+const WEEKS: string[] = ['2026-11-13', '2026-11-20'];
+
+const OPERATION: EvolutionSourceData['quantityOperations'][number] = {
+    assetId: 'petr4',
+    holderUserId: null,
+    kind: 'buy',
+    tradeDate: '2026-10-01',
+    lineNumber: 1,
+    quantity: '1',
+    unitPrice: '100',
+    countsForQuantity: true
+};
+
+function sourceData(overrides: Partial<SimulationSourceData> = {}): SimulationSourceData {
+    return {
+        weeks: WEEKS,
+        closes: WEEKS.map((week: string, index: number) => ({
+            assetId: 'petr4',
+            periodEnd: week,
+            price: String(100 + index * 5),
+            adjustedPrice: null,
+            currency: 'BRL',
+            missed: false
+        })),
+        pending: [],
+        freeHistory: new Set<string>(['petr4']),
+        rates: new Map(),
+        factors: new Map(),
+        ...overrides
+    };
+}
+
+function simulationSource(data: SimulationSourceData = sourceData({ weeks: [] })): {
+    weekEnds: ReturnType<typeof vi.fn>;
+    load: ReturnType<typeof vi.fn>;
+} {
+    return { weekEnds: vi.fn().mockReturnValue(data.weeks), load: vi.fn().mockResolvedValue(data) };
+}
+
+function build(
+    data: EvolutionSourceData,
+    rebuild: HistoryRebuildView,
+    history: Map<string, MonthlySnapshotEntry[]> = new Map(),
+    simulations: ReturnType<typeof simulationSource> = simulationSource()
+) {
+    const publisher = {
+        requestHistoryRebuild: vi.fn().mockResolvedValue(undefined),
+        requestMissingSimulationPrices: vi.fn().mockResolvedValue(undefined)
+    };
     const rebuilds = { view: vi.fn().mockResolvedValue(rebuild), markQueued: vi.fn().mockResolvedValue(undefined) };
-    const logs = { evolutionRead: vi.fn(), historyQueued: vi.fn() };
+    const logs = { evolutionRead: vi.fn(), historyQueued: vi.fn(), simulationRead: vi.fn(), simulationPricesQueued: vi.fn() };
     const reader: PortfolioEvolutionReaderService = new PortfolioEvolutionReaderService(
         { load: vi.fn().mockResolvedValue(data), rates: vi.fn().mockResolvedValue(new Map()) },
         { history: vi.fn().mockResolvedValue(history) } as unknown as PortfolioMonthlySnapshotDomain,
@@ -76,9 +125,10 @@ function build(data: EvolutionSourceData, rebuild: HistoryRebuildView, history: 
         rebuilds as unknown as PortfolioHistoryRebuildDomain,
         publisher as unknown as PortfolioWatchPublisherService,
         { get: () => ({ requestId: 'r', companyId: 'company-1', locale: 'pt-BR' }) } as unknown as AppContext,
-        logs as unknown as PortfolioWatchLogService
+        logs as unknown as PortfolioWatchLogService,
+        simulations
     );
-    return { application, publisher, rebuilds, logs };
+    return { application, publisher, rebuilds, logs, simulations };
 }
 
 describe('PortfolioEvolutionApplication', () => {
@@ -119,5 +169,63 @@ describe('PortfolioEvolutionApplication', () => {
             ['today', 11_000]
         ]);
         expect(response.period).toMatchObject({ startMinor: 10_000, endMinor: 11_000, appreciationMinor: 1_000 });
+    });
+
+    it('a simulação vem à parte: period, ranking e firstContribution são os mesmos com e sem ela', async () => {
+        const ready: HistoryRebuildView = { ...IDLE, status: 'ready' };
+        const history: Map<string, MonthlySnapshotEntry[]> = new Map([['2026-11', [entry(10_000)]]]);
+        const withSimulation = await build(DATA, ready, history, simulationSource(sourceData())).application.read({}, NOW);
+        const without = await build(DATA, ready, history).application.read({}, NOW);
+
+        expect(withSimulation.simulation).toMatchObject({
+            status: 'ready',
+            fromDate: '2026-11-13',
+            toDate: '2026-11-28',
+            coverageBps: 10000
+        });
+        expect(withSimulation.simulation?.points.map((point) => [point.kind, point.date, point.totalMinor])).toEqual([
+            ['week', '2026-11-13', 10_000],
+            ['week', '2026-11-20', 10_500],
+            ['today', '2026-11-28', 11_000]
+        ]);
+        expect(without.simulation).toBeNull();
+        expect(withSimulation.period).toEqual(without.period);
+        expect(withSimulation.ranking).toEqual(without.ranking);
+        expect(withSimulation.firstContribution).toEqual(without.firstContribution);
+        expect(withSimulation.points).toEqual(without.points);
+    });
+
+    it('operação registrada não tira a simulação; 3 meses reais, mesmo que o from corte dois deles, tiram', async () => {
+        const ready: HistoryRebuildView = { ...IDLE, status: 'ready' };
+        const imported = build({ ...DATA, quantityOperations: [OPERATION] }, ready, new Map(), simulationSource(sourceData()));
+        const threeMonths: Map<string, MonthlySnapshotEntry[]> = new Map([
+            ['2026-09', [entry(9_000)]],
+            ['2026-10', [entry(9_500)]],
+            ['2026-11', [entry(10_000)]]
+        ]);
+        const grown = build(DATA, ready, threeMonths, simulationSource(sourceData()));
+
+        expect((await imported.application.read({}, NOW)).simulation).not.toBeNull();
+        const cut = await grown.application.read({ from: '2026-11' }, NOW);
+        expect(cut.points.filter((point) => point.kind === 'month')).toHaveLength(1);
+        expect(cut.simulation).toBeNull();
+        expect(imported.simulations.load).toHaveBeenCalled();
+        expect(grown.simulations.load).not.toHaveBeenCalled();
+    });
+
+    it('a leitura com semana faltando pede a busca uma vez, e não chama fonte nenhuma', async () => {
+        const rig = build(
+            DATA,
+            { ...IDLE, status: 'ready' },
+            new Map(),
+            simulationSource(sourceData({ pending: [{ assetId: 'petr4', periodEnd: '2026-11-13' }] }))
+        );
+
+        const response = await rig.application.read({}, NOW);
+
+        expect(response.simulation).toMatchObject({ status: 'building' });
+        expect(rig.publisher.requestMissingSimulationPrices).toHaveBeenCalledTimes(1);
+        expect(rig.publisher.requestMissingSimulationPrices).toHaveBeenCalledWith('company-1', '2026-11-28');
+        expect(rig.logs.simulationRead).toHaveBeenCalledWith(expect.objectContaining({ missing: 1 }));
     });
 });

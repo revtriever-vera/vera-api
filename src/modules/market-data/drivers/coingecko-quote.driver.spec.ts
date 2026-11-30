@@ -26,8 +26,8 @@ describe('CoinGeckoQuoteDriver', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(reserve).toHaveBeenCalledTimes(1);
         expect(result.quotes).toEqual([
-            { assetId: 'id-bitcoin', price: '62000.5', currency: 'USD', priceDate: '2026-10-09', source: 'coingecko' },
-            { assetId: 'id-ethereum', price: '2600', currency: 'USD', priceDate: '2026-10-09', source: 'coingecko' }
+            { assetId: 'id-bitcoin', price: '62000.5', currency: 'USD', priceDate: '2026-10-09', source: 'coingecko', logoUrl: null },
+            { assetId: 'id-ethereum', price: '2600', currency: 'USD', priceDate: '2026-10-09', source: 'coingecko', logoUrl: null }
         ]);
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe('https://coingecko.test/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_last_updated_at=true');

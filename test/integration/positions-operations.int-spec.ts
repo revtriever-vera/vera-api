@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { InvestmentOperation, OperationInput, OperationKind } from '../../src/modules/positions/domain/investment-operations.types';
+import {
+    ImportSource,
+    InvestmentOperation,
+    OperationInput,
+    OperationKind
+} from '../../src/modules/positions/domain/investment-operations.types';
 import { PositionOperationsService } from '../../src/modules/positions/services/position-operations.service';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
@@ -87,14 +92,14 @@ describe('positions operations', () => {
         return harness.inCompany(account.company.id, fn);
     }
 
-    async function importOf(account: Account, name: string): Promise<string> {
+    async function importOf(account: Account, name: string, source: ImportSource = 'b3'): Promise<string> {
         return run(
             account,
             async () =>
                 (
                     await service.createImport({
                         createdBy: account.user.id,
-                        source: 'b3',
+                        source,
                         fileSha256: name,
                         fileName: `/tmp/${name}.pdf`,
                         noteNumbers: ['1']
@@ -190,6 +195,21 @@ describe('positions operations', () => {
         await expect(run(account, async () => service.undo(first))).rejects.toMatchObject({ code: 'positions.import_not_open' });
     });
 
+    it('says a manual contribution blocks the undo when it came after the import', async () => {
+        const account: Account = await harness.signUp('later-manual');
+        const first: string = await importOf(account, 'later-manual-1');
+        const contribution: string = await importOf(account, 'later-manual-2', 'manual');
+        await run(account, async () => service.apply(first, null, [operation('ITUB4', 'buy', '10', '10')]));
+        await run(account, async () =>
+            service.apply(contribution, null, [operation('ITUB4', 'buy', '5', '16', { sourceRef: 'manual:1' })])
+        );
+
+        await expect(run(account, async () => service.undo(first))).rejects.toMatchObject({
+            code: 'positions.undo_blocked_by_manual_contribution',
+            meta: { contributionImportId: contribution }
+        });
+    });
+
     it('refuses a sale larger than the position and writes nothing', async () => {
         const account: Account = await harness.signUp('exceeds');
         await seedPosition(account, 'ITUB4', '5', '10');
@@ -238,5 +258,112 @@ describe('positions operations', () => {
             [a.company.id]
         );
         expect(stored.rows.map((row) => row.appliedToPosition)).toEqual([true, false]);
+    });
+    describe('POST /positions/buys', () => {
+        interface BuyBody {
+            readonly id: string;
+            readonly quantity: string;
+            readonly averagePrice: string | null;
+            readonly classId: string;
+            readonly holderUserId: string | null;
+        }
+
+        interface StoredBuy {
+            readonly kind: string;
+            readonly tradeDate: string;
+            readonly quantity: string;
+            readonly unitPrice: string;
+            readonly grossMinor: string;
+            readonly currency: string;
+            readonly source: string;
+        }
+
+        async function storedBuys(account: Account): Promise<StoredBuy[]> {
+            const result = await harness.pg.query<StoredBuy>(
+                `SELECT o."kind", to_char(o."tradeDate", 'YYYY-MM-DD') AS "tradeDate", o."quantity"::text, o."unitPrice"::text,
+                        o."grossMinor"::text, o."currency", i."source"
+                   FROM "InvestmentOperations" o JOIN "InvestmentImports" i ON i."id" = o."importId"
+                  WHERE o."companyId" = $1 AND o."deletedAt" IS NULL ORDER BY o."createdAt"`,
+                [account.company.id]
+            );
+            return result.rows;
+        }
+
+        it('records a dated buy on an existing position and moves the weighted average price', async () => {
+            const account: Account = await harness.signUp('buy-existing');
+            await seedPosition(account, 'ITUB4', '10', '20');
+
+            const response = await harness.call<BuyBody>(account.token, 'POST', '/positions/buys', {
+                assetId: assetIds['ITUB4'],
+                tradeDate: '2026-11-03',
+                quantity: '10',
+                unitPrice: '30'
+            });
+
+            expect(response.status).toBe(201);
+            expect(response.body).toMatchObject({ quantity: '20', averagePrice: '25' });
+            expect(await storedBuys(account)).toEqual([
+                {
+                    kind: 'buy',
+                    tradeDate: '2026-11-03',
+                    quantity: '10.0000000000',
+                    unitPrice: '30.00000000',
+                    grossMinor: '30000',
+                    currency: 'BRL',
+                    source: 'manual'
+                }
+            ]);
+            const imports = await harness.call<{ data: unknown[] }>(account.token, 'GET', '/investment-imports');
+            expect(imports.body.data).toEqual([]);
+        });
+
+        it('creates the position in the chosen class when the asset is not held', async () => {
+            const account: Account = await harness.signUp('buy-new');
+            const classes = await harness.call<{ data: { id: string; systemKey: string | null }[] }>(
+                account.token,
+                'GET',
+                '/allocation/classes'
+            );
+            const chosen = classes.body.data.find((item) => item.systemKey !== 'acoes_br');
+
+            const response = await harness.call<BuyBody>(account.token, 'POST', '/positions/buys', {
+                assetId: assetIds['WEGE3'],
+                tradeDate: '2026-10-01',
+                quantity: '3',
+                unitPrice: '10.5',
+                classId: chosen?.id
+            });
+
+            expect(response.status).toBe(201);
+            expect(response.body).toMatchObject({ quantity: '3', averagePrice: '10.5', classId: chosen?.id, holderUserId: null });
+        });
+
+        it('refuses a date after today and a position of another asset', async () => {
+            const account: Account = await harness.signUp('buy-refused');
+            await seedPosition(account, 'ITUB4', '1', '10');
+            const held = await harness.pg.query<{ id: string }>(`SELECT "id" FROM "Positions" WHERE "companyId" = $1`, [
+                account.company.id
+            ]);
+
+            const future = await harness.call<{ type: string }>(account.token, 'POST', '/positions/buys', {
+                assetId: assetIds['ITUB4'],
+                tradeDate: '2999-01-01',
+                quantity: '1',
+                unitPrice: '10'
+            });
+            const mismatch = await harness.call<{ type: string }>(account.token, 'POST', '/positions/buys', {
+                assetId: assetIds['WEGE3'],
+                positionId: held.rows[0]?.id,
+                tradeDate: '2026-10-01',
+                quantity: '1',
+                unitPrice: '10'
+            });
+
+            expect(future.status).toBe(422);
+            expect(future.body.type).toBe('positions.trade_date_in_future');
+            expect(mismatch.status).toBe(404);
+            expect(mismatch.body.type).toBe('positions.position_not_found');
+            expect(await storedBuys(account)).toEqual([]);
+        });
     });
 });

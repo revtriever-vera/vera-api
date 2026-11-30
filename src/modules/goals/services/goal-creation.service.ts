@@ -14,10 +14,10 @@ function newGoalOf(input: CreateGoalInput, holderUserId: string | null, balanceM
         kind: input.kind,
         name: input.name,
         targetMinor: input.targetMinor,
-        targetDate: input.targetDate,
+        targetDate: input.targetDate ?? null,
         holderUserId,
         manualMinor: input.manualMinor ?? 0,
-        plan: { startMonth: month, startMinor: balanceMinor, months: planMonthsBetween(month, input.targetDate) },
+        plan: { startMonth: month, startMinor: balanceMinor, months: planMonthsBetween(month, input.targetDate ?? null) },
         monthStart: { month, minor: balanceMinor },
         reserve: reserveOf(input.kind, input.reserveMonths, input.targetMinor)
     };
@@ -35,13 +35,13 @@ export class GoalCreationService {
     public async create(input: CreateGoalInput): Promise<GoalView> {
         await this.goals.lockWrites();
         const today: string = await this.timezones.todayInCompany();
-        this.rules.assertFuture(input.targetDate, today);
+        this.rules.assertDate(input.kind, input.targetDate, today);
         const holderUserId: string | null = await this.rules.holderOf(input.holderUserId);
         await this.rules.assertRoom();
         await this.rules.assertReserveFree(input.kind, holderUserId, null);
         const holdings: HoldingIndex = await this.rules.holdingIndex();
-        await this.rules.assertLinks(input.holdings, holdings, null);
-        const balanceMinor: number = balanceOfLinks(input.manualMinor ?? 0, input.holdings, holdings);
+        await this.rules.assertLinks(input.kind, input.holdings, holdings, null);
+        const balanceMinor: number = balanceOfLinks(input.kind, input.manualMinor ?? 0, input.holdings, holdings);
         const created: Goal = await this.goals.create(newGoalOf(input, holderUserId, balanceMinor, today), input.holdings);
         return toGoalView(created, holdings, today, reviewOf(created, await this.rules.averageFor([created])));
     }

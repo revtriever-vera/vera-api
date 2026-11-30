@@ -3,17 +3,17 @@ import { HELP_CATALOG } from '../help/help-catalog';
 import { askVeraAppSystemPromptOf, screenLabelOf } from './ask-vera-app.prompt';
 import { askVeraSystemPromptOf } from './ask-vera.prompt';
 
-const SCREEN_ENTRY = HELP_CATALOG.find((entry) => entry.screen?.path === '/portfolio/contribution');
+const SCREEN_ENTRY = HELP_CATALOG.find((entry) => entry.screen?.path === '/spending/cuts');
 
 describe('contexto da tela no prompt do app', () => {
     it('troca a rota pelo nome da tela no catálogo de ajuda', () => {
         expect(SCREEN_ENTRY).toBeDefined();
-        const label: string | null = screenLabelOf('pt-BR', { path: '/portfolio/contribution' });
+        const label: string | null = screenLabelOf('pt-BR', { path: '/spending/cuts' });
 
         expect(label).toBe(SCREEN_ENTRY?.screen?.label['pt-BR']);
-        const prompt: string = askVeraAppSystemPromptOf('pt-BR', '2026-03-20', { path: '/portfolio/contribution' }, false, null);
+        const prompt: string = askVeraAppSystemPromptOf('pt-BR', '2026-03-20', { path: '/spending/cuts' }, false, null);
         expect(prompt).toContain(`A pessoa está em ${label ?? ''}`);
-        expect(prompt).not.toContain('/portfolio/contribution');
+        expect(prompt).not.toContain('/spending/cuts');
     });
 
     it('rota fora do catálogo ou com formato estranho não entra no prompt', () => {

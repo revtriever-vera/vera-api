@@ -36,6 +36,36 @@ export const createPositionSchema = z
     })
     .strict();
 
+const POSITIVE: RegExp = /[1-9]/;
+
+export const buySchema = z
+    .object({
+        assetId: z.string().uuid().describe('Id of the catalog asset bought'),
+        positionId: z
+            .string()
+            .uuid()
+            .optional()
+            .describe(
+                'Position that receives the buy; its holder wins over holderUserId. Omitted adds to the holding of the holder, creating it'
+            ),
+        tradeDate: z.string().date().describe('Day of the buy, YYYY-MM-DD; not after today in the time zone of the company'),
+        quantity: quantitySchema.refine((value: string): boolean => POSITIVE.test(value), 'quantity must be above zero'),
+        unitPrice: z
+            .string()
+            .regex(AVERAGE_PRICE_PATTERN)
+            .refine((value: string): boolean => POSITIVE.test(value), 'unit price must be above zero')
+            .describe('Price paid per unit, decimal string above zero, in the currency of the asset'),
+        classId: z
+            .string()
+            .uuid()
+            .optional()
+            .describe(
+                'Class of a position the buy creates; omitted uses the class suggested by the catalog. Ignored for an existing position'
+            ),
+        holderUserId: holderUserIdSchema.optional()
+    })
+    .strict();
+
 export const updatePositionSchema = z
     .object({
         quantity: quantitySchema.optional(),
@@ -60,5 +90,6 @@ export const positionViewSchema = z.object({
 });
 
 export class CreatePositionDto extends createZodDto(createPositionSchema) {}
+export class BuyDto extends createZodDto(buySchema) {}
 export class UpdatePositionDto extends createZodDto(updatePositionSchema) {}
 export class PositionIdParamsDto extends createZodDto(positionIdParamsSchema) {}

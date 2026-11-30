@@ -3,9 +3,10 @@ import { DateUtil } from '../../../shared/utils/date.util';
 import { decimalStringOf } from '../../../shared/utils/decimal.util';
 import { Asset, AssetCatalogService } from '../../catalog/services/asset-catalog.service';
 import { ExchangeRateDomain } from '../domain/exchange-rate.domain';
-import { BASE_CURRENCY, QUOTE_GROUPS, RATE_LOOKBACK_DAYS, StoredRate } from '../domain/market-data.types';
+import { BASE_CURRENCY, CLOSE_OUTCOMES, HISTORY_PERIODS, QUOTE_GROUPS, RATE_LOOKBACK_DAYS, StoredRate } from '../domain/market-data.types';
 import { ExchangeRatePort, FetchedRate } from '../ports/exchange-rate.port';
-import { HISTORICAL_PRICE_SOURCES, HistoricalClose, HistoricalPriceSourcePort } from '../ports/historical-price-source.port';
+import { FULL_BUDGET_SHARE } from '../domain/period-closes';
+import { CloseResult, HISTORICAL_PRICE_SOURCES, HistoricalClose, HistoricalPriceSourcePort } from '../ports/historical-price-source.port';
 import { ProviderAsset } from '../ports/quote-provider.port';
 import { BUILTIN_SOURCE } from './exchange-rate-reader.service';
 import { MarketDataLogService } from './market-data-log.service';
@@ -110,7 +111,16 @@ export class HistoricalPriceService {
     private async read(source: HistoricalPriceSourcePort, request: GroupRequest, now: Date): Promise<HistoricalClose[]> {
         const dates: string[] = [...request.dates].sort((left: string, right: string): number => left.localeCompare(right));
         try {
-            const closes: HistoricalClose[] = await source.closes(request.assets, dates, now);
+            const results: CloseResult[] = await source.results({
+                assets: request.assets,
+                dates,
+                period: HISTORY_PERIODS.month,
+                now,
+                budgetShare: FULL_BUDGET_SHARE
+            });
+            const closes: HistoricalClose[] = results.flatMap((result: CloseResult): HistoricalClose[] =>
+                result.outcome === CLOSE_OUTCOMES.found && result.close !== null ? [result.close] : []
+            );
             this.logs.historyRead(source.group, request.assets.length, dates.length, closes.length);
             return closes;
         } catch (error: unknown) {

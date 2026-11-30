@@ -15,12 +15,14 @@ export class ExchangeRateUnavailableError extends AppError {
 export class ProviderError extends Error {
     public readonly stage: FailureStage;
     public readonly reason: FailureReason;
+    public readonly providerMessage: string | null;
 
-    public constructor(stage: FailureStage, reason: FailureReason) {
+    public constructor(stage: FailureStage, reason: FailureReason, providerMessage: string | null = null) {
         super(reason);
         this.name = 'ProviderError';
         this.stage = stage;
         this.reason = reason;
+        this.providerMessage = providerMessage;
     }
 
     public static unreachable(): ProviderError {
@@ -31,13 +33,35 @@ export class ProviderError extends Error {
         return new ProviderError(FAILURE_STAGES.parse, FAILURE_REASONS.formatInvalid);
     }
 
-    public static ofStatus(status: number): ProviderError {
+    public static ofStatus(status: number, providerMessage: string | null = null): ProviderError {
         if (status === 429) {
-            return new ProviderError(FAILURE_STAGES.request, FAILURE_REASONS.rateLimited);
+            return new ProviderError(FAILURE_STAGES.request, FAILURE_REASONS.rateLimited, providerMessage);
         }
         if (status === 404) {
-            return new ProviderError(FAILURE_STAGES.notFound, FAILURE_REASONS.symbolUnknown);
+            return new ProviderError(FAILURE_STAGES.notFound, FAILURE_REASONS.symbolUnknown, providerMessage);
         }
-        return new ProviderError(FAILURE_STAGES.request, status >= 500 ? FAILURE_REASONS.unavailable : FAILURE_REASONS.rejected);
+        return new ProviderError(
+            FAILURE_STAGES.request,
+            status >= 500 ? FAILURE_REASONS.unavailable : FAILURE_REASONS.rejected,
+            providerMessage
+        );
+    }
+
+    public isTransient(): boolean {
+        return (
+            this.reason === FAILURE_REASONS.unreachable ||
+            this.reason === FAILURE_REASONS.rateLimited ||
+            this.reason === FAILURE_REASONS.unavailable
+        );
+    }
+}
+
+export class TransientHistoryError extends Error {
+    public readonly pairs: number;
+
+    public constructor(pairs: number) {
+        super('market-data.history_transient');
+        this.name = 'TransientHistoryError';
+        this.pairs = pairs;
     }
 }

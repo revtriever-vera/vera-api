@@ -121,6 +121,17 @@ export class UndoBlockedByLaterImportError extends AppError {
     }
 }
 
+export class UndoBlockedByManualContributionError extends AppError {
+    public constructor(contributionImportId: string, contributionDate: string) {
+        super({
+            code: 'positions.undo_blocked_by_manual_contribution',
+            status: 409,
+            detail: 'A contribution recorded later touches the same assets.',
+            meta: { contributionImportId, contributionDate }
+        });
+    }
+}
+
 export class PositionChangedSinceImportError extends AppError {
     public constructor(assetId: string) {
         super({
@@ -161,6 +172,17 @@ export class ManualPriceExchangeRateMissingError extends AppError {
             status: 422,
             detail: 'There is no PTAX rate on or before the price date to convert the price.',
             meta: { currency, priceDate }
+        });
+    }
+}
+
+export class TradeDateInFutureError extends AppError {
+    public constructor(tradeDate: string) {
+        super({
+            code: 'positions.trade_date_in_future',
+            status: 422,
+            detail: 'The trade date cannot be after today in the time zone of the company.',
+            meta: { tradeDate }
         });
     }
 }

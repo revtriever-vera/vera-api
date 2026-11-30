@@ -62,7 +62,7 @@ describe('FundQuoteHistoryService.history', () => {
         expect(monthPoints.mock.calls.map((call) => call[0] as string)).toEqual(['202601', '202602', '202603']);
         expect(saved).toHaveBeenCalledWith('asset-1', expect.arrayContaining([{ date: '2026-01-02', quota: '1.5' }]), NOW);
         expect(coverageSaved).toHaveBeenCalledWith('asset-1', { coveredFrom: '2026-01-01', coveredTo: '2026-03-20' }, NOW);
-        expect(history).toEqual({ points: [{ date: '2026-03-02', quota: '1.5' }], complete: true });
+        expect(history).toEqual({ points: [{ date: '2026-03-02', quota: '1.5' }], complete: true, deferred: false });
     });
 
     it('com tudo guardado só registra a leitura e não baixa nem gasta orçamento', async () => {

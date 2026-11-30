@@ -26,6 +26,16 @@ export class ProviderUsageRepository extends BareGlobalRepository<'ProviderUsage
         return row?.count ?? null;
     }
 
+    public async usedIn(slot: UsageSlot): Promise<number> {
+        const row: { count: number } | undefined = await this.selectScoped()
+            .select('count')
+            .where('provider', '=', slot.provider)
+            .where('windowKind', '=', slot.windowKind)
+            .where('windowStart', '=', slot.windowStart)
+            .executeTakeFirst();
+        return row?.count ?? 0;
+    }
+
     public async pruneBefore(cutoff: Date): Promise<number> {
         return this.hardDeleteBefore('windowStart', cutoff, PRUNE_BATCH);
     }

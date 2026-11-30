@@ -131,6 +131,16 @@ function identityOf(position: SourcePosition, asset: SourceAsset): IdentityField
     };
 }
 
+const DAILY_LIQUIDITY: string = 'daily';
+const TREASURY_ASSET_KIND: string = 'treasury';
+const DAILY_TREASURY_PREFIX: string = 'tesouro selic';
+
+export function isDailyLiquidityTreasury(asset: Pick<SourceAsset, 'assetKind' | 'symbol'>): boolean {
+    return (
+        asset.assetKind === TREASURY_ASSET_KIND && asset.symbol.trim().toLowerCase().replace(/\s+/g, ' ').startsWith(DAILY_TREASURY_PREFIX)
+    );
+}
+
 export function positionHolding(
     position: SourcePosition,
     asset: SourceAsset,
@@ -143,6 +153,7 @@ export function positionHolding(
         ...identityOf(position, asset),
         issuerId: null,
         titleKind: null,
+        dailyLiquidity: isDailyLiquidityTreasury(asset),
         estimated: false,
         matured: false,
         indexDataMissing: false,
@@ -191,6 +202,7 @@ export function titleHolding(title: SourceTitle, context: ValuationContext): Bar
         issuerGroupId: title.issuerGroupId,
         issuerId: title.issuerId,
         titleKind: title.titleKind,
+        dailyLiquidity: title.liquidity === DAILY_LIQUIDITY,
         holderUserId: title.holderUserId,
         valueSource: VALUE_SOURCE_BY_PROVIDER[title.source] ?? VALUE_SOURCES.curveCdi,
         priceDate: title.asOf,

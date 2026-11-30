@@ -23,3 +23,8 @@ export interface Page<T> {
     readonly data: T[];
     readonly pagination: PageInfo;
 }
+
+export interface CursorPage<T> {
+    readonly items: T[];
+    readonly nextCursor: string | null;
+}

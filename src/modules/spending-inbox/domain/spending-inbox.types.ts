@@ -1,5 +1,5 @@
 import { Insertable, Selectable } from 'kysely';
-import { InboxAddresses, InboxAttachments, InboxItems, InboxSenders, InboxSettings } from '../../../core/database/generated/database.types';
+import { InboxAddresses, InboxAttachments, InboxItems, InboxSenders } from '../../../core/database/generated/database.types';
 
 export type InboxAddress = Selectable<InboxAddresses>;
 export type NewInboxAddress = Insertable<InboxAddresses>;
@@ -10,8 +10,6 @@ export type NewInboxItem = Insertable<InboxItems>;
 export type InboxAttachment = Selectable<InboxAttachments>;
 export type NewInboxAttachment = Insertable<InboxAttachments>;
 export type InboxAttachmentSummary = Omit<InboxAttachment, 'sealed'>;
-
-export type InboxSettingsRow = Selectable<InboxSettings>;
 
 export const INBOX_LOCAL_PART: string = 'extrato';
 
@@ -178,12 +176,6 @@ export interface AttachmentReading {
 export type AttachmentReadResult =
     | { readonly status: 'ready'; readonly previewId: string | null; readonly reading: AttachmentReading }
     | { readonly status: 'unreadable'; readonly reason: UnreadableReason };
-
-export interface SettingsChange {
-    readonly readAttachmentsWithModel: boolean;
-    readonly updatedByUserId: string | null;
-    readonly now: Date;
-}
 
 export interface ItemStatusChange {
     readonly status: ItemStatus;

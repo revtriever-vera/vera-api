@@ -2,9 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { HolderFilter } from '../../../shared/holder/holder-filter';
 import { FixedIncomeTitlesRepository } from '../repositories/fixed-income-titles.repository';
 import { toFixedIncomeTitle } from './fixed-income-title.mapper';
-import { FixedIncomeTitle, FixedIncomeTitleRow, TAX_REGIME_BY_KIND, TitleTerms } from './fixed-income.types';
+import { FixedIncomeTitle, FixedIncomeTitleRow, TAX_REGIME_BY_KIND, TitleLiquidity, TitleTerms } from './fixed-income.types';
 
-export type TitleDraft = TitleTerms & { readonly name: string; readonly issuerId: string | null; readonly holderUserId: string | null };
+export type TitleDraft = TitleTerms & {
+    readonly name: string;
+    readonly issuerId: string | null;
+    readonly holderUserId: string | null;
+    readonly liquidity: TitleLiquidity | null;
+};
 
 @Injectable()
 export class FixedIncomeTitleDomain {

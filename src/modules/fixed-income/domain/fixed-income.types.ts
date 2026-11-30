@@ -20,6 +20,13 @@ export const TITLE_KINDS = {
 
 export type TitleKind = (typeof TITLE_KINDS)[keyof typeof TITLE_KINDS];
 
+export const TITLE_LIQUIDITIES = {
+    daily: 'daily',
+    atMaturity: 'at_maturity'
+} as const;
+
+export type TitleLiquidity = (typeof TITLE_LIQUIDITIES)[keyof typeof TITLE_LIQUIDITIES];
+
 export const TAX_REGIME_BY_KIND: Readonly<Record<TitleKind, TaxRegime>> = {
     cdb: TAX_REGIMES.regressive,
     lci: TAX_REGIMES.exempt,
@@ -78,6 +85,7 @@ export interface FixedIncomeTitle extends TitleTerms {
     readonly name: string;
     readonly issuerId: string | null;
     readonly holderUserId: string | null;
+    readonly liquidity: TitleLiquidity | null;
     readonly taxRegime: TaxRegime;
     readonly isSample: boolean;
     readonly createdAt: Date;
@@ -110,6 +118,7 @@ export interface FixedIncomeTitleView {
     readonly maturityDate: string;
     readonly classId: string;
     readonly holderUserId: string | null;
+    readonly liquidity: TitleLiquidity | null;
     readonly issuer: TitleIssuerView | null;
     readonly needsIssuer: boolean;
     readonly createdAt: string;

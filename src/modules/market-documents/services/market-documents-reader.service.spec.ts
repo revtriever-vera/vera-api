@@ -24,13 +24,14 @@ function summary(documentId: string, locale: string, discard: boolean = false): 
 function build(
     documents: unknown[],
     summaries: unknown[]
-): { service: MarketDocumentsReaderService; findForDocuments: ReturnType<typeof vi.fn> } {
+): { service: MarketDocumentsReaderService; findForDocuments: ReturnType<typeof vi.fn>; findFeedPage: ReturnType<typeof vi.fn> } {
     const findForDocuments = vi.fn().mockResolvedValue(summaries);
+    const findFeedPage = vi.fn().mockResolvedValue(documents);
     const service = new MarketDocumentsReaderService(
-        { findFeed: vi.fn().mockResolvedValue(documents) } as unknown as MarketDocumentDomain,
+        { findFeed: vi.fn().mockResolvedValue(documents), findFeedPage } as unknown as MarketDocumentDomain,
         { findForDocuments } as unknown as MarketDocumentSummaryDomain
     );
-    return { service, findForDocuments };
+    return { service, findForDocuments, findFeedPage };
 }
 
 describe('MarketDocumentsReaderService', () => {
@@ -61,5 +62,34 @@ describe('MarketDocumentsReaderService', () => {
 
         expect(service.noticeOf('pt-BR')).toBe('Isto não é uma recomendação de compra ou venda.');
         expect(service.noticeOf('en')).toBe('This is not a recommendation to buy or sell.');
+    });
+
+    it('lê a página com o padrão de busca escapado e o resumo no idioma da conta', async () => {
+        const { service, findFeedPage } = build([row('d1')], [summary('d1', 'pt-BR'), summary('d1', 'en')]);
+        const before = { publishedAt: SINCE, id: 'd0' };
+
+        const views = await service.listPage({
+            assetIds: ['a'],
+            before,
+            search: { text: '50%_x', assetIds: ['b'] },
+            limit: 21,
+            locale: 'en'
+        });
+
+        expect(findFeedPage).toHaveBeenCalledWith({
+            assetIds: ['a'],
+            before,
+            search: { pattern: String.raw`%50\%\_x%`, assetIds: ['b'] },
+            limit: 21,
+            locales: ['en', 'pt-BR']
+        });
+        expect(views.map((view) => view.summary?.text)).toEqual(['en d1']);
+    });
+
+    it('lê a página sem busca', async () => {
+        const { service, findFeedPage } = build([], []);
+
+        await expect(service.listPage({ assetIds: ['a'], before: null, search: null, limit: 5, locale: 'pt-BR' })).resolves.toEqual([]);
+        expect(findFeedPage).toHaveBeenCalledWith(expect.objectContaining({ search: null, locales: ['pt-BR'] }));
     });
 });

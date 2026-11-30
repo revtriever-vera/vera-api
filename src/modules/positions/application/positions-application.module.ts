@@ -27,6 +27,7 @@ import { ManualPricesLogService } from '../services/manual-prices-log.service';
 import { ManualPriceWriterService } from '../services/manual-price-writer.service';
 import { ManualPriceApplication } from './manual-price.application';
 import { PositionApplication } from './position.application';
+import { PositionBuyApplication } from './position-buy.application';
 
 @Module({
     imports: [
@@ -42,6 +43,7 @@ import { PositionApplication } from './position.application';
     providers: [
         PositionsAssetsFact,
         PositionApplication,
+        PositionBuyApplication,
         PositionsLogService,
         PositionsMetricsService,
         PositionReaderService,
@@ -63,6 +65,7 @@ import { PositionApplication } from './position.application';
     ],
     exports: [
         PositionApplication,
+        PositionBuyApplication,
         PositionReaderService,
         HeldAssetsService,
         PositionOperationsService,

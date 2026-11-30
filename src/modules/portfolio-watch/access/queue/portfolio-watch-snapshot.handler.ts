@@ -16,7 +16,7 @@ export class PortfolioWatchSnapshotHandler extends QueueHandlerPort {
     public async handle(envelope: QueueEnvelope): Promise<void> {
         const parsed: ReturnType<typeof snapshotPayloadSchema.safeParse> = snapshotPayloadSchema.safeParse(envelope.payload);
         if (parsed.success) {
-            await this.application.snapshotCompany(parsed.data.companyId);
+            await this.application.snapshotCompany(parsed.data.companyId, parsed.data.month ?? null);
         }
     }
 }

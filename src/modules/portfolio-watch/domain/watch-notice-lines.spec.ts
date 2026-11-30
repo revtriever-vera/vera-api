@@ -15,7 +15,7 @@ describe('linhas dos avisos da agenda da carteira', () => {
     it('o provento de hoje diz o valor para a conta, e sem valor sai sem ele', () => {
         expect(paymentTodayLine(PAYMENT, 'pt-BR')).toEqual({
             text: 'Hoje cai o provento de ITUB4: cerca de R$ 84,20 para você.',
-            path: '/portfolio/agenda'
+            path: '/portfolio/assets'
         });
         expect(paymentTodayLine({ ...PAYMENT, amountForAccountMinor: '' }, 'pt-BR').text).toBe('Hoje cai o provento de ITUB4.');
         expect(paymentTodayLine(PAYMENT, 'en').text).toBe('ITUB4 income is paid today: about R$84.20 for you.');

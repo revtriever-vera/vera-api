@@ -14,6 +14,7 @@ export interface ProviderQuote {
     readonly currency: string;
     readonly priceDate: string;
     readonly source: string;
+    readonly logoUrl: string | null;
 }
 
 export interface ProviderFailure {

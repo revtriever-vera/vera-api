@@ -41,12 +41,10 @@ export class FinnhubQuoteDriver extends SequentialQuoteDriver {
         if (parsed.data.c === 0 && parsed.data.t === 0) {
             throw new ProviderError(FAILURE_STAGES.notFound, FAILURE_REASONS.symbolUnknown);
         }
-        return {
-            assetId: asset.assetId,
-            price: decimalStringOf(parsed.data.c),
-            currency: asset.currency,
-            priceDate: DateUtil.localDateIn(US_TIMEZONE, new Date(parsed.data.t * 1000)),
-            source: this.provider
-        };
+        return this.quoteOf(asset, decimalStringOf(parsed.data.c), DateUtil.localDateIn(US_TIMEZONE, new Date(parsed.data.t * 1000)));
+    }
+
+    private quoteOf(asset: ProviderAsset, price: string, priceDate: string): ProviderQuote {
+        return { assetId: asset.assetId, price, currency: asset.currency, priceDate, source: this.provider, logoUrl: null };
     }
 }

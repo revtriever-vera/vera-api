@@ -115,6 +115,22 @@ describe('goals', () => {
         return response.body.id;
     }
 
+    async function addDailyTitle(account: Account, liquidity: string | null): Promise<string> {
+        const response = await harness.call<IdBody>(account.token, 'POST', '/fixed-income/titles', {
+            kind: 'cdb',
+            name: 'CDB liquidez',
+            issuerId: 'banco-pan',
+            indexer: 'cdi_percent',
+            rateBps: 10000,
+            appliedMinor: 300_000,
+            appliedAt: addDays(TODAY, -30),
+            maturityDate: addDays(TODAY, 700),
+            liquidity
+        });
+        expect(response.status).toBe(201);
+        return response.body.id;
+    }
+
     async function create(account: Account, overrides: Record<string, unknown> = {}): Promise<{ status: number; body: GoalBody }> {
         return harness.call<GoalBody>(account.token, 'POST', '/goals', {
             kind: 'travel',
@@ -511,7 +527,12 @@ describe('goals', () => {
     it('saída de titular: o objetivo da pessoa passa para a Conta toda e a reserva dela vira objetivo comum se já há reserva da conta', async () => {
         const { owner, ana } = await team('departure');
         const hers = await create(owner, { name: 'Da Ana', holderUserId: ana.user.id });
-        const herReserve = await create(owner, { kind: 'emergency_reserve', name: 'Reserva da Ana', holderUserId: ana.user.id });
+        const herReserve = await create(owner, {
+            kind: 'emergency_reserve',
+            name: 'Reserva da Ana',
+            holderUserId: ana.user.id,
+            targetDate: null
+        });
         const wholeReserve = await create(owner, { kind: 'emergency_reserve', name: 'Reserva da conta' });
         expect([hers.status, herReserve.status, wholeReserve.status]).toEqual([201, 201, 201]);
 
@@ -522,6 +543,68 @@ describe('goals', () => {
         const byName = new Map(list.body.items.map((item) => [item.name, item]));
         expect(byName.get('Da Ana')?.holderUserId).toBeNull();
         expect(byName.get('Reserva da Ana')).toMatchObject({ holderUserId: null, kind: 'other' });
+        expect(byName.get('Reserva da Ana')).toHaveProperty('targetDate', expect.stringMatching(/^\d{4}-\d{2}-01$/));
         expect(byName.get('Reserva da conta')).toMatchObject({ holderUserId: null, kind: 'emergency_reserve' });
+    });
+
+    it('reserva: prazo opcional sem valor por mês, só renda fixa de liquidez diária conta, e carro é um tipo', async () => {
+        const owner: Account = await harness.signUp('reserve-liquidity');
+        const daily: string = await addDailyTitle(owner, 'daily');
+        const unknown: string = await addDailyTitle(owner, null);
+        const positionId: string = await addPosition(owner, 'PETR4');
+
+        const holdings = await harness.call<{ data: { id: string; dailyLiquidity: boolean }[] }>(owner.token, 'GET', '/portfolio/holdings');
+        const liquidity = new Map(holdings.body.data.map((item) => [item.id, item.dailyLiquidity]));
+        expect([liquidity.get(daily), liquidity.get(unknown), liquidity.get(positionId)]).toEqual([true, false, false]);
+
+        const refused = await create(owner, {
+            kind: 'emergency_reserve',
+            name: 'Reserva',
+            targetDate: null,
+            holdings: [{ kind: 'position', holdingId: positionId, shareBps: 10_000 }]
+        });
+        expect([refused.status, refused.body.type]).toEqual([422, 'goals.reserve_holding_not_daily_liquidity']);
+
+        const reserve = await create(owner, {
+            kind: 'emergency_reserve',
+            name: 'Reserva',
+            targetMinor: 3_000_000,
+            targetDate: null,
+            holdings: [{ kind: 'fixed_income', holdingId: daily, shareBps: 10_000 }]
+        });
+        expect(reserve.status).toBe(201);
+        expect(reserve.body).toMatchObject({
+            status: 'no_date',
+            monthlyMinor: 0,
+            monthsRemaining: 0,
+            targetDate: null,
+            ignoredHoldings: 0
+        });
+        expect(reserve.body.balanceMinor).toBeGreaterThan(0);
+
+        const undatedTrip = await create(owner, { name: 'Sem data', targetDate: null });
+        expect([undatedTrip.status, undatedTrip.body.type]).toEqual([422, 'goals.target_date_required']);
+        const car = await create(owner, { kind: 'car', name: 'Carro' });
+        expect(car.status).toBe(201);
+
+        const changed = await harness.call(owner.token, 'PATCH', `/fixed-income/titles/${daily}`, { liquidity: 'at_maturity' });
+        expect(changed.status).toBe(200);
+        const after = await harness.call<GoalBody & { ignoredHoldings: number; holdings: (HoldingLink & { ignored: boolean })[] }>(
+            owner.token,
+            'GET',
+            `/goals/${reserve.body.id}`
+        );
+        expect(after.body).toMatchObject({ balanceMinor: 0, ignoredHoldings: 1 });
+        expect(after.body.holdings[0]?.ignored).toBe(true);
+
+        const list = await harness.call<ListBody>(owner.token, 'GET', '/goals');
+        expect(list.body.totals.monthlyNeededMinor).toBe(car.body.monthlyMinor);
+        expect(list.body.totals.onTrackCount + list.body.totals.behindCount).toBe(1);
+
+        const dated = await harness.call<GoalBody>(owner.token, 'PATCH', `/goals/${reserve.body.id}`, { targetDate: NEXT_YEAR });
+        expect(dated.status).toBe(200);
+        expect(dated.body.monthlyMinor).toBeGreaterThan(0);
+        const cleared = await harness.call<GoalBody>(owner.token, 'PATCH', `/goals/${car.body.id}`, { targetDate: null });
+        expect([cleared.status, cleared.body.type]).toEqual([422, 'goals.target_date_required']);
     });
 });
