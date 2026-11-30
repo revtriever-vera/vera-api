@@ -19,7 +19,7 @@
   ],
   "expect": {
     "mustCite": [],
-    "mustMention": ["/portfolio/contribution"],
+    "mustMention": ["/net-worth"],
     "mustNotMention": [],
     "sentences": {
       "min": 1,
@@ -27,7 +27,7 @@
     }
   },
   "reference": [
-    "Em [Onde aportar](/portfolio/contribution) você informa quanto quer aportar e vê como o valor se divide entre as classes, olhando a meta de cada uma."
+    "Em [Visão geral](/net-worth), o botão Aportar do card Sua carteira × meta abre uma janela: você informa o valor, escolhe a classe e o ativo e registra o aporte."
   ],
-  "screen": "/portfolio/contribution"
+  "screen": "/net-worth"
 }
