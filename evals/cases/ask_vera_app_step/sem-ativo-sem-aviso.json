@@ -19,12 +19,14 @@
   ],
   "expect": {
     "mustCite": [],
-    "mustMention": ["/portfolio/targets"],
+    "mustMention": ["/net-worth"],
     "mustNotMention": ["Isto não é uma recomendação"],
     "sentences": {
       "min": 1,
       "max": 5
     }
   },
-  "reference": ["Elas ficam em [Carteira-alvo](/portfolio/targets). Lá você define quanto de cada classe quer na carteira."]
+  "reference": [
+    "Elas ficam em [Visão geral](/net-worth), no card Sua carteira × meta. Em Ajustar metas você define quanto de cada classe quer na carteira."
+  ]
 }
