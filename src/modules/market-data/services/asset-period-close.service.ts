@@ -26,6 +26,8 @@ import { toProviderAsset } from './quote-collector.service';
 
 export type { StoredPeriodClose };
 
+export { TransientHistoryError };
+
 export interface PeriodClosePair {
     readonly assetId: string;
     readonly periodEnd: string;

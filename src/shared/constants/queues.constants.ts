@@ -81,6 +81,7 @@ export const MESSAGE_TYPES = {
     portfolioWatchMonthlyReviewCompanyRequested: 'portfolio-watch.monthly-review.company.requested',
     portfolioHoldingsChanged: 'portfolio.holdings.changed',
     portfolioHistoryRebuildRequested: 'portfolio-history.rebuild.requested',
+    portfolioSimulationPricesRequested: 'portfolio-simulation.prices.requested',
     recurringNoticesDailyRequested: 'recurring-notices.daily.requested',
     recurringNoticesScheduleRequested: 'recurring-notices.schedule.requested',
     recurringWeekDue: 'recurring-notices.week.due',

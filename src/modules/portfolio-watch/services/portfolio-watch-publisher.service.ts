@@ -3,6 +3,7 @@ import { QueuePublisherPort } from '../../../core/queue/queue.types';
 import { MESSAGE_TYPES, QUEUES } from '../../../shared/constants/queues.constants';
 import { MonthlyReviewPayload } from '../validation/monthly-review.schemas';
 import { HISTORY_REBUILD_DEBOUNCE_MS } from '../domain/history-rebuild.types';
+import { SIMULATION_PRICES_DELAY_MS } from '../domain/simulation-inputs';
 import { DailyPayload, HistoryRebuildPayload, SnapshotPayload, WeeklyPayload } from '../validation/portfolio-watch.schemas';
 
 export function monthlySnapshotJobId(companyId: string, month: string): string {
@@ -27,6 +28,14 @@ export function historyRebuildJobId(companyId: string): string {
 
 export function historyFollowUpJobId(companyId: string, startedAt: Date): string {
     return `portfolio-history-rebuild-${companyId}-after-${String(startedAt.getTime())}`;
+}
+
+export function simulationPricesJobId(companyId: string): string {
+    return `portfolio-simulation-prices-${companyId}`;
+}
+
+export function simulationPricesReadJobId(companyId: string, day: string): string {
+    return `portfolio-simulation-prices-${companyId}-read-${day}`;
 }
 
 @Injectable()
@@ -55,6 +64,23 @@ export class PortfolioWatchPublisherService {
         await this.publisher.publish(QUEUES.portfolioHistory, MESSAGE_TYPES.portfolioHistoryRebuildRequested, payload, {
             jobId: historyFollowUpJobId(companyId, startedAt),
             delayMs: HISTORY_REBUILD_DEBOUNCE_MS
+        });
+    }
+
+    public async requestSimulationPrices(companyId: string): Promise<void> {
+        const payload: HistoryRebuildPayload = { companyId };
+        await this.publisher.publish(QUEUES.portfolioHistory, MESSAGE_TYPES.portfolioSimulationPricesRequested, payload, {
+            jobId: simulationPricesJobId(companyId),
+            delayMs: SIMULATION_PRICES_DELAY_MS,
+            replaceExisting: true
+        });
+    }
+
+    public async requestMissingSimulationPrices(companyId: string, day: string): Promise<void> {
+        const payload: HistoryRebuildPayload = { companyId };
+        await this.publisher.publish(QUEUES.portfolioHistory, MESSAGE_TYPES.portfolioSimulationPricesRequested, payload, {
+            jobId: simulationPricesReadJobId(companyId, day),
+            retryFailed: true
         });
     }
 

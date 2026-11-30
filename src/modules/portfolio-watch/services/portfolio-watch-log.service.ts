@@ -4,6 +4,7 @@ import { LogService } from '../../../core/observability/log.service';
 const LOG_IDENTIFIER: string = 'portfolio-watch';
 const HISTORY_IDENTIFIER: string = 'portfolio-history-rebuild';
 const EVOLUTION_IDENTIFIER: string = 'portfolio-evolution';
+const SIMULATION_IDENTIFIER: string = 'portfolio-simulation';
 
 export interface EvolutionReadSummary {
     readonly status: string;
@@ -52,6 +53,26 @@ export class PortfolioWatchLogService {
 
     public evolutionRead(summary: EvolutionReadSummary): void {
         this.logService.info({ message: 'portfolio evolution read', identifier: EVOLUTION_IDENTIFIER, meta: { ...summary } });
+    }
+
+    public simulationPricesSkipped(realMonths: number): void {
+        this.logService.info({ message: 'portfolio simulation prices skipped', identifier: SIMULATION_IDENTIFIER, meta: { realMonths } });
+    }
+
+    public simulationPricesEnsured(assets: number, summary: Readonly<Record<string, number>>): void {
+        this.logService.info({
+            message: 'portfolio simulation prices ensured',
+            identifier: SIMULATION_IDENTIFIER,
+            meta: { assets, ...summary }
+        });
+    }
+
+    public simulationRead(summary: Readonly<Record<string, number | string | null>>): void {
+        this.logService.info({ message: 'portfolio simulation read', identifier: SIMULATION_IDENTIFIER, meta: { ...summary } });
+    }
+
+    public simulationPricesQueued(): void {
+        this.logService.info({ message: 'portfolio simulation prices queued', identifier: SIMULATION_IDENTIFIER });
     }
 
     public historyQueued(): void {
