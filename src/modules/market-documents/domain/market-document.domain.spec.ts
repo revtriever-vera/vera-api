@@ -23,7 +23,8 @@ function rig() {
         upsertMany: vi.fn().mockResolvedValue(undefined),
         findPending: vi.fn(),
         transitionPending: vi.fn().mockResolvedValue(true),
-        transitionExtracted: vi.fn().mockResolvedValue(true)
+        transitionExtracted: vi.fn().mockResolvedValue(true),
+        findFeedPage: vi.fn().mockResolvedValue([])
     };
     return { repository, domain: new MarketDocumentDomain(repository as never) };
 }
@@ -92,5 +93,17 @@ describe('MarketDocumentDomain', () => {
         await domain.markSummarized('x');
 
         expect(repository.transitionExtracted).toHaveBeenCalledWith('x', { status: 'summarized', extractedText: null });
+    });
+
+    it('reads no page without assets or with no room, without touching the database', async () => {
+        const { domain, repository } = rig();
+        const query = { assetIds: ['a1'], before: null, search: null, limit: 20, locales: ['pt-BR' as const] };
+
+        await expect(domain.findFeedPage({ ...query, assetIds: [] })).resolves.toEqual([]);
+        await expect(domain.findFeedPage({ ...query, limit: 0 })).resolves.toEqual([]);
+        expect(repository.findFeedPage).not.toHaveBeenCalled();
+
+        await domain.findFeedPage(query);
+        expect(repository.findFeedPage).toHaveBeenCalledWith(query);
     });
 });

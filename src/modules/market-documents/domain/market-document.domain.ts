@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { MarketDocumentsRepository } from '../repositories/market-documents.repository';
+import { DocumentFeedRowQuery } from './market-document-feed.types';
 import {
     DOCUMENT_STATUSES,
     FAIL_REASONS,
@@ -42,6 +43,10 @@ export class MarketDocumentDomain {
 
     public async findFeed(assetIds: readonly string[], since: Date, limit: number): Promise<MarketDocumentRow[]> {
         return assetIds.length === 0 ? [] : this.documents.findFeed(assetIds, since, limit);
+    }
+
+    public async findFeedPage(query: DocumentFeedRowQuery): Promise<MarketDocumentRow[]> {
+        return query.assetIds.length === 0 || query.limit <= 0 ? [] : this.documents.findFeedPage(query);
     }
 
     public async markExtracted(id: string, text: string, textHash: string): Promise<boolean> {
