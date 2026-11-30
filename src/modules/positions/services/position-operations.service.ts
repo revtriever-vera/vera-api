@@ -35,7 +35,8 @@ import {
     PositionChangedSinceImportError,
     PositionLimitReachedError,
     SellExceedsPositionError,
-    UndoBlockedByLaterImportError
+    UndoBlockedByLaterImportError,
+    UndoBlockedByManualContributionError
 } from '../domain/positions.errors';
 import { ACTIVE_ASSET_STATUS, MAX_POSITIONS_PER_COMPANY, POSITION_SUBJECT_TYPE, Position } from '../domain/positions.types';
 import { fitsDecimals, normalizeDecimal } from '../domain/quantity';
@@ -390,8 +391,7 @@ export class PositionOperationsService {
             (operation: InvestmentOperation): boolean => operation.importId !== importId
         );
         if (later !== undefined) {
-            const laterImport: InvestmentImport = await this.requireImport(later.importId);
-            throw new UndoBlockedByLaterImportError(laterImport.id, DateUtil.onlyDateString(laterImport.createdAt));
+            throw laterImportError(await this.requireImport(later.importId));
         }
     }
 
@@ -473,6 +473,13 @@ function unavailable(
         quantityDecimals: 0,
         failures: group.map((operation: OperationInput): OperationFailure => failureOf(operation, FAILURE_REASONS.assetNotAvailable))
     };
+}
+
+function laterImportError(later: InvestmentImport): Error {
+    const date: string = DateUtil.onlyDateString(later.createdAt);
+    return later.source === IMPORT_SOURCES.manual
+        ? new UndoBlockedByManualContributionError(later.id, date)
+        : new UndoBlockedByLaterImportError(later.id, date);
 }
 
 function assertPlanned(item: PlannedAsset): void {

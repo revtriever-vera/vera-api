@@ -121,6 +121,17 @@ export class UndoBlockedByLaterImportError extends AppError {
     }
 }
 
+export class UndoBlockedByManualContributionError extends AppError {
+    public constructor(contributionImportId: string, contributionDate: string) {
+        super({
+            code: 'positions.undo_blocked_by_manual_contribution',
+            status: 409,
+            detail: 'A contribution recorded later touches the same assets.',
+            meta: { contributionImportId, contributionDate }
+        });
+    }
+}
+
 export class PositionChangedSinceImportError extends AppError {
     public constructor(assetId: string) {
         super({

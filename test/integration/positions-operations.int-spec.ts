@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { InvestmentOperation, OperationInput, OperationKind } from '../../src/modules/positions/domain/investment-operations.types';
+import {
+    ImportSource,
+    InvestmentOperation,
+    OperationInput,
+    OperationKind
+} from '../../src/modules/positions/domain/investment-operations.types';
 import { PositionOperationsService } from '../../src/modules/positions/services/position-operations.service';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
@@ -87,14 +92,14 @@ describe('positions operations', () => {
         return harness.inCompany(account.company.id, fn);
     }
 
-    async function importOf(account: Account, name: string): Promise<string> {
+    async function importOf(account: Account, name: string, source: ImportSource = 'b3'): Promise<string> {
         return run(
             account,
             async () =>
                 (
                     await service.createImport({
                         createdBy: account.user.id,
-                        source: 'b3',
+                        source,
                         fileSha256: name,
                         fileName: `/tmp/${name}.pdf`,
                         noteNumbers: ['1']
@@ -188,6 +193,21 @@ describe('positions operations', () => {
         await run(account, async () => service.undo(first));
         expect(await positionOf(account, 'ITUB4')).toBeNull();
         await expect(run(account, async () => service.undo(first))).rejects.toMatchObject({ code: 'positions.import_not_open' });
+    });
+
+    it('says a manual contribution blocks the undo when it came after the import', async () => {
+        const account: Account = await harness.signUp('later-manual');
+        const first: string = await importOf(account, 'later-manual-1');
+        const contribution: string = await importOf(account, 'later-manual-2', 'manual');
+        await run(account, async () => service.apply(first, null, [operation('ITUB4', 'buy', '10', '10')]));
+        await run(account, async () =>
+            service.apply(contribution, null, [operation('ITUB4', 'buy', '5', '16', { sourceRef: 'manual:1' })])
+        );
+
+        await expect(run(account, async () => service.undo(first))).rejects.toMatchObject({
+            code: 'positions.undo_blocked_by_manual_contribution',
+            meta: { contributionImportId: contribution }
+        });
     });
 
     it('refuses a sale larger than the position and writes nothing', async () => {

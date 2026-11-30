@@ -5,13 +5,14 @@ import { UsingTransaction } from '../../../core/database/using-transaction.decor
 import { FixedIncomeTitleImporterService } from '../../fixed-income/services/fixed-income-title-importer.service';
 import { InvestmentImportReaderService, InvestmentImportRecord } from '../../positions/services/investment-import-reader.service';
 import { PositionOperationsService } from '../../positions/services/position-operations.service';
-import { ImportUndoBlockedError } from '../domain/investment-import.errors';
+import { ImportUndoBlockedError, UndoBlockReason } from '../domain/investment-import.errors';
 import { ImportRecordView } from '../domain/investment-import.types';
 import { InvestmentImportLogService } from '../services/investment-import-log.service';
 import { InvestmentImportMetricsService } from '../services/investment-import-metrics.service';
 
-const UNDO_BLOCK_REASONS: Readonly<Record<string, 'later_import' | 'position_changed'>> = {
+const UNDO_BLOCK_REASONS: Readonly<Record<string, UndoBlockReason>> = {
     'positions.undo_blocked_by_later_import': 'later_import',
+    'positions.undo_blocked_by_manual_contribution': 'manual_contribution',
     'positions.changed_since_import': 'position_changed'
 };
 
@@ -68,6 +69,6 @@ function translateUndoError(error: unknown): unknown {
     if (!(error instanceof AppError)) {
         return error;
     }
-    const reason: 'later_import' | 'position_changed' | undefined = UNDO_BLOCK_REASONS[error.code];
+    const reason: UndoBlockReason | undefined = UNDO_BLOCK_REASONS[error.code];
     return reason === undefined ? error : new ImportUndoBlockedError(reason, error);
 }
