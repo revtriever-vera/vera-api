@@ -34,7 +34,7 @@ export class PortfolioWatchPublisherService {
     public constructor(private readonly publisher: QueuePublisherPort) {}
 
     public async requestMonthlySnapshot(companyId: string, month: string): Promise<void> {
-        const payload: SnapshotPayload = { companyId };
+        const payload: SnapshotPayload = { companyId, month };
         await this.publisher.publish(QUEUES.portfolioWatch, MESSAGE_TYPES.portfolioWatchMonthlySnapshotCompanyRequested, payload, {
             jobId: monthlySnapshotJobId(companyId, month),
             replaceExisting: true

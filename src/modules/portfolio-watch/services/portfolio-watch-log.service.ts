@@ -42,6 +42,14 @@ export class PortfolioWatchLogService {
         });
     }
 
+    public snapshotSkippedOutOfDay(today: string, requestedMonth: string | null): void {
+        this.logService.info({
+            message: 'portfolio monthly snapshot skipped: not the first day of the month, rebuild requested',
+            identifier: LOG_IDENTIFIER,
+            meta: { today, requestedMonth }
+        });
+    }
+
     public evolutionRead(summary: EvolutionReadSummary): void {
         this.logService.info({ message: 'portfolio evolution read', identifier: EVOLUTION_IDENTIFIER, meta: { ...summary } });
     }

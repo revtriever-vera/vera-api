@@ -138,6 +138,11 @@ export function monthOf(today: string): string {
     return today.slice(0, 7);
 }
 
+export function isLiveSnapshotDay(today: string, requestedMonth: string | null): boolean {
+    const month: string = monthOf(today);
+    return today === `${month}-01` && (requestedMonth === null || requestedMonth === month);
+}
+
 export function monthsBefore(month: string, months: number): string {
     const [year, number]: number[] = month.split('-').map(Number) as [number, number];
     const index: number = year * 12 + (number - 1) - months;
