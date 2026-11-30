@@ -247,7 +247,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         account: Account,
         text: string,
         tools: readonly LlmToolUse[],
-        screenPath: string = '/portfolio'
+        screenPath: string = '/net-worth'
     ): Promise<StartedBody> {
         llm.enqueue({ text: '', toolUses: tools });
         llm.enqueue('Sua carteira segue distribuída entre emissores e vencimentos.');
@@ -300,7 +300,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
                 toolUse('portfolio_overview'),
                 toolUse('spending_month_summary', { month: dataset.closedMonth })
             ],
-            '/portfolio/contribution'
+            '/spending/cuts'
         );
 
         const answered: TurnBody = await turn(owner, started.turnId);
@@ -320,7 +320,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         expect(concentration.por_emissor.map((row) => row.emissor)).toContain('Itaú Unibanco');
         const maturities = sent.body.sent[1]?.payload as { por_tipo: { tipo: string }[] };
         expect(maturities.por_tipo.map((row) => row.tipo)).toEqual(['cdb', 'lci']);
-        expect(JSON.stringify(finalRequest.request.system)).toContain('A pessoa está em Onde aportar');
+        expect(JSON.stringify(finalRequest.request.system)).toContain('A pessoa está em Onde cortar');
     });
 
     it('indicadores de mercado: só no modo ai, com a data de referência e a fonte, e o aviso de investimento', async () => {
@@ -588,7 +588,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         llm.enqueue({ text: '', toolUses: [toolUse('self_sustain')] });
         const started = await harness.call<StartedBody>(account.token, 'POST', '/assistant/turns', {
             text,
-            screen: { path: '/portfolio' }
+            screen: { path: '/net-worth' }
         });
         expect(started.status).toBe(202);
         await drain(account);

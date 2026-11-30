@@ -1,3 +1,4 @@
+import { NET_WORTH_SCREEN } from './help-entries-net-worth';
 import { helpEntry } from './help-entry';
 import { HelpEntry } from './help.types';
 
@@ -5,24 +6,25 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
     helpEntry({
         id: 'portfolio-overview',
         pt: {
-            title: 'Visão geral da carteira',
-            body: 'Mostra o total investido e quanto você tem em cada classe de ativo, e quanto isso se afasta da carteira-alvo. Classes fora da faixa de tolerância aparecem em alerta. Com duas pessoas ou mais na conta, dá para filtrar por titular.'
+            title: 'Sua carteira × meta',
+            body: 'Na Visão geral de Patrimônio, o bloco Sua carteira × meta mostra o total investido, a exposição ao dólar e, por classe, quanto você tem hoje, a meta e a distância até ela, com destaque para a classe mais longe da meta. Dali saem Aportar e Ajustar metas. Com duas pessoas ou mais na conta, dá para filtrar por titular.'
         },
         en: {
-            title: 'Portfolio overview',
-            body: 'Shows the total invested and how much you hold in each asset class, and how far that is from your target portfolio. Classes outside the tolerance band show an alert. With two or more people on the account, you can filter by holder.'
+            title: 'Your portfolio × target',
+            body: 'On the Net worth Overview, the Your portfolio × target block shows the total invested, the dollar exposure and, per class, what you hold today, the target and the distance to it, highlighting the class furthest from the target. Invest and Adjust targets start there. With two or more people on the account, you can filter by holder.'
         },
-        screen: { path: '/portfolio', pt: 'Visão geral', en: 'Overview' },
+        screen: NET_WORTH_SCREEN,
         keywords: [
-            'visão geral',
-            'overview',
-            'total investido',
-            'total invested',
             'carteira',
             'portfolio',
+            'carteira × meta',
+            'portfolio × target',
+            'total investido',
+            'total invested',
             'distribuição',
             'alocação',
-            'allocation'
+            'allocation',
+            'distância da meta'
         ],
         synonyms: [
             'quanto tenho investido',
@@ -30,61 +32,52 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
             'resumo da carteira',
             'classes de ativo',
             'asset classes',
-            'alerta',
-            'fora da meta'
+            'fora da meta',
+            'off target',
+            'exposição ao dólar'
         ]
-    }),
-    helpEntry({
-        id: 'portfolio-tax-report',
-        pt: {
-            title: 'Imposto de Renda',
-            body: 'Monta, por titular, os bens da B3 para a ficha Bens e Direitos: grupo, código, CNPJ, discriminação e situação em 31/12, cada campo com botão de copiar. Também mostra os rendimentos do ano por ficha e os meses com venda para conferir. Um selo diz se o histórico fecha; o que a Vera não sabe aparece como "Pegue no informe". A Vera não calcula imposto.',
-            steps: ['Abra Carteira e escolha Imposto de Renda.', 'Escolha o ano e o titular.', 'Copie cada campo para a declaração.']
-        },
-        en: {
-            title: 'Income tax',
-            body: 'Builds, per holder, the B3 assets for the Assets and Rights sheet: group, code, CNPJ, description and position on Dec 31, each field with a copy button. It also shows the year income by sheet and the months with sales to check. A badge says whether the history adds up; what Vera does not know shows as "Get it from the statement". Vera does not compute tax.',
-            steps: ['Open Portfolio and choose Income tax.', 'Pick the year and the holder.', 'Copy each field into the return.']
-        },
-        screen: { path: '/portfolio/tax-report', pt: 'Imposto de Renda', en: 'Income tax' },
-        keywords: [
-            'imposto de renda',
-            'irpf',
-            'declaração',
-            'bens e direitos',
-            'custo médio',
-            '31/12',
-            'informe de rendimentos',
-            'income tax'
-        ],
-        synonyms: ['declarar ações', 'declarar investimentos', 'como declaro', 'rendimentos isentos', 'tax return']
     }),
     helpEntry({
         id: 'portfolio-evolution',
         pt: {
             title: 'Evolução do patrimônio',
-            body: 'Mostra o patrimônio mês a mês desde a primeira operação, a evolução por classe, quanto veio de aporte e quanto veio de valorização, e as classes que mais e menos cresceram. O histórico é montado a partir da Negociação e da Movimentação da B3. Meses com preço estimado aparecem marcados; exterior e cripto ainda não entram no histórico.',
-            steps: ['Abra Carteira e escolha a aba Evolução.', 'Escolha o período.', 'Toque num mês para ver valor, aporte e valorização.']
-        },
-        en: {
-            title: 'Net worth evolution',
-            body: 'Shows your net worth month by month since the first trade, the evolution by class, how much came from contributions and how much from appreciation, and the classes that grew the most and the least. The history is built from the B3 trading and movement statements. Months with an estimated price are marked; foreign assets and crypto are not in the history yet.',
+            body: 'No bloco Evolução da Visão geral de Patrimônio: o patrimônio líquido mês a mês, com os meses em que um item entrou ou saiu, e, com carteira, barras empilhadas por classe de investimento. O histórico vem das suas operações. Com menos de 3 meses de histórico, as barras simulam as últimas 12 semanas com os ativos e as quantidades de hoje; não é o que você tinha. Meses com preço estimado aparecem marcados.',
             steps: [
-                'Open Portfolio and choose the Evolution tab.',
-                'Pick the period.',
-                'Tap a month to see value, contributions and appreciation.'
+                'Abra Patrimônio › Visão geral.',
+                'Desça até Evolução e escolha o período.',
+                'Passe o mouse ou use as setas para ver cada mês.'
             ]
         },
-        screen: { path: '/portfolio/evolution', pt: 'Evolução', en: 'Evolution' },
-        keywords: ['evolução', 'evolution', 'histórico', 'history', 'mês a mês', 'aportes', 'contributions', 'valorização', 'appreciation'],
+        en: {
+            title: 'Net worth over time',
+            body: 'In the Over time block of the Net worth Overview: your net worth month by month, marking the months an item came in or left, and, with a portfolio, stacked bars by investment class. The history comes from your trades. With less than 3 months of history, the bars simulate the last 12 weeks with the assets and quantities you hold today; it is not what you had. Months with an estimated price are marked.',
+            steps: [
+                'Open Net worth › Overview.',
+                'Scroll to Over time and pick the period.',
+                'Hover or use the arrow keys to see each month.'
+            ]
+        },
+        screen: NET_WORTH_SCREEN,
+        keywords: [
+            'evolução',
+            'evolution',
+            'over time',
+            'histórico',
+            'history',
+            'mês a mês',
+            'por classe',
+            'by class',
+            'valorização',
+            'appreciation'
+        ],
         synonyms: [
             'quanto cresceu',
             'how much did it grow',
-            'quanto aportei',
-            'how much did i invest',
             'patrimônio no tempo',
             'gráfico do patrimônio',
-            'net worth chart'
+            'net worth chart',
+            'simulação semanal',
+            'weekly simulation'
         ]
     }),
     helpEntry({
@@ -127,58 +120,69 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
     helpEntry({
         id: 'portfolio-targets',
         pt: {
-            title: 'Carteira-alvo',
-            body: 'Define quanto do patrimônio você quer em cada classe e, dentro da classe, quanto em cada ativo. A visão geral recalcula quando você salva. A faixa de tolerância evita alerta por desvios pequenos. As metas das classes precisam somar 100%.',
-            steps: ['Abra Carteira-alvo.', 'Ajuste o percentual de cada classe.', 'Salve. Para o detalhe por ativo, abra a classe.']
+            title: 'Ajustar metas da carteira',
+            body: 'Define quanto da carteira você quer em cada classe. Fica no botão Ajustar metas do bloco Sua carteira × meta, na Visão geral de Patrimônio; sem meta, o botão é Definir a meta da carteira. As metas precisam somar 100%, e Restaurar meta moderada volta à sugestão inicial. O bloco recalcula a distância até a meta quando você salva.',
+            steps: [
+                'Abra Patrimônio › Visão geral.',
+                'Em Sua carteira × meta, escolha Ajustar metas.',
+                'Ajuste o percentual de cada classe e escolha Salvar metas.'
+            ]
         },
         en: {
-            title: 'Target portfolio',
-            body: 'Sets how much of your net worth you want in each class and, inside a class, in each asset. The overview recalculates when you save. The tolerance band avoids alerts for small deviations. Class targets must add up to 100%.',
-            steps: ['Open Target portfolio.', 'Adjust the percentage of each class.', 'Save. For the per-asset split, open the class.']
+            title: 'Adjust portfolio targets',
+            body: 'Sets how much of the portfolio you want in each class. It is the Adjust targets button of the Your portfolio × target block, on the Net worth Overview; with no target yet, the button is Set the portfolio target. Targets must add up to 100%, and Restore moderate targets goes back to the initial suggestion. The block recalculates the distance to the target when you save.',
+            steps: [
+                'Open Net worth › Overview.',
+                'In Your portfolio × target, choose Adjust targets.',
+                'Adjust each class percentage and choose Save targets.'
+            ]
         },
-        screen: { path: '/portfolio/targets', pt: 'Carteira-alvo', en: 'Target portfolio' },
+        screen: NET_WORTH_SCREEN,
         minRole: 'editor',
         keywords: [
+            'ajustar metas',
+            'adjust targets',
+            'meta da carteira',
+            'portfolio target',
             'carteira-alvo',
-            'carteira alvo',
             'target portfolio',
             'meta por classe',
             'percentual',
-            'tolerância',
-            'tolerance',
             'rebalancear'
         ],
-        synonyms: [
-            'definir meta',
-            'mudar meta',
-            'change target',
-            'quanto quero em cada classe',
-            'faixa de tolerância',
-            'carteira ideal',
-            'alocação ideal'
-        ]
+        synonyms: ['definir meta', 'mudar meta', 'change target', 'quanto quero em cada classe', 'carteira ideal', 'alocação ideal']
     }),
     helpEntry({
         id: 'portfolio-contribution',
         pt: {
-            title: 'Onde aportar',
-            body: 'Você diz quanto vai investir e a Vera divide o valor entre as classes que estão abaixo da meta, sem vender nada. Objetivos atrasados recebem primeiro, se você deixar a opção ligada. Precisa de ativos e de carteira-alvo cadastrados.',
-            steps: ['Abra Onde aportar.', 'Informe o valor do aporte.', 'Veja a divisão por classe.']
+            title: 'Aportar',
+            body: 'Você diz quanto vai investir e a Vera mostra quanto vai para cada classe: as que estão abaixo da meta recebem a diferença, e a que já passou não recebe. Você escolhe a classe, o ativo e a data, e Registrar aporte grava a compra na carteira. Fica no botão Aportar do bloco Sua carteira × meta, na Visão geral de Patrimônio. Precisa de ativos e de metas definidas.',
+            steps: [
+                'Abra Patrimônio › Visão geral.',
+                'Em Sua carteira × meta, escolha Aportar e informe o valor.',
+                'Escolha a classe e o ativo, confira e registre o aporte.'
+            ]
         },
         en: {
-            title: 'Where to contribute',
-            body: 'You enter how much you will invest and Vera splits it across the classes that are below target, selling nothing. Late goals receive first if you leave that option on. It needs assets and a target portfolio to be set up.',
-            steps: ['Open Where to contribute.', 'Enter the contribution amount.', 'See the split by class.']
+            title: 'Invest',
+            body: 'You enter how much you will invest and Vera shows how much goes to each class: the ones below target receive the difference, and one already above it receives nothing. You pick the class, the asset and the date, and Record contribution saves the purchase in the portfolio. It is the Invest button of the Your portfolio × target block, on the Net worth Overview. It needs assets and targets set up.',
+            steps: [
+                'Open Net worth › Overview.',
+                'In Your portfolio × target, choose Invest and enter the amount.',
+                'Pick the class and the asset, check and record it.'
+            ]
         },
-        screen: { path: '/portfolio/contribution', pt: 'Onde aportar', en: 'Where to contribute' },
-        keywords: ['onde aportar', 'where to contribute', 'aporte', 'aportar', 'contribution', 'contribute', 'investir'],
+        screen: NET_WORTH_SCREEN,
+        minRole: 'editor',
+        keywords: ['aportar', 'aporte', 'contribute', 'contribution', 'invest', 'investir', 'onde aportar', 'where to contribute'],
         synonyms: [
             'quanto investir em cada classe',
             'dividir o aporte',
             'split contribution',
             'onde colocar o dinheiro',
             'where to put money',
-            'aporte inteligente'
+            'registrar aporte',
+            'record contribution'
         ]
     }),
     helpEntry({
@@ -215,12 +219,12 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'fixed-income-maturities',
         pt: {
             title: 'Renda fixa e vencimentos',
-            body: 'Na aba Renda fixa de Meus ativos, a Vera mostra a taxa real e o poder de compra de cada título, a cobertura do FGC por emissor e os próximos vencimentos, com o valor bruto estimado na data. Quando um título vence, o botão Realocar leva a Onde aportar.',
+            body: 'Na aba Renda fixa de Meus ativos, a Vera mostra a taxa real e o poder de compra de cada título, a cobertura do FGC por emissor e os próximos vencimentos, com o valor bruto estimado na data. Quando um título vence, o botão Realocar abre o Aportar com o valor que volta.',
             steps: ['Abra Meus ativos.', 'Escolha a aba Renda fixa.', 'Veja Próximos vencimentos e use Realocar.']
         },
         en: {
             title: 'Fixed income and maturities',
-            body: 'On the Fixed income tab of My assets, Vera shows each bond real rate and purchasing power, FGC coverage by issuer and the upcoming maturities, with the estimated gross value on the date. When a bond matures, the Reallocate button leads to Where to contribute.',
+            body: 'On the Fixed income tab of My assets, Vera shows each bond real rate and purchasing power, FGC coverage by issuer and the upcoming maturities, with the estimated gross value on the date. When a bond matures, the Reallocate button opens Invest with the amount that comes back.',
             steps: ['Open My assets.', 'Choose the Fixed income tab.', 'See Upcoming maturities and use Reallocate.']
         },
         screen: { path: '/portfolio/assets', pt: 'Meus ativos', en: 'My assets' },
@@ -246,7 +250,8 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
             'realocar',
             'reallocate',
             'título vence',
-            'agenda de vencimentos'
+            'próximos vencimentos',
+            'upcoming maturities'
         ]
     }),
     helpEntry({

@@ -6,11 +6,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'plan-free',
         pt: {
             title: 'O que o Free inclui',
-            body: 'O Free tem a carteira e os gastos completos, sem custo e sem prazo: ativos, carteira-alvo, Onde aportar, objetivos, renda fixa, Open Finance, importação de extrato, categorias e regras, Onde cortar, assinaturas, pessoas na conta e exportação em planilha. Também tem Perguntar à Vera, os resumos em texto, o Google Agenda e, em Aprender, o Raio-X do mês e os documentos dos seus ativos, com 500 créditos por mês por conta. Só a Vera no WhatsApp é do Premium.'
+            body: 'O Free tem a carteira e os gastos completos, sem custo e sem prazo: ativos, metas da carteira, Aportar, objetivos, renda fixa, Open Finance, importação de extrato, categorias e regras, Onde cortar, assinaturas, pessoas na conta e exportação em planilha. Também tem Perguntar à Vera, os resumos em texto, o Google Agenda e, em Aprender, o Raio-X do mês e os documentos dos seus ativos, com 500 créditos por mês por conta. Só a Vera no WhatsApp é do Premium.'
         },
         en: {
             title: 'What Free includes',
-            body: 'Free has the full portfolio and spending, at no cost and with no time limit: assets, target portfolio, Where to contribute, goals, fixed income, Open Finance, statement import, categories and rules, Where to cut, subscriptions, people on the account and spreadsheet export. It also has Ask Vera, text summaries, Google Calendar and, on Learn, the Monthly X-ray and the documents of your assets, with 500 credits per month per account. Only Vera on WhatsApp is Premium.'
+            body: 'Free has the full portfolio and spending, at no cost and with no time limit: assets, portfolio targets, Invest, goals, fixed income, Open Finance, statement import, categories and rules, Where to cut, subscriptions, people on the account and spreadsheet export. It also has Ask Vera, text summaries, Google Calendar and, on Learn, the Monthly X-ray and the documents of your assets, with 500 credits per month per account. Only Vera on WhatsApp is Premium.'
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },
         minRole: 'owner',
@@ -21,11 +21,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'plan-premium',
         pt: {
             title: 'O que o Premium inclui',
-            body: 'O Premium custa R$ 14,90 por mês, em Pix ou cartão, e vale para todas as pessoas da conta. Ele dobra os créditos para 1.000 por mês por conta e traz a Vera no WhatsApp, com os lembretes da agenda por mensagem. O WhatsApp é a única função só do Premium: o resto já está no Free. Cancele quando quiser, sem multa.'
+            body: 'O Premium custa R$ 14,90 por mês, em Pix ou cartão, e vale para todas as pessoas da conta. Ele dobra os créditos para 1.000 por mês por conta e traz a Vera no WhatsApp, com lembretes e avisos por mensagem. O WhatsApp é a única função só do Premium: o resto já está no Free. Cancele quando quiser, sem multa.'
         },
         en: {
             title: 'What Premium includes',
-            body: 'Premium costs R$ 14.90 per month, by Pix or card, and covers every person on the account. It doubles the credits to 1,000 per month per account and adds Vera on WhatsApp, with calendar reminders by message. WhatsApp is the only Premium-only feature: everything else is already on Free. Cancel any time, with no fee.'
+            body: 'Premium costs R$ 14.90 per month, by Pix or card, and covers every person on the account. It doubles the credits to 1,000 per month per account and adds Vera on WhatsApp, with reminders and notices by message. WhatsApp is the only Premium-only feature: everything else is already on Free. Cancel any time, with no fee.'
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },
         minRole: 'owner',
@@ -92,13 +92,13 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'summaries',
         pt: {
             title: 'Resumos em texto',
-            body: 'Em qualquer plano, a Vera escreve em 3 ou 4 frases o que mudou no mês, como chegar à meta de economia e o que está fora da meta na carteira, e um parágrafo no Raio-X do mês. Os resumos aparecem nas telas Resumo do mês, Onde cortar e Visão geral, e o do Raio-X no post do mês em Aprender. Antes do primeiro, você precisa permitir o envio de totais agregados. Eles usam a cota de uso do mês.'
+            body: 'Em qualquer plano, a Vera escreve um parágrafo sobre o seu mês no Raio-X do mês, que fica no post do mês em Aprender. Para o resto, pergunte ao Copiloto: ele explica os seus gastos e a sua carteira quando você pede. Antes do primeiro texto, você precisa permitir o envio de totais agregados. Eles usam os créditos do mês.'
         },
         en: {
             title: 'Text summaries',
-            body: 'On every plan, Vera writes in 3 or 4 sentences what changed in the month, how to reach the savings goal and what is off target in the portfolio, and a paragraph in the Monthly X-ray. Summaries appear on the Month summary, Where to cut and Overview screens, and the X-ray one in the month post on Learn. Before the first one, you must allow sending aggregated totals. They use the monthly usage quota.'
+            body: 'On every plan, Vera writes a paragraph about your month in the Monthly X-ray, in the month post on Learn. For the rest, ask the Copilot: it explains your spending and portfolio when you ask. Before the first text, you must allow sending aggregated totals. They use the monthly credits.'
         },
-        screen: { path: '/spending', pt: 'Resumo do mês', en: 'Month summary' },
+        screen: { path: '/learn', pt: 'Aprender', en: 'Learn' },
         keywords: ['resumos', 'summaries', 'resumo em texto', 'text summary', 'explicação', 'explanation'],
         synonyms: [
             'por que gastei mais',
@@ -113,12 +113,12 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'send-permission',
         pt: {
             title: 'Permissão de envio de dados',
-            body: 'Para os resumos, a Vera envia totais agregados a um modelo de linguagem, por um serviço da Vercel. Nomes de pessoas e de estabelecimentos, descrições das transações, contas e credenciais nunca são enviados. Em Ver o que é enviado você confere o conteúdo. Desligado, nada é enviado e os resumos somem das telas.',
+            body: 'Para o texto do Raio-X e para o Copiloto responder sobre os seus números, a Vera envia totais agregados a um modelo de linguagem, por um serviço da Vercel. Nomes de pessoas e de estabelecimentos, descrições das transações, contas e credenciais nunca são enviados. Em Ver o que é enviado você confere o conteúdo. Desligado, nada disso é enviado: o Raio-X fica sem o texto e o Copiloto só responde como usar a Vera.',
             steps: ['Abra Dados e privacidade, em Configurações.', 'Desligue o envio de totais agregados.']
         },
         en: {
             title: 'Data sending permission',
-            body: 'For the summaries, Vera sends aggregated totals to a language model, through a Vercel service. Names of people and merchants, transaction descriptions, accounts and credentials are never sent. In See what is sent you can check the content. When off, nothing is sent and the summaries disappear from the screens.',
+            body: 'For the X-ray text and for the Copilot to answer about your numbers, Vera sends aggregated totals to a language model, through a Vercel service. Names of people and merchants, transaction descriptions, accounts and credentials are never sent. In See what is sent you can check the content. When off, none of that is sent: the X-ray has no text and the Copilot only answers how to use Vera.',
             steps: ['Open Data and privacy, in Settings.', 'Turn off sending aggregated totals.']
         },
         screen: { path: '/settings/privacy', pt: 'Dados e privacidade', en: 'Data and privacy' },
@@ -169,6 +169,34 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         ]
     }),
     helpEntry({
+        id: 'copilot',
+        pt: {
+            title: 'Copiloto',
+            body: 'O Copiloto é a tela inteira de conversa com a Vera, no menu. Ele responde sobre os seus gastos, a sua carteira e como usar a Vera, e aceita um arquivo para importar na carteira, como nota de corretagem, relatório da B3 ou print. A tela sugere perguntas para começar, e Nova conversa começa outra do zero. É a mesma conversa do painel Perguntar à Vera, com os mesmos créditos do mês.',
+            steps: [
+                'Abra Copiloto no menu.',
+                'Escolha uma pergunta sugerida ou escreva a sua.',
+                'Para começar do zero, escolha Nova conversa.'
+            ]
+        },
+        en: {
+            title: 'Copilot',
+            body: 'The Copilot is the full-screen conversation with Vera, in the menu. It answers about your spending, your portfolio and how to use Vera, and takes a file to import into the portfolio, such as a brokerage note, a B3 report or a screenshot. The screen suggests questions to start, and New conversation starts a fresh one. It is the same conversation as the Ask Vera panel, with the same monthly credits.',
+            steps: ['Open Copilot in the menu.', 'Pick a suggested question or write your own.', 'To start over, choose New conversation.']
+        },
+        screen: { path: '/copilot', pt: 'Copiloto', en: 'Copilot' },
+        keywords: ['copiloto', 'copilot', 'conversa', 'conversation', 'chat', 'perguntar', 'ask', 'nova conversa', 'new conversation'],
+        synonyms: [
+            'falar com a vera',
+            'talk to vera',
+            'tela de conversa',
+            'chat screen',
+            'mandar arquivo para a vera',
+            'send a file to vera',
+            'copilot desligado'
+        ]
+    }),
+    helpEntry({
         id: 'self-hosting',
         pt: {
             title: 'Auto-hospedagem',
@@ -196,11 +224,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'vera-limits',
         pt: {
             title: 'O que a Vera não faz',
-            body: 'A Vera não faz Pix nem pagamentos: ela só lê os seus dados. Não recomenda comprar ou vender ativo. Explica, compara e mostra a carteira contra a meta que você definiu. Não classifica transações por modelo de linguagem: a categoria vem do banco, de um dicionário e das suas regras. Não cancela assinaturas.'
+            body: 'A Vera não faz Pix nem pagamentos: ela só lê os seus dados. Não recomenda comprar ou vender ativo. Explica, compara e mostra a carteira contra a meta que você definiu. Não classifica transações por modelo de linguagem: a categoria vem do banco, de um dicionário e das suas regras. Não cancela assinaturas. Não monta a declaração do Imposto de Renda nem calcula imposto.'
         },
         en: {
             title: 'What Vera does not do',
-            body: 'Vera does not do Pix or payments: it only reads your data. It does not recommend buying or selling an asset. It explains, compares and shows the portfolio against the target you set. It does not classify transactions with a language model: the category comes from the bank, a dictionary and your rules. It does not cancel subscriptions.'
+            body: 'Vera does not do Pix or payments: it only reads your data. It does not recommend buying or selling an asset. It explains, compares and shows the portfolio against the target you set. It does not classify transactions with a language model: the category comes from the bank, a dictionary and your rules. It does not cancel subscriptions. It does not build the income tax return or compute tax.'
         },
         keywords: [
             'não faz',
@@ -225,7 +253,14 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
             'o que não dá para fazer',
             'transferir dinheiro',
             'transfer money',
-            'consultoria'
+            'consultoria',
+            'imposto de renda',
+            'irpf',
+            'declaração',
+            'income tax',
+            'tax return',
+            'bens e direitos',
+            'declarar ações'
         ]
     }),
     helpEntry({

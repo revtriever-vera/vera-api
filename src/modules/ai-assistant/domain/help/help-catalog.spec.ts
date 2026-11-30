@@ -18,8 +18,19 @@ const CASES: readonly Case[] = HELP_CATALOG.flatMap((entry: HelpEntry): Case[] =
     APP_LOCALES.map((locale: AppLocale): Case => ({ entry, locale, text: entry.texts[locale] }))
 );
 
+const SCREEN_NAMES: Readonly<Record<AppLocale, readonly string[]>> = {
+    'pt-BR': HELP_CATALOG.flatMap((entry: HelpEntry): string[] => (entry.screen === undefined ? [] : [entry.screen.label['pt-BR']])),
+    en: HELP_CATALOG.flatMap((entry: HelpEntry): string[] => (entry.screen === undefined ? [] : [entry.screen.label.en]))
+};
+
+function withoutScreenNames(text: string, locale: AppLocale): string {
+    return SCREEN_NAMES[locale].reduce((rest: string, name: string): string => rest.replaceAll(name, ''), text);
+}
+
 function textsOf(item: Case): readonly string[] {
-    return [item.text.title, item.text.body, ...(item.text.steps ?? []), item.entry.screen?.label[item.locale] ?? ''];
+    return [item.text.title, item.text.body, ...(item.text.steps ?? []), item.entry.screen?.label[item.locale] ?? ''].map(
+        (text: string): string => withoutScreenNames(text, item.locale)
+    );
 }
 
 describe('HELP_CATALOG', () => {
@@ -101,7 +112,7 @@ describe('HELP_CATALOG', () => {
         }
     });
 
-    it('não usa termo proibido do tom de voz nem exclamação', () => {
+    it('não usa termo proibido do tom de voz nem exclamação, fora o nome de uma tela do app', () => {
         const offenders: string[] = CASES.flatMap((item: Case): string[] =>
             textsOf(item)
                 .filter((text: string): boolean => FORBIDDEN_VOICE_TERMS[item.locale].test(text))

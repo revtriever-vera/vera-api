@@ -13,7 +13,7 @@ describe('helpSearchPayload', () => {
     it('devolve texto, passos e link da tela', () => {
         const payload = helpSearchPayload(HELP_CATALOG, 'onde aportar', 'pt-BR');
         const first = (payload.entradas as Record<string, unknown>[])[0];
-        expect(first).toMatchObject({ titulo: 'Onde aportar', link: '/portfolio/contribution', plano: 'todos' });
+        expect(first).toMatchObject({ titulo: 'Aportar', link: '/net-worth', plano: 'todos' });
         expect(first?.steps).toHaveLength(3);
         expect(typeof first?.body).toBe('string');
     });
@@ -52,7 +52,7 @@ describe('helpSearchPayload', () => {
 describe('whereIsPayload', () => {
     it('devolve a tela com link e o papel que a abre', () => {
         const payload = whereIsPayload(HELP_CATALOG, 'onde aportar', 'pt-BR', canOpenAs('editor'));
-        expect(payload.telas).toEqual([{ tela: 'Onde aportar', papel: 'Leitura', link: '/portfolio/contribution' }]);
+        expect(payload.telas).toEqual([{ tela: 'Visão geral', papel: 'Editor', link: '/net-worth' }]);
         expect(payload.semAcesso).toEqual([]);
     });
 
@@ -90,9 +90,27 @@ describe('whereIsPayload', () => {
         expect((english.telas as Record<string, unknown>[])[0]).toMatchObject({ link: '/learn' });
     });
 
-    it('não aponta nenhuma entrada para as telas que viraram Aprender', () => {
+    it('não aponta nenhuma entrada para as telas que saíram do app', () => {
+        const removed: ReadonlySet<string> = new Set([
+            '/portfolio',
+            '/portfolio/agenda',
+            '/portfolio/changes',
+            '/portfolio/contribution',
+            '/portfolio/evolution',
+            '/portfolio/review',
+            '/portfolio/targets',
+            '/portfolio/tax-report',
+            '/spending/rules'
+        ]);
         const paths: string[] = HELP_CATALOG.flatMap((entry) => (entry.screen === undefined ? [] : [entry.screen.path]));
-        expect(paths.filter((path: string): boolean => path === '/portfolio/review' || path === '/portfolio/changes')).toEqual([]);
+        expect(paths.filter((path: string): boolean => removed.has(path))).toEqual([]);
+    });
+
+    it('diz que a Vera não monta o Imposto de Renda', () => {
+        const payload = helpSearchPayload(HELP_CATALOG, 'imposto de renda', 'pt-BR');
+        const first = (payload.entradas as Record<string, unknown>[])[0];
+        expect(first).toMatchObject({ titulo: 'O que a Vera não faz' });
+        expect(first).not.toHaveProperty('link');
     });
 
     it('avisa quando não há tela', () => {

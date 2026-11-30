@@ -26,8 +26,8 @@ export class ContributionSuggestionTool extends AskVeraToolPort {
 
     public description(locale: AppLocale): string {
         return locale === 'pt-BR'
-            ? 'Divisão de um aporte entre as classes de ativo para aproximar a carteira da meta (Onde aportar).'
-            : 'How a contribution splits across asset classes to bring the portfolio closer to the target (Where to contribute).';
+            ? 'Divisão de um aporte entre as classes de ativo para aproximar a carteira da meta (Aportar).'
+            : 'How a contribution splits across asset classes to bring the portfolio closer to the target (Invest).';
     }
 
     public async run(input: unknown): Promise<AskVeraToolOutput> {
