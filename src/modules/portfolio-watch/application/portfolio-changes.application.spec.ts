@@ -94,7 +94,7 @@ describe('PortfolioChangesApplication', () => {
         expect(request.type).toBe('portfolio_weekly_changes');
         expect(request.key).toBe('portfolio_weekly_changes:2026-W50');
         expect(JSON.parse(request.props['items'] ?? '[]')).toHaveLength(5);
-        expect(request.props['portfolioUrl']).toBe('https://app.example.com/portfolio');
+        expect(request.props['portfolioUrl']).toBe('https://app.example.com/learn?filter=assets');
     });
 
     it('sem documento de relevância 2 ou mais não manda nada', async () => {

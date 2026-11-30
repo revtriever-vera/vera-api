@@ -17,7 +17,7 @@ function props(): Record<string, string> {
     return {
         firstName: 'Ana',
         items: ITEMS,
-        portfolioUrl: 'https://app.example.com/portfolio',
+        portfolioUrl: 'https://app.example.com/learn?filter=assets',
         unsubscribeUrl: 'https://api.example.com/u/x'
     };
 }
@@ -29,16 +29,16 @@ function render(locale: 'pt-BR' | 'en'): MailContent {
 }
 
 describe('PortfolioWeeklyChangesTemplates', () => {
-    it('em português tem o título, o resumo escapado com o link, o aviso no fim e o link da Carteira', () => {
+    it('em português tem o título, o resumo escapado com o link, o aviso no fim e o link de Aprender', () => {
         const mail: MailContent = render('pt-BR');
 
         expect(mail.subject).toBe('O que saiu sobre a sua carteira nesta semana');
         expect(mail.html).toContain('Distribuição &lt;maior&gt; que o previsto.');
         expect(mail.html).toContain('https://fnet.example/doc?id=1&amp;x=2');
-        expect(mail.html).toContain('https://app.example.com/portfolio');
+        expect(mail.html).toContain('https://app.example.com/learn?filter=assets');
         expect(mail.html).toContain('Isto não é uma recomendação de compra ou venda.');
         expect(mail.text).toContain('- XPLG11: Distribuição <maior> que o previsto. https://fnet.example/doc?id=1&x=2');
-        expect(mail.text).toContain('Ver a Carteira: https://app.example.com/portfolio');
+        expect(mail.text).toContain('Ver em Aprender: https://app.example.com/learn?filter=assets');
         expect(mail.text.indexOf('Isto não é uma recomendação')).toBeGreaterThan(mail.text.indexOf('XPLG11'));
     });
 

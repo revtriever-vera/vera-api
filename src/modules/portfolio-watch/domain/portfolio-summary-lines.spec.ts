@@ -19,7 +19,7 @@ describe('linhas de investimentos do resumo da semana', () => {
 
         expect(incomeLine('pt-BR', received, expected)).toEqual({
             text: 'Proventos: R$ 212,40 recebidos na semana passada. Nesta semana, cerca de R$ 84,20.',
-            path: '/portfolio/agenda'
+            path: '/portfolio/assets'
         });
         expect(incomeLine('pt-BR', new Map(), expected)?.text).toBe('Proventos: nesta semana, cerca de R$ 84,20.');
         expect(incomeLine('en', received, new Map())?.text).toBe('Income: R$212.40 received last week.');

@@ -2,7 +2,7 @@ import type { SummaryLine } from '../../notices/services/weekly-summary-source.p
 import { AppLocale } from '../../../shared/i18n/locale';
 import type { ChangeItem } from './portfolio-changes.types';
 
-const AGENDA_PATH: string = '/portfolio/agenda';
+const ASSETS_PATH: string = '/portfolio/assets';
 const CONTRIBUTION_PATH: string = '/portfolio/contribution';
 const CHANGES_PATH: string = '/portfolio/changes';
 const NO_BREAK_SPACE: string = String.fromCodePoint(0xa0);
@@ -117,7 +117,7 @@ export function incomeLine(locale: AppLocale, received: AmountsByCurrency, expec
     if (receivedText === null && expectedText === null) {
         return null;
     }
-    return { text: COPY[locale].income(receivedText, expectedText), path: AGENDA_PATH };
+    return { text: COPY[locale].income(receivedText, expectedText), path: ASSETS_PATH };
 }
 
 function shortDate(locale: AppLocale, isoDate: string): string {
@@ -131,7 +131,7 @@ export function maturityLine(locale: AppLocale, glance: MaturityGlance | null): 
         return null;
     }
     const amount: string | null = glance.amountMinor === null ? null : formatMinor(locale, glance.currency, glance.amountMinor);
-    return { text: COPY[locale].maturity(glance.name, shortDate(locale, glance.date), amount, glance.others), path: AGENDA_PATH };
+    return { text: COPY[locale].maturity(glance.name, shortDate(locale, glance.date), amount, glance.others), path: ASSETS_PATH };
 }
 
 export function contributionLine(locale: AppLocale, date: string): SummaryLine {

@@ -45,7 +45,7 @@ describe('MonthlyReviewAnnouncerService', () => {
             month: '2026-10',
             currency: 'BRL',
             incomeMinor: '5000',
-            reviewUrl: 'https://app.example.com/portfolio/review?month=2026-10',
+            reviewUrl: 'https://app.example.com/learn/review/2026-10',
             returnPct: '1.5',
             cdiPct: '1',
             paragraphs: JSON.stringify(['Rendeu **+1,50%**.'])
