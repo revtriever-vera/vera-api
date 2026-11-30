@@ -306,7 +306,6 @@ describe('spending inbox review', () => {
 
     it('o PDF com senha fica ilegível com o motivo, nada vai ao modelo e nada é gravado', async () => {
         const owner: Account = await harness.signUp('inbox_review_password');
-        await harness.call(owner.token, 'PATCH', '/spending/inbox/settings', { readAttachmentsWithModel: true });
         const itemId: string = await receive(owner, { attachments: [lockedPdf()] });
         await runReader(owner, itemId);
 

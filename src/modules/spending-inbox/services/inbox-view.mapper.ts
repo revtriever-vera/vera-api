@@ -4,7 +4,6 @@ import {
     InboxAddressView,
     InboxAttachmentSummary,
     InboxSender,
-    InboxSettingsRow,
     ItemWithAttachments,
     MODEL_KINDS
 } from '../domain/spending-inbox.types';
@@ -16,7 +15,6 @@ import {
     InboxItemView,
     inboxItemSchema,
     InboxSenderView,
-    InboxSettingsView,
     itemAttachmentSchema,
     ItemAttachmentView,
     StoredAttachmentReading,
@@ -89,10 +87,6 @@ export class InboxViewMapper {
             createdAt: view.createdAt.toISOString(),
             rotatedAt: view.rotatedAt?.toISOString() ?? null
         };
-    }
-
-    public settings(row: InboxSettingsRow | null): InboxSettingsView {
-        return { readAttachmentsWithModel: row?.readAttachmentsWithModel === true, updatedAt: row?.updatedAt.toISOString() ?? null };
     }
 
     public sender(sender: InboxSender): InboxSenderView {

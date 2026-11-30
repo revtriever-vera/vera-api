@@ -109,7 +109,7 @@ export const inboxItemSchema = z.object({
         .enum(['received', 'ready', 'needs_permission', 'cap_reached', 'unreadable', 'new_sender', 'forwarding_confirmation', 'confirmed'])
         .describe(
             'received: stored, not read yet; ready: read, waiting for the person to check it; needs_permission: a PDF or image waits ' +
-                'for the permission to be read by the model; cap_reached: the AI limit stopped the reading, read again with POST ' +
+                'because the account did not accept sending data to the model; cap_reached: the AI limit stopped the reading, read again with POST ' +
                 '/spending/inbox/items/:id/read; unreadable: nothing could be read, see statusReason; new_sender: nothing is read ' +
                 'until the sender is accepted; forwarding_confirmation: the Gmail forwarding confirmation, see forwardingCode; ' +
                 'confirmed: saved as transactions'
@@ -118,8 +118,8 @@ export const inboxItemSchema = z.object({
         .enum(['attachments_permission_off', 'ai_consent_missing', 'monthly_cap', 'hourly_limit', ...UNREADABLE_REASON_VALUES])
         .nullable()
         .describe(
-            'Why the item is in its status. needs_permission: attachments_permission_off (the account setting is off) or ' +
-                'ai_consent_missing (the account did not accept sending data to the model); cap_reached: monthly_cap or ' +
+            'Why the item is in its status. needs_permission: ai_consent_missing (the account did not accept sending ' +
+                'data to the model), or attachments_permission_off on items held by a setting that no longer exists; cap_reached: monthly_cap or ' +
                 'hourly_limit; unreadable: the reason of the first attachment, or empty when nothing was attached and unsupported ' +
                 'when only files the Vera does not read were attached; null otherwise'
         ),
@@ -192,23 +192,6 @@ export const itemReceivedPayloadSchema = z.object({ itemId: z.string().uuid() })
 
 export const itemIdParamSchema = z.object({ id: z.string().uuid().describe('Item id') }).strict();
 
-export const inboxSettingsSchema = z.object({
-    readAttachmentsWithModel: z
-        .boolean()
-        .describe('Whether PDFs and images that arrive by e-mail are read by the language model as soon as they arrive (default false)'),
-    updatedAt: z.string().datetime().nullable().describe('When the setting last changed, null when never')
-});
-
-export const updateSettingsBodySchema = z
-    .object({
-        readAttachmentsWithModel: z
-            .boolean()
-            .describe(
-                'True to let the language model read the PDFs and images that arrive by e-mail; their transaction descriptions go to the model'
-            )
-    })
-    .strict();
-
 export type CheckBody = z.infer<typeof checkBodySchema>;
 export type CheckResult = z.infer<typeof checkResultSchema>;
 export type ReceiveResult = z.infer<typeof receiveResultSchema>;
@@ -219,7 +202,6 @@ export type InboxItemList = z.infer<typeof inboxItemListSchema>;
 export type StoredAttachmentReading = z.infer<typeof storedAttachmentReadingSchema>;
 export type ItemAttachmentView = z.infer<typeof itemAttachmentSchema>;
 export type AttachmentReadingView = z.infer<typeof attachmentReadingSchema>;
-export type InboxSettingsView = z.infer<typeof inboxSettingsSchema>;
 export type ItemIdParam = z.infer<typeof itemIdParamSchema>;
 export type PendingCount = z.infer<typeof pendingCountSchema>;
 export type ConfirmBody = z.infer<typeof confirmBodySchema>;
@@ -230,7 +212,6 @@ export type InboxSenderList = z.infer<typeof inboxSenderListSchema>;
 
 export class CheckBodyDto extends createZodDto(checkBodySchema) {}
 export class UpdateAddressBodyDto extends createZodDto(updateAddressBodySchema) {}
-export class UpdateSettingsBodyDto extends createZodDto(updateSettingsBodySchema) {}
 export class ItemIdParamDto extends createZodDto(itemIdParamSchema) {}
 export class SenderIdParamDto extends createZodDto(senderIdParamSchema) {}
 export class ConfirmBodyDto extends createZodDto(confirmBodySchema) {}

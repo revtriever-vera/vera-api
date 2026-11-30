@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { InboxItemDomain } from '../domain/inbox-item.domain';
 import { InboxSenderDomain } from '../domain/inbox-sender.domain';
-import { InboxSettingsDomain } from '../domain/inbox-settings.domain';
 import {
     InboxItemAlreadyConfirmedError,
     InboxItemNotFoundError,
@@ -28,14 +27,7 @@ import { InboxItemReading } from '../services/inbox-item-reading.service';
 import { InboxReview } from '../services/inbox-review.service';
 import { InboxViewMapper } from '../services/inbox-view.mapper';
 import { SpendingInboxLogService } from '../services/spending-inbox-log.service';
-import {
-    ConfirmResult,
-    InboxItemList,
-    InboxItemView,
-    InboxSenderList,
-    InboxSettingsView,
-    PendingCount
-} from '../validation/spending-inbox.schemas';
+import { ConfirmResult, InboxItemList, InboxItemView, InboxSenderList, PendingCount } from '../validation/spending-inbox.schemas';
 
 const SENDERS_LIST_LIMIT: number = 200;
 
@@ -47,7 +39,6 @@ function insertedOf(imports: readonly ConfirmedImport[]): number {
 export class InboxItemsApplication {
     public constructor(
         private readonly items: InboxItemDomain,
-        private readonly settingsDomain: InboxSettingsDomain,
         private readonly senders: InboxSenderDomain,
         private readonly reading: InboxItemReading,
         private readonly review: InboxReview,
@@ -67,22 +58,6 @@ export class InboxItemsApplication {
 
     public async expire(itemId: string): Promise<void> {
         this.logs.expired(itemId, await this.items.removeExpired(itemId, new Date()));
-    }
-
-    public async settings(): Promise<InboxSettingsView> {
-        return this.mapper.settings(await this.settingsDomain.current());
-    }
-
-    public async updateSettings(readAttachmentsWithModel: boolean): Promise<InboxSettingsView> {
-        const saved: InboxSettingsView = this.mapper.settings(
-            await this.settingsDomain.save({
-                readAttachmentsWithModel,
-                updatedByUserId: this.context.getOrNull()?.userId ?? null,
-                now: new Date()
-            })
-        );
-        this.logs.settingsChanged(readAttachmentsWithModel);
-        return saved;
     }
 
     public async readOnArrival(itemId: string): Promise<void> {

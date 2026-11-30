@@ -33,7 +33,7 @@ function build(options: Options = {}) {
             )
     };
     const files = { read: vi.fn().mockResolvedValue(0), hasPending: vi.fn().mockResolvedValue(false) };
-    const gate = { refusalFor: vi.fn().mockResolvedValue(options.refusal ?? null) };
+    const gate = { refusal: vi.fn().mockResolvedValue(options.refusal ?? null) };
     const models = { hasPending: vi.fn().mockResolvedValue(options.pendingModel ?? true), read: vi.fn().mockResolvedValue(null) };
     const logs = { modelRead: vi.fn(), itemSettled: vi.fn() };
     const metrics = { modelRead: vi.fn(), itemSettled: vi.fn() };
@@ -55,20 +55,20 @@ describe('InboxItemReading', () => {
         const settled: InboxItem = await built.reading.onArrival(ITEM, NOW);
 
         expect(built.files.read).toHaveBeenCalledWith(ITEM, NOW);
-        expect(built.gate.refusalFor).not.toHaveBeenCalled();
+        expect(built.gate.refusal).not.toHaveBeenCalled();
         expect(settled.status).toBe('ready');
         expect(built.metrics.itemSettled).toHaveBeenCalledWith('arrival', 'ready', null);
         expect(built.metrics.modelRead).not.toHaveBeenCalled();
     });
 
-    it('na chegada, sem a permissão, o item precisa de permissão e nada vai ao modelo', async () => {
-        const built = build({ refusal: 'attachments_permission_off' });
+    it('na chegada, sem a permissão de envio ao modelo, o item precisa de permissão e nada vai ao modelo', async () => {
+        const built = build({ refusal: 'ai_consent_missing' });
 
         const settled: InboxItem = await built.reading.onArrival(ITEM, NOW);
 
         expect(built.models.read).not.toHaveBeenCalled();
-        expect([settled.status, settled.statusReason]).toEqual(['needs_permission', 'attachments_permission_off']);
-        expect(built.metrics.modelRead).toHaveBeenCalledWith('arrival', 'needs_permission', 'attachments_permission_off');
+        expect([settled.status, settled.statusReason]).toEqual(['needs_permission', 'ai_consent_missing']);
+        expect(built.metrics.modelRead).toHaveBeenCalledWith('arrival', 'needs_permission', 'ai_consent_missing');
     });
 
     it('na chegada, a cota estourada deixa o item no limite sem propagar; no toque da pessoa, propaga', async () => {

@@ -214,7 +214,7 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'spending-inbox',
         pt: {
             title: 'Extrato por e-mail',
-            body: 'Cada conta tem um endereço de e-mail da Vera. Encaminhe para ele o extrato ou a fatura que o banco mandou, ou configure o Gmail ou o Outlook para encaminhar automaticamente. A Vera lê só os anexos (OFX, CSV, PDF ou imagem) e nunca abre os links. Você confere o que chegou e toca em Salvar nos gastos. A Vera lê PDF e imagem quando você liga Ler com a Vera os PDFs e as imagens ou toca em Ler este arquivo, e essa leitura conta no limite mensal do seu plano. Só o Dono ou um Editor vê o endereço e salva.',
+            body: 'Cada conta tem um endereço de e-mail da Vera. Encaminhe para ele o extrato ou a fatura do banco, ou configure o Gmail ou o Outlook para encaminhar automaticamente. A Vera lê só os anexos (OFX, CSV, PDF ou imagem) e nunca abre os links. PDF e imagem são lidos por um modelo de linguagem: as descrições das transações vão para ele e cada leitura conta no limite mensal do plano. O e-mail de um remetente novo espera você tocar em Aceitar e ler; os próximos dele chegam lidos. Você confere o que chegou e toca em Salvar nos gastos. Só o Dono ou um Editor vê o endereço e salva.',
             steps: [
                 'Abra Gastos › Extrato por e-mail.',
                 'Copie o seu endereço da Vera e encaminhe para ele o e-mail do banco com o extrato anexado.',
@@ -223,7 +223,7 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         },
         en: {
             title: 'Statements by e-mail',
-            body: 'Each account has a Vera e-mail address. Forward to it the statement or invoice your bank sent, or set Gmail or Outlook to forward them automatically. Vera reads only the attachments (OFX, CSV, PDF or image) and never opens links. You check what arrived and tap Save to spending. Vera reads PDFs and images when you turn on Read PDFs and images with Vera or tap Read this file, and that reading counts toward the monthly limit of your plan. Only the Owner or an Editor sees the address and saves.',
+            body: 'Each account has a Vera e-mail address. Forward the bank statement or invoice to it, or set Gmail or Outlook to forward them for you. Vera reads only the attachments (OFX, CSV, PDF or image) and never opens links. PDFs and images are read by a language model: the transaction descriptions go to it and each reading counts toward the monthly limit of the plan. An e-mail from a new sender waits until you tap Accept and read; the next ones from it arrive read. You check what arrived and tap Save to spending. Only the Owner or an Editor sees the address and saves.',
             steps: [
                 'Open Spending › Statements by e-mail.',
                 'Copy your Vera address and forward the bank e-mail with the statement attached to it.',

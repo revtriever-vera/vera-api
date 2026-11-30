@@ -85,8 +85,4 @@ export class SpendingInboxLogService {
     public acceptanceNotPublished(itemId: string, errorName: string): void {
         this.logService.warn({ message: 'inbox item acceptance not published', identifier: LOG_IDENTIFIER, meta: { itemId, errorName } });
     }
-
-    public settingsChanged(readAttachmentsWithModel: boolean): void {
-        this.logService.info({ message: 'inbox settings changed', identifier: LOG_IDENTIFIER, meta: { readAttachmentsWithModel } });
-    }
 }
