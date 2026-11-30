@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LogService } from '../../../core/observability/log.service';
+import { ProviderError } from '../domain/market-data.errors';
 import { QuoteGroup } from '../domain/market-data.types';
 
 const SWEEP: string = 'market-data-sweep';
@@ -72,7 +73,13 @@ export class MarketDataLogService {
     }
 
     public historyFailed(group: string, error: unknown): void {
-        this.logService.warn({ message: 'historical price source failed', identifier: PRICE_HISTORY, meta: { group }, error });
+        const providerMessage: string | null = error instanceof ProviderError ? error.providerMessage : null;
+        this.logService.warn({
+            message: 'historical price source failed',
+            identifier: PRICE_HISTORY,
+            meta: { group, providerMessage },
+            error
+        });
     }
 
     public historyRead(group: string, assets: number, dates: number, closes: number): void {

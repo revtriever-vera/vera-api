@@ -11,11 +11,17 @@ import { ProviderAsset } from '../ports/quote-provider.port';
 import { MarketDataLogService } from '../services/market-data-log.service';
 import { ProviderBudgetService } from '../services/provider-budget.service';
 import { BrapiHistoryResponse, brapiHistoryResponseSchema } from '../validation/market-data.schemas';
-import { requestJson } from './provider-http';
+import { requestJsonReadingError } from './provider-http';
 
 const MS_PER_SECOND: number = 1000;
 const MONTH_LENGTH: number = 7;
-const MONTHLY_RANGE: string = '3mo';
+const HISTORY_RANGE: string = '3mo';
+const HISTORY_INTERVAL: string = '1d';
+
+interface MonthClose {
+    readonly price: string;
+    readonly priceDate: string;
+}
 
 type HistoryPoint = NonNullable<BrapiHistoryResponse['results'][number]['historicalDataPrice']>[number];
 
@@ -48,7 +54,7 @@ export class BrapiHistoryDriver extends HistoricalPriceSourcePort {
 
     private async closesOf(asset: ProviderAsset, dates: readonly string[], token: string): Promise<HistoricalClose[]> {
         try {
-            const monthly: ReadonlyMap<string, string> = await this.monthlyCloses(asset, token);
+            const monthly: ReadonlyMap<string, MonthClose> = await this.monthlyCloses(asset, token);
             return dates.flatMap((date: string): HistoricalClose[] => closeOn(asset, monthly, date));
         } catch (error: unknown) {
             this.logs.historyFailed(QUOTE_GROUPS.brapi, error);
@@ -56,9 +62,9 @@ export class BrapiHistoryDriver extends HistoricalPriceSourcePort {
         }
     }
 
-    private async monthlyCloses(asset: ProviderAsset, token: string): Promise<ReadonlyMap<string, string>> {
-        const body: unknown = await requestJson(
-            `${this.config.BRAPI_BASE_URL}/quote/${encodeURIComponent(asset.externalId)}?range=${MONTHLY_RANGE}&interval=1mo`,
+    private async monthlyCloses(asset: ProviderAsset, token: string): Promise<ReadonlyMap<string, MonthClose>> {
+        const body: unknown = await requestJsonReadingError(
+            `${this.config.BRAPI_BASE_URL}/quote/${encodeURIComponent(asset.externalId)}?range=${HISTORY_RANGE}&interval=${HISTORY_INTERVAL}`,
             { Authorization: `Bearer ${token}` },
             this.config.MARKET_DATA_HTTP_TIMEOUT_MS
         );
@@ -69,22 +75,32 @@ export class BrapiHistoryDriver extends HistoricalPriceSourcePort {
         const symbol: string = asset.externalId.toUpperCase();
         const points: HistoryPoint[] =
             parsed.data.results.find((result): boolean => result.symbol.toUpperCase() === symbol)?.historicalDataPrice ?? [];
-        return new Map<string, string>(points.flatMap((point: HistoryPoint): [string, string][] => entryOf(point)));
+        const ordered: HistoryPoint[] = [...points].sort((left: HistoryPoint, right: HistoryPoint): number => left.date - right.date);
+        return new Map<string, MonthClose>(ordered.flatMap((point: HistoryPoint): [string, MonthClose][] => entryOf(point)));
     }
 }
 
-function closeOn(asset: ProviderAsset, monthly: ReadonlyMap<string, string>, date: string): HistoricalClose[] {
-    const price: string | undefined = monthly.get(date.slice(0, MONTH_LENGTH));
-    if (price === undefined) {
+function closeOn(asset: ProviderAsset, monthly: ReadonlyMap<string, MonthClose>, date: string): HistoricalClose[] {
+    const close: MonthClose | undefined = monthly.get(date.slice(0, MONTH_LENGTH));
+    if (close === undefined || close.priceDate > date) {
         return [];
     }
-    return [{ assetId: asset.assetId, date, price, currency: asset.currency, priceDate: date, source: QUOTE_PROVIDER_IDS.brapi }];
+    return [
+        {
+            assetId: asset.assetId,
+            date,
+            price: close.price,
+            currency: asset.currency,
+            priceDate: close.priceDate,
+            source: QUOTE_PROVIDER_IDS.brapi
+        }
+    ];
 }
 
-function entryOf(point: HistoryPoint): [string, string][] {
+function entryOf(point: HistoryPoint): [string, MonthClose][] {
     if (point.close === null || point.close === undefined) {
         return [];
     }
-    const month: string = DateUtil.localDateIn(DateUtil.BRAZIL_TIMEZONE, new Date(point.date * MS_PER_SECOND)).slice(0, MONTH_LENGTH);
-    return [[month, decimalStringOf(point.close)]];
+    const priceDate: string = DateUtil.localDateIn(DateUtil.BRAZIL_TIMEZONE, new Date(point.date * MS_PER_SECOND));
+    return [[priceDate.slice(0, MONTH_LENGTH), { price: decimalStringOf(point.close), priceDate }]];
 }

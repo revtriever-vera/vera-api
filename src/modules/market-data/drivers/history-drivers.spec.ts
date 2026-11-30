@@ -124,7 +124,7 @@ describe('BrapiHistoryDriver', () => {
         ]
     };
 
-    it('pede o fechamento mensal de 3 meses, um ticker por chamada, dentro do orçamento da brapi', async () => {
+    it('pede 3 meses de pregões diários, um ticker por chamada, dentro do orçamento da brapi', async () => {
         const fetchMock: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(jsonResponse(MONTHLY));
         vi.stubGlobal('fetch', fetchMock);
         const { service, reserve } = budget();
@@ -133,11 +133,49 @@ describe('BrapiHistoryDriver', () => {
         const found: HistoricalClose[] = await driver.closes([asset('PETR4')], ['2026-09-30', '2026-10-31'], NOW);
 
         expect(reserve).toHaveBeenCalledWith('brapi', 1, NOW);
-        expect((fetchMock.mock.calls[0] as [string])[0]).toBe('https://brapi.test/api/quote/PETR4?range=3mo&interval=1mo');
+        expect((fetchMock.mock.calls[0] as [string])[0]).toBe('https://brapi.test/api/quote/PETR4?range=3mo&interval=1d');
         expect(found.map((close: HistoricalClose) => [close.date, close.price, close.source])).toEqual([
             ['2026-09-30', '37.2', 'brapi'],
             ['2026-10-31', '38.05', 'brapi']
         ]);
+    });
+
+    it('o fechamento do fim de mês é o último pregão do mês, com a data do pregão', async () => {
+        const daily: unknown = {
+            results: [
+                {
+                    symbol: 'HGLG11',
+                    historicalDataPrice: [
+                        { date: Date.parse('2025-02-27T13:00:00Z') / 1000, close: 160.4, adjustedClose: 158.1 },
+                        { date: Date.parse('2025-02-26T13:00:00Z') / 1000, close: 159.9, adjustedClose: 157.6 },
+                        { date: Date.parse('2025-03-03T13:00:00Z') / 1000, close: 161 }
+                    ]
+                }
+            ]
+        };
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(daily)));
+        const driver: BrapiHistoryDriver = new BrapiHistoryDriver(testConfig(), budget().service, logs());
+
+        const found: HistoricalClose[] = await driver.closes([asset('HGLG11')], ['2025-02-28'], NOW);
+
+        expect(found).toEqual([
+            { assetId: 'id-HGLG11', date: '2025-02-28', price: '160.4', currency: 'BRL', priceDate: '2025-02-27', source: 'brapi' }
+        ]);
+    });
+
+    it('a recusa da brapi vira o log da fonte com a mensagem dela', async () => {
+        const message: string = 'O intervalo "1mo" não está disponível no seu plano. Intervalos permitidos: 1d';
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: true, message }, 400)));
+        const historyFailed: ReturnType<typeof vi.fn> = vi.fn();
+        const driver: BrapiHistoryDriver = new BrapiHistoryDriver(testConfig(), budget().service, {
+            historyFailed
+        } as unknown as MarketDataLogService);
+
+        expect(await driver.closes([asset('HGLG11')], ['2025-02-28'], NOW)).toEqual([]);
+        expect(historyFailed).toHaveBeenCalledWith(
+            'brapi',
+            expect.objectContaining({ reason: 'market-data.provider_rejected', providerMessage: message })
+        );
     });
 
     it('sem token, ou com o orçamento esgotado, não chama a brapi', async () => {

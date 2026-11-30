@@ -81,7 +81,13 @@ export const brapiHistoryResponseSchema = z.object({
         z.object({
             symbol: z.string().min(1),
             historicalDataPrice: z
-                .array(z.object({ date: z.number().int(), close: z.number().nullable().optional() }))
+                .array(
+                    z.object({
+                        date: z.number().int(),
+                        close: z.number().nullable().optional(),
+                        adjustedClose: z.number().nullable().optional()
+                    })
+                )
                 .nullable()
                 .optional()
         })
