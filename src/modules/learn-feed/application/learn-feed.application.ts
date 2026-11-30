@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { AccountModulesService } from '../../identity/services/account-modules.service';
+import { AccountModules, AccountModulesService } from '../../identity/services/account-modules.service';
 import { HOLDER_FILTER_KINDS } from '../../../shared/holder/holder-filter';
 import { HeldDocumentItem, HeldDocumentsFeedService } from '../../portfolio-watch/services/held-documents-feed.service';
 import { MonthlyReviewPostsService, ReviewPostItem, ReviewPostsQuery } from '../../portfolio-watch/services/monthly-review-posts.service';
+import { SustainCoverageHistoryService } from '../../self-sustain/services/sustain-coverage-history.service';
 import { StudyFeedReading, StudyFeedService, StudyMaterialView, StudySuggestion } from '../../study/services/study-feed.service';
 import { decodeFeedCursor, encodeFeedCursor } from '../domain/learn-feed-cursor';
 import { assembleFeedPage } from '../domain/learn-feed-page';
@@ -15,6 +16,7 @@ import { LearnFeedResponse } from '../validation/learn-feed.schemas';
 type Page = FeedPage<DatedItem, StudyMaterialView, StudySuggestion>;
 
 const NO_STUDY: StudyFeedReading = { suggestions: [], materials: [] };
+const NO_COVERAGE: ReadonlyMap<string, number> = new Map();
 
 function suggestedOf(reading: StudyFeedReading): SuggestedMaterial<StudyMaterialView, StudySuggestion>[] {
     return reading.suggestions.map((suggestion: StudySuggestion): SuggestedMaterial<StudyMaterialView, StudySuggestion> => ({
@@ -30,15 +32,16 @@ export class LearnFeedApplication {
         private readonly reviews: MonthlyReviewPostsService,
         private readonly study: StudyFeedService,
         private readonly modules: AccountModulesService,
+        private readonly coverage: SustainCoverageHistoryService,
         private readonly logs: LearnFeedLogService
     ) {}
 
     public async page(query: LearnFeedPageQuery): Promise<LearnFeedResponse> {
         const startedAt: number = performance.now();
         const cursor: FeedCursor | null = query.cursor === null ? null : decodeFeedCursor(query.cursor);
-        const investments: boolean = (await this.modules.current()).portfolio;
+        const modules: AccountModules = await this.modules.current();
         const [dated, reading]: [DatedItem[], StudyFeedReading] = await Promise.all([
-            this.datedOf(query, cursor, investments),
+            this.datedOf(query, cursor, modules),
             query.filter === 'assets' ? Promise.resolve(NO_STUDY) : this.study.read(query.search)
         ]);
         const page: Page = assembleFeedPage({
@@ -61,8 +64,8 @@ export class LearnFeedApplication {
         };
     }
 
-    private async datedOf(query: LearnFeedPageQuery, cursor: FeedCursor | null, investments: boolean): Promise<DatedItem[]> {
-        if (!investments || query.filter === 'study' || cursor?.datedDone === true) {
+    private async datedOf(query: LearnFeedPageQuery, cursor: FeedCursor | null, modules: AccountModules): Promise<DatedItem[]> {
+        if (!modules.portfolio || query.filter === 'study' || cursor?.datedDone === true) {
             return [];
         }
         const window: ReviewPostsQuery = { before: cursor?.last ?? null, search: query.search, limit: query.limit + 1 };
@@ -70,7 +73,17 @@ export class LearnFeedApplication {
             this.documents.read({ ...window, holder: query.holder }),
             query.holder.kind === HOLDER_FILTER_KINDS.any ? this.reviews.read(window) : Promise.resolve([])
         ]);
-        return [...documents.map(documentOf), ...reviews.map(reviewOf)].sort(byNewest).slice(0, window.limit);
+        const coverage: ReadonlyMap<string, number> = await this.coverageOf(reviews, modules);
+        return [...documents.map(documentOf), ...reviews.map((review: ReviewPostItem): DatedItem => reviewOf(review, coverage))]
+            .sort(byNewest)
+            .slice(0, window.limit);
+    }
+
+    private async coverageOf(reviews: readonly ReviewPostItem[], modules: AccountModules): Promise<ReadonlyMap<string, number>> {
+        if (!modules.spending || reviews.length === 0) {
+            return NO_COVERAGE;
+        }
+        return this.coverage.ofMonths(reviews.map((review: ReviewPostItem): string => review.month));
     }
 
     private logServed(

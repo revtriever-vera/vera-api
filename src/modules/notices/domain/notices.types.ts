@@ -41,6 +41,8 @@ export interface NoticeTypeDefinition {
     readonly line?: NoticeLineRenderer;
     /** Falso tira o tipo da lista de preferências (tipo de teste ou aposentado); ele continua valendo no descadastro. */
     readonly listed?: boolean;
+    /** Verdadeiro guarda o aviso só no sino do app: nunca vai por e-mail nem WhatsApp, nem acorda o resumo semanal. */
+    readonly inAppOnly?: boolean;
 }
 
 export const NOTICE_STATUSES = {
@@ -57,7 +59,8 @@ export const LIST_ONLY_REASONS = {
     failed: 'failed',
     deliveryDisabled: 'delivery_disabled',
     windowClosed: 'window_closed',
-    paused: 'paused'
+    paused: 'paused',
+    inAppOnly: 'in_app_only'
 } as const;
 export type ListOnlyReason = (typeof LIST_ONLY_REASONS)[keyof typeof LIST_ONLY_REASONS];
 

@@ -9,6 +9,11 @@ import { SpendingCategoriesApplicationModule } from '../../spending-categories/a
 import { PortfolioWatchApplicationModule } from '../../portfolio-watch/application/portfolio-watch-application.module';
 import { SpendingSummaryApplicationModule } from '../../spending-summary/application/spending-summary-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
+import { NoticesApplicationModule } from '../../notices/application/notices-application.module';
+import { SelfSustainDomainModule } from '../domain/self-sustain-domain.module';
+import { SustainCoverageHistoryService } from '../services/sustain-coverage-history.service';
+import { SustainMilestoneNoticeRegistrar } from '../services/sustain-milestone-notice.registrar';
+import { SustainMilestonesApplication } from './sustain-milestones.application';
 import { SustainLogService } from '../services/sustain-log.service';
 import { SustainOnboardingSpeech } from '../services/sustain-onboarding.speech';
 import { SustainProjectionService } from '../services/sustain-projection.service';
@@ -29,7 +34,9 @@ import { SustainApplication } from './sustain.application';
         SpendingCategoriesApplicationModule,
         PortfolioWatchApplicationModule,
         SpendingSummaryApplicationModule,
-        TransactionsApplicationModule
+        TransactionsApplicationModule,
+        NoticesApplicationModule,
+        SelfSustainDomainModule
     ],
     providers: [
         SustainApplication,
@@ -39,8 +46,19 @@ import { SustainApplication } from './sustain.application';
         SustainLogService,
         SustainTextService,
         SustainOnboardingSpeech,
-        SelfSustainTool
+        SelfSustainTool,
+        SustainMilestonesApplication,
+        SustainCoverageHistoryService,
+        SustainMilestoneNoticeRegistrar
     ],
-    exports: [SustainApplication, SustainSettingsApplication, SustainReaderService, SustainProjectionService, SustainTextService]
+    exports: [
+        SustainApplication,
+        SustainSettingsApplication,
+        SustainMilestonesApplication,
+        SustainReaderService,
+        SustainProjectionService,
+        SustainTextService,
+        SustainCoverageHistoryService
+    ]
 })
 export class SelfSustainApplicationModule {}

@@ -3,6 +3,7 @@ import { ANY_HOLDER } from '../../../shared/holder/holder-filter';
 import { AccountModulesService } from '../../identity/services/account-modules.service';
 import { HeldDocumentsFeedService } from '../../portfolio-watch/services/held-documents-feed.service';
 import { MonthlyReviewPostsService } from '../../portfolio-watch/services/monthly-review-posts.service';
+import { SustainCoverageHistoryService } from '../../self-sustain/services/sustain-coverage-history.service';
 import { StudyFeedService } from '../../study/services/study-feed.service';
 import { encodeFeedCursor } from '../domain/learn-feed-cursor';
 import { LearnFeedPageQuery } from '../domain/learn-feed-query.types';
@@ -11,8 +12,9 @@ import { LearnFeedApplication } from './learn-feed.application';
 
 const QUERY: LearnFeedPageQuery = { cursor: null, limit: 20, search: null, filter: 'all', holder: ANY_HOLDER };
 
-function rig(portfolio: boolean = true) {
+function rig(portfolio: boolean = true, spending: boolean = true) {
     const read = vi.fn().mockResolvedValue([]);
+    const coverage = vi.fn().mockResolvedValue(new Map([['2026-10', 537]]));
     const reviews = vi.fn().mockResolvedValue([]);
     const study = vi.fn().mockResolvedValue({ suggestions: [], materials: [] });
     const served = vi.fn();
@@ -20,10 +22,11 @@ function rig(portfolio: boolean = true) {
         { read, notice: () => 'aviso' } as unknown as HeldDocumentsFeedService,
         { read: reviews } as unknown as MonthlyReviewPostsService,
         { read: study } as unknown as StudyFeedService,
-        { current: vi.fn().mockResolvedValue({ portfolio, spending: true }) } as unknown as AccountModulesService,
+        { current: vi.fn().mockResolvedValue({ portfolio, spending }) } as unknown as AccountModulesService,
+        { ofMonths: coverage } as unknown as SustainCoverageHistoryService,
         { served } as unknown as LearnFeedLogService
     );
-    return { application, read, reviews, study, served };
+    return { application, read, reviews, study, served, coverage };
 }
 
 describe('LearnFeedApplication', () => {
@@ -106,5 +109,27 @@ describe('LearnFeedApplication', () => {
         expect(all.reviews).not.toHaveBeenCalled();
         expect(person.reviews).not.toHaveBeenCalled();
         expect(all.read).toHaveBeenCalledTimes(1);
+    });
+
+    it('puts the coverage of the month on the monthly post, null for a month without it or with Spending off', async () => {
+        const on = rig();
+        const off = rig(true, false);
+        const posts = [
+            { id: 'r2', month: '2026-11', date: '2026-12-01T08:00:00.000Z', topMover: null },
+            { id: 'r1', month: '2026-10', date: '2026-11-01T08:00:00.000Z', topMover: null }
+        ];
+        on.reviews.mockResolvedValue(posts);
+        off.reviews.mockResolvedValue(posts);
+
+        const withSpending = await on.application.page({ ...QUERY, filter: 'assets' });
+        const withoutSpending = await off.application.page({ ...QUERY, filter: 'assets' });
+
+        expect(withSpending.items.map((item) => ('sustainCoveragePct' in item ? item.sustainCoveragePct : 'none'))).toEqual([null, 5.37]);
+        expect(on.coverage).toHaveBeenCalledWith(['2026-11', '2026-10']);
+        expect(withoutSpending.items.map((item) => ('sustainCoveragePct' in item ? item.sustainCoveragePct : 'none'))).toEqual([
+            null,
+            null
+        ]);
+        expect(off.coverage).not.toHaveBeenCalled();
     });
 });

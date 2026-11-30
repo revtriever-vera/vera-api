@@ -101,7 +101,14 @@ export const learnFeedReviewSchema = z.object({
         })
         .nullable()
         .describe('The asset that moved the most in price in the month, up or down; null when there is none'),
-    incomeMinor: z.number().int().describe('Income of the month, minor units of the base currency')
+    incomeMinor: z.number().int().describe('Income of the month, minor units of the base currency'),
+    sustainCoveragePct: z
+        .number()
+        .nullable()
+        .describe(
+            'Share of the average monthly spending that the investments paid in the month, in percent (the same number as GET /sustain ' +
+                'coverage.totalBps ÷ 100, closed when the review was produced); null when Spending or Investments is off or there is no number for the month'
+        )
 });
 
 export const learnFeedItemSchema = z.union([learnFeedDocumentSchema, learnFeedReviewSchema, learnFeedStudySchema]);

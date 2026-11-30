@@ -22,7 +22,8 @@ export const QUEUES = {
     statementImport: 'vera-statement-import',
     spendingInbox: 'vera-spending-inbox',
     portfolioEvents: 'vera-portfolio-events',
-    marketDocuments: 'vera-market-documents'
+    marketDocuments: 'vera-market-documents',
+    selfSustain: 'vera-self-sustain'
 } as const;
 
 export const MESSAGE_TYPES = {
@@ -79,6 +80,7 @@ export const MESSAGE_TYPES = {
     portfolioWatchWeeklyChangesCompanyRequested: 'portfolio-watch.weekly-changes.company.requested',
     portfolioWatchMonthlyReviewRequested: 'portfolio-watch.monthly-review.requested',
     portfolioWatchMonthlyReviewCompanyRequested: 'portfolio-watch.monthly-review.company.requested',
+    portfolioWatchMonthlyReviewRecorded: 'portfolio-watch.monthly-review.recorded',
     portfolioHoldingsChanged: 'portfolio.holdings.changed',
     portfolioHistoryRebuildRequested: 'portfolio-history.rebuild.requested',
     portfolioSimulationPricesRequested: 'portfolio-simulation.prices.requested',

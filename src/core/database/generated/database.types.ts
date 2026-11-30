@@ -1418,6 +1418,17 @@ export interface StatementImportPreviews {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface SustainCoverageMonths {
+    companyId: string;
+    coverageBps: number;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    milestoneBps: number | null;
+    month: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface Throttles {
     count: Generated<number>;
     createdAt: Generated<Timestamp>;
@@ -1722,6 +1733,7 @@ export interface DB {
     SpendingCategories: SpendingCategories;
     SpendingSettings: SpendingSettings;
     StatementImportPreviews: StatementImportPreviews;
+    SustainCoverageMonths: SustainCoverageMonths;
     Throttles: Throttles;
     TransactionImports: TransactionImports;
     Transactions: Transactions;

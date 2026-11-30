@@ -31,6 +31,10 @@ export class SustainLogService {
         });
     }
 
+    public milestoneEvaluated(month: string, outcome: string, milestoneBps: number | null): void {
+        this.logService.info({ message: 'sustain milestone evaluated', identifier: SELF_SUSTAIN, meta: { month, outcome, milestoneBps } });
+    }
+
     public contributionSaved(cleared: boolean): void {
         this.logService.info({ message: 'sustain contribution saved', identifier: SELF_SUSTAIN, meta: { cleared } });
     }
