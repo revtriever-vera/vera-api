@@ -7,6 +7,13 @@ export const studyMaterialSchema = z.object({
         .enum(STUDY_SOURCES)
         .describe('Public source of the content: cvm (Portal do Investidor), bcb (Banco Central), tesouro_direto or b3 (Bora Investir)'),
     url: z.string().describe('Official https page of the source; the app links to it and never embeds or copies the content'),
+    imageUrl: z
+        .string()
+        .nullable()
+        .describe(
+            'Share image (og:image) the source publishes for the page, https on a host of the source (only B3 Bora Investir today), shown as a ' +
+                'link preview with the source name and loaded straight from the source; null when there is none, and the app draws the Vera cover'
+        ),
     format: z.enum(STUDY_FORMATS).describe('page for a web page, pdf for a PDF file served by the source'),
     contentLocale: z
         .literal('pt-BR')

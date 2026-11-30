@@ -30,10 +30,28 @@ export class StudySuggestionsService {
         return this.suggest(anonymousReasonOf);
     }
 
+    public fromFacts(modules: StudyModules, facts: StudyFacts): StudySuggestion[] {
+        return this.suggestFrom(modules, facts, reasonOf).suggestions;
+    }
+
     private async suggest(reason: ReasonWriter): Promise<StudySuggestion[]> {
         const startedAt: number = performance.now();
         const modules: StudyModules = await this.modules.current();
         const facts: StudyFacts = await this.facts.read(modules);
+        const { fired, suggestions } = this.suggestFrom(modules, facts, reason);
+        this.logs.suggested(
+            fired.map((item: FiredTrigger): StudyTrigger => item.trigger),
+            suggestions.length,
+            Math.round(performance.now() - startedAt)
+        );
+        return suggestions;
+    }
+
+    private suggestFrom(
+        modules: StudyModules,
+        facts: StudyFacts,
+        reason: ReasonWriter
+    ): { readonly fired: FiredTrigger[]; readonly suggestions: StudySuggestion[] } {
         const fired: FiredTrigger[] = firedTriggers(facts);
         const suggestions: StudySuggestion[] = suggestMaterials({
             catalog: STUDY_CATALOG,
@@ -42,11 +60,6 @@ export class StudySuggestionsService {
             locale: this.context.get().locale,
             reason
         });
-        this.logs.suggested(
-            fired.map((item: FiredTrigger): StudyTrigger => item.trigger),
-            suggestions.length,
-            Math.round(performance.now() - startedAt)
-        );
-        return suggestions;
+        return { fired, suggestions };
     }
 }

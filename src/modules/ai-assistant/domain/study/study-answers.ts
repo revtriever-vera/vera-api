@@ -1,6 +1,6 @@
 import { JsonObject } from '../../../../core/llm/llm.types';
 import { AppLocale } from '../../../../shared/i18n/locale';
-import { searchByText, SearchableText } from '../help/help-search';
+import { searchByText, SearchableText } from '../../../../shared/text/text-search';
 
 export const LEARN_PATH: string = '/learn';
 export const STUDY_MAX_RESULTS: number = 3;

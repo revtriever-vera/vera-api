@@ -4,6 +4,7 @@ import { APP_LOCALES, AppLocale } from '../../../shared/i18n/locale';
 import { STUDY_CATALOG } from './study-catalog';
 import {
     STUDY_FORMATS,
+    STUDY_IMAGE_HOSTS,
     STUDY_MAX_SUMMARY_CHARS,
     STUDY_SOURCES,
     STUDY_THEMES,
@@ -39,6 +40,20 @@ function urlProblems(material: StudyMaterial): string[] {
         return [`${material.id}: domain not allowed`];
     }
     return rest.startsWith(GOV_BR_PORTAL) && rest.endsWith('.pdf') ? [`${material.id}: gov.br file page instead of the file`] : [];
+}
+
+function imageProblems(material: StudyMaterial): string[] {
+    if (material.imageUrl === null) {
+        return [];
+    }
+    const host: string | null = STUDY_IMAGE_HOSTS[material.source];
+    const url: URL | null = URL.canParse(material.imageUrl) ? new URL(material.imageUrl) : null;
+    if (url?.protocol !== 'https:') {
+        return [`${material.id}: image is not https`];
+    }
+    return host !== null && (url.hostname === host || url.hostname.endsWith(`.${host}`))
+        ? []
+        : [`${material.id}: image host not of the source`];
 }
 
 function textProblems(material: StudyMaterial, locale: AppLocale): string[] {
@@ -90,6 +105,7 @@ function catalogProblems(catalog: readonly StudyMaterial[]): string[] {
         ...catalog.flatMap((material: StudyMaterial): string[] => [
             ...fieldProblems(material),
             ...urlProblems(material),
+            ...imageProblems(material),
             ...APP_LOCALES.flatMap((locale: AppLocale): string[] => textProblems(material, locale))
         ])
     ];
@@ -149,6 +165,28 @@ describe('STUDY_CATALOG', () => {
         for (const url of ['https://www.example.com/fii', 'https://www.gov.br/receitafederal/x', 'https://b3.com.br/x']) {
             expect(catalogProblems(withFirst({ url })), url).toContain(`${firstMaterial().id}: domain not allowed`);
         }
+    });
+
+    it('só a B3 publica imagem que a Vera mostra, num subdomínio de b3.com.br', () => {
+        const withImage: string[] = STUDY_CATALOG.filter((material: StudyMaterial): boolean => material.imageUrl !== null).map(
+            (material: StudyMaterial): string => material.source
+        );
+        expect(new Set(withImage)).toEqual(new Set(['b3']));
+        expect(withImage).toHaveLength(9);
+    });
+
+    it('falha quando a imagem não é https ou não é de um host da fonte', () => {
+        const b3: StudyMaterial | undefined = STUDY_CATALOG.find((material: StudyMaterial): boolean => material.source === 'b3');
+        const others: readonly StudyMaterial[] = STUDY_CATALOG.filter((material: StudyMaterial): boolean => material !== b3);
+        const broken = (imageUrl: string, source: string = 'b3'): readonly StudyMaterial[] => [
+            { ...(b3 as StudyMaterial), imageUrl, source: source as StudyMaterial['source'] },
+            ...others
+        ];
+        const id: string = b3?.id ?? '';
+        expect(catalogProblems(broken('http://cdn.borainvestir.b3.com.br/x.jpg'))).toContain(`${id}: image is not https`);
+        expect(catalogProblems(broken('https://cdn.example.com/x.jpg'))).toContain(`${id}: image host not of the source`);
+        expect(catalogProblems(broken('https://evilb3.com.br/x.jpg'))).toContain(`${id}: image host not of the source`);
+        expect(catalogProblems(broken('https://cdn.borainvestir.b3.com.br/x.jpg', 'bcb'))).toContain(`${id}: image host not of the source`);
     });
 
     it('falha quando o resumo passa de 240 caracteres', () => {

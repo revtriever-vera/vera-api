@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HELP_CATALOG } from './help-catalog';
-import { normalizedWords, searchHelp } from './help-search';
+import { normalizedWords } from '../../../../shared/text/text-search';
+import { searchHelp } from './help-search';
 import { HelpEntry } from './help.types';
 
 function idsOf(query: string, locale: 'pt-BR' | 'en' = 'pt-BR'): string[] {
