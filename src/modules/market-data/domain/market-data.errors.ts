@@ -55,3 +55,13 @@ export class ProviderError extends Error {
         );
     }
 }
+
+export class TransientHistoryError extends Error {
+    public readonly pairs: number;
+
+    public constructor(pairs: number) {
+        super('market-data.history_transient');
+        this.name = 'TransientHistoryError';
+        this.pairs = pairs;
+    }
+}

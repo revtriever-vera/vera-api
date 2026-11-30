@@ -11,6 +11,7 @@ const BUDGET: string = 'market-data-budget';
 const INDEX: string = 'market-data-index';
 const FUND_HISTORY: string = 'market-data-fund-history';
 const PRICE_HISTORY: string = 'market-data-price-history';
+const PERIOD_CLOSES: string = 'market-data-period-closes';
 
 @Injectable()
 export class MarketDataLogService {
@@ -88,5 +89,13 @@ export class MarketDataLogService {
 
     public fundHistoryPruned(points: number, funds: number): void {
         this.logService.info({ message: 'fund history pruned', identifier: FUND_HISTORY, meta: { points, funds } });
+    }
+
+    public periodClosesEnsured(meta: Readonly<Record<string, number>>): void {
+        this.logService.info({ message: 'period closes ensured', identifier: PERIOD_CLOSES, meta });
+    }
+
+    public periodClosesPruned(rows: number): void {
+        this.logService.info({ message: 'period closes pruned', identifier: PERIOD_CLOSES, meta: { rows } });
     }
 }

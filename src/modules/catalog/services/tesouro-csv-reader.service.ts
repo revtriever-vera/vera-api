@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { catalogConfig } from '../config/catalog.config';
+import { DateUtil } from '../../../shared/utils/date.util';
 import { CatalogSourceError } from '../domain/catalog.errors';
 import { SOURCE_ERROR_CODES } from '../domain/catalog.types';
 import { treasuryTypeOf } from '../domain/treasury-types';
@@ -30,9 +31,16 @@ export interface TesouroClose {
 
 export type TesouroMonthCloses = ReadonlyMap<string, ReadonlyMap<string, TesouroClose>>;
 
+export type TesouroWeekCloses = ReadonlyMap<string, ReadonlyMap<string, TesouroClose>>;
+
+interface TesouroPeriodCloses {
+    readonly months: TesouroMonthCloses;
+    readonly weeks: TesouroWeekCloses;
+}
+
 interface CachedCloses {
     readonly readAt: number;
-    readonly closes: TesouroMonthCloses;
+    readonly closes: TesouroPeriodCloses;
 }
 
 const HTTP_NOT_MODIFIED: number = 304;
@@ -79,8 +87,18 @@ class LatestBondCollector {
     }
 }
 
-class MonthCloseCollector {
-    private readonly closes: Map<string, Map<string, TesouroClose>> = new Map<string, Map<string, TesouroClose>>();
+function keepLatest(closes: Map<string, Map<string, TesouroClose>>, key: string, period: string, close: TesouroClose): void {
+    const periods: Map<string, TesouroClose> = closes.get(key) ?? new Map<string, TesouroClose>();
+    const previous: TesouroClose | undefined = periods.get(period);
+    if (previous === undefined || close.baseDate > previous.baseDate) {
+        periods.set(period, close);
+    }
+    closes.set(key, periods);
+}
+
+class PeriodCloseCollector {
+    private readonly months: Map<string, Map<string, TesouroClose>> = new Map<string, Map<string, TesouroClose>>();
+    private readonly weeks: Map<string, Map<string, TesouroClose>> = new Map<string, Map<string, TesouroClose>>();
 
     public offer(bond: TesouroBond | null): void {
         const key: string | null = bond === null ? null : treasuryKeyOf(bond);
@@ -88,20 +106,16 @@ class MonthCloseCollector {
         if (bond === null || key === null || price === null) {
             return;
         }
-        const months: Map<string, TesouroClose> = this.closes.get(key) ?? new Map<string, TesouroClose>();
-        const month: string = bond.baseDate.slice(0, MONTH_LENGTH);
-        const previous: TesouroClose | undefined = months.get(month);
-        if (previous === undefined || bond.baseDate > previous.baseDate) {
-            months.set(month, { baseDate: bond.baseDate, price });
-        }
-        this.closes.set(key, months);
+        const close: TesouroClose = { baseDate: bond.baseDate, price };
+        keepLatest(this.months, key, bond.baseDate.slice(0, MONTH_LENGTH), close);
+        keepLatest(this.weeks, key, DateUtil.fridayOfWeek(bond.baseDate), close);
     }
 
-    public result(): TesouroMonthCloses {
-        if (this.closes.size === 0) {
+    public result(): TesouroPeriodCloses {
+        if (this.months.size === 0) {
             throw new CatalogSourceError(SOURCE_ERROR_CODES.formatInvalid);
         }
-        return this.closes;
+        return { months: this.months, weeks: this.weeks };
     }
 }
 
@@ -132,6 +146,14 @@ export class TesouroCsvReaderService {
     }
 
     public async readMonthCloses(now: Date = new Date()): Promise<TesouroMonthCloses> {
+        return (await this.readPeriodCloses(now)).months;
+    }
+
+    public async readWeekCloses(now: Date = new Date()): Promise<TesouroWeekCloses> {
+        return (await this.readPeriodCloses(now)).weeks;
+    }
+
+    private async readPeriodCloses(now: Date): Promise<TesouroPeriodCloses> {
         if (this.cachedCloses !== null && now.getTime() - this.cachedCloses.readAt < CLOSES_TTL_MS) {
             return this.cachedCloses.closes;
         }
@@ -143,7 +165,7 @@ export class TesouroCsvReaderService {
         if (!response.ok) {
             throw sourceErrorOfStatus(response.status);
         }
-        const collector: MonthCloseCollector = new MonthCloseCollector();
+        const collector: PeriodCloseCollector = new PeriodCloseCollector();
         await this.readRows(response, (bond: TesouroBond | null): void => {
             collector.offer(bond);
         });

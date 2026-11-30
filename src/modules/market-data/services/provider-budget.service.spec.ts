@@ -31,6 +31,25 @@ describe('ProviderBudgetService', () => {
         expect(budgetUsed).toHaveBeenCalledWith('finnhub', 'minute', 0.5);
     });
 
+    it('a parte do orçamento corta o limite do mês: a brapi em 60% recusa a simulação e segue livre para a varredura', async () => {
+        const reserve: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue([{ window: 'month', used: 1, limit: 9000 }]);
+        const hasRoom: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(false);
+        const service: ProviderBudgetService = new ProviderBudgetService(
+            parseMarketDataConfig({}),
+            { reserve, hasRoom } as unknown as ProviderUsageDomain,
+            { budgetRefused: vi.fn() } as unknown as MarketDataLogService,
+            { budgetUsed: vi.fn() } as unknown as MarketDataMetricsService
+        );
+
+        await service.reserveWithin('brapi', 1, 0.6);
+        await service.reserve('brapi', 1);
+        expect(await service.hasRoom('brapi', 0.6)).toBe(false);
+
+        expect(reserve).toHaveBeenNthCalledWith(1, 'brapi', 1, { month: 9000 }, expect.any(Date));
+        expect(reserve).toHaveBeenNthCalledWith(2, 'brapi', 1, { month: 15_000 }, expect.any(Date));
+        expect(hasRoom).toHaveBeenCalledWith('brapi', { month: 9000 }, expect.any(Date));
+    });
+
     it('refuses and logs when the domain refuses', async () => {
         const { service, refused, budgetUsed } = rig(vi.fn().mockResolvedValue(null));
 

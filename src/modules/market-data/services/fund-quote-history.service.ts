@@ -27,6 +27,7 @@ export interface FundSeries {
 interface Fetched {
     readonly points: FundQuotePoint[];
     readonly complete: boolean;
+    readonly deferred: boolean;
 }
 
 @Injectable()
@@ -48,7 +49,7 @@ export class FundQuoteHistoryService {
             await this.points.save(fund.assetId, fetched.points, now);
         }
         await this.recordRead(fund, stored, plan, fetched.complete, { from, asOf, now });
-        return { points: await this.points.between(fund.assetId, from, asOf), complete: fetched.complete };
+        return { points: await this.points.between(fund.assetId, from, asOf), complete: fetched.complete, deferred: fetched.deferred };
     }
 
     public async pruneHistory(now: Date = new Date()): Promise<void> {
@@ -84,10 +85,10 @@ export class FundQuoteHistoryService {
 
     private async fetchMonths(fund: FundSeries, months: readonly string[], now: Date): Promise<Fetched> {
         if (months.length === 0) {
-            return { points: [], complete: true };
+            return { points: [], complete: true, deferred: false };
         }
         if (!(await this.budget.reserve(QUOTE_PROVIDER_IDS.cvm, months.length, now))) {
-            return { points: [], complete: false };
+            return { points: [], complete: false, deferred: true };
         }
         const points: FundQuotePoint[] = [];
         for (const month of months) {
@@ -96,9 +97,9 @@ export class FundQuoteHistoryService {
                 points.push(...found.map((quote: DailyQuote): FundQuotePoint => ({ date: quote.date, quota: quote.quota })));
             } catch (error: unknown) {
                 this.logs.fundHistoryFailed(month, error);
-                return { points, complete: false };
+                return { points, complete: false, deferred: false };
             }
         }
-        return { points, complete: true };
+        return { points, complete: true, deferred: false };
     }
 }

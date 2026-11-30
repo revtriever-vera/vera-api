@@ -39,6 +39,16 @@ export class ProviderUsageDomain {
         }
     }
 
+    public async hasRoom(provider: string, limits: BudgetLimits, now: Date): Promise<boolean> {
+        for (const [window, limit] of this.configured(limits)) {
+            const used: number = await this.usage.usedIn({ provider, windowKind: window, windowStart: windowStartOf(window, now) });
+            if (used >= limit) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public async pruneOld(now: Date): Promise<number> {
         const cutoff: Date = new Date(now.getTime() - USAGE_RETENTION_DAYS * DAY_MS);
         return this.usage.pruneBefore(cutoff);

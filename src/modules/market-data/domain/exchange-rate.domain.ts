@@ -13,4 +13,8 @@ export class ExchangeRateDomain {
     public async latestOnOrBefore(currency: string, isoDate: string): Promise<StoredRate | null> {
         return this.rates.findLatestOnOrBefore(currency, isoDate);
     }
+
+    public async between(currency: string, from: string, to: string): Promise<StoredRate[]> {
+        return this.rates.listBetween(currency, from, to);
+    }
 }

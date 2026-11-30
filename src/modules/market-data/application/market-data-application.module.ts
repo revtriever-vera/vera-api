@@ -29,6 +29,7 @@ import { ExchangeRatePort } from '../ports/exchange-rate.port';
 import { HISTORICAL_PRICE_SOURCES, HistoricalPriceSourcePort } from '../ports/historical-price-source.port';
 import { MarketIndexSourcePort } from '../ports/market-index-source.port';
 import { QUOTE_PROVIDERS, QuoteProviderPort } from '../ports/quote-provider.port';
+import { AssetPeriodCloseService } from '../services/asset-period-close.service';
 import { ExchangeRateReaderService } from '../services/exchange-rate-reader.service';
 import { FundQuoteHistoryService } from '../services/fund-quote-history.service';
 import { HeldAssetsService } from '../services/held-assets.service';
@@ -40,6 +41,7 @@ import { MarketIndexReaderService } from '../services/market-index-reader.servic
 import { MarketIndexSyncService } from '../services/market-index-sync.service';
 import { PtaxUsdRateAdapter } from '../services/ptax-usd-rate.adapter';
 import { ProviderBudgetService } from '../services/provider-budget.service';
+import { ProviderCallLockService } from '../services/provider-call-lock.service';
 import { ProviderHttpService } from '../services/provider-http.service';
 import { QuoteCollectorService } from '../services/quote-collector.service';
 import { QuoteProviderRegistryService, selectQuoteProviders } from '../services/quote-provider-registry.service';
@@ -106,6 +108,8 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
         CvmHistoryDriver,
         BrapiHistoryDriver,
         HistoricalPriceService,
+        AssetPeriodCloseService,
+        ProviderCallLockService,
         {
             provide: HISTORICAL_PRICE_SOURCES,
             inject: [marketDataConfig.KEY, BrapiHistoryDriver, TesouroHistoryDriver, CvmHistoryDriver],
@@ -163,6 +167,7 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
         ProviderBudgetService,
         HeldAssetsService,
         HistoricalPriceService,
+        AssetPeriodCloseService,
         ProviderHttpService
     ]
 })

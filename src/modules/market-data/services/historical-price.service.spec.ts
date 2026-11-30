@@ -3,7 +3,7 @@ import { Asset, AssetCatalogService } from '../../catalog/services/asset-catalog
 import { ExchangeRateDomain } from '../domain/exchange-rate.domain';
 import { QuoteGroup } from '../domain/market-data.types';
 import { ExchangeRatePort } from '../ports/exchange-rate.port';
-import { HistoricalClose, HistoricalPriceSourcePort } from '../ports/historical-price-source.port';
+import { CloseResult, HistoricalPriceSourcePort, HistoryRequest } from '../ports/historical-price-source.port';
 import { ProviderAsset } from '../ports/quote-provider.port';
 import { HistoricalCloses, HistoricalPriceService, isRecentClosedMonth } from './historical-price.service';
 import { MarketDataLogService } from './market-data-log.service';
@@ -21,17 +21,27 @@ class FakeSource extends HistoricalPriceSourcePort {
         super();
     }
 
-    public closes(assets: readonly ProviderAsset[], dates: readonly string[]): Promise<HistoricalClose[]> {
-        this.calls.push({ assets: assets.map((item: ProviderAsset) => item.assetId), dates });
+    public available(): boolean {
+        return true;
+    }
+
+    public results(request: HistoryRequest): Promise<CloseResult[]> {
+        this.calls.push({ assets: request.assets.map((item: ProviderAsset) => item.assetId), dates: request.dates });
         return Promise.resolve(
-            assets.flatMap((item: ProviderAsset) =>
-                dates.map((date: string) => ({
+            request.assets.flatMap((item: ProviderAsset): CloseResult[] =>
+                request.dates.map((date: string): CloseResult => ({
                     assetId: item.assetId,
                     date,
-                    price: '10',
-                    currency: 'BRL',
-                    priceDate: date,
-                    source: this.group
+                    outcome: 'found',
+                    close: {
+                        assetId: item.assetId,
+                        date,
+                        price: '10',
+                        adjustedPrice: null,
+                        currency: 'BRL',
+                        priceDate: date,
+                        source: this.group
+                    }
                 }))
             )
         );
@@ -88,7 +98,7 @@ describe('HistoricalPriceService', () => {
 
     it('uma fonte que falha fica sem preço, sem derrubar as outras', async () => {
         const broken: FakeSource = new FakeSource('tesouro');
-        vi.spyOn(broken, 'closes').mockRejectedValue(new Error('offline'));
+        vi.spyOn(broken, 'results').mockRejectedValue(new Error('offline'));
 
         const found: HistoricalCloses = await build([broken, new FakeSource('cvm')]).closes(
             new Map([

@@ -6,6 +6,15 @@ import { BudgetLimits, QuoteProviderId } from '../domain/market-data.types';
 import { MarketDataLogService } from './market-data-log.service';
 import { MarketDataMetricsService } from './market-data-metrics.service';
 
+function scaledLimits(limits: BudgetLimits, share: number): BudgetLimits {
+    if (share >= 1) {
+        return limits;
+    }
+    return Object.fromEntries(
+        Object.entries(limits).map(([window, limit]: [string, number]): [string, number] => [window, Math.floor(limit * share)])
+    );
+}
+
 @Injectable()
 export class ProviderBudgetService {
     public constructor(
@@ -16,7 +25,11 @@ export class ProviderBudgetService {
     ) {}
 
     public async reserve(provider: QuoteProviderId, calls: number, now: Date = new Date()): Promise<boolean> {
-        const limits: BudgetLimits = this.config.LIMITS[provider];
+        return this.reserveWithin(provider, calls, 1, now);
+    }
+
+    public async reserveWithin(provider: QuoteProviderId, calls: number, share: number, now: Date = new Date()): Promise<boolean> {
+        const limits: BudgetLimits = scaledLimits(this.config.LIMITS[provider], share);
         const readings: WindowReading[] | null = await this.usage.reserve(provider, calls, limits, now);
         if (readings === null) {
             this.logs.budgetRefused(provider, calls);
@@ -26,6 +39,10 @@ export class ProviderBudgetService {
             this.metrics.budgetUsed(provider, reading.window, reading.used / reading.limit);
         }
         return true;
+    }
+
+    public async hasRoom(provider: QuoteProviderId, share: number, now: Date = new Date()): Promise<boolean> {
+        return this.usage.hasRoom(provider, scaledLimits(this.config.LIMITS[provider], share), now);
     }
 
     public async pruneOldUsage(now: Date = new Date()): Promise<void> {

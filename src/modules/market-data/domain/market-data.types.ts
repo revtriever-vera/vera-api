@@ -1,5 +1,6 @@
 import { Selectable, Updateable } from 'kysely';
 import {
+    AssetPeriodCloses,
     AssetQuotes,
     DB,
     ExchangeRates,
@@ -56,6 +57,20 @@ export const QUOTE_MARKETS = {
 } as const;
 
 export type QuoteMarket = (typeof QUOTE_MARKETS)[keyof typeof QUOTE_MARKETS];
+
+export const HISTORY_PERIODS = { month: 'month', week: 'week' } as const;
+
+export type HistoryPeriod = (typeof HISTORY_PERIODS)[keyof typeof HISTORY_PERIODS];
+
+export const CLOSE_OUTCOMES = {
+    found: 'found',
+    notYetAvailable: 'not_yet_available',
+    neverAvailable: 'never_available',
+    transient: 'transient',
+    deferred: 'deferred'
+} as const;
+
+export type CloseOutcome = (typeof CLOSE_OUTCOMES)[keyof typeof CLOSE_OUTCOMES];
 
 export const FAILURE_STAGES = {
     request: 'request',
@@ -222,9 +237,42 @@ export interface FundCoverage {
 export interface FundHistory {
     readonly points: readonly FundQuotePoint[];
     readonly complete: boolean;
+    readonly deferred: boolean;
+}
+
+export type AssetPeriodCloseRow = AssetPeriodCloses;
+
+export interface StoredPeriodClose {
+    readonly assetId: string;
+    readonly periodEnd: string;
+    readonly price: string | null;
+    readonly adjustedPrice: string | null;
+    readonly currency: string;
+    readonly priceDate: string | null;
+    readonly source: string;
+    readonly missed: boolean;
+}
+
+export interface PeriodCloseWrite {
+    readonly assetId: string;
+    readonly periodKind: string;
+    readonly periodEnd: string;
+    readonly price: string | null;
+    readonly adjustedPrice: string | null;
+    readonly currency: string;
+    readonly priceDate: string | null;
+    readonly source: string;
+    readonly missed: boolean;
 }
 
 export type MarketDataDatabase = Pick<
     DB,
-    'AssetQuotes' | 'ExchangeRates' | 'MarketIndexPoints' | 'QuoteFetchFailures' | 'ProviderUsage' | 'FundQuotePoints' | 'FundQuoteCoverage'
+    | 'AssetQuotes'
+    | 'ExchangeRates'
+    | 'MarketIndexPoints'
+    | 'QuoteFetchFailures'
+    | 'ProviderUsage'
+    | 'FundQuotePoints'
+    | 'FundQuoteCoverage'
+    | 'AssetPeriodCloses'
 >;

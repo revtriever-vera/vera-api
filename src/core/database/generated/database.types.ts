@@ -124,6 +124,22 @@ export interface AssetIssuerLinks {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface AssetPeriodCloses {
+    adjustedPrice: Numeric | null;
+    assetId: string;
+    createdAt: Generated<Timestamp>;
+    currency: string;
+    fetchedAt: Generated<Timestamp>;
+    id: string;
+    missedAt: Timestamp | null;
+    periodEnd: Timestamp;
+    periodKind: string;
+    price: Numeric | null;
+    priceDate: Timestamp | null;
+    source: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface AssetQuotes {
     assetId: string;
     currency: string;
@@ -1611,6 +1627,7 @@ export interface DB {
     AssetClassAssignments: AssetClassAssignments;
     AssetClasses: AssetClasses;
     AssetIssuerLinks: AssetIssuerLinks;
+    AssetPeriodCloses: AssetPeriodCloses;
     AssetQuotes: AssetQuotes;
     Assets: Assets;
     AssistantConversations: AssistantConversations;
