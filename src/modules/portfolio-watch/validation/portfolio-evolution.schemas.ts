@@ -157,7 +157,7 @@ export const evolutionResponseSchema = z.object({
         .describe(
             'Simulated series: the holdings and quantities of today valued at the close of each of the last 12 closed weeks. ' +
                 'Never mixed with the real points: it does not feed period, ranking or firstContribution. Present only while the ' +
-                'account has no imported operation and fewer than 3 monthly photos in its whole history, and when at least 80% of ' +
+                'account has fewer than 3 monthly photos in its whole history (operations included), and when at least 80% of ' +
                 'the value today has a free price history; null otherwise. Ignores from/to'
         )
 });

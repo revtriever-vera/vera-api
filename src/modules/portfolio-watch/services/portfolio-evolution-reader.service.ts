@@ -123,10 +123,6 @@ function rateLookupOf(rates: RateTable): RateLookup {
     return (currency: string, date: string): string | null => rates.get(rateKeyOf(currency, date)) ?? null;
 }
 
-export function hasImportedOperations(data: EvolutionSourceData): boolean {
-    return data.quantityOperations.length > 0 || data.cashOperations.length > 0;
-}
-
 export function hasHoldings(data: EvolutionSourceData): boolean {
     return data.positions.length > 0 || data.titles.length > 0;
 }

@@ -26,8 +26,8 @@ export type SimulationHolding = Pick<
     | 'matured'
 >;
 
-export function isSimulationEligible(hasImportedOperations: boolean, realMonths: number): boolean {
-    return !hasImportedOperations && realMonths < SIMULATION_MIN_REAL_MONTHS;
+export function isSimulationEligible(realMonths: number): boolean {
+    return realMonths < SIMULATION_MIN_REAL_MONTHS;
 }
 
 export function isSimulatedHolding(holding: SimulationHolding): boolean {

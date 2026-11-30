@@ -96,13 +96,13 @@ describe('PortfolioSimulationPricesApplication', () => {
         expect(ensure).toHaveBeenCalledWith(['a1', 'a2'], ['2026-11-20', '2026-11-27'], ['USD'], NOW);
     });
 
-    it('conta com operações importadas, ou com 3 meses reais, não busca nada', async () => {
+    it('conta com operações registradas busca; com 3 meses reais, não busca nada', async () => {
         const imported = rig(loaded({ operations: 2 }));
         const grown = rig(loaded({ months: 3 }));
 
-        expect(await imported.application.ensurePrices('c1', NOW)).toBeNull();
+        expect(await imported.application.ensurePrices('c1', NOW)).not.toBeNull();
         expect(await grown.application.ensurePrices('c1', NOW)).toBeNull();
-        expect(imported.ensure).not.toHaveBeenCalled();
+        expect(imported.ensure).toHaveBeenCalled();
         expect(grown.ensure).not.toHaveBeenCalled();
     });
 

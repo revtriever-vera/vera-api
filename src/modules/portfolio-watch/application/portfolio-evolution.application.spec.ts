@@ -195,7 +195,7 @@ describe('PortfolioEvolutionApplication', () => {
         expect(withSimulation.points).toEqual(without.points);
     });
 
-    it('com operações importadas, ou com 3 meses reais mesmo que o from corte dois deles, não há simulação', async () => {
+    it('operação registrada não tira a simulação; 3 meses reais, mesmo que o from corte dois deles, tiram', async () => {
         const ready: HistoryRebuildView = { ...IDLE, status: 'ready' };
         const imported = build({ ...DATA, quantityOperations: [OPERATION] }, ready, new Map(), simulationSource(sourceData()));
         const threeMonths: Map<string, MonthlySnapshotEntry[]> = new Map([
@@ -205,11 +205,11 @@ describe('PortfolioEvolutionApplication', () => {
         ]);
         const grown = build(DATA, ready, threeMonths, simulationSource(sourceData()));
 
-        expect((await imported.application.read({}, NOW)).simulation).toBeNull();
+        expect((await imported.application.read({}, NOW)).simulation).not.toBeNull();
         const cut = await grown.application.read({ from: '2026-11' }, NOW);
         expect(cut.points.filter((point) => point.kind === 'month')).toHaveLength(1);
         expect(cut.simulation).toBeNull();
-        expect(imported.simulations.load).not.toHaveBeenCalled();
+        expect(imported.simulations.load).toHaveBeenCalled();
         expect(grown.simulations.load).not.toHaveBeenCalled();
     });
 

@@ -3,7 +3,7 @@ import { AsCompany } from '../../../core/context/as-company.decorator';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { AssetPeriodCloseService, EnsureSummary } from '../../market-data/services/asset-period-close.service';
 import { isSimulationEligible, SIMULATION_WEEKS, simulatedAssetIdsOf, simulationCurrenciesOf } from '../domain/simulation-inputs';
-import { EvolutionLoaded, hasImportedOperations, PortfolioEvolutionReaderService } from '../services/portfolio-evolution-reader.service';
+import { EvolutionLoaded, PortfolioEvolutionReaderService } from '../services/portfolio-evolution-reader.service';
 import { PortfolioWatchLogService } from '../services/portfolio-watch-log.service';
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
 
@@ -23,7 +23,7 @@ export class PortfolioSimulationPricesApplication {
     @AsCompany()
     public async ensurePrices(_companyId: string, now: Date = new Date()): Promise<EnsureSummary | null> {
         const loaded: EvolutionLoaded = await this.reader.load(DateUtil.todayInBrazil(now));
-        if (!isSimulationEligible(hasImportedOperations(loaded.data), loaded.history.size)) {
+        if (!isSimulationEligible(loaded.history.size)) {
             this.logs.simulationPricesSkipped(loaded.history.size);
             return null;
         }

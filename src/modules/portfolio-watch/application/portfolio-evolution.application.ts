@@ -13,7 +13,6 @@ import {
     EvolutionSeries,
     evolutionBaseCurrencyOf,
     hasHoldings,
-    hasImportedOperations,
     isEvolutionEmpty,
     PortfolioEvolutionReaderService
 } from '../services/portfolio-evolution-reader.service';
@@ -142,7 +141,7 @@ export class PortfolioEvolutionApplication {
     }
 
     private async simulationOf(loaded: EvolutionLoaded, today: string, now: Date): Promise<SimulationRead> {
-        if (!isSimulationEligible(hasImportedOperations(loaded.data), loaded.history.size) || !hasHoldings(loaded.data)) {
+        if (!isSimulationEligible(loaded.history.size) || !hasHoldings(loaded.data)) {
             return { simulation: null, missing: 0 };
         }
         const startedAt: number = performance.now();
