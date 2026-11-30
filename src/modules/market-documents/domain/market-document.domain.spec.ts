@@ -23,8 +23,7 @@ function rig() {
         upsertMany: vi.fn().mockResolvedValue(undefined),
         findPending: vi.fn(),
         transitionPending: vi.fn().mockResolvedValue(true),
-        transitionExtracted: vi.fn().mockResolvedValue(true),
-        deleteOlderThan: vi.fn().mockResolvedValue(3)
+        transitionExtracted: vi.fn().mockResolvedValue(true)
     };
     return { repository, domain: new MarketDocumentDomain(repository as never) };
 }
@@ -93,13 +92,5 @@ describe('MarketDocumentDomain', () => {
         await domain.markSummarized('x');
 
         expect(repository.transitionExtracted).toHaveBeenCalledWith('x', { status: 'summarized', extractedText: null });
-    });
-
-    it('deletes what is older than the retention window', async () => {
-        const { domain, repository } = rig();
-
-        await expect(domain.applyRetention(365)).resolves.toBe(3);
-
-        expect(repository.deleteOlderThan).toHaveBeenCalledWith(new Date('2025-11-25T15:00:00Z'));
     });
 });

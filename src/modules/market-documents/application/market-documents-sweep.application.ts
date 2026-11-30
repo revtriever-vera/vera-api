@@ -5,7 +5,6 @@ import { CNPJ_PATTERN, DocumentIssuer } from '../domain/market-documents.types';
 import { MarketDocumentSummarizerService } from '../services/market-document-summarizer.service';
 import { MarketDocumentsCollectorService } from '../services/market-documents-collector.service';
 import { MarketDocumentsExtractorService } from '../services/market-documents-extractor.service';
-import { MarketDocumentsRetentionService } from '../services/market-documents-retention.service';
 import { MarketDocumentsLogService } from '../services/market-documents-log.service';
 import { MarketDocumentsMetricsService } from '../services/market-documents-metrics.service';
 
@@ -42,7 +41,6 @@ export class MarketDocumentsSweepApplication {
         private readonly collector: MarketDocumentsCollectorService,
         private readonly extractor: MarketDocumentsExtractorService,
         private readonly summarizer: MarketDocumentSummarizerService,
-        private readonly retention: MarketDocumentsRetentionService,
         private readonly metrics: MarketDocumentsMetricsService,
         private readonly logs: MarketDocumentsLogService
     ) {}
@@ -55,9 +53,7 @@ export class MarketDocumentsSweepApplication {
         const collected: number = await this.collector.collect(issuers);
         const extracted: number = await this.extractor.extractPending();
         const summarized: number = await this.summarizer.summarizePending();
-        const deleted: number = await this.retention.apply();
         this.logs.sweepFinished(heldIds.length, issuers.length, collected, extracted, summarized);
-        this.logs.retentionApplied(deleted);
         return { issuers: issuers.length, collected, extracted, summarized };
     }
 }

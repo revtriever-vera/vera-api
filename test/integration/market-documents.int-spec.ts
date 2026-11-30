@@ -229,7 +229,7 @@ describe('market documents', () => {
         expect((await stored()).find((row) => row.externalId === '1:1')).toMatchObject({ status: 'failed', skipReason: 'unreachable' });
     });
 
-    it('a document that is summarized loses the text and keeps the hash, and an old one is deleted', async () => {
+    it('a document that is summarized loses the text and keeps the hash, and one older than a year is kept', async () => {
         const sweep = app.get(MarketDocumentsSweepApplication, { strict: false });
         await sweep.handleTick();
         await pg.query(
@@ -245,7 +245,7 @@ describe('market documents', () => {
         const rows = await stored();
         expect(rows.find((row) => row.externalId === '1:1')).toMatchObject({ status: 'summarized', hasText: false });
         expect(rows.find((row) => row.externalId === '1:1')?.hash).toMatch(/^[0-9a-f]{64}$/);
-        expect(rows.some((row) => row.externalId === 'old:1')).toBe(false);
+        expect(rows.some((row) => row.externalId === 'old:1')).toBe(true);
     });
 
     it('a document of a fund is not asked of the company sources', async () => {

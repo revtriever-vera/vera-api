@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { DateUtil } from '../../../shared/utils/date.util';
 import { MarketDocumentsRepository } from '../repositories/market-documents.repository';
 import {
     DOCUMENT_STATUSES,
@@ -96,9 +95,5 @@ export class MarketDocumentDomain {
 
     public async markSummarized(id: string): Promise<boolean> {
         return this.documents.transitionExtracted(id, { status: DOCUMENT_STATUSES.summarized, extractedText: null });
-    }
-
-    public async applyRetention(retentionDays: number): Promise<number> {
-        return this.documents.deleteOlderThan(DateUtil.addDays(new Date(), -retentionDays));
     }
 }

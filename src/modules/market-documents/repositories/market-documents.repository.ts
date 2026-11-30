@@ -13,7 +13,6 @@ import {
 } from '../domain/market-documents.types';
 
 const UPSERT_CHUNK: number = 200;
-const DELETE_BATCH: number = 500;
 
 function chunksOf<T>(items: readonly T[], size: number): T[][] {
     return Array.from({ length: Math.ceil(items.length / size) }, (_unused: unknown, index: number) =>
@@ -109,15 +108,5 @@ export class MarketDocumentsRepository extends BareGlobalRepository<'MarketDocum
     public async transitionExtracted(id: string, patch: TransitionPatch): Promise<boolean> {
         const rows: MarketDocumentRow[] = await this.updateManyRows({ id, status: DOCUMENT_STATUSES.extracted }, patch);
         return rows.length > 0;
-    }
-
-    public async deleteOlderThan(cutoff: Date): Promise<number> {
-        let deleted: number = 0;
-        let removed: number = await this.hardDeleteBefore('publishedAt', cutoff, DELETE_BATCH);
-        while (removed > 0) {
-            deleted += removed;
-            removed = removed < DELETE_BATCH ? 0 : await this.hardDeleteBefore('publishedAt', cutoff, DELETE_BATCH);
-        }
-        return deleted;
     }
 }
