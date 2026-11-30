@@ -164,3 +164,14 @@ export class ManualPriceExchangeRateMissingError extends AppError {
         });
     }
 }
+
+export class TradeDateInFutureError extends AppError {
+    public constructor(tradeDate: string) {
+        super({
+            code: 'positions.trade_date_in_future',
+            status: 422,
+            detail: 'The trade date cannot be after today in the time zone of the company.',
+            meta: { tradeDate }
+        });
+    }
+}

@@ -6,8 +6,10 @@ export type NewInvestmentImport = Insertable<InvestmentImports>;
 export type InvestmentOperation = Selectable<InvestmentOperations>;
 export type NewInvestmentOperation = Insertable<InvestmentOperations>;
 
-export const IMPORT_SOURCES = { b3: 'b3', cryptoCsv: 'crypto_csv', model: 'model' } as const;
+export const IMPORT_SOURCES = { b3: 'b3', cryptoCsv: 'crypto_csv', model: 'model', manual: 'manual' } as const;
 export type ImportSource = (typeof IMPORT_SOURCES)[keyof typeof IMPORT_SOURCES];
+
+export const FILE_IMPORT_SOURCES: readonly ImportSource[] = [IMPORT_SOURCES.b3, IMPORT_SOURCES.cryptoCsv, IMPORT_SOURCES.model];
 
 export const IMPORT_STATUSES = { completed: 'completed', undone: 'undone' } as const;
 export type ImportStatus = (typeof IMPORT_STATUSES)[keyof typeof IMPORT_STATUSES];
