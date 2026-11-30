@@ -10,6 +10,7 @@ export interface LearnFeedServed {
     readonly firstPage: boolean;
     readonly items: number;
     readonly documents: number;
+    readonly reviews: number;
     readonly hasMore: boolean;
     readonly durationMs: number;
 }

@@ -20,7 +20,7 @@ export function monthlyReviewProps(review: MonthlyReview, paragraphs: readonly s
         [MONTHLY_REVIEW_PROP.month]: review.month,
         [MONTHLY_REVIEW_PROP.currency]: review.baseCurrency,
         [MONTHLY_REVIEW_PROP.incomeMinor]: String(review.income.amountMinor),
-        [MONTHLY_REVIEW_PROP.reviewUrl]: `${appUrl}${REVIEW_PATH}`,
+        [MONTHLY_REVIEW_PROP.reviewUrl]: `${appUrl}${REVIEW_PATH}?month=${review.month}`,
         ...(review.returnPct === undefined ? {} : { [MONTHLY_REVIEW_PROP.returnPct]: String(review.returnPct) }),
         ...benchmarkEntry(MONTHLY_REVIEW_PROP.cdiPct, review.benchmarks.cdi),
         ...benchmarkEntry(MONTHLY_REVIEW_PROP.ipcaPct, review.benchmarks.ipca),

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ANY_HOLDER } from '../../../shared/holder/holder-filter';
 import { AccountModulesService } from '../../identity/services/account-modules.service';
 import { HeldDocumentsFeedService } from '../../portfolio-watch/services/held-documents-feed.service';
+import { MonthlyReviewPostsService } from '../../portfolio-watch/services/monthly-review-posts.service';
 import { StudyFeedService } from '../../study/services/study-feed.service';
 import { encodeFeedCursor } from '../domain/learn-feed-cursor';
 import { LearnFeedPageQuery } from '../domain/learn-feed-query.types';
@@ -12,15 +13,17 @@ const QUERY: LearnFeedPageQuery = { cursor: null, limit: 20, search: null, filte
 
 function rig(portfolio: boolean = true) {
     const read = vi.fn().mockResolvedValue([]);
+    const reviews = vi.fn().mockResolvedValue([]);
     const study = vi.fn().mockResolvedValue({ suggestions: [], materials: [] });
     const served = vi.fn();
     const application: LearnFeedApplication = new LearnFeedApplication(
         { read, notice: () => 'aviso' } as unknown as HeldDocumentsFeedService,
+        { read: reviews } as unknown as MonthlyReviewPostsService,
         { read: study } as unknown as StudyFeedService,
         { current: vi.fn().mockResolvedValue({ portfolio, spending: true }) } as unknown as AccountModulesService,
         { served } as unknown as LearnFeedLogService
     );
-    return { application, read, study, served };
+    return { application, read, reviews, study, served };
 }
 
 describe('LearnFeedApplication', () => {
@@ -74,5 +77,34 @@ describe('LearnFeedApplication', () => {
         expect(study).not.toHaveBeenCalled();
         expect(served).toHaveBeenCalledWith(expect.objectContaining({ filter: 'assets', searched: true, firstPage: true, items: 0 }));
         expect(JSON.stringify(served.mock.calls)).not.toContain('segredo');
+    });
+
+    it('merges the monthly posts with the documents newest first, cut at one more than the page', async () => {
+        const { application, read, reviews } = rig();
+        read.mockResolvedValue([
+            { id: 'd2', date: '2026-11-20T10:00:00.000Z', symbol: 'PETR4' },
+            { id: 'd1', date: '2026-10-05T10:00:00.000Z', symbol: 'PETR4' }
+        ]);
+        reviews.mockResolvedValue([
+            { id: 'r2', month: '2026-11', date: '2026-12-01T08:00:00.000Z', topMover: null },
+            { id: 'r1', month: '2026-10', date: '2026-11-01T08:00:00.000Z', topMover: { symbol: 'X', variationPct: 3 } }
+        ]);
+
+        const page = await application.page({ ...QUERY, filter: 'assets', limit: 3 });
+
+        expect(page.items.map((item) => `${item.type}:${item.id}`)).toEqual(['review:r2', 'document:d2', 'review:r1']);
+        expect(reviews).toHaveBeenCalledWith({ before: null, search: null, limit: 4 });
+        expect(page.nextCursor).not.toBeNull();
+    });
+
+    it('leaves the monthly posts out for a holder other than any', async () => {
+        const all = rig();
+        await all.application.page({ ...QUERY, holder: { kind: 'all' } });
+        const person = rig();
+        await person.application.page({ ...QUERY, holder: { kind: 'person', userId: 'u1' } });
+
+        expect(all.reviews).not.toHaveBeenCalled();
+        expect(person.reviews).not.toHaveBeenCalled();
+        expect(all.read).toHaveBeenCalledTimes(1);
     });
 });

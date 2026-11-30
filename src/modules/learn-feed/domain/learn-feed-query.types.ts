@@ -8,3 +8,5 @@ export interface LearnFeedPageQuery {
     readonly filter: LearnFeedFilter;
     readonly holder: HolderFilter;
 }
+
+export type LearnFeedDated<D, R> = ({ readonly type: 'document' } & D) | ({ readonly type: 'review' } & R);

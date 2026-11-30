@@ -84,14 +84,34 @@ export const learnFeedStudySchema = studyMaterialSchema.extend({
         )
 });
 
-export const learnFeedItemSchema = z.union([learnFeedDocumentSchema, learnFeedStudySchema]);
+export const learnFeedReviewSchema = z.object({
+    type: z.literal('review').describe('The monthly review of the portfolio as a post; the title and the headline are written by the app'),
+    id: z.string().uuid().describe('Id of the stored monthly review'),
+    month: z.string().describe('Month reviewed, YYYY-MM; the detail is GET /portfolio-watch/monthly-reviews/{month}'),
+    date: z.string().describe('Moment the review was produced, ISO 8601 in UTC; the feed is ordered by it'),
+    baseCurrency: z.string().describe('Base currency of the amounts, ISO 4217'),
+    returnPct: z
+        .number()
+        .nullable()
+        .describe('Return of the whole portfolio in the month, in percent; null when the operations do not explain it'),
+    topMover: z
+        .object({
+            symbol: z.string().describe('Ticker of the asset. Untrusted text'),
+            variationPct: z.number().describe('Price variation in the month, in percent')
+        })
+        .nullable()
+        .describe('The asset that moved the most in price in the month, up or down; null when there is none'),
+    incomeMinor: z.number().int().describe('Income of the month, minor units of the base currency')
+});
+
+export const learnFeedItemSchema = z.union([learnFeedDocumentSchema, learnFeedReviewSchema, learnFeedStudySchema]);
 
 export const learnFeedResponseSchema = z.object({
     notice: z.string().describe('Fixed line, written by the code, that this is not a recommendation to buy or sell'),
     items: z
         .array(learnFeedItemSchema)
         .describe(
-            'Page of the feed: suggestions first on the first page, then the dated items newest first with one study material after every 4, ' +
+            'Page of the feed: suggestions first on the first page, then the dated items (documents and monthly posts) newest first with one study material after every 4, ' +
                 'then the remaining materials. Tell the kinds apart by type'
         ),
     nextCursor: z.string().nullable().describe('Cursor of the next page; null at the end of the feed')
@@ -100,5 +120,6 @@ export const learnFeedResponseSchema = z.object({
 export type LearnFeedQuery = z.infer<typeof learnFeedQuerySchema>;
 export type LearnFeedDocument = z.infer<typeof learnFeedDocumentSchema>;
 export type LearnFeedStudy = z.infer<typeof learnFeedStudySchema>;
+export type LearnFeedReview = z.infer<typeof learnFeedReviewSchema>;
 export type LearnFeedItem = z.infer<typeof learnFeedItemSchema>;
 export type LearnFeedResponse = z.infer<typeof learnFeedResponseSchema>;

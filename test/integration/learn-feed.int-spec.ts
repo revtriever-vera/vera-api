@@ -5,7 +5,11 @@ import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedAsset } from './support/portfolio-seed';
 
 interface FeedItem {
-    readonly type: 'document' | 'study';
+    readonly type: 'document' | 'study' | 'review';
+    readonly month?: string;
+    readonly returnPct?: number | null;
+    readonly topMover?: { readonly symbol: string; readonly variationPct: number } | null;
+    readonly incomeMinor?: number;
     readonly id: string;
     readonly symbol?: string;
     readonly assetName?: string;
@@ -80,6 +84,31 @@ describe('GET /learn/feed', () => {
                 [crypto.randomUUID(), id, summary]
             );
         }
+    }
+
+    async function monthlyReview(account: Account, month: string, createdAt: Date, returnPct: number | null): Promise<string> {
+        const id: string = crypto.randomUUID();
+        const payload = {
+            month,
+            baseCurrency: 'BRL',
+            ...(returnPct === null ? {} : { returnPct }),
+            byClass: [],
+            benchmarks: {
+                cdi: { state: 'no_data', returnPct: null, referenceMonth: null },
+                ipca: { state: 'no_data', returnPct: null, referenceMonth: null },
+                ibovespa: { state: 'no_data', returnPct: null, referenceMonth: null }
+            },
+            topGainers: [{ assetId: stocks, symbol: 'LRNA3', variationPct: 2.5 }],
+            topLosers: [{ assetId: fund, symbol: 'LRNB11', variationPct: -4 }],
+            income: { amountMinor: 1234, source: 'ledger' },
+            concentration: { topIssuers: [], sectors: [], fgcExposure: { overLimitMinor: 0, groups: [] } },
+            coverage: { reason: returnPct === null ? 'no_operations' : null, message: null, generatedAt: createdAt.toISOString() }
+        };
+        await harness.pg.query(
+            `INSERT INTO "MonthlyReviews" (id, "companyId", month, payload, "createdAt") VALUES ($1, $2, $3, $4::jsonb, $5)`,
+            [id, account.company.id, month, JSON.stringify(payload), createdAt]
+        );
+        return id;
     }
 
     async function hold(account: Account, assetId: string, quantity: string, holderUserId?: string | null): Promise<void> {
@@ -233,5 +262,71 @@ describe('GET /learn/feed', () => {
         expect((await feed(account, '?filter=news')).status).toBe(400);
         expect((await feed(account, '?q=%20%20')).status).toBe(200);
         expect((await harness.call(null, 'GET', '/learn/feed')).status).toBe(401);
+    });
+
+    describe('monthly posts', () => {
+        it('places the October and November reviews by their dates and pages them once', async () => {
+            const account: Account = await harness.signUp('learn-posts');
+            await hold(account, stocks, '10');
+            await document('newest', [stocks], hoursAgo(1));
+            await document('between', [stocks], DateUtil.addDays(NOW, -20));
+            await document('oldest', [stocks], DateUtil.addDays(NOW, -50));
+            const november: string = await monthlyReview(account, '2026-11', DateUtil.addDays(NOW, -10), 1.5);
+            const october: string = await monthlyReview(account, '2026-10', DateUtil.addDays(NOW, -40), null);
+
+            const firstPage = await feed(account, '?filter=assets&limit=2');
+            const everything: FeedItem[] = await allPages(account, 'filter=assets&limit=2');
+
+            expect(everything.map((item: FeedItem): string => item.id)).toEqual([
+                docs['newest'],
+                november,
+                docs['between'],
+                october,
+                docs['oldest']
+            ]);
+            expect(firstPage.body.items[1]).toMatchObject({
+                type: 'review',
+                month: '2026-11',
+                returnPct: 1.5,
+                topMover: { symbol: 'LRNB11', variationPct: -4 },
+                incomeMinor: 1234
+            });
+            expect(everything.find((item: FeedItem): boolean => item.id === october)).toMatchObject({ returnPct: null });
+        });
+
+        it('has no post with filter=study, holder=all or the holder of a person, and another account sees none', async () => {
+            const account: Account = await harness.signUp('learn-posts-hidden');
+            const ana: Account = await asRole(harness, account, 'editor');
+            const stranger: Account = await harness.signUp('learn-posts-stranger');
+            await hold(account, stocks, '10');
+            await monthlyReview(account, '2026-11', DateUtil.addDays(NOW, -10), 1.5);
+            const isPost = (item: FeedItem): boolean => item.type === 'review';
+
+            const study: FeedItem[] = await allPages(account, 'filter=study&limit=50');
+            const all = await feed(account, '?holder=all&filter=assets');
+            const person = await feed(account, `?holder=${ana.user.id}&filter=assets`);
+            const strangers = await feed(stranger, '?filter=assets');
+            const mine = await feed(account, '?filter=assets');
+
+            expect(study.some(isPost)).toBe(false);
+            expect(all.body.items.some(isPost)).toBe(false);
+            expect(person.body.items.some(isPost)).toBe(false);
+            expect(strangers.body.items).toEqual([]);
+            expect(mine.body.items.filter(isPost)).toHaveLength(1);
+        });
+
+        it('is found by raio-x and by the month name', async () => {
+            const account: Account = await harness.signUp('learn-posts-search');
+            await hold(account, stocks, '10');
+            await document('doc', [stocks], hoursAgo(1));
+            const november: string = await monthlyReview(account, '2026-11', DateUtil.addDays(NOW, -10), 1.5);
+            await monthlyReview(account, '2026-10', DateUtil.addDays(NOW, -40), 0.5);
+
+            const byName = await feed(account, '?filter=assets&q=raio-x');
+            const byMonth = await feed(account, '?filter=assets&q=novembro');
+
+            expect(byName.body.items.map((item: FeedItem): string => item.type)).toEqual(['review', 'review']);
+            expect(byMonth.body.items.map((item: FeedItem): string => item.id)).toEqual([november]);
+        });
     });
 });
