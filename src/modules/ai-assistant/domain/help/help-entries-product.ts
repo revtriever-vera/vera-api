@@ -6,11 +6,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'plan-free',
         pt: {
             title: 'O que o Free inclui',
-            body: 'O Free tem a carteira e os gastos completos, sem custo e sem prazo: ativos, carteira-alvo, Onde aportar, objetivos, renda fixa, Open Finance, importação de extrato, categorias e regras, Onde cortar, assinaturas, pessoas na conta e exportação em planilha. Também tem Perguntar à Vera, os resumos em texto, o Raio-X do mês, O que mudou na carteira e o Google Agenda, com uma cota de uso de R$ 5 por mês por conta. Só a Vera no WhatsApp é do Premium.'
+            body: 'O Free tem a carteira e os gastos completos, sem custo e sem prazo: ativos, carteira-alvo, Onde aportar, objetivos, renda fixa, Open Finance, importação de extrato, categorias e regras, Onde cortar, assinaturas, pessoas na conta e exportação em planilha. Também tem Perguntar à Vera, os resumos em texto, o Google Agenda e, em Aprender, o Raio-X do mês e os documentos dos seus ativos, com uma cota de uso de R$ 5 por mês por conta. Só a Vera no WhatsApp é do Premium.'
         },
         en: {
             title: 'What Free includes',
-            body: 'Free has the full portfolio and spending, at no cost and with no time limit: assets, target portfolio, Where to contribute, goals, fixed income, Open Finance, statement import, categories and rules, Where to cut, subscriptions, people on the account and spreadsheet export. It also has Ask Vera, text summaries, the Monthly X-ray, What changed in the portfolio and Google Calendar, with a usage quota of R$ 5 per month per account. Only Vera on WhatsApp is Premium.'
+            body: 'Free has the full portfolio and spending, at no cost and with no time limit: assets, target portfolio, Where to contribute, goals, fixed income, Open Finance, statement import, categories and rules, Where to cut, subscriptions, people on the account and spreadsheet export. It also has Ask Vera, text summaries, Google Calendar and, on Learn, the Monthly X-ray and the documents of your assets, with a usage quota of R$ 5 per month per account. Only Vera on WhatsApp is Premium.'
         },
         screen: { path: '/settings/plan', pt: 'Plano e uso', en: 'Plan and usage' },
         minRole: 'owner',
@@ -90,11 +90,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'summaries',
         pt: {
             title: 'Resumos em texto',
-            body: 'Em qualquer plano, a Vera escreve em 3 ou 4 frases o que mudou no mês, como chegar à meta de economia e o que está fora da meta na carteira, e um parágrafo no Raio-X do mês. Os resumos aparecem nas telas Resumo do mês, Onde cortar e Visão geral. Antes do primeiro, você precisa permitir o envio de totais agregados. Eles usam a cota de uso do mês.'
+            body: 'Em qualquer plano, a Vera escreve em 3 ou 4 frases o que mudou no mês, como chegar à meta de economia e o que está fora da meta na carteira, e um parágrafo no Raio-X do mês. Os resumos aparecem nas telas Resumo do mês, Onde cortar e Visão geral, e o do Raio-X no post do mês em Aprender. Antes do primeiro, você precisa permitir o envio de totais agregados. Eles usam a cota de uso do mês.'
         },
         en: {
             title: 'Text summaries',
-            body: 'On every plan, Vera writes in 3 or 4 sentences what changed in the month, how to reach the savings goal and what is off target in the portfolio, and a paragraph in the Monthly X-ray. Summaries appear on the Month summary, Where to cut and Overview screens. Before the first one, you must allow sending aggregated totals. They use the monthly usage quota.'
+            body: 'On every plan, Vera writes in 3 or 4 sentences what changed in the month, how to reach the savings goal and what is off target in the portfolio, and a paragraph in the Monthly X-ray. Summaries appear on the Month summary, Where to cut and Overview screens, and the X-ray one in the month post on Learn. Before the first one, you must allow sending aggregated totals. They use the monthly usage quota.'
         },
         screen: { path: '/spending', pt: 'Resumo do mês', en: 'Month summary' },
         keywords: ['resumos', 'summaries', 'resumo em texto', 'text summary', 'explicação', 'explanation'],
@@ -229,12 +229,12 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
     helpEntry({
         id: 'learn',
         pt: {
-            title: 'Aprender: material para se aprofundar',
-            body: 'A tela Aprender reúne material público e gratuito da CVM, do Banco Central, do Tesouro Direto e da B3, cada um com um resumo curto da Vera e o link para a página oficial. No topo, Para a sua situação mostra até 3 materiais escolhidos pelo que a sua carteira e os seus gastos mostram hoje, com o motivo de cada um. Abaixo fica a biblioteca inteira, por tema. Junto de cada alerta, Entenda abre o material daquele assunto.'
+            title: 'Aprender: o que saiu sobre os seus ativos e o que estudar',
+            body: 'Aprender é um feed, do mais novo para o mais antigo: os documentos oficiais dos ativos que você tem (fatos relevantes, comunicados, resultados, informes), com resumo curto e todo o histórico, e o Raio-X de cada mês, que abre o mês completo. Entre eles vêm materiais da CVM, do Banco Central, do Tesouro Direto e da B3, e no topo até 3 sugestões pelo que a sua carteira e os seus gastos mostram, com o motivo. A busca acha por ativo, ticker ou assunto; os filtros Seus ativos e Estudo separam documentos e materiais.'
         },
         en: {
-            title: 'Learn: material to go deeper',
-            body: 'The Learn screen gathers free public material from CVM, Banco Central, Tesouro Direto and B3, each with a short summary by Vera and the link to the official page. At the top come up to 3 materials picked by what your portfolio and spending show today, with the reason for each one. Below is the whole library, by theme. Next to each alert, a link opens the material on that subject.'
+            title: 'Learn: what came out about your assets and what to study',
+            body: 'Learn is a feed, newest first: the official documents of the assets you hold (relevant facts, notices, results, reports), with a short summary and the whole history, and the Monthly X-ray of each month, which opens the full month. Between them come materials from CVM, Banco Central, Tesouro Direto and B3, and at the top up to 3 suggestions from what your portfolio and spending show, with the reason. Search finds by asset, ticker or subject; the Your assets and Study filters split documents and materials.'
         },
         screen: { path: '/learn', pt: 'Aprender', en: 'Learn' },
         keywords: [
@@ -248,7 +248,22 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
             'educação financeira',
             'financial education',
             'saber mais',
-            'learn more'
+            'learn more',
+            'o que mudou',
+            'o que mudou na carteira',
+            'what changed',
+            'notícias dos meus ativos',
+            'notícias da carteira',
+            'news about my assets',
+            'fato relevante',
+            'relevant fact',
+            'comunicado ao mercado',
+            'documentos dos ativos',
+            'raio-x',
+            'raio-x do mês',
+            'monthly x-ray',
+            'resumo do mês da carteira',
+            'feed'
         ],
         synonyms: [
             'onde fico sabendo mais sobre investimentos',
@@ -259,7 +274,12 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
             'entender investimentos',
             'understand investing',
             'se aprofundar',
-            'entenda'
+            'entenda',
+            'como foi meu mês',
+            'como foi minha carteira no mês',
+            'how was my month',
+            'o que saiu sobre a empresa',
+            'informe mensal do fundo'
         ]
     })
 ];
