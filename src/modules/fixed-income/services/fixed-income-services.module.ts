@@ -4,6 +4,7 @@ import { FixedIncomeDomainModule } from '../domain/fixed-income-domain.module';
 import { FixedIncomeAccountExporter } from './fixed-income-account.exporter';
 import { FixedIncomeHolderDepartureHandler } from './holder-departure.handler';
 import { FixedIncomeCompaniesService } from './fixed-income-companies.service';
+import { FixedIncomeCurveFactorService } from './fixed-income-curve-factor.service';
 import { FixedIncomeLogService } from './fixed-income-log.service';
 import { FixedIncomeMetricsService } from './fixed-income-metrics.service';
 import { FixedIncomeTitleReaderService } from './fixed-income-title-reader.service';
@@ -15,6 +16,7 @@ import { FixedIncomeValuationService } from './fixed-income-valuation.service';
     providers: [
         FixedIncomeAccountExporter,
         FixedIncomeCompaniesService,
+        FixedIncomeCurveFactorService,
         FixedIncomeHolderDepartureHandler,
         FixedIncomeLogService,
         FixedIncomeMetricsService,
@@ -24,6 +26,7 @@ import { FixedIncomeValuationService } from './fixed-income-valuation.service';
     ],
     exports: [
         FixedIncomeCompaniesService,
+        FixedIncomeCurveFactorService,
         FixedIncomeLogService,
         FixedIncomeMetricsService,
         FixedIncomeTitleReaderService,
