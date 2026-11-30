@@ -2,7 +2,7 @@ import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-s
 import { progressOf } from '../domain/goal-calculator';
 import { holdingKeyOf } from '../domain/goal.domain';
 import { Goal, GOAL_STATUSES, GoalHoldingKind, GoalHoldingLink, GoalKind, GoalProgress } from '../domain/goals.types';
-import { HoldingIndex, indexHoldings, linkValuesOf } from './goal-view.mapper';
+import { countsForKind, HoldingIndex, indexHoldings, linkValuesOf } from './goal-view.mapper';
 
 export interface GoalPriority {
     readonly goalId: string;
@@ -13,10 +13,10 @@ export interface GoalPriority {
     readonly destination: { readonly kind: GoalHoldingKind; readonly holdingId: string };
 }
 
-function destinationOf(links: readonly GoalHoldingLink[], holdings: HoldingIndex): GoalHoldingLink | null {
-    const eligible: GoalHoldingLink[] = links.filter((link: GoalHoldingLink): boolean => {
+function destinationOf(goal: Goal, holdings: HoldingIndex): GoalHoldingLink | null {
+    const eligible: GoalHoldingLink[] = goal.holdings.filter((link: GoalHoldingLink): boolean => {
         const holding: Holding | undefined = holdings.get(holdingKeyOf(link.kind, link.holdingId));
-        return holding !== undefined && !holding.matured;
+        return holding !== undefined && !holding.matured && countsForKind(goal.kind, holding);
     });
     const sorted: GoalHoldingLink[] = eligible.toSorted(
         (left: GoalHoldingLink, right: GoalHoldingLink): number =>
@@ -30,11 +30,11 @@ export function wantedMinorOf(progress: GoalProgress): number {
 }
 
 function priorityOf(goal: Goal, holdings: HoldingIndex, today: string): GoalPriority | null {
-    const progress: GoalProgress = progressOf(goal, linkValuesOf(goal.holdings, holdings), today);
+    const progress: GoalProgress = progressOf(goal, linkValuesOf(goal.kind, goal.holdings, holdings), today);
     const late: boolean = progress.status === GOAL_STATUSES.behind || progress.status === GOAL_STATUSES.overdue;
-    const destination: GoalHoldingLink | null = destinationOf(goal.holdings, holdings);
+    const destination: GoalHoldingLink | null = destinationOf(goal, holdings);
     const wantedMinor: number = wantedMinorOf(progress);
-    if (!late || destination === null || wantedMinor <= 0) {
+    if (!late || destination === null || wantedMinor <= 0 || goal.targetDate === null) {
         return null;
     }
     return {

@@ -85,7 +85,7 @@ export class GoalsAccountSpreadsheet extends AccountSpreadsheetExporterPort {
             spreadsheetSafeText(goal.name),
             labels.kinds[goal.kind] ?? goal.kind,
             moneyOf(goal.targetMinor),
-            new Date(`${goal.targetDate}T00:00:00Z`),
+            goal.targetDate === null ? null : new Date(`${goal.targetDate}T00:00:00Z`),
             moneyOf(view.balanceMinor),
             labels.statuses[view.status] ?? view.status,
             spreadsheetSafeText(holder)

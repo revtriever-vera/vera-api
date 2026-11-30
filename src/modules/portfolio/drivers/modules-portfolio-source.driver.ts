@@ -129,6 +129,7 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
             id: entry.title.id,
             name: entry.title.name,
             titleKind: entry.title.kind,
+            liquidity: entry.title.liquidity,
             issuerId,
             issuerGroupId: issuer?.groupId ?? null,
             indexDataMissing: entry.valuation.status === INDEX_DATA_MISSING_STATUS,

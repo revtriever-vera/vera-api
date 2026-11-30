@@ -5,8 +5,8 @@ import { prioritiesOf } from './goal-priority';
 
 const TODAY = '2026-11-23';
 
-function holding(id: string, valueMinor: number, matured = false) {
-    return { kind: 'fixed_income', id, valueMinor, matured } as never;
+function holding(id: string, valueMinor: number, matured = false, dailyLiquidity = true) {
+    return { kind: 'fixed_income', id, valueMinor, matured, dailyLiquidity } as never;
 }
 
 function snapshotWith(...holdings: unknown[]): PortfolioSnapshot {
@@ -74,5 +74,14 @@ describe('prioritiesOf', () => {
         const result = prioritiesOf([overdue], snapshotWith(holding('h1', 200_000)), TODAY);
 
         expect(result[0]?.wantedMinor).toBe(1_000_000);
+    });
+
+    it('never funds a reserve without a date nor through a holding the reserve does not count', () => {
+        const undated = goalOf({ id: 'u', kind: 'emergency_reserve', targetDate: null });
+        const reserve = goalOf({ id: 'r', kind: 'emergency_reserve' });
+
+        expect(prioritiesOf([undated], snapshotWith(holding('h1', 0)), TODAY)).toEqual([]);
+        expect(prioritiesOf([reserve], snapshotWith(holding('h1', 0, false, false)), TODAY)).toEqual([]);
+        expect(prioritiesOf([reserve], snapshotWith(holding('h1', 0)), TODAY)).toHaveLength(1);
     });
 });

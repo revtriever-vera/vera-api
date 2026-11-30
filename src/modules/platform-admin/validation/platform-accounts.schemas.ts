@@ -240,7 +240,7 @@ const goalsSchema = z.object({
             kind: z.string(),
             name: z.string(),
             targetMinor: minorSchema('Target amount'),
-            targetDate: z.string().describe('Target date, `YYYY-MM-DD`'),
+            targetDate: z.string().nullable().describe('Target date, `YYYY-MM-DD`; null for an emergency reserve without a date'),
             holderUserId: z.string().uuid().nullable(),
             manualMinor: minorSchema('Amount saved by hand'),
             reserveMonths: z.number().int().nullable().describe('Months of expenses of an emergency reserve goal'),

@@ -17,7 +17,7 @@ export function toGoal(row: GoalRow, holdings: readonly GoalHoldingRow[]): Goal 
         kind: row.kind as GoalKind,
         name: row.name,
         targetMinor: Number(row.targetMinor),
-        targetDate: DateUtil.onlyLocalDateString(new Date(row.targetDate)),
+        targetDate: row.targetDate === null ? null : DateUtil.onlyLocalDateString(new Date(row.targetDate)),
         holderUserId: row.holderUserId,
         manualMinor: Number(row.manualMinor),
         manualUpdatedAt: row.manualUpdatedAt === null ? null : new Date(row.manualUpdatedAt),

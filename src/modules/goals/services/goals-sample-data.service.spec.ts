@@ -48,7 +48,7 @@ describe('GoalsSampleDataService', () => {
             ['Emergency reserve', true, GOAL_STATUSES.onTrack],
             ['Trip', true, GOAL_STATUSES.behind]
         ]);
-        expect(created.every((data: NewGoalData): boolean => data.targetDate > TODAY)).toBe(true);
+        expect(created.every((data: NewGoalData): boolean => (data.targetDate ?? '') > TODAY)).toBe(true);
     });
 
     it('does not seed when there are already goals, and clear removes only samples', async () => {

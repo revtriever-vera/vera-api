@@ -2,7 +2,7 @@ import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-s
 import { balanceOf, progressOf, shareOfMinor } from '../domain/goal-calculator';
 import { ReserveReview } from '../domain/reserve-review';
 import { holdingKeyOf } from '../domain/goal.domain';
-import { Goal, GOAL_STATUSES, GoalHoldingLink, GoalProgress, LinkValue } from '../domain/goals.types';
+import { Goal, GOAL_KINDS, GOAL_STATUSES, GoalHoldingLink, GoalKind, GoalProgress, LinkValue } from '../domain/goals.types';
 import { GoalsList, GoalView } from '../validation/goals.schemas';
 
 export type HoldingIndex = ReadonlyMap<string, Holding>;
@@ -11,19 +11,27 @@ export function indexHoldings(snapshot: PortfolioSnapshot): HoldingIndex {
     return new Map(snapshot.holdings.map((holding: Holding): [string, Holding] => [holdingKeyOf(holding.kind, holding.id), holding]));
 }
 
-export function linkValuesOf(links: readonly GoalHoldingLink[], holdings: HoldingIndex): LinkValue[] {
-    return links.map((link: GoalHoldingLink): LinkValue => ({
-        shareBps: link.shareBps,
-        holdingValueMinor: holdings.get(holdingKeyOf(link.kind, link.holdingId))?.valueMinor ?? null
-    }));
+export function countsForKind(kind: GoalKind, holding: Holding): boolean {
+    return kind !== GOAL_KINDS.emergencyReserve || holding.dailyLiquidity;
 }
 
-export function balanceOfLinks(manualMinor: number, links: readonly GoalHoldingLink[], holdings: HoldingIndex): number {
-    return balanceOf(manualMinor, linkValuesOf(links, holdings));
+export function linkValuesOf(kind: GoalKind, links: readonly GoalHoldingLink[], holdings: HoldingIndex): LinkValue[] {
+    return links.map((link: GoalHoldingLink): LinkValue => {
+        const holding: Holding | undefined = holdings.get(holdingKeyOf(link.kind, link.holdingId));
+        return {
+            shareBps: link.shareBps,
+            holdingValueMinor: holding?.valueMinor ?? null,
+            ignored: holding !== undefined && !countsForKind(kind, holding)
+        };
+    });
+}
+
+export function balanceOfLinks(kind: GoalKind, manualMinor: number, links: readonly GoalHoldingLink[], holdings: HoldingIndex): number {
+    return balanceOf(manualMinor, linkValuesOf(kind, links, holdings));
 }
 
 export function toGoalView(goal: Goal, holdings: HoldingIndex, today: string, reserve: ReserveReview | null = null): GoalView {
-    const progress: GoalProgress = progressOf(goal, linkValuesOf(goal.holdings, holdings), today);
+    const progress: GoalProgress = progressOf(goal, linkValuesOf(goal.kind, goal.holdings, holdings), today);
     return {
         id: goal.id,
         kind: goal.kind,
@@ -35,19 +43,20 @@ export function toGoalView(goal: Goal, holdings: HoldingIndex, today: string, re
         manualUpdatedAt: goal.manualUpdatedAt?.toISOString() ?? null,
         ...progress,
         reserve,
-        holdings: goal.holdings.map((link: GoalHoldingLink) => toHoldingView(link, holdings)),
+        holdings: goal.holdings.map((link: GoalHoldingLink) => toHoldingView(goal.kind, link, holdings)),
         createdAt: goal.createdAt.toISOString(),
         updatedAt: goal.updatedAt.toISOString()
     };
 }
 
-function toHoldingView(link: GoalHoldingLink, holdings: HoldingIndex): GoalView['holdings'][number] {
+function toHoldingView(kind: GoalKind, link: GoalHoldingLink, holdings: HoldingIndex): GoalView['holdings'][number] {
     const holding: Holding | undefined = holdings.get(holdingKeyOf(link.kind, link.holdingId));
     return {
         kind: link.kind,
         holdingId: link.holdingId,
         shareBps: link.shareBps,
         removed: holding === undefined,
+        ignored: holding !== undefined && !countsForKind(kind, holding),
         symbol: holding?.assetId === null || holding === undefined ? null : holding.symbol,
         name: holding?.name ?? null,
         valueMinor: holding === undefined ? null : shareOfMinor(holding.valueMinor, link.shareBps)

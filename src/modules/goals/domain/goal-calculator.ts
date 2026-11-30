@@ -22,8 +22,8 @@ export function monthsRemaining(today: string, targetDate: string): number {
     return Math.max(1, monthIndexOf(targetDate) - monthIndexOf(today));
 }
 
-export function planMonthsBetween(startMonth: string, targetDate: string): number {
-    return Math.max(1, monthIndexOf(targetDate) - monthIndexOf(startMonth));
+export function planMonthsBetween(startMonth: string, targetDate: string | null): number {
+    return targetDate === null ? 1 : Math.max(1, monthIndexOf(targetDate) - monthIndexOf(startMonth));
 }
 
 export function shareOfMinor(valueMinor: number, shareBps: number): number {
@@ -33,7 +33,7 @@ export function shareOfMinor(valueMinor: number, shareBps: number): number {
 export function balanceOf(manualMinor: number, links: readonly LinkValue[]): number {
     return links.reduce(
         (sum: number, link: LinkValue): number =>
-            link.holdingValueMinor === null ? sum : sum + shareOfMinor(link.holdingValueMinor, link.shareBps),
+            link.holdingValueMinor === null || link.ignored ? sum : sum + shareOfMinor(link.holdingValueMinor, link.shareBps),
         manualMinor
     );
 }
@@ -51,6 +51,9 @@ export function statusOf(goal: Goal, balanceMinor: number, expectedMinor: number
     if (balanceMinor >= goal.targetMinor) {
         return GOAL_STATUSES.done;
     }
+    if (goal.targetDate === null) {
+        return GOAL_STATUSES.noDate;
+    }
     if (today > goal.targetDate) {
         return GOAL_STATUSES.overdue;
     }
@@ -58,21 +61,44 @@ export function statusOf(goal: Goal, balanceMinor: number, expectedMinor: number
     return balanceMinor * 2 < expectedMinor * 2 - slackTwiceMinor ? GOAL_STATUSES.behind : GOAL_STATUSES.onTrack;
 }
 
-export function progressOf(goal: Goal, links: readonly LinkValue[], today: string): GoalProgress {
+type LinkCounts = Pick<GoalProgress, 'balanceMinor' | 'remainingMinor' | 'monthDeltaMinor' | 'removedHoldings' | 'ignoredHoldings'>;
+
+function linkCountsOf(goal: Goal, links: readonly LinkValue[], today: string): LinkCounts {
     const balanceMinor: number = balanceOf(goal.manualMinor, links);
-    const remainingMinor: number = Math.max(0, goal.targetMinor - balanceMinor);
+    return {
+        balanceMinor,
+        remainingMinor: Math.max(0, goal.targetMinor - balanceMinor),
+        monthDeltaMinor: goal.monthStart.month === firstOfMonth(today) ? balanceMinor - goal.monthStart.minor : null,
+        removedHoldings: links.filter((link: LinkValue): boolean => link.holdingValueMinor === null).length,
+        ignoredHoldings: links.filter((link: LinkValue): boolean => link.ignored).length
+    };
+}
+
+function undatedProgressOf(goal: Goal, counts: LinkCounts, today: string): GoalProgress {
+    return {
+        ...counts,
+        monthlyMinor: 0,
+        monthsRemaining: 0,
+        expectedMinor: 0,
+        planMonthlyMinor: 0,
+        status: statusOf(goal, counts.balanceMinor, 0, 0, today)
+    };
+}
+
+export function progressOf(goal: Goal, links: readonly LinkValue[], today: string): GoalProgress {
+    const counts: LinkCounts = linkCountsOf(goal, links, today);
+    if (goal.targetDate === null) {
+        return undatedProgressOf(goal, counts, today);
+    }
     const remainingMonths: number = monthsRemaining(today, goal.targetDate);
     const expectedMinor: number = expectedOf(goal.targetMinor, goal.plan, today);
     const planMonthlyMinor: number = planMonthlyOf(goal.targetMinor, goal.plan);
     return {
-        balanceMinor,
-        remainingMinor,
-        monthlyMinor: Math.ceil(remainingMinor / remainingMonths),
+        ...counts,
+        monthlyMinor: Math.ceil(counts.remainingMinor / remainingMonths),
         monthsRemaining: remainingMonths,
         expectedMinor,
         planMonthlyMinor,
-        status: statusOf(goal, balanceMinor, expectedMinor, planMonthlyMinor, today),
-        monthDeltaMinor: goal.monthStart.month === firstOfMonth(today) ? balanceMinor - goal.monthStart.minor : null,
-        removedHoldings: links.filter((link: LinkValue): boolean => link.holdingValueMinor === null).length
+        status: statusOf(goal, counts.balanceMinor, expectedMinor, planMonthlyMinor, today)
     };
 }

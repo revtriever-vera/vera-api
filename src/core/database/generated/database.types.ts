@@ -531,6 +531,7 @@ export interface FixedIncomeTitles {
     isSample: Generated<boolean>;
     issuerId: string | null;
     kind: string;
+    liquidity: string | null;
     maturityDate: Timestamp;
     name: string;
     rateBps: number;
@@ -634,7 +635,7 @@ export interface Goals {
     planStartMonth: Timestamp;
     reserveBaseMinor: Int8 | null;
     reserveMonths: number | null;
-    targetDate: Timestamp;
+    targetDate: Timestamp | null;
     targetMinor: Int8;
     updatedAt: Generated<Timestamp>;
 }

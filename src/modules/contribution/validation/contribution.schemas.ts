@@ -22,7 +22,7 @@ export const suggestRequestSchema = z.object({
 
 export const goalSuggestionSchema = z.object({
     goalId: z.string().uuid().describe('Goal id'),
-    kind: z.enum(['emergency_reserve', 'travel', 'home_down_payment', 'other']).describe('Kind of the goal'),
+    kind: z.enum(['emergency_reserve', 'travel', 'car', 'home_down_payment', 'other']).describe('Kind of the goal'),
     name: z.string().describe('Name of the goal'),
     targetDate: z.string().describe('Target date of the goal, YYYY-MM-DD'),
     amountMinor: minorSchema('Amount set apart for the goal, in minor units of the base currency'),

@@ -1,6 +1,13 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import { Currency, FixedIncomeValuation, Indexer, TaxRegime } from './curve/curve.types';
-import { FixedIncomeTitle, FixedIncomeTitleRow, FixedIncomeTitleView, TitleIssuerView, TitleKind } from './fixed-income.types';
+import {
+    FixedIncomeTitle,
+    FixedIncomeTitleRow,
+    FixedIncomeTitleView,
+    TitleIssuerView,
+    TitleKind,
+    TitleLiquidity
+} from './fixed-income.types';
 
 export function toFixedIncomeTitle(row: FixedIncomeTitleRow): FixedIncomeTitle {
     return {
@@ -9,6 +16,7 @@ export function toFixedIncomeTitle(row: FixedIncomeTitleRow): FixedIncomeTitle {
         name: row.name,
         issuerId: row.issuerId,
         holderUserId: row.holderUserId,
+        liquidity: row.liquidity as TitleLiquidity | null,
         indexer: row.indexer as Indexer,
         rateBps: row.rateBps,
         currency: row.currency as Currency,
@@ -40,6 +48,7 @@ export function toFixedIncomeTitleView(
         maturityDate: title.maturityDate,
         classId,
         holderUserId: title.holderUserId,
+        liquidity: title.liquidity,
         issuer,
         needsIssuer: issuer === null,
         createdAt: title.createdAt.toISOString(),

@@ -45,6 +45,7 @@ export class FixedIncomeTitleApplication {
             kind: input.kind,
             name: input.name,
             issuerId: input.issuerId ?? null,
+            liquidity: input.liquidity ?? null,
             indexer: input.indexer,
             rateBps: input.rateBps,
             currency: input.currency ?? CURRENCIES.brl,

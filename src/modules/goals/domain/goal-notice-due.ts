@@ -13,6 +13,6 @@ export function noticeLeadDate(today: string): string {
     return isoDatePlusDays(today, NOTICE_LEAD_DAYS);
 }
 
-export function isNoticeDue(today: string, targetDate: string): boolean {
+export function isNoticeDue(today: string, targetDate: string | null): boolean {
     return isFirstOfMonth(today) || targetDate === noticeLeadDate(today);
 }

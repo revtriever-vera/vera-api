@@ -91,12 +91,12 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'portfolio-assets',
         pt: {
             title: 'Meus ativos',
-            body: 'Lista os ativos da carteira por classe. A renda variável tem só a quantidade; a renda fixa tem aplicação, taxa e datas, e é valorizada todo dia. O cadastro é manual. O mesmo ativo não entra duas vezes para o mesmo titular.',
+            body: 'Lista os ativos da carteira por classe. A renda variável tem só a quantidade; a renda fixa tem aplicação, taxa, datas e liquidez (diária, no vencimento ou não sei), e é valorizada todo dia. Só a de liquidez diária conta na reserva de emergência. O cadastro é manual. O mesmo ativo não entra duas vezes para o mesmo titular.',
             steps: ['Abra Meus ativos.', 'Escolha Adicionar ativo.', 'Informe o ativo e a quantidade ou o valor aplicado.']
         },
         en: {
             title: 'My assets',
-            body: 'Lists the portfolio assets by class. Variable income takes only a quantity; fixed income takes the amount invested, the rate and the dates, and is revalued every day. Entry is manual. The same asset cannot be added twice for the same holder.',
+            body: 'Lists the portfolio assets by class. Variable income takes only a quantity; fixed income takes the amount invested, the rate, the dates and the liquidity (daily, at maturity or not sure), and is revalued every day. Only daily liquidity counts toward the emergency fund. Entry is manual. The same asset cannot be added twice for the same holder.',
             steps: ['Open My assets.', 'Choose Add asset.', 'Enter the asset and the quantity or the amount invested.']
         },
         screen: { path: '/portfolio/assets', pt: 'Meus ativos', en: 'My assets' },
@@ -185,17 +185,30 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'portfolio-goals',
         pt: {
             title: 'Objetivos',
-            body: 'Cada objetivo tem um valor e uma data. A Vera calcula quanto falta e quanto guardar por mês com os ativos que você já tem, sem contar rendimento futuro. A reserva de emergência usa os meses de gasto que você escolher: 3 para renda estável, 12 para renda variável.',
-            steps: ['Abra Objetivos.', 'Escolha Novo objetivo.', 'Diga quanto e até quando.']
+            body: 'Escolha o tipo (reserva de emergência, viagem, carro, casa ou outro), diga quanto e até quando. A Vera calcula quanto falta e quanto guardar por mês, sem contar rendimento futuro. Na reserva, o prazo é opcional, há um atalho de 6 meses dos seus gastos e só conta renda fixa com liquidez diária (Tesouro Selic ou título marcado como diária): a Vera escolhe sozinha, e Ajustar muda as partes. Nos outros, escolher de onde vem o dinheiro é opcional.',
+            steps: ['Abra Objetivos.', 'Escolha Novo objetivo.', 'Escolha o tipo e diga quanto e até quando.']
         },
         en: {
             title: 'Goals',
-            body: 'Each goal has an amount and a date. Vera calculates what is missing and how much to save each month with the assets you already have, without counting future returns. The emergency fund uses the months of spending you choose: 3 for steady income, 12 for variable income.',
-            steps: ['Open Goals.', 'Choose New goal.', 'Say how much and by when.']
+            body: 'Pick the type (emergency fund, trip, car, home or other), then say how much and by when. Vera calculates what is missing and how much to save each month, without counting future returns. For the emergency fund the date is optional, there is a shortcut for 6 months of your spending, and only fixed income with daily liquidity counts (Tesouro Selic or a title marked daily): Vera picks it for you, and Adjust changes the shares. For other goals, choosing where the money comes from is optional.',
+            steps: ['Open Goals.', 'Choose New goal.', 'Pick the type and say how much and by when.']
         },
         screen: { path: '/portfolio/goals', pt: 'Objetivos', en: 'Goals' },
         minRole: 'editor',
-        keywords: ['objetivos', 'goals', 'objetivo', 'goal', 'reserva de emergência', 'emergency fund', 'reserva', 'quanto guardar'],
+        keywords: [
+            'objetivos',
+            'goals',
+            'objetivo',
+            'goal',
+            'reserva de emergência',
+            'emergency fund',
+            'reserva',
+            'quanto guardar',
+            'liquidez diária',
+            'daily liquidity',
+            'carro',
+            'car'
+        ],
         synonyms: ['criar objetivo', 'create goal', 'meta de patrimônio', 'sonho', 'quanto falta', 'how much is missing', 'guardar por mês']
     }),
     helpEntry({
