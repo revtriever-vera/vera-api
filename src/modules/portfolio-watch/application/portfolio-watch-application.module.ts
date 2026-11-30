@@ -52,6 +52,8 @@ import { EvolutionSourcePort } from '../ports/evolution-source.port';
 import { PortfolioEvolutionReaderService } from '../services/portfolio-evolution-reader.service';
 import { PortfolioEvolutionApplication } from './portfolio-evolution.application';
 import { PortfolioSimulationPricesApplication } from './portfolio-simulation-prices.application';
+import { ModulesSimulationSourceDriver } from '../drivers/modules-simulation-source.driver';
+import { SimulationSourcePort } from '../ports/simulation-source.port';
 import { PortfolioHistoryRebuildApplication } from './portfolio-history-rebuild.application';
 import { PortfolioMonthlyReviewApplication } from './portfolio-monthly-review.application';
 import { PortfolioAgendaApplication } from './portfolio-agenda.application';
@@ -119,7 +121,8 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioEvolutionApplication,
         PortfolioSimulationPricesApplication,
         PortfolioEvolutionReaderService,
-        { provide: EvolutionSourcePort, useClass: ModulesEvolutionSourceDriver }
+        { provide: EvolutionSourcePort, useClass: ModulesEvolutionSourceDriver },
+        { provide: SimulationSourcePort, useClass: ModulesSimulationSourceDriver }
     ],
     exports: [
         PortfolioWatchSnapshotApplication,

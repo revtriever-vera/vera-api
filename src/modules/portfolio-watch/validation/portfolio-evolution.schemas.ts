@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { EVOLUTION_POINT_KINDS, EVOLUTION_STATUSES } from '../domain/evolution.types';
+import { SIMULATION_EXCLUSION_REASONS, SIMULATION_POINT_KINDS, SIMULATION_STATUSES } from '../domain/simulation.types';
 
 const MONTH: RegExp = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE: RegExp = /^\d{4}-\d{2}-\d{2}$/;
@@ -95,6 +96,41 @@ const rankingSchema = z.object({
     endShareBps: bps('Share of the class at the last point, basis points')
 });
 
+const simulationPointSchema = z.object({
+    kind: z
+        .nativeEnum(SIMULATION_POINT_KINDS)
+        .describe('`week`: the holdings of today valued at the last close of the week; `today`: the value today of the same basket'),
+    date: z.string().regex(DATE).describe('Friday of the week (the close may be of an earlier day of that week), or today for `today`'),
+    totalMinor: minor('Value of the basket at the point, minor units of the base currency. Simulated: not what the account held'),
+    byClass: z
+        .array(classValueSchema)
+        .describe('Value of every class (the class of today), in the order of `classes`, then the bucket without class when present'),
+    estimated: z.boolean().describe('True when part of the value comes from a projected index (fixed income) or an estimated price')
+});
+
+const simulationExclusionSchema = z.object({
+    key: z.string().describe('Asset id of a position, or title id of a fixed income title'),
+    holdingKind: z.string().describe('`position` or `fixed_income`'),
+    valueMinor: minor('Value today of the holding left out, minor units of the base currency'),
+    reason: z
+        .nativeEnum(SIMULATION_EXCLUSION_REASONS)
+        .describe(
+            '`no_free_history`: no free source of past prices (abroad, crypto); `no_price`: a week without price; `no_rate`: a week ' +
+                'without exchange rate; `manual_price`: priced by hand; `corporate_event`: a split or grouping inside the window'
+        )
+});
+
+const simulationSchema = z.object({
+    status: z
+        .nativeEnum(SIMULATION_STATUSES)
+        .describe('`ready`; `building` while past weeks are still being fetched in the background (read again later)'),
+    fromDate: z.string().regex(DATE).describe('Friday of the oldest week of the window'),
+    toDate: z.string().regex(DATE).describe('Today'),
+    coverageBps: bps('Share of the value today of the holdings that is inside the basket, basis points'),
+    points: z.array(simulationPointSchema).describe('One point per closed week, oldest first, then the point of today'),
+    excluded: z.array(simulationExclusionSchema).describe('Holdings left out of every point of the basket, with the reason')
+});
+
 export const evolutionResponseSchema = z.object({
     baseCurrency: z.enum(['BRL', 'USD']).describe('Currency of every amount'),
     status: z
@@ -115,7 +151,15 @@ export const evolutionResponseSchema = z.object({
             totalMinor: minor('Net contributions since then, from the operations and the titles, without depending on any price')
         })
         .nullable()
-        .describe('Null when the account has no contribution')
+        .describe('Null when the account has no contribution'),
+    simulation: simulationSchema
+        .nullable()
+        .describe(
+            'Simulated series: the holdings and quantities of today valued at the close of each of the last 12 closed weeks. ' +
+                'Never mixed with the real points: it does not feed period, ranking or firstContribution. Present only while the ' +
+                'account has no imported operation and fewer than 3 monthly photos in its whole history, and when at least 80% of ' +
+                'the value today has a free price history; null otherwise. Ignores from/to'
+        )
 });
 
 export type EvolutionResponse = z.infer<typeof evolutionResponseSchema>;

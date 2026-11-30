@@ -19,6 +19,8 @@ export type SimulationHolding = Pick<
     | 'valueSource'
     | 'quantity'
     | 'nativeCurrency'
+    | 'nativeValueMinor'
+    | 'estimated'
     | 'isSample'
     | 'isZeroQuantity'
     | 'matured'
