@@ -30,7 +30,7 @@ describe('TwelveDataQuoteDriver', () => {
         const result = await driver.fetchBatch([AAPL]);
 
         expect(result.quotes).toEqual([
-            { assetId: 'id-AAPL', price: '228.12', currency: 'USD', priceDate: '2026-10-09', source: 'twelvedata' }
+            { assetId: 'id-AAPL', price: '228.12', currency: 'USD', priceDate: '2026-10-09', source: 'twelvedata', logoUrl: null }
         ]);
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe('https://twelvedata.test/quote?symbol=AAPL');

@@ -19,7 +19,7 @@ describe('FinnhubQuoteDriver', () => {
         const result = await driver.fetchBatch([AAPL]);
 
         expect(result.quotes).toEqual([
-            { assetId: 'id-AAPL', price: '228.12', currency: 'USD', priceDate: '2026-10-09', source: 'finnhub' }
+            { assetId: 'id-AAPL', price: '228.12', currency: 'USD', priceDate: '2026-10-09', source: 'finnhub', logoUrl: null }
         ]);
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe('https://finnhub.test/api/v1/quote?symbol=AAPL');

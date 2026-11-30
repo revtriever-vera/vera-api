@@ -49,6 +49,13 @@ export class AlphaVantageQuoteDriver extends SequentialQuoteDriver {
         if (price === undefined || day === undefined) {
             throw new ProviderError(FAILURE_STAGES.notFound, FAILURE_REASONS.symbolUnknown);
         }
-        return { assetId: asset.assetId, price: decimalStringOf(price), currency: asset.currency, priceDate: day, source: this.provider };
+        return {
+            assetId: asset.assetId,
+            price: decimalStringOf(price),
+            currency: asset.currency,
+            priceDate: day,
+            source: this.provider,
+            logoUrl: null
+        };
     }
 }

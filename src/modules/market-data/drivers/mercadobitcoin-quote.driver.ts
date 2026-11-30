@@ -123,7 +123,8 @@ export class MercadoBitcoinQuoteDriver extends QuoteProviderPort {
             price: divDecimal(ticker.last, brlPerUnit, PRICE_SCALE),
             currency: asset.currency,
             priceDate: DateUtil.localDateIn(UTC_TIMEZONE, new Date(ticker.date * 1000)),
-            source: this.provider
+            source: this.provider,
+            logoUrl: null
         };
     }
 

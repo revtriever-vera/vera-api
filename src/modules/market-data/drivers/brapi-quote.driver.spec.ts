@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BrapiQuoteDriver } from './brapi-quote.driver';
+import { BrapiQuoteDriver, brapiLogoOf } from './brapi-quote.driver';
 import { FAKE_KEY, asset, budget, jsonResponse, testConfig } from './driver-test-support';
 
 const SAMPLE: unknown = {
@@ -42,8 +42,15 @@ describe('BrapiQuoteDriver', () => {
 
         expect(result.failures).toEqual([]);
         expect(result.quotes).toEqual([
-            { assetId: 'id-ITUB4', price: '37.8', currency: 'BRL', priceDate: '2026-10-09', source: 'brapi' },
-            { assetId: 'id-WEGE3', price: '52.1', currency: 'BRL', priceDate: '2026-10-09', source: 'brapi' }
+            {
+                assetId: 'id-ITUB4',
+                price: '37.8',
+                currency: 'BRL',
+                priceDate: '2026-10-09',
+                source: 'brapi',
+                logoUrl: 'https://icons.example/ITUB4.svg'
+            },
+            { assetId: 'id-WEGE3', price: '52.1', currency: 'BRL', priceDate: '2026-10-09', source: 'brapi', logoUrl: null }
         ]);
         expect(fetchMock).toHaveBeenCalledTimes(1);
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -190,5 +197,19 @@ describe('BrapiQuoteDriver', () => {
         const result = await driver.fetchBatch([asset('ITUB4')]);
 
         expect(result.failures[0]).toMatchObject({ stage: 'parse' });
+    });
+});
+
+describe('brapiLogoOf', () => {
+    it('keeps an https logo', () => {
+        expect(brapiLogoOf('https://icons.brapi.dev/icons/ITUB4.svg')).toBe('https://icons.brapi.dev/icons/ITUB4.svg');
+    });
+
+    it('treats an absent, non-https, malformed or placeholder logo as no logo', () => {
+        expect(brapiLogoOf(undefined)).toBeNull();
+        expect(brapiLogoOf(null)).toBeNull();
+        expect(brapiLogoOf('http://icons.brapi.dev/icons/ITUB4.svg')).toBeNull();
+        expect(brapiLogoOf('not a url')).toBeNull();
+        expect(brapiLogoOf('https://icons.brapi.dev/icons/BRAPI.svg')).toBeNull();
     });
 });

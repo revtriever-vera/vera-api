@@ -142,6 +142,7 @@ export interface Assets {
     externalId: string;
     id: string;
     kind: string;
+    logoUrl: string | null;
     market: string;
     maturityDate: Timestamp | null;
     name: string;

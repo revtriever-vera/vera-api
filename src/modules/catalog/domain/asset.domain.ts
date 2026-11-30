@@ -3,6 +3,7 @@ import { AssetsRepository } from '../repositories/assets.repository';
 import {
     ASSET_STATUSES,
     Asset,
+    AssetLogo,
     AssetSearchCriteria,
     AssetWrite,
     CatalogMarket,
@@ -15,6 +16,24 @@ import {
 @Injectable()
 export class AssetDomain {
     public constructor(private readonly assets: AssetsRepository) {}
+
+    public async recordLogos(logos: readonly AssetLogo[]): Promise<number> {
+        const latest: Map<string, string> = new Map<string, string>(
+            logos.map((logo: AssetLogo): [string, string] => [logo.assetId, logo.logoUrl])
+        );
+        if (latest.size === 0) {
+            return 0;
+        }
+        return this.assets.recordLogos([...latest].map(([assetId, logoUrl]: [string, string]): AssetLogo => ({ assetId, logoUrl })));
+    }
+
+    public async logosOf(ids: readonly string[]): Promise<Map<string, string>> {
+        if (ids.length === 0) {
+            return new Map<string, string>();
+        }
+        const rows: { readonly id: string; readonly logoUrl: string | null }[] = await this.assets.findLogos([...new Set<string>(ids)]);
+        return new Map<string, string>(rows.flatMap((row): [string, string][] => (row.logoUrl === null ? [] : [[row.id, row.logoUrl]])));
+    }
 
     public async findById(id: string): Promise<Asset | null> {
         return this.assets.findAssetById(id);

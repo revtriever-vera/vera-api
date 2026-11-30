@@ -50,12 +50,10 @@ export class TwelveDataQuoteDriver extends SequentialQuoteDriver {
         if (parsed.data.status === 'error') {
             throw errorOfCode(parsed.data.code);
         }
-        return {
-            assetId: asset.assetId,
-            price: decimalStringOf(parsed.data.close),
-            currency: asset.currency,
-            priceDate: parsed.data.datetime.slice(0, 10),
-            source: this.provider
-        };
+        return this.quoteOf(asset, decimalStringOf(parsed.data.close), parsed.data.datetime.slice(0, 10));
+    }
+
+    private quoteOf(asset: ProviderAsset, price: string, priceDate: string): ProviderQuote {
+        return { assetId: asset.assetId, price, currency: asset.currency, priceDate, source: this.provider, logoUrl: null };
     }
 }

@@ -12,6 +12,7 @@ import { FinnhubSymbolsDriver } from '../drivers/finnhub-symbols.driver';
 import { TesouroTitlesDriver } from '../drivers/tesouro-titles.driver';
 import { ASSET_SOURCES, AssetSourcePort } from '../ports/asset-source.port';
 import { AssetCatalogService } from '../services/asset-catalog.service';
+import { AssetLogoService } from '../services/asset-logo.service';
 import { CatalogAccountEraser } from '../services/catalog-account.eraser';
 import { CatalogAccountExporter } from '../services/catalog-account.exporter';
 import { AssetSourceRegistryService, selectAssetSources } from '../services/asset-source-registry.service';
@@ -33,6 +34,7 @@ import { OwnAssetApplication } from './own-asset.application';
         CatalogSyncApplication,
         OwnAssetApplication,
         AssetCatalogService,
+        AssetLogoService,
         CatalogAccountEraser,
         CatalogAccountExporter,
         AssetSourceRegistryService,
@@ -80,6 +82,7 @@ import { OwnAssetApplication } from './own-asset.application';
         CatalogSyncApplication,
         OwnAssetApplication,
         AssetCatalogService,
+        AssetLogoService,
         TesouroCsvReaderService,
         CvmDailyInformeReaderService,
         CvmIpeReaderService,

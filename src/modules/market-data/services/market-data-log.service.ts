@@ -23,6 +23,10 @@ export class MarketDataLogService {
         this.logService.warn({ message: 'group without provider', identifier: SWEEP, meta: { group } });
     }
 
+    public logosFailed(provider: string, logos: number, error: unknown): void {
+        this.logService.warn({ message: 'asset logos not recorded', identifier: CHUNK, meta: { provider, logos }, error });
+    }
+
     public chunkFinished(provider: string, requested: number, stored: number, failed: number): void {
         this.logService.info({ message: 'chunk finished', identifier: CHUNK, meta: { provider, requested, stored, failed } });
     }

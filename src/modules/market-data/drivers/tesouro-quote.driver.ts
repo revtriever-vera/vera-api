@@ -42,7 +42,7 @@ export class TesouroQuoteDriver extends QuoteProviderPort {
                 failures.push(failureOf(asset, FAILURE_STAGES.notFound, FAILURE_REASONS.symbolUnknown));
                 continue;
             }
-            quotes.push({ assetId: asset.assetId, price, currency: 'BRL', priceDate: bond.baseDate, source: this.provider });
+            quotes.push({ assetId: asset.assetId, price, currency: 'BRL', priceDate: bond.baseDate, source: this.provider, logoUrl: null });
         }
         return { quotes, failures };
     }

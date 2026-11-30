@@ -1,3 +1,4 @@
+import { AssetLogoService } from '../../catalog/services/asset-logo.service';
 import { describe, expect, it, vi } from 'vitest';
 import { AssetCatalogService } from '../../catalog/services/asset-catalog.service';
 import { AssetQuoteDomain } from '../domain/asset-quote.domain';
@@ -29,7 +30,8 @@ function okFor(assets: readonly ProviderAsset[], source: string): ProviderBatchR
             price: '10',
             currency: 'USD',
             priceDate: '2099-01-01',
-            source
+            source,
+            logoUrl: null
         })),
         failures: []
     };
@@ -59,7 +61,8 @@ function rig(chain: QuoteProviderPort[], assets: QuotableAsset[], stored: { asse
         { save, findByAssetIds: vi.fn().mockResolvedValue(stored) } as unknown as AssetQuoteDomain,
         { record, resolveForAssets: resolve } as unknown as QuoteFetchFailureDomain,
         { chunkFinished: vi.fn(), providerFailed: vi.fn(), groupWithoutProvider: vi.fn() } as unknown as MarketDataLogService,
-        { fetched } as unknown as MarketDataMetricsService
+        { fetched } as unknown as MarketDataMetricsService,
+        { record: vi.fn().mockResolvedValue(0) } as unknown as AssetLogoService
     );
     const catalog: AssetCatalogService = {
         findManyByIdsAcrossCompanies: vi.fn().mockResolvedValue(assets),

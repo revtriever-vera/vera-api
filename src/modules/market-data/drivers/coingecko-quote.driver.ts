@@ -96,7 +96,8 @@ export class CoinGeckoQuoteDriver extends QuoteProviderPort {
             price: decimalStringOf(entry.usd),
             currency: 'USD',
             priceDate: DateUtil.localDateIn(UTC_TIMEZONE, new Date(entry.last_updated_at * 1000)),
-            source: this.provider
+            source: this.provider,
+            logoUrl: null
         };
     }
 }

@@ -35,9 +35,16 @@ describe('CvmQuoteDriver', () => {
 
         expect(latest).toHaveBeenCalledWith(['202610'], new Set(['11111111000191', '22222222000191:S1', '22222222000191:S2']));
         expect(result.quotes).toEqual([
-            { assetId: 'id-11111111000191', price: '2.123456789012', currency: 'BRL', priceDate: '2026-10-13', source: 'cvm' },
-            { assetId: 'id-22222222000191:S1', price: '10.5', currency: 'BRL', priceDate: '2026-10-13', source: 'cvm' },
-            { assetId: 'id-22222222000191:S2', price: '11.75', currency: 'BRL', priceDate: '2026-10-12', source: 'cvm' }
+            {
+                assetId: 'id-11111111000191',
+                price: '2.123456789012',
+                currency: 'BRL',
+                priceDate: '2026-10-13',
+                source: 'cvm',
+                logoUrl: null
+            },
+            { assetId: 'id-22222222000191:S1', price: '10.5', currency: 'BRL', priceDate: '2026-10-13', source: 'cvm', logoUrl: null },
+            { assetId: 'id-22222222000191:S2', price: '11.75', currency: 'BRL', priceDate: '2026-10-12', source: 'cvm', logoUrl: null }
         ]);
         expect(result.failures).toEqual([]);
     });

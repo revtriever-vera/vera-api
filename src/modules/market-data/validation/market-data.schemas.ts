@@ -68,7 +68,8 @@ export const brapiResponseSchema = z.object({
         z.object({
             symbol: z.string().min(1),
             regularMarketPrice: z.number().nullable().optional(),
-            regularMarketTime: z.string().nullable().optional()
+            regularMarketTime: z.string().nullable().optional(),
+            logourl: z.string().nullable().optional()
         })
     )
 });
