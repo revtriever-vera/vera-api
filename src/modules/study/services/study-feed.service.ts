@@ -11,6 +11,7 @@ import { StudyFactsReaderService } from './study-facts-reader.service';
 import { StudySuggestionsService } from './study-suggestions.service';
 
 export type { StudyMaterialView, StudySuggestion };
+export { studyMaterialSchema, studySuggestionSchema } from '../validation/study.schemas';
 
 export interface StudyFeedReading {
     readonly suggestions: readonly StudySuggestion[];

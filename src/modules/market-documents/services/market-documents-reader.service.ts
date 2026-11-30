@@ -14,6 +14,7 @@ import { DocumentSource, MarketDocumentRow } from '../domain/market-documents.ty
 
 export type { DocumentFeedPageQuery, DocumentFeedPosition, PublicDocumentView } from '../domain/market-document-feed.types';
 export type { SummaryKind } from '../domain/market-document-summary.types';
+export type { DocumentSource } from '../domain/market-documents.types';
 export { SUMMARY_KIND_LIST } from '../domain/market-document-summary.types';
 
 function preferred(rows: readonly MarketDocumentSummaryRow[], locale: AppLocale): Map<string, MarketDocumentSummaryRow> {
