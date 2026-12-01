@@ -48,7 +48,7 @@ describe('aviso de objetivo atrasado por e-mail', () => {
         });
         expect(created.status).toBe(201);
         await harness.pg.query(
-            `UPDATE "Goals" SET "planStartMonth" = date_trunc('month', now() - interval '6 months'), "planStartMinor" = 0, "planMonths" = 12 WHERE id = $1`,
+            `UPDATE "Goals" SET "planStartMonth" = date_trunc('month', (now() AT TIME ZONE 'America/Sao_Paulo') - interval '6 months'), "planStartMinor" = 0, "planMonths" = 12 WHERE id = $1`,
             [created.body.id]
         );
         return created.body.id;
