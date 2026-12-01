@@ -360,7 +360,7 @@ describe('transactions api', () => {
     it('sem parâmetros lista o mês corrente da company', async () => {
         const owner: Account = await harness.signUp('current');
         const accountId: string = await seedAccount(owner, 'provider', 'Conta');
-        const today: string = new Date().toISOString().slice(0, 10);
+        const today: string = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
         await seed(owner, accountId, 'pluggy', [
             item('pluggy:now', today, -100, 'COMPRA DE HOJE'),
             item('pluggy:old', '2020-01-10', -100, 'COMPRA ANTIGA')
