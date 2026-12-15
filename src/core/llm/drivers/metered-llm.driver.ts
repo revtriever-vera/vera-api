@@ -16,6 +16,7 @@ import {
     LlmGenerationResponse,
     LlmMessage,
     LlmOutcome,
+    LlmTextListener,
     LlmUsage,
     JsonObject
 } from '../llm.types';
@@ -61,7 +62,7 @@ export class MeteredLlmDriver extends LlmPort {
         super();
     }
 
-    public async generate(requested: LlmGenerationRequest): Promise<LlmGenerationResponse> {
+    public async generate(requested: LlmGenerationRequest, onText?: LlmTextListener): Promise<LlmGenerationResponse> {
         const spec: LlmTaskSpec = this.registry.resolve(requested.task);
         if (spec.model === 'transcription') {
             throw new LlmUnknownTaskError(requested.task);
@@ -71,7 +72,7 @@ export class MeteredLlmDriver extends LlmPort {
         const call: Call = await this.prepare(request, spec, route);
         await this.assertRoom(call);
         await this.assertNotRepeated(call);
-        const result: LlmDriverResult = await this.run(call);
+        const result: LlmDriverResult = await this.run(call, onText);
         return this.finish(call, result);
     }
 
@@ -182,13 +183,14 @@ export class MeteredLlmDriver extends LlmPort {
         }
     }
 
-    private async run(call: Call): Promise<LlmDriverResult> {
+    private async run(call: Call, onText: LlmTextListener | undefined): Promise<LlmDriverResult> {
         const startedAt: number = performance.now();
         try {
             return await this.router.driverFor(call.route.driver).generate({
                 credentials: call.route.credentials,
                 request: call.request,
-                spec: call.spec
+                spec: call.spec,
+                ...(onText === undefined ? {} : { onText })
             });
         } catch (error: unknown) {
             await this.ledger.record({

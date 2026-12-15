@@ -20,3 +20,13 @@ export const claudeCodeOutputSchema = z.object({
 });
 
 export type ClaudeCodeOutput = z.infer<typeof claudeCodeOutputSchema>;
+
+export const claudeCodeStreamEventSchema = z.object({
+    type: z.literal('stream_event'),
+    event: z.object({
+        type: z.string(),
+        delta: z.object({ type: z.string(), text: z.string().optional() }).optional()
+    })
+});
+
+export type ClaudeCodeStreamEvent = z.infer<typeof claudeCodeStreamEventSchema>;

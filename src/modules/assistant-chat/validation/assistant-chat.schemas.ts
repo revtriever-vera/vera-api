@@ -146,6 +146,17 @@ export const turnResponseSchema = z.object({
         })
         .optional()
         .describe('Present when the status is done'),
+    draft: z
+        .object({
+            text: z
+                .string()
+                .describe(
+                    'The part of the answer already written and accepted by the answer checks, in markdown; empty while nothing is shown yet. The done answer replaces it'
+                ),
+            tool: z.string().nullable().describe('Name of the tool the answer is consulting now, when no text is shown; null otherwise')
+        })
+        .optional()
+        .describe('Present while the status is pending: what to show until the answer is done'),
     usage: usageSchema.describe('Usage band, so the panel shows the quota without another call')
 });
 

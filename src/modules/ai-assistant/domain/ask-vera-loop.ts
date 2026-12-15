@@ -7,6 +7,7 @@ import {
     LlmGenerationRequest,
     LlmGenerationResponse,
     LlmMessage,
+    LlmTextListener,
     LlmToolDefinition,
     LlmToolUse
 } from '../../../core/llm/llm.types';
@@ -16,6 +17,7 @@ import { figuresIn } from './summary-guard';
 import { LabelSource } from './context/ai-context.types';
 import { AnswerCheck, AnswerFacts, AnswerVerdict } from './ask-answer-guard';
 import { assetKeysIn } from './forbidden-terms';
+import { AskDraftListener, previewOf } from './ask-draft';
 import {
     ASK_VERA_MAX_TOOL_BYTES,
     ASK_VERA_TOOL_KINDS,
@@ -38,10 +40,11 @@ export interface AskLoopInput {
     readonly acceptsLink: boolean;
     readonly messageId: string;
     readonly maxSteps: number;
-    readonly generate: (request: LlmGenerationRequest) => Promise<LlmGenerationResponse>;
+    readonly generate: (request: LlmGenerationRequest, onText: LlmTextListener) => Promise<LlmGenerationResponse>;
     readonly check: (text: string, facts: AnswerFacts) => AnswerVerdict;
     readonly onToolFailure: (name: string) => void;
     readonly onCheckFailure: (check: AnswerCheck) => void;
+    readonly onDraft: AskDraftListener;
 }
 
 export type AskLoopEnding = 'answered' | 'direct' | 'truncated' | 'check_failed';
@@ -227,6 +230,7 @@ function outcomeOf(use: LlmToolUse, tool: AskVeraTool, output: AskVeraToolOutput
 async function runTools(uses: readonly LlmToolUse[], run: Run, input: AskLoopInput): Promise<Executed> {
     const blocks: LlmContentBlock[] = [];
     for (const use of uses) {
+        input.onDraft({ text: '', tool: use.name });
         const outcome: ToolOutcome = await executeTool(use, input.tools, run, input);
         if (outcome.direct !== null) {
             return { blocks, direct: outcome.direct };
@@ -263,13 +267,17 @@ const ACTION_CLAIMS: readonly RegExp[] = [
 
 /** Texto do modelo que afirma uma ação pendente (ou pede o "sim") sem a ferramenta de proposta ter rodado. */
 function claimsUnproposedAction(text: string, run: Run, tools: readonly AskVeraTool[]): boolean {
+    return proposersOf(tools, run) && ACTION_CLAIMS.some((claim: RegExp): boolean => claim.test(text));
+}
+
+function proposersOf(tools: readonly AskVeraTool[], run: Run): boolean {
     const proposers: Set<string> = new Set(
         tools
             .filter((tool: AskVeraTool): boolean => tool.kind === ASK_VERA_TOOL_KINDS.proposal)
             .map((tool: AskVeraTool): string => tool.name)
     );
     const called: boolean = run.toolsUsed.some((name: string): boolean => proposers.has(name));
-    return proposers.size > 0 && !called && ACTION_CLAIMS.some((claim: RegExp): boolean => claim.test(text));
+    return proposers.size > 0 && !called;
 }
 
 interface Executed {
@@ -296,6 +304,7 @@ class AskVeraLoop {
     private readonly run: Run;
     private readonly definitions: readonly LlmToolDefinition[];
     private messages: readonly LlmMessage[];
+    private shown: string = '';
 
     public constructor(private readonly input: AskLoopInput) {
         this.run = runOf(input);
@@ -314,19 +323,42 @@ class AskVeraLoop {
     }
 
     private async step(step: number): Promise<AskLoopResult | null> {
-        const response: LlmGenerationResponse = await this.input.generate({
-            task: this.input.task,
-            feature: this.input.feature,
-            system: this.input.system,
-            messages: this.messages,
-            tools: this.definitions,
-            referenceId: `ask:${this.input.messageId}:${String(step)}`
-        });
+        const response: LlmGenerationResponse = await this.input.generate(
+            {
+                task: this.input.task,
+                feature: this.input.feature,
+                system: this.input.system,
+                messages: this.messages,
+                tools: this.definitions,
+                referenceId: `ask:${this.input.messageId}:${String(step)}`
+            },
+            (written: string): void => {
+                this.preview(written);
+            }
+        );
         this.run.costMicros += response.costMicros;
         return response.toolUses.length > 0 ? this.useTools(response, step) : this.answer(response, step);
     }
 
+    /** Shows only the part of the text being written that the guard already accepts, rendered as the final answer will be. */
+    private preview(written: string): void {
+        const cut: string = previewOf(written);
+        if (cut === '' || this.run.proposals.length > 0 || claimsUnproposedAction(cut, this.run, this.input.tools)) {
+            return;
+        }
+        const verdict: AnswerVerdict = this.input.check(cut, factsOf(this.run));
+        if (verdict.ok && verdict.text !== this.shown) {
+            this.draft(verdict.text, null);
+        }
+    }
+
+    private draft(text: string, tool: string | null): void {
+        this.shown = text;
+        this.input.onDraft({ text, tool });
+    }
+
     private async useTools(response: LlmGenerationResponse, step: number): Promise<AskLoopResult | null> {
+        this.shown = '';
         const executed: Executed = await runTools(response.toolUses, this.run, this.input);
         if (executed.direct !== null) {
             return this.result('direct', executed.direct, step);
@@ -350,12 +382,17 @@ class AskVeraLoop {
         if (verdict.ok) {
             return this.result('answered', verdict.text, step);
         }
+        return this.refused(response.text, verdict, step);
+    }
+
+    private refused(text: string, verdict: Extract<AnswerVerdict, { ok: false }>, step: number): AskLoopResult | null {
         this.input.onCheckFailure(verdict.check);
+        this.draft('', null);
         this.run.checkFailures += 1;
         if (this.run.checkFailures > 1) {
             return this.result('check_failed', '', step);
         }
-        this.messages = [...this.messages, ...correctionOf(response.text, verdict)];
+        this.messages = [...this.messages, ...correctionOf(text, verdict)];
         return null;
     }
 

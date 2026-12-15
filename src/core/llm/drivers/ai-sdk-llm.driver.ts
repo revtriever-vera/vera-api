@@ -1,8 +1,8 @@
-import { generateText, jsonSchema, Output } from 'ai';
+import { generateText, jsonSchema, Output, streamText } from 'ai';
 import type { LanguageModel, ToolSet } from 'ai';
 import { LogService } from '../../observability/log.service';
 import { LlmProviderUnavailableError } from '../llm.errors';
-import { JsonObject, LlmToolUse } from '../llm.types';
+import { JsonObject, LlmTextListener, LlmToolUse } from '../llm.types';
 import { aiSdkMessagesOf, aiSdkStopReasonOf, aiSdkToolInputOf, aiSdkToolsOf, aiSdkUsageOf } from './ai-sdk-messages';
 import { callSignalOf } from './call-signal';
 import { LlmDriver, LlmDriverCall, LlmDriverResult } from './llm-driver';
@@ -10,8 +10,34 @@ import { ProviderCallError, providerCallErrorOf } from './provider-failures';
 
 const BASE_DELAY_MS: number = 500;
 
-export type TextResult = Awaited<ReturnType<typeof generateText>>;
+export type TextResult = Pick<
+    Awaited<ReturnType<typeof generateText>>,
+    'text' | 'toolCalls' | 'finishReason' | 'rawFinishReason' | 'usage' | 'finalStep'
+>;
 export type CallOptions = Parameters<typeof generateText>[0];
+
+async function streamedOf(options: CallOptions, onText: LlmTextListener): Promise<TextResult> {
+    const result: ReturnType<typeof streamText> = streamText(options);
+    let written: string = '';
+    for await (const part of result.stream) {
+        if (part.type === 'error') {
+            throw part.error;
+        }
+        if (part.type === 'text-delta') {
+            written += part.text;
+            onText(written);
+        }
+    }
+    const [text, toolCalls, finishReason, rawFinishReason, usage, finalStep] = await Promise.all([
+        result.text,
+        result.toolCalls,
+        result.finishReason,
+        result.rawFinishReason,
+        result.usage,
+        result.finalStep
+    ]);
+    return { text, toolCalls, finishReason, rawFinishReason, usage, finalStep };
+}
 
 export interface AttemptMode {
     readonly textOnly: boolean;
@@ -80,8 +106,12 @@ export abstract class AiSdkLlmDriver extends LlmDriver {
 
     protected async runOnce(model: LanguageModel, call: LlmDriverCall, mode: AttemptMode): Promise<TextResult> {
         const signal: AbortSignal = callSignalOf(call.spec.timeoutMs);
+        const options: CallOptions = this.optionsOf(model, call, mode, signal);
         try {
-            return await generateText(this.optionsOf(model, call, mode, signal));
+            if (call.onText === undefined || options.output !== undefined) {
+                return await generateText(options);
+            }
+            return await streamedOf(options, call.onText);
         } catch (error: unknown) {
             throw providerCallErrorOf(error, signal.aborted);
         }

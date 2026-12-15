@@ -3,6 +3,7 @@ import { JsonObject } from '../../../core/llm/llm.types';
 import { UsageStateKey } from '../../../core/usage/usage.types';
 import { AppLocale } from '../../../shared/i18n/locale';
 import { AskRoute } from './ask-channel-profiles';
+import type { AskDraftListener } from './ask-draft';
 import { LabelSource } from './context/ai-context.types';
 
 export const ASK_VERA_MAX_STEPS: number = 4;
@@ -34,6 +35,7 @@ export type AskVeraInput = AskRoute & {
     readonly allowedTools: ReadonlySet<string>;
     readonly extraTools?: readonly AskVeraTool[];
     readonly attachment?: AskVeraAttachment;
+    readonly onDraft?: AskDraftListener;
 };
 
 export const ASK_VERA_ATTACHMENTS = { import: 'import', priceUpdate: 'price_update' } as const;

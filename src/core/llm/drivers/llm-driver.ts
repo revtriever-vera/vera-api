@@ -1,5 +1,5 @@
 import { LlmTaskSpec } from '../catalog/llm-task.types';
-import { LlmCredentials, LlmGenerationRequest, LlmStopReason, LlmToolUse, LlmUsage } from '../llm.types';
+import { LlmCredentials, LlmGenerationRequest, LlmStopReason, LlmTextListener, LlmToolUse, LlmUsage } from '../llm.types';
 
 export type LlmDriverRequest = Omit<LlmGenerationRequest, 'task' | 'feature' | 'referenceId'> & { readonly task: string };
 
@@ -7,6 +7,7 @@ export interface LlmDriverCall {
     readonly credentials: LlmCredentials;
     readonly request: LlmDriverRequest;
     readonly spec: LlmTaskSpec;
+    readonly onText?: LlmTextListener;
 }
 
 export interface LlmCallDiagnostic {

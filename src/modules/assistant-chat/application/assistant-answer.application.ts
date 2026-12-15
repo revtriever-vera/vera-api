@@ -7,6 +7,8 @@ import { AppError } from '../../../shared/errors/app.error';
 import { MemberDirectoryService } from '../../identity/services/member-directory.service';
 import {
     ASK_VERA_ATTACHMENTS,
+    AskDraft,
+    AskDraftListener,
     AskVeraAnswer,
     AskVeraInput,
     AskVeraProposal,
@@ -24,6 +26,7 @@ import { appToolsOf } from '../domain/channel-tools';
 import { AssistantActionService } from '../services/assistant-action.service';
 import { AssistantAccessService } from '../services/assistant-access.service';
 import { AssistantChatLogService } from '../services/assistant-chat-log.service';
+import { TurnDraftSink } from '../domain/turn-draft-sink';
 import { AssistantChatMetricsService, TURN_OUTCOMES, TurnOutcome } from '../services/assistant-chat-metrics.service';
 import { TurnRequestedPayload } from '../validation/assistant-chat-jobs.schemas';
 
@@ -133,6 +136,24 @@ export class AssistantAnswerApplication {
     }
 
     private async generate(request: TurnRequestedPayload, question: AssistantMessage, mode: TurnMode): Promise<AskVeraAnswer> {
+        const sink: TurnDraftSink = this.messages.draftSinkOf(request.turnId, (error: unknown): void => {
+            this.logs.draftFailed(request.turnId, error);
+        });
+        try {
+            return await this.written(request, question, mode, (draft: AskDraft): void => {
+                sink.push(draft);
+            });
+        } finally {
+            await sink.close();
+        }
+    }
+
+    private async written(
+        request: TurnRequestedPayload,
+        question: AssistantMessage,
+        mode: TurnMode,
+        onDraft: AskDraftListener
+    ): Promise<AskVeraAnswer> {
         const history: AssistantMessage[] = await this.messages.answeredBefore(
             question.conversationId,
             question.createdAt,
@@ -146,6 +167,7 @@ export class AssistantAnswerApplication {
             locale: request.locale,
             messageId: request.turnId,
             allowedTools: appToolsOf(mode, await this.members.canEdit(request.userId)),
+            onDraft,
             ...(request.screenPath === undefined ? {} : { screen: { path: request.screenPath } })
         };
         return this.ask.ask(request.importProposal === undefined ? base : importInputOf(base, request.importProposal));

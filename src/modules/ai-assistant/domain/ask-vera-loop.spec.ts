@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { LlmGenerationRequest, LlmGenerationResponse, LlmToolUse } from '../../../core/llm/llm.types';
+import { LlmGenerationRequest, LlmGenerationResponse, LlmTextListener, LlmToolUse } from '../../../core/llm/llm.types';
+import { AskDraft } from './ask-draft';
 import { AiTextRenderer } from './context/ai-text-renderer';
 import { guardAnswer } from './ask-answer-guard';
 import { CHANNEL_PROFILES } from './ask-channel-profiles';
@@ -38,13 +39,29 @@ const SPENDING: AskVeraToolOutput = {
 
 const GOOD: string = 'Foram **R$ 3.200** em [[cat:eating_out]].';
 
+function streamWords(text: string, onText: LlmTextListener): void {
+    let written: string = '';
+    for (const word of text.match(/\S+\s*/g) ?? []) {
+        written += word;
+        onText(written);
+    }
+}
+
 function build(responses: (LlmGenerationResponse | Error)[], tools: AskVeraTool[], maxSteps: number = 4) {
-    const generate = vi.fn((_request: LlmGenerationRequest): Promise<LlmGenerationResponse> => {
+    const generate = vi.fn((_request: LlmGenerationRequest, onText: LlmTextListener): Promise<LlmGenerationResponse> => {
         const next: LlmGenerationResponse | Error | undefined = responses.shift();
-        return next instanceof Error ? Promise.reject(next) : Promise.resolve(next as LlmGenerationResponse);
+        if (next instanceof Error) {
+            return Promise.reject(next);
+        }
+        streamWords((next as LlmGenerationResponse).text, onText);
+        return Promise.resolve(next as LlmGenerationResponse);
     });
     const onToolFailure = vi.fn();
     const onCheckFailure = vi.fn();
+    const drafts: AskDraft[] = [];
+    const onDraft = vi.fn((draft: AskDraft): void => {
+        drafts.push(draft);
+    });
     const input: AskLoopInput = {
         system: 'system',
         messages: [{ role: 'user', content: 'quanto gastei com delivery?' }],
@@ -67,9 +84,10 @@ function build(responses: (LlmGenerationResponse | Error)[], tools: AskVeraTool[
                 routes: HELP_ROUTES
             }),
         onToolFailure,
-        onCheckFailure
+        onCheckFailure,
+        onDraft
     };
-    return { run: (): Promise<AskLoopResult> => runAskLoop(input), generate, onToolFailure, onCheckFailure };
+    return { run: (): Promise<AskLoopResult> => runAskLoop(input), generate, onToolFailure, onCheckFailure, drafts };
 }
 
 describe('runAskLoop', () => {
@@ -233,6 +251,67 @@ describe('runAskLoop', () => {
         const result: AskLoopResult = await loop.run();
         expect(loop.onCheckFailure).toHaveBeenCalledWith('marker');
         expect(result.ending).toBe('answered');
+    });
+});
+
+describe('runAskLoop: rascunho enquanto o texto chega', () => {
+    it('avisa a ferramenta em uso e mostra o texto aos poucos, já renderizado, terminando igual à resposta', async () => {
+        const spending: AskVeraTool = tool('spending_by_category', 'read', SPENDING);
+        const loop = build([reply('', [use('spending_by_category', {})]), reply(`${GOOD} Ficou acima do mês passado.`)], [spending]);
+
+        const result: AskLoopResult = await loop.run();
+
+        const texts: string[] = loop.drafts.map((draft: AskDraft): string => draft.text);
+        expect(loop.drafts[0]).toEqual({ text: '', tool: 'spending_by_category' });
+        expect(texts.slice(1)).toEqual([
+            'Foram',
+            'Foram *R$ 3.200*',
+            'Foram *R$ 3.200* em',
+            'Foram *R$ 3.200* em Delivery.',
+            'Foram *R$ 3.200* em Delivery. Ficou',
+            'Foram *R$ 3.200* em Delivery. Ficou acima',
+            'Foram *R$ 3.200* em Delivery. Ficou acima do',
+            'Foram *R$ 3.200* em Delivery. Ficou acima do mês'
+        ]);
+        expect(result.text.startsWith(texts.at(-1) ?? '?')).toBe(true);
+    });
+
+    it('não mostra o trecho que a trava recusa e limpa o rascunho antes de reescrever', async () => {
+        const spending: AskVeraTool = tool('spending_by_category', 'read', SPENDING);
+        const wrong: string = 'Foram R$ 9.999 em delivery, bem acima.';
+        const loop = build([reply('', [use('spending_by_category', {})]), reply(wrong), reply(GOOD)], [spending]);
+
+        const result: AskLoopResult = await loop.run();
+
+        const texts: string[] = loop.drafts.map((draft: AskDraft): string => draft.text);
+        expect(texts.some((text: string): boolean => text.includes('9.999'))).toBe(false);
+        expect(texts).toContain('Foram R$');
+        const cleared: number = texts.lastIndexOf('');
+        expect(cleared).toBeGreaterThan(texts.indexOf('Foram R$'));
+        expect(result).toMatchObject({ ending: 'answered', text: 'Foram *R$ 3.200* em Delivery.' });
+    });
+
+    it('com proposta, não mostra o texto do modelo', async () => {
+        const proposal: AskVeraToolOutput = { payload: {}, proposal: { summary: 'Reunião sexta 15h', payload: {} } };
+        const loop = build(
+            [reply('', [use('calendar_create_event', {})]), reply('Posso marcar a reunião para sexta? Diga sim.')],
+            [tool('calendar_create_event', 'proposal', proposal)]
+        );
+
+        await loop.run();
+
+        expect(loop.drafts).toEqual([{ text: '', tool: 'calendar_create_event' }]);
+    });
+
+    it('texto escrito antes de chamar uma ferramenta some quando a ferramenta começa', async () => {
+        const spending: AskVeraTool = tool('spending_by_category', 'read', SPENDING);
+        const loop = build([reply('Vou conferir seus gastos agora.', [use('spending_by_category', {})]), reply(GOOD)], [spending]);
+
+        await loop.run();
+
+        const toolDraft: number = loop.drafts.findIndex((draft: AskDraft): boolean => draft.tool !== null);
+        expect(loop.drafts.slice(0, toolDraft).map((draft: AskDraft): string => draft.text)).toContain('Vou conferir seus gastos');
+        expect(loop.drafts[toolDraft]).toEqual({ text: '', tool: 'spending_by_category' });
     });
 });
 

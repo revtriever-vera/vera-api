@@ -28,6 +28,10 @@ export class AssistantChatLogService {
         this.logService.error({ message: 'assistant turn publish failed', identifier: LOG_IDENTIFIER, meta: { turnId }, error });
     }
 
+    public draftFailed(turnId: string, error: unknown): void {
+        this.logService.warn({ message: 'assistant turn draft not stored', identifier: LOG_IDENTIFIER, meta: { turnId }, error });
+    }
+
     public actionConfirmed(actionId: string, tool: string): void {
         this.logService.info({ message: 'assistant action confirmed', identifier: LOG_IDENTIFIER, meta: { actionId, tool } });
     }
