@@ -414,7 +414,7 @@ describe('roteiro de investimentos (roteiros guiados do protótipo)', () => {
         expect(pendingKeys(run.state)).toEqual(['portfolio.c6']);
     });
 
-    it('renda fixa no banco: o formulário e o FGC do emissor', () => {
+    it('renda fixa no banco: o formulário, o FGC do emissor e "Definir agora", que abre o editor da carteira-alvo no fim', () => {
         const run: Run = play([
             { action: ONLY_PORTFOLIO },
             { action: { type: 'PICK_SOURCES', sources: ['bank'] } },
@@ -429,7 +429,23 @@ describe('roteiro de investimentos (roteiros guiados do protótipo)', () => {
             'vera: Quer definir a carteira-alvo agora? É a divisão que você quer entre as classes.',
             'person: Definir agora'
         ]);
-        expect(run.state.pending).toEqual([]);
+        expect(texts(run.log.slice(10, 11))).toEqual([
+            'vera: Quando terminarmos aqui, abro a carteira-alvo já preenchida com uma sugestão moderada: você ajusta o que quiser ou só salva. Seguindo.'
+        ]);
+        expect(pendingKeys(run.state)).toEqual(['portfolio.target']);
+        expect(run.state.portfolio.targetNow).toBe(true);
+        expect(ONBOARDING_SCRIPT.view(run.state)).toMatchObject({ status: 'done', exitScreen: 'targets' });
+    });
+
+    it('"Depois" na carteira-alvo deixa a pendência e sai pela tela inicial do módulo', () => {
+        const run: Run = play([
+            { action: ONLY_PORTFOLIO },
+            { action: { type: 'PICK_SOURCES', sources: [] } },
+            { action: { type: 'TARGET', choice: 'later' } }
+        ]);
+
+        expect(pendingKeys(run.state)).toContain('portfolio.target');
+        expect(ONBOARDING_SCRIPT.view(run.state)).toMatchObject({ status: 'done', exitScreen: null });
     });
 
     it('nenhuma fonte marcada deixa a pendência de cadastro à mão e segue para a carteira-alvo', () => {
@@ -593,7 +609,7 @@ describe('arquivo de investimento com Investimentos desligado', () => {
         const run: Run = play([
             { action: ONLY_SPENDING },
             { action: { type: 'SPEND_PATH', path: 'later' } },
-            { action: { type: 'GOAL', goalBps: null } },
+            { action: { type: 'GOAL', goalBps: null, incomeMinor: null } },
             { action: { type: 'ENABLE_MODULE', module: 'portfolio' } },
             { action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false } }
         ]);

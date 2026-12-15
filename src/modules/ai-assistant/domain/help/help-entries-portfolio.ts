@@ -121,7 +121,7 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'portfolio-targets',
         pt: {
             title: 'Ajustar metas da carteira',
-            body: 'Define quanto da carteira você quer em cada classe. Fica no botão Ajustar metas do bloco Sua carteira × meta, na Visão geral de Patrimônio; sem meta, o botão é Definir a meta da carteira. As metas precisam somar 100%, e Restaurar meta moderada volta à sugestão inicial. O bloco recalcula a distância até a meta quando você salva.',
+            body: 'Define quanto da carteira você quer em cada classe. Fica no botão Ajustar metas do bloco Sua carteira × meta, na Visão geral de Patrimônio; sem meta, ou enquanto a meta ainda é a sugestão moderada do começo (marcada como sugerida), o botão é Definir a meta da carteira. As metas precisam somar 100%, e Restaurar meta moderada volta à sugestão inicial. O bloco recalcula a distância até a meta quando você salva.',
             steps: [
                 'Abra Patrimônio › Visão geral.',
                 'Em Sua carteira × meta, escolha Ajustar metas.',

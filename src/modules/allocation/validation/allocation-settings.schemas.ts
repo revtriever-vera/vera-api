@@ -15,7 +15,13 @@ const toleranceBpsSchema = z
 
 export const portfolioSettingsSchema = z.object({
     baseCurrency: baseCurrencySchema,
-    toleranceBps: toleranceBpsSchema
+    toleranceBps: toleranceBpsSchema,
+    targetsDefined: z
+        .boolean()
+        .describe(
+            'False while the class targets are still the moderate suggestion the account started with; true once the person saved ' +
+                'the class targets (PUT /allocation/targets/classes)'
+        )
 });
 
 export const updatePortfolioSettingsSchema = z

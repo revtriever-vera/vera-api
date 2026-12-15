@@ -4,7 +4,8 @@ import { AiConsents } from '../../../core/database/generated/database.types';
 export const AI_CONSENT_SOURCES = {
     summaryCard: 'summary_card',
     privacySettings: 'privacy_settings',
-    whatsappLink: 'whatsapp_link'
+    whatsappLink: 'whatsapp_link',
+    onboarding: 'onboarding'
 } as const;
 
 export type AiConsentSource = (typeof AI_CONSENT_SOURCES)[keyof typeof AI_CONSENT_SOURCES];

@@ -45,6 +45,8 @@ export const OTHER_BANK: BankId = 'otherbank';
 export const GOAL_CHOICES_BPS = [1000, 2000, 3000] as const;
 export type GoalBps = (typeof GOAL_CHOICES_BPS)[number];
 
+export const MAX_INCOME_MINOR = 1_000_000_000_000;
+
 export interface SpendingReview {
     readonly previewId: string;
     readonly transactions: number;
@@ -79,9 +81,9 @@ export type SpendingAction =
     | { readonly type: 'PLUGGY_CONNECTED'; readonly connections?: number }
     | { readonly type: 'CONFIRM_STATEMENT'; readonly stale?: boolean; readonly saved?: StatementImported }
     | { readonly type: 'REVIEW_UNCATEGORIZED'; readonly now: boolean }
-    | { readonly type: 'GOAL'; readonly goalBps: GoalBps | null };
+    | { readonly type: 'GOAL'; readonly goalBps: GoalBps | null; readonly incomeMinor: number | null };
 
-export type SpendingEffect = { readonly type: 'savingsGoal'; readonly goalBps: GoalBps };
+export type SpendingEffect = { readonly type: 'savingsGoal'; readonly goalBps: GoalBps | null; readonly incomeMinor: number | null };
 
 export const SPENDING_PENDING = {
     transactions: { key: 'spending.transactions', label: 'Gastos: trazer as transações' },

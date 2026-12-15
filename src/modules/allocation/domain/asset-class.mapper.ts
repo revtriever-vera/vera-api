@@ -41,5 +41,5 @@ export function toAssetTargetView(assignment: ClassAssignment): AssetTargetView 
 
 export function toPortfolioSettingsView(settings: PortfolioSettingsRow): PortfolioSettingsView {
     const baseCurrency: BaseCurrency = settings.baseCurrency === BASE_CURRENCIES.usd ? BASE_CURRENCIES.usd : BASE_CURRENCIES.brl;
-    return { baseCurrency, toleranceBps: settings.toleranceBps };
+    return { baseCurrency, toleranceBps: settings.toleranceBps, targetsDefined: settings.targetsDefinedAt !== null };
 }

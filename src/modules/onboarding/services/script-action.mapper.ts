@@ -20,6 +20,8 @@ function fieldedActionOf(body: ConversationActionBody): ScriptAction | null {
             return { type: body.type, text: body.text ?? '' };
         case 'CONSENT':
             return { type: body.type, allow: body.allow === true };
+        case 'AI_CONSENT':
+            return { type: body.type, allow: body.allow === true };
         case 'ENABLE_MODULE':
             return { type: body.type, module: moduleOf(body), fromFile: body.fromFile === true };
         case 'CONFIGURE_MODULE':

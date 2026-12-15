@@ -3,7 +3,9 @@ import { ONBOARDING_SCRIPT } from './onboarding-steps';
 import { SustainCue, SustainSpeech, sustainMomentOf, withSustainSpeech, wroteDataIn } from './script-sustain';
 import { ScriptMessage, ScriptState, ScriptTurn } from './script.types';
 
-const CHIPS: ScriptMessage['payload'] = { chips: [{ id: 'goal.10', label: '10%', action: { type: 'GOAL', goalBps: 1000 } }] };
+const CHIPS: ScriptMessage['payload'] = {
+    chips: [{ id: 'goal.10', label: '10%', action: { type: 'GOAL', goalBps: 1000, incomeMinor: null } }]
+};
 
 const FULL: SustainSpeech = {
     told: 'full',

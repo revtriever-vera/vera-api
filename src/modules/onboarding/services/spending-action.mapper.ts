@@ -23,7 +23,7 @@ export function spendingActionOf(body: ConversationActionBody): SpendingAction |
         case 'REVIEW_UNCATEGORIZED':
             return { type: body.type, now: body.now === true };
         case 'GOAL':
-            return { type: body.type, goalBps: body.goalBps ?? null };
+            return { type: body.type, goalBps: body.goalBps ?? null, incomeMinor: body.incomeMinor ?? null };
         default:
             return signalOf(body);
     }

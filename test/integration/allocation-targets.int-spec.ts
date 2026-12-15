@@ -104,6 +104,27 @@ describe('allocation targets', () => {
         expect(partialWrong.body.meta?.sumBps).toBe(10100);
     });
 
+    it('a meta começa sugerida; só salvar as metas das classes a marca como definida pela pessoa', async () => {
+        const account: Account = await harness.signUp('targets-defined');
+        const classes: ClassBody[] = await list(account);
+        const definedOf = async (): Promise<boolean> =>
+            (await harness.call<{ targetsDefined: boolean }>(account.token, 'GET', '/allocation/settings')).body.targetsDefined;
+
+        expect(await definedOf()).toBe(false);
+        await harness.call<ListBody>(account.token, 'POST', '/allocation/targets/reset');
+        const wrong = await harness.call<ProblemBody>(account.token, 'PUT', '/allocation/targets/classes', {
+            targets: [{ classId: byKey(classes, 'rf_pos').id, targetBps: 2100 }]
+        });
+        expect(wrong.status).toBe(422);
+        expect(await definedOf()).toBe(false);
+
+        const accepted = await harness.call<ListBody>(account.token, 'PUT', '/allocation/targets/classes', {
+            targets: classes.map((item: ClassBody, index: number) => ({ classId: item.id, targetBps: MODERATE[index] as number }))
+        });
+        expect(accepted.status).toBe(200);
+        expect(await definedOf()).toBe(true);
+    });
+
     it('classes: classId repetido ou fora da faixa dá 400 e classe inexistente dá 404', async () => {
         const account: Account = await harness.signUp('targets-invalid');
         const classes: ClassBody[] = await list(account);

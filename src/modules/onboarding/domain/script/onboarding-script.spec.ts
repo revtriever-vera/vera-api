@@ -40,7 +40,7 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
         expect(texts(turn.messages)).toEqual([`vera: ${WELCOME_TEXT}`]);
         expect(chipIds(turn.messages[0])).toEqual(['modules.portfolio', 'modules.spending', 'modules.both', 'modules.explain']);
         expect(turn.messages[0]?.payload.chips?.[3]).toMatchObject({ label: 'Ainda não sei', quiet: true, action: { type: 'EXPLAIN' } });
-        expect(SKELETON.view(turn.state)).toEqual({ status: 'active', step: 'modules', remainingSteps: 1, pending: [] });
+        expect(SKELETON.view(turn.state)).toEqual({ status: 'active', step: 'modules', remainingSteps: 1, pending: [], exitScreen: null });
     });
 
     it('sem nome, cumprimenta sem nome', () => {
@@ -65,7 +65,8 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
             status: 'done',
             step: 'done',
             remainingSteps: 0,
-            pending: [{ key: 'setup.sources', label: 'Investimentos: trazer os investimentos' }]
+            pending: [{ key: 'setup.sources', label: 'Investimentos: trazer os investimentos' }],
+            exitScreen: null
         });
     });
 
@@ -153,7 +154,8 @@ describe('OnboardingScript (esqueleto do roteiro)', () => {
             status: 'done',
             step: 'done',
             remainingSteps: 1,
-            pending: [{ key: 'setup.modules', label: 'Configuração: escolher o que acompanhar' }]
+            pending: [{ key: 'setup.modules', label: 'Configuração: escolher o que acompanhar' }],
+            exitScreen: null
         });
     });
 
@@ -258,7 +260,7 @@ describe('OnboardingScript com uma etapa registrada (como farão o #396 e o #397
             text: 'Onde estão seus investimentos hoje? Pode marcar mais de um.',
             payload: { card: { type: 'sources' } }
         });
-        expect(script.view(state)).toEqual({ status: 'active', step: 'sources', remainingSteps: 1, pending: [] });
+        expect(script.view(state)).toEqual({ status: 'active', step: 'sources', remainingSteps: 1, pending: [], exitScreen: null });
     });
 
     it('a ação da etapa segue o plano; a etapa sem registro vira pendência', () => {

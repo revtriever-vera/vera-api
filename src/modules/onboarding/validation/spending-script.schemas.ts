@@ -1,7 +1,15 @@
 import { z } from 'zod';
-import { BANK_IDS, GOAL_CHOICES_BPS, INITIAL_SPENDING_STATE, SPEND_PATHS } from '../domain/script/spending/spending.types';
+import {
+    BANK_IDS,
+    GOAL_CHOICES_BPS,
+    INITIAL_SPENDING_STATE,
+    MAX_INCOME_MINOR,
+    SPEND_PATHS
+} from '../domain/script/spending/spending.types';
 
 const goalBpsSchema = z.union([z.literal(GOAL_CHOICES_BPS[0]), z.literal(GOAL_CHOICES_BPS[1]), z.literal(GOAL_CHOICES_BPS[2])]);
+
+const incomeMinorSchema = z.number().int().min(1).max(MAX_INCOME_MINOR);
 
 export const spendingActionSchemas = [
     z.object({ type: z.literal('SPEND_PATH'), path: z.enum(SPEND_PATHS) }),
@@ -10,7 +18,7 @@ export const spendingActionSchemas = [
     z.object({ type: z.literal('PLUGGY_CONNECTED') }),
     z.object({ type: z.literal('CONFIRM_STATEMENT') }),
     z.object({ type: z.literal('REVIEW_UNCATEGORIZED'), now: z.boolean() }),
-    z.object({ type: z.literal('GOAL'), goalBps: goalBpsSchema.nullable() })
+    z.object({ type: z.literal('GOAL'), goalBps: goalBpsSchema.nullable(), incomeMinor: incomeMinorSchema.nullable().default(null) })
 ] as const;
 
 export const spendingActionFields = {
@@ -23,7 +31,13 @@ export const spendingActionFields = {
         .nullable()
         .optional()
         .describe(
-            'GOAL only: the monthly savings goal as a share of the income, in basis points (1000 = 10%, 2000 = 20%, 3000 = 30%); `null` for "Sem meta por enquanto", which saves nothing'
+            'GOAL only: the monthly savings goal as a share of the income, in basis points (1000 = 10%, 2000 = 20%, 3000 = 30%); `null` for "Sem meta por enquanto", which saves no goal'
+        ),
+    incomeMinor: incomeMinorSchema
+        .optional()
+        .describe(
+            'GOAL only, optional: the monthly income the person typed in the `income` card, in cents (BRL). Saved as the declared ' +
+                'income of PUT /spending/settings, with `incomeMode` `declared`, also with `goalBps: null`'
         )
 };
 

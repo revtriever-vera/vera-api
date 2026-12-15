@@ -6,7 +6,6 @@ import {
     ScriptedMessage,
     ScriptedMessageInput
 } from '../../assistant-chat/services/scripted-conversation.service';
-import { AccountModulesService } from '../../identity/services/account-modules.service';
 import { CurrentUserService } from '../../identity/services/current-user.service';
 import {
     InvestmentFileFacts,
@@ -30,6 +29,7 @@ import {
     ScriptState,
     ScriptTurn
 } from '../domain/script/script.types';
+import { OnboardingAccountService } from '../services/onboarding-account.service';
 import { OnboardingInsightsService } from '../services/onboarding-insights.service';
 import { OnboardingLogService } from '../services/onboarding-log.service';
 import { SpendingScriptService } from '../services/spending-script.service';
@@ -75,6 +75,10 @@ function withAccountModules(script: ScriptState, modules: ScriptModules): Script
     return { ...script, modules: { portfolio: modules.portfolio, spending: modules.spending } };
 }
 
+function withAccountFacts(script: ScriptState, modules: ScriptModules, askAiConsent: boolean): ScriptState {
+    return { ...withAccountModules(script, modules), askAiConsent };
+}
+
 function firstNameOf(name: string): string | null {
     const first: string | undefined = name.trim().split(/\s+/)[0];
     return first === undefined || first === '' ? null : first;
@@ -85,7 +89,7 @@ export class OnboardingConversationApplication {
     public constructor(
         private readonly onboarding: OnboardingStateDomain,
         private readonly conversations: ScriptedConversationService,
-        private readonly modules: AccountModulesService,
+        private readonly account: OnboardingAccountService,
         private readonly currentUser: CurrentUserService,
         private readonly investmentFiles: InvestmentFileIntakeService,
         private readonly spending: SpendingScriptService,
@@ -185,10 +189,15 @@ export class OnboardingConversationApplication {
         const conversation: ScriptedConversation = await this.conversations.openOnboarding(user.id, new Date());
         const stored: ScriptState | null = storedScriptOf(record);
         if (stored !== null) {
-            return { record, conversationId: conversation.id, script: withAccountModules(stored, await this.modules.current()) };
+            return { record, conversationId: conversation.id, script: await this.withFacts(stored) };
         }
         this.log.scriptStarted();
-        return this.persist(record, conversation.id, ONBOARDING_SCRIPT.initial(firstNameOf(user.name)), null);
+        const started: ScriptSession = await this.persist(record, conversation.id, ONBOARDING_SCRIPT.initial(firstNameOf(user.name)), null);
+        return { ...started, script: await this.withFacts(started.script) };
+    }
+
+    private async withFacts(script: ScriptState): Promise<ScriptState> {
+        return withAccountFacts(script, await this.account.currentModules(), await this.account.shouldAskAiConsent());
     }
 
     private async persist(
@@ -218,16 +227,20 @@ export class OnboardingConversationApplication {
             return [];
         }
         if (effect.type === 'savingsGoal') {
-            await this.spending.saveGoal(effect.goalBps);
+            await this.spending.saveGoal(effect.goalBps, effect.incomeMinor);
             return [];
         }
-        await this.modules.change(effect.modules);
+        if (effect.type === 'aiConsent') {
+            await this.account.allowAi();
+            return [];
+        }
+        await this.account.changeModules(effect.modules);
         return [];
     }
 
     private async viewOf(session: ScriptSession): Promise<OnboardingConversationView> {
         const messages: ScriptedMessage[] = await this.conversations.history(session.conversationId);
-        const modules: ScriptModules = await this.modules.current();
+        const modules: ScriptModules = await this.account.currentModules();
         return conversationViewOf({
             conversationId: session.conversationId,
             script: ONBOARDING_SCRIPT.view(session.script),
