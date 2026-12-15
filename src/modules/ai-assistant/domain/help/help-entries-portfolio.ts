@@ -84,12 +84,12 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'portfolio-assets',
         pt: {
             title: 'Meus ativos',
-            body: 'Lista os ativos da carteira por classe. A renda variável tem só a quantidade; a renda fixa tem aplicação, taxa, datas e liquidez (diária, no vencimento ou não sei), e é valorizada todo dia. Só a de liquidez diária conta na reserva de emergência. O cadastro é manual. O mesmo ativo não entra duas vezes para o mesmo titular.',
+            body: 'Lista os ativos da carteira por classe. A renda variável tem só a quantidade; a renda fixa tem aplicação, taxa, datas e liquidez (diária, no vencimento ou não sei), e é valorizada todo dia. Só a de liquidez diária conta na reserva de emergência. Com quantidade, só uma posição por ativo e titular. Na primeira configuração, você pode usar o formulário ou permitir que um modelo de linguagem leia os saldos em uma mensagem, print ou PDF. Confira as linhas antes de confirmar. O saldo informado fica fixo e os detalhes ficam pendentes.',
             steps: ['Abra Meus ativos.', 'Escolha Adicionar ativo.', 'Informe o ativo e a quantidade ou o valor aplicado.']
         },
         en: {
             title: 'My assets',
-            body: 'Lists the portfolio assets by class. Variable income takes only a quantity; fixed income takes the amount invested, the rate, the dates and the liquidity (daily, at maturity or not sure), and is revalued every day. Only daily liquidity counts toward the emergency fund. Entry is manual. The same asset cannot be added twice for the same holder.',
+            body: 'Lists the portfolio assets by class. Variable income takes only a quantity; fixed income takes the amount invested, the rate, the dates and the liquidity (daily, at maturity or not sure), and is revalued every day. Only daily liquidity counts toward the emergency fund. Only one quantity per asset and holder. During setup, use the form or allow a language model to read balances from a message, screenshot or PDF. Check the rows before confirming. Reported balances stay fixed and details remain pending.',
             steps: ['Open My assets.', 'Choose Add asset.', 'Enter the asset and the quantity or the amount invested.']
         },
         screen: { path: '/portfolio/assets', pt: 'Meus ativos', en: 'My assets' },

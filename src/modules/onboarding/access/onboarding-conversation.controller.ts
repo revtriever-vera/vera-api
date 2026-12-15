@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, UploadedFile, UseGua
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodResponse } from '../../../core/http/api-zod.decorators';
-import { RateLimit, RateLimitSubject } from '../../../core/throttle/rate-limit.decorator';
+import { RateLimit } from '../../../core/throttle/rate-limit.decorator';
 import { JwtAuthGuard } from '../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../identity/services/roles.guard';
@@ -18,11 +18,7 @@ import {
     OnboardingConversationView,
     onboardingConversationSchema
 } from '../validation/onboarding-conversation.schemas';
-import { FILE_PROBLEMS, fileMultipartBody, FILES_PER_HOUR, ONE_HOUR_SECONDS } from './onboarding-conversation-files.docs';
-
-function companyOf(subject: RateLimitSubject): string | null {
-    return subject.companyId ?? null;
-}
+import { FILE_PROBLEMS, fileMultipartBody, ONBOARDING_FILE_LIMIT } from './onboarding-conversation-files.docs';
 
 @ApiTags('onboarding')
 @Controller('onboarding/conversation')
@@ -68,7 +64,7 @@ export class OnboardingConversationController {
             'service as PUT /spending/settings, and `incomeMinor`, when present, as the declared income (mode `declared`); `goalBps: null` ' +
             'without `incomeMinor` saves nothing. `AI_CONSENT` with `allow: true` gives the AI permission of the account (source ' +
             '`onboarding`, same notice version as PUT /ai/consent); the step only appears when the plan allows AI and the account ' +
-            'has not given it yet.'
+            'has not given it yet. During sources, AI_CONSENT may also be given before a position preview. CONFIRM_POSITIONS saves the reviewed balances together and goes to target.'
     })
     @ApiZodBody(conversationActionBodySchema)
     @ApiZodResponse({ status: 200, description: 'The conversation after the action', schema: onboardingConversationSchema })
@@ -103,13 +99,19 @@ export class OnboardingConversationController {
             'CONFIRM_IMPORT or CONFIRM_STATEMENT only: the review expired in the instant between the check and the commit (preview.expired, imports.preview_expired); a review already expired is answered in the conversation instead',
         example: { type: 'preview.expired', title: 'PreviewExpiredError', status: 410 }
     })
+    @ApiProblemResponse({
+        status: 422,
+        description:
+            'CONFIRM_POSITIONS: import.unresolved_position (zero-based meta.index), positions.limit_reached or allocation.unknown_system_key',
+        example: { type: 'import.unresolved_position', status: 422, title: 'UnresolvedPositionError', meta: { index: 0 } }
+    })
     public async act(@Body() body: ConversationActionDto): Promise<OnboardingConversationView> {
         return this.conversation.act(scriptActionOf(body));
     }
 
     @Post('files')
     @HttpCode(HttpStatus.OK)
-    @RateLimit({ key: 'onboarding-conversation-files', limit: FILES_PER_HOUR, windowSeconds: ONE_HOUR_SECONDS, identify: companyOf })
+    @RateLimit(ONBOARDING_FILE_LIMIT)
     @UseInterceptors(InvestmentUploadInterceptor)
     @ApiOperation({
         summary: 'Send a file to the onboarding conversation',

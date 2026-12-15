@@ -1,7 +1,16 @@
 import { dollarExposureOf } from './dollar-exposure';
 import { largestDeviationOf, outsideCountOf, summarizeClasses } from './class-summary';
 import { effectiveAssetTargets, TargetCandidate } from './effective-targets';
-import { BareHolding, ChosenPrice, chosenPriceOf, positionHolding, titleHolding, ValuationContext } from './holding-builder';
+import {
+    BareHolding,
+    ChosenPrice,
+    chosenPriceOf,
+    declaredHolding,
+    isDeclared,
+    positionHolding,
+    titleHolding,
+    ValuationContext
+} from './holding-builder';
 import {
     ClassSummary,
     HOLDING_KINDS,
@@ -13,6 +22,7 @@ import {
     SourceAsset,
     SourceAssignment,
     SourceClass,
+    SourceDeclaration,
     SourceManualPrice,
     SourcePosition,
     SourceQuote,
@@ -48,7 +58,11 @@ function bareHoldingsOf(source: PortfolioSourceData): BareHolding[] {
         const chosen: ChosenPrice | null = chosenPriceOf(asset, quotes.get(asset.id) ?? null, manualPrices.get(asset.id) ?? null);
         return [positionHolding(position, asset, chosen, context)];
     });
-    return [...positions, ...source.titles.map((title: SourceTitle): BareHolding => titleHolding(title, context))];
+    return [
+        ...positions,
+        ...source.declaredPositions.map((row: SourceDeclaration): BareHolding => declaredHolding(row, context)),
+        ...source.titles.map((title: SourceTitle): BareHolding => titleHolding(title, context))
+    ];
 }
 
 function placementsOf(assignments: readonly SourceAssignment[]): Map<string, Placement> {
@@ -166,6 +180,6 @@ export function buildSnapshot(source: PortfolioSourceData): PortfolioSnapshot {
         outsideCount: totalMinor > 0 ? outsideCountOf(classes) : 0,
         largestDeviation: largestDeviationOf(classes, totalMinor),
         quality: qualityOf(holdings),
-        orphanHoldings: orphanRefsOf(orphans)
+        orphanHoldings: orphanRefsOf(orphans.filter((row: Holding): boolean => !isDeclared(row)))
     };
 }

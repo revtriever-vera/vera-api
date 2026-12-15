@@ -1,6 +1,7 @@
 import { DirectoryMember } from '../../identity/services/member-directory.service';
 import { sharesBpsOf, targetValueOf } from '../domain/class-summary';
 import { deviationStatusOf } from '../domain/deviation-status';
+import { isDeclared } from '../domain/holding-builder';
 import { ClassSummary, Holding, PortfolioSnapshot } from '../domain/portfolio.types';
 import { ClassDetailResponse, HoldingResponse, HoldingsResponse, OverviewResponse } from '../validation/portfolio.schemas';
 
@@ -90,6 +91,7 @@ function flagsOf(
 
 export function toHoldingResponse(holding: Holding, holders: HolderNames): HoldingResponse {
     return {
+        ...(isDeclared(holding) ? { declared: true } : {}),
         holder: holderOf(holding, holders),
         ...identityOf(holding),
         ...pricingOf(holding),
@@ -149,6 +151,7 @@ function toClassAsset(
         isZeroQuantity: holding.isZeroQuantity,
         missingQuote: holding.missingQuote,
         stale: holding.stale,
+        ...(isDeclared(holding) ? { declared: true } : {}),
         holder: holderOf(holding, holders)
     };
 }

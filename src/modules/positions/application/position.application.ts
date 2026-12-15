@@ -1,3 +1,4 @@
+import { subjectOf } from '../services/declared-positions.service';
 import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { ClassAssignmentService } from '../../allocation/services/class-assignment.service';
@@ -16,6 +17,7 @@ import {
 } from '../domain/positions.errors';
 import {
     ACTIVE_ASSET_STATUS,
+    DeclaredPosition,
     CreatePositionInput,
     MAX_POSITIONS_PER_COMPANY,
     POSITION_ACTIONS,
@@ -86,7 +88,14 @@ export class PositionApplication {
 
     @UsingTransaction()
     public async remove(id: string): Promise<void> {
-        const position: Position = await this.require(id);
+        const position: Position | null = await this.positions.findById(id);
+        if (position === null) {
+            const row: DeclaredPosition | null = await this.positions.removeDeclared(id);
+            if (row === null) throw new PositionNotFoundError(id);
+            await this.assignments.release(subjectOf(row), row.id);
+            await this.events.changed();
+            return;
+        }
         await this.positions.remove(position.id);
         await this.assignments.release(POSITION_SUBJECT_TYPE, position.id);
         this.recordWrite(POSITION_ACTIONS.removed, position);

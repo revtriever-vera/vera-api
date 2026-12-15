@@ -34,6 +34,7 @@ export const STEP_ACTION_TYPES = [
     'NO_FILE',
     'CONSENT',
     'CONFIRM_IMPORT',
+    'CONFIRM_POSITIONS',
     'FIX_IMPORT',
     'CONFIRM_STATEMENT',
     'BANK_FIXED',

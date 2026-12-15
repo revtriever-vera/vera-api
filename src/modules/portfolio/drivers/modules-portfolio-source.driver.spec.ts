@@ -58,7 +58,7 @@ function driverWith(
     const listForCompany = vi.fn().mockResolvedValue(positions);
     const valueAll = vi.fn().mockResolvedValue(valued);
     const driver: ModulesPortfolioSourceDriver = new ModulesPortfolioSourceDriver(
-        { listForCompany } as unknown as PositionReaderService,
+        { listForCompany, declaredForCompany: vi.fn().mockResolvedValue([]) } as unknown as PositionReaderService,
         { valueAll } as unknown as FixedIncomeValuationService,
         catalog as unknown as AssetCatalogService,
         quotes as unknown as QuoteReaderService,

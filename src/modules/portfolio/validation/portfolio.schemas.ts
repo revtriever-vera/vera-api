@@ -38,26 +38,44 @@ export const holderSchema = z
 
 export const portfolioHolderQuerySchema = z.object({ holder: holderQuerySchema });
 
+const declaredSchema = z
+    .literal(true)
+    .optional()
+    .describe(
+        'Present for a confirmed balance only. Its id belongs to DELETE /positions/{id}, even for fixed income. No quantity, price or interest curve is implied'
+    );
 export const holdingSchema = z.object({
+    declared: declaredSchema,
     kind: z
         .enum(['position', 'fixed_income'])
-        .describe('position: asset valued by quantity x quote; fixed_income: title valued on its curve'),
+        .describe('position: asset or class; fixed_income: title or fixed income class. Declared balances use the exact amount entered'),
     id: z.string().uuid().describe('Position id or fixed income title id, according to kind'),
-    assetId: z.string().uuid().nullable().describe('Catalog asset id; null for fixed income'),
+    assetId: z.string().uuid().nullable().describe('Catalog asset id; null for fixed income or declarations without a ticker'),
     symbol: z.string().describe('Ticker or title name'),
     name: z.string().describe('Asset or title name'),
-    market: z.enum(['B3', 'US', 'CRYPTO', 'TESOURO', 'CVM']).nullable().describe('Market of the asset; null for fixed income'),
+    market: z
+        .enum(['B3', 'US', 'CRYPTO', 'TESOURO', 'CVM'])
+        .nullable()
+        .describe('Market of the asset; null for fixed income or declarations without a ticker'),
     typeGroup: z
         .enum(['fixed_income', 'tesouro', 'acoes_br', 'fii', 'acoes_eua', 'reits', 'cripto', 'fundos'])
         .describe('Kind of holding used to group and label it'),
-    classId: z.string().uuid().nullable().describe('Asset class of the holding; null only for an orphan holding without assignment'),
-    quantity: z.string().nullable().describe('Quantity held, decimal string; null for fixed income'),
-    quantityDecimals: z.number().int().nullable().describe('Decimal places accepted in the quantity; null for fixed income'),
+    classId: z
+        .string()
+        .uuid()
+        .nullable()
+        .describe('Asset class of the holding; null while the index is unknown or if the assignment is missing'),
+    quantity: z.string().nullable().describe('Quantity held, decimal string; null for declared balances or fixed income'),
+    quantityDecimals: z
+        .number()
+        .int()
+        .nullable()
+        .describe('Decimal places accepted in the quantity; null for declared balances or fixed income'),
     unitPrice: z
         .string()
         .nullable()
         .describe(
-            'Price used: the latest quote or the price entered by the account, decimal string in priceCurrency; null for fixed income or without price'
+            'Price used: the latest quote or the price entered by the account, decimal string in priceCurrency; null for declared balances or fixed income or without price'
         ),
     priceCurrency: z.string().nullable().describe('Currency of the quote; null when unitPrice is null'),
     nativeValueMinor: minorSchema('Value in minor units of the native currency'),
@@ -66,7 +84,7 @@ export const holdingSchema = z.object({
     valueSource: z
         .enum(VALUE_SOURCE_VALUES)
         .describe(
-            'Where the value comes from: the quote provider, the fixed income curve, or manual for a price entered by the account ' +
+            'Where the value comes from: the quote provider, the fixed income curve, or manual for a declared balance or a price entered by the account ' +
                 '(used when there is no provider quote, or the provider quote is stale and older than the entered price)'
         ),
     priceDate: z
@@ -83,7 +101,9 @@ export const holdingSchema = z.object({
     sector: z
         .string()
         .nullable()
-        .describe('Sector key from the curated profile of the asset; null for fixed income or an asset without profile'),
+        .describe(
+            'Sector key from the curated profile of the asset; null for declared balances or fixed income or an asset without profile'
+        ),
     issuerGroupId: z
         .string()
         .nullable()
@@ -116,7 +136,7 @@ const classBaseShape = {
     displayName: z.string().describe('Name to show, resolved in the language of the request'),
     colorKey: z.string().describe('Color token of the class'),
     valueMinor: minorSchema('Value of the class in minor units of the base currency'),
-    shareBps: bpsSchema('Share of the class in the total, in basis points; the shares add up to 10000'),
+    shareBps: bpsSchema('Share of the class in the total including unclassified balances, in basis points'),
     targetBps: bpsSchema('Target share of the class, in basis points'),
     deviationBps: bpsSchema('shareBps minus targetBps; positive means over target'),
     status: statusSchema,
@@ -164,17 +184,18 @@ export const overviewResponseSchema = z.object({
         estimatedFixedIncome: z.number().int().describe('Fixed income titles valued with projected index days'),
         indexDataMissing: z.number().int().describe('Fixed income titles whose index data is not available yet'),
         missingRates: z.number().int().describe('Holdings that could not be converted for lack of exchange rate'),
-        manualPrices: z.number().int().describe('Holdings with quantity valued by a price entered by the account (valueSource manual)'),
+        manualPrices: z.number().int().describe('Holdings valued by declared balance or price entered by the account (valueSource manual)'),
         manualValueMinor: minorSchema(
-            'Part of totalMinor that comes from prices entered by the account, in minor units of the base currency'
+            'Part of totalMinor that comes from balances or prices entered by the account, in minor units of the base currency'
         )
     })
 });
 
 export const classDetailAssetSchema = z.object({
+    declared: declaredSchema,
     kind: z.enum(['position', 'fixed_income']).describe('Kind of holding'),
     id: z.string().uuid().describe('Position id or fixed income title id'),
-    assetId: z.string().uuid().nullable().describe('Catalog asset id; null for fixed income'),
+    assetId: z.string().uuid().nullable().describe('Catalog asset id; null for fixed income or declarations without a ticker'),
     symbol: z.string().describe('Ticker or title name'),
     name: z.string().describe('Asset or title name'),
     valueMinor: minorSchema('Value in minor units of the base currency'),

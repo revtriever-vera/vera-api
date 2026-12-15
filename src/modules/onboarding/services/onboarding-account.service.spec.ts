@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { AccountModulesService } from '../../identity/services/account-modules.service';
+import { CurrentUserService } from '../../identity/services/current-user.service';
 import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { OnboardingAccountService } from './onboarding-account.service';
 
@@ -16,7 +17,8 @@ function build(allows: boolean, granted: boolean): Built {
     const service: OnboardingAccountService = new OnboardingAccountService(
         { current: vi.fn().mockResolvedValue({ portfolio: true, spending: false }), change } as unknown as AccountModulesService,
         { allows: vi.fn().mockResolvedValue(allows) } as unknown as PlanGateService,
-        { isGranted: vi.fn().mockResolvedValue(granted), accept } as unknown as AiConsentService
+        { isGranted: vi.fn().mockResolvedValue(granted), accept } as unknown as AiConsentService,
+        { require: vi.fn() } as unknown as CurrentUserService
     );
     return { service, accept, change };
 }

@@ -490,6 +490,20 @@ export interface CompanyProducts {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface DeclaredPositions {
+    amountCents: Int8;
+    assetId: string | null;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    currency: string;
+    deletedAt: Timestamp | null;
+    id: string;
+    institution: string | null;
+    product: string;
+    typeGroup: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface ExchangeRates {
     brlPerUnit: Numeric;
     createdAt: Generated<Timestamp>;
@@ -1666,6 +1680,7 @@ export interface DB {
     CompanyCapabilities: CompanyCapabilities;
     CompanyProductLimits: CompanyProductLimits;
     CompanyProducts: CompanyProducts;
+    DeclaredPositions: DeclaredPositions;
     ExchangeRates: ExchangeRates;
     FinancialAccounts: FinancialAccounts;
     FixedIncomeTitles: FixedIncomeTitles;

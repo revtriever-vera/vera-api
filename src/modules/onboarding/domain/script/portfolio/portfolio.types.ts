@@ -1,3 +1,4 @@
+import type { ConfirmedBalance } from '../../../../investment-import/services/position-intake.service';
 import type { PendingItem } from '../script.types';
 
 export const PORTFOLIO_STEPS = {
@@ -93,6 +94,7 @@ export const INITIAL_PORTFOLIO_STATE: PortfolioScriptState = {
 };
 
 export type PortfolioAction =
+    | { readonly type: 'CONFIRM_POSITIONS'; readonly positions: readonly ConfirmedBalance[] }
     | { readonly type: 'PICK_SOURCES'; readonly sources: readonly PortfolioSourceId[] }
     | { readonly type: 'PICK_BROKER'; readonly broker: BrokerId }
     | { readonly type: 'PICK_EXCHANGE'; readonly exchange: ExchangeId }
@@ -101,9 +103,15 @@ export type PortfolioAction =
     | { readonly type: 'TARGET'; readonly choice: TargetChoice };
 
 export type PortfolioEffect =
-    { readonly type: 'portfolioImport'; readonly previewId: string } | { readonly type: 'evolutionPreview'; readonly at: number };
+    | { readonly type: 'declaredPositions'; readonly positions: readonly ConfirmedBalance[] }
+    | { readonly type: 'portfolioImport'; readonly previewId: string }
+    | { readonly type: 'evolutionPreview'; readonly at: number };
 
 export const PORTFOLIO_PENDING = {
+    positionDetails: {
+        key: 'portfolio.positionDetails',
+        label: 'Investimentos: completar taxa, índice e vencimento da renda fixa ou quantidade dos ativos'
+    },
     manual: { key: 'portfolio.manual', label: 'Investimentos: cadastrar os ativos à mão' },
     b3Negotiation: { key: 'portfolio.b3Negotiation', label: 'Investimentos: mandar a Negociação da B3' },
     b3Movement: { key: 'portfolio.b3Movement', label: 'Investimentos: mandar a Movimentação da B3' },

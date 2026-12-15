@@ -4,6 +4,7 @@ import {
     FIXED_INCOME_TYPE_GROUP,
     HOLDING_KINDS,
     Holding,
+    SourceDeclaration,
     SourceAsset,
     SourceManualPrice,
     SourcePosition,
@@ -210,4 +211,56 @@ export function titleHolding(title: SourceTitle, context: ValuationContext): Bar
         ...titleFlagsOf(title),
         ...amountsOf(valued, title.currency)
     };
+}
+
+const DECLARED_FIELDS: Pick<
+    BareHolding,
+    | 'assetKind'
+    | 'sector'
+    | 'issuerGroupId'
+    | 'issuerId'
+    | 'titleKind'
+    | 'dailyLiquidity'
+    | 'holderUserId'
+    | 'valueSource'
+    | 'isSample'
+    | 'estimated'
+    | 'matured'
+    | 'indexDataMissing'
+> = {
+    assetKind: null,
+    sector: null,
+    issuerGroupId: null,
+    issuerId: null,
+    titleKind: null,
+    dailyLiquidity: false,
+    holderUserId: null,
+    valueSource: VALUE_SOURCES.manual,
+    isSample: false,
+    estimated: false,
+    matured: false,
+    indexDataMissing: false
+};
+
+export function declaredHolding(row: SourceDeclaration, context: ValuationContext): BareHolding {
+    const fixed: boolean = row.typeGroup === FIXED_INCOME_TYPE_GROUP;
+    const valued: ValuedAmount = valueNative(row.amountCents, row.currency, context.baseCurrency, context.usdRate);
+    return {
+        ...NO_QUOTE_FIELDS,
+        kind: fixed ? HOLDING_KINDS.fixedIncome : HOLDING_KINDS.position,
+        id: row.id,
+        symbol: row.product,
+        name: row.institution === null ? row.product : [row.product, row.institution].join(' · '),
+        typeGroup: row.typeGroup,
+        assetId: row.assetId,
+        market: row.assetId === null ? null : 'B3',
+        ...DECLARED_FIELDS,
+        priceDate: row.asOf,
+        dollarExposure: row.currency === USD_CURRENCY,
+        ...amountsOf(valued, row.currency)
+    };
+}
+
+export function isDeclared(holding: Holding): boolean {
+    return holding.valueSource === VALUE_SOURCES.manual && holding.quantity === null;
 }

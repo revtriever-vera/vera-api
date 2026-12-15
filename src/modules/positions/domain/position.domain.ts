@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { HolderFilter } from '../../../shared/holder/holder-filter';
 import { mergedPositionPatch } from './position-merge';
+import { DeclaredPositionsRepository } from '../repositories/declared-positions.repository';
 import { PositionsRepository } from '../repositories/positions.repository';
-import { Position, PositionPatch } from './positions.types';
+import { DeclaredPosition, DeclaredPositionData, Position, PositionPatch } from './positions.types';
 
 export interface NewPositionData {
     readonly assetId: string;
@@ -14,7 +15,22 @@ export interface NewPositionData {
 
 @Injectable()
 export class PositionDomain {
-    public constructor(private readonly positions: PositionsRepository) {}
+    public constructor(
+        private readonly positions: PositionsRepository,
+        private readonly declared: DeclaredPositionsRepository
+    ) {}
+
+    public async declare(data: DeclaredPositionData): Promise<DeclaredPosition> {
+        return this.declared.insert(data);
+    }
+
+    public async listDeclared(): Promise<DeclaredPosition[]> {
+        return this.declared.list();
+    }
+
+    public async removeDeclared(id: string): Promise<DeclaredPosition | null> {
+        return this.declared.softDelete(id);
+    }
 
     public async createIfAbsent(data: NewPositionData): Promise<Position | null> {
         return this.positions.insertIfAbsent(data);
@@ -62,7 +78,7 @@ export class PositionDomain {
     }
 
     public async countReal(): Promise<number> {
-        return this.positions.countReal();
+        return (await this.positions.countReal()) + (await this.declared.count());
     }
 
     public async hasSamples(): Promise<boolean> {
@@ -74,7 +90,7 @@ export class PositionDomain {
     }
 
     public async countAll(): Promise<number> {
-        return this.positions.countAll();
+        return (await this.positions.countAll()) + (await this.declared.count());
     }
 
     public async update(id: string, patch: PositionPatch): Promise<Position | null> {

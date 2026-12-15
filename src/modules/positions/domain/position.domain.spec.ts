@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DeclaredPositionsRepository } from '../repositories/declared-positions.repository';
 import { PositionsRepository } from '../repositories/positions.repository';
 import { PositionDomain } from './position.domain';
 
@@ -18,7 +19,10 @@ describe('PositionDomain', () => {
             softDeleteSamples: vi.fn().mockResolvedValue([{ id: 's' }]),
             listHeldAssetIdsAcrossTenants: vi.fn().mockResolvedValue(['a1'])
         };
-        const domain: PositionDomain = new PositionDomain(repository as unknown as PositionsRepository);
+        const domain: PositionDomain = new PositionDomain(
+            repository as unknown as PositionsRepository,
+            { count: vi.fn().mockResolvedValue(2) } as unknown as DeclaredPositionsRepository
+        );
 
         await expect(domain.createIfAbsent({ assetId: 'a1', quantity: '1', averagePrice: null, holderUserId: null })).resolves.toBeNull();
         await expect(domain.findById('p1')).resolves.toEqual({ id: 'p1' });
@@ -26,10 +30,10 @@ describe('PositionDomain', () => {
         await expect(domain.listByHolder({ kind: 'all' })).resolves.toEqual([{ id: 'h' }]);
         await expect(domain.listAll()).resolves.toEqual([{ isSample: true }]);
         await expect(domain.hasSamples()).resolves.toBe(true);
-        await expect(domain.countAll()).resolves.toBe(3);
+        await expect(domain.countAll()).resolves.toBe(5);
         await expect(domain.update('p1', { quantity: '2' })).resolves.toEqual({ id: 'p1' });
         await expect(domain.listReal()).resolves.toEqual([{ id: 'r' }]);
-        await expect(domain.countReal()).resolves.toBe(1);
+        await expect(domain.countReal()).resolves.toBe(3);
         await expect(domain.removeSamples()).resolves.toEqual([{ id: 's' }]);
         await expect(domain.remove('p1')).resolves.toBe(true);
         await expect(domain.remove('p1')).resolves.toBe(false);
@@ -48,7 +52,10 @@ describe('PositionDomain', () => {
                 patch: vi.fn().mockResolvedValue({}),
                 softDelete: vi.fn()
             };
-            const domain: PositionDomain = new PositionDomain(repository as unknown as PositionsRepository);
+            const domain: PositionDomain = new PositionDomain(
+                repository as unknown as PositionsRepository,
+                { count: vi.fn().mockResolvedValue(2) } as unknown as DeclaredPositionsRepository
+            );
 
             await expect(domain.releaseHolder('ana')).resolves.toEqual([]);
 
@@ -65,7 +72,10 @@ describe('PositionDomain', () => {
                 patch: vi.fn().mockResolvedValue({}),
                 softDelete: vi.fn().mockResolvedValue({})
             };
-            const domain: PositionDomain = new PositionDomain(repository as unknown as PositionsRepository);
+            const domain: PositionDomain = new PositionDomain(
+                repository as unknown as PositionsRepository,
+                { count: vi.fn().mockResolvedValue(2) } as unknown as DeclaredPositionsRepository
+            );
 
             const folded = await domain.releaseHolder('ana');
 

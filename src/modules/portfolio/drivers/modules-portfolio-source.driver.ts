@@ -8,10 +8,11 @@ import { FixedIncomeValuationService, ValuedTitle } from '../../fixed-income/ser
 import { ExchangeRateReaderService, StoredRate } from '../../market-data/services/exchange-rate-reader.service';
 import { QuoteReaderService, StoredQuote } from '../../market-data/services/quote-reader.service';
 import { ManualPriceReaderService, StoredManualPrice } from '../../positions/services/manual-price-reader.service';
-import { Position, PositionReaderService } from '../../positions/services/position-reader.service';
+import { DeclaredPosition, Position, PositionReaderService } from '../../positions/services/position-reader.service';
 import {
     INDEX_DATA_MISSING_STATUS,
     PortfolioSourceData,
+    SourceDeclaration,
     SourceAsset,
     SourceManualPrice,
     SourcePosition,
@@ -34,6 +35,21 @@ interface PricedAssets {
     readonly manualPrices: readonly StoredManualPrice[];
 }
 
+type SourceRows = [readonly Position[], readonly ValuedTitle[], ClassInputs, StoredRate | null, readonly DeclaredPosition[]];
+
+function declarationOf(row: DeclaredPosition): SourceDeclaration {
+    return {
+        id: row.id,
+        product: row.product,
+        institution: row.institution,
+        amountCents: Number(row.amountCents),
+        currency: row.currency,
+        asOf: DateUtil.todayInBrazil(row.createdAt),
+        typeGroup: row.typeGroup,
+        assetId: row.assetId
+    };
+}
+
 @Injectable()
 export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
     public constructor(
@@ -51,17 +67,18 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
 
     public async load(filter: HolderFilter): Promise<PortfolioSourceData> {
         const now: Date = new Date();
-        const [positions, titles, classInputs, usdRate]: [readonly Position[], readonly ValuedTitle[], ClassInputs, StoredRate | null] =
-            await Promise.all([
-                this.positions.listForCompany(filter),
-                this.fixedIncome.valueAll(now, filter),
-                this.classInputs.load(),
-                this.rates.latest(USD_CURRENCY, now)
-            ]);
+        const [positions, titles, classInputs, usdRate, declared]: SourceRows = await Promise.all([
+            this.positions.listForCompany(filter),
+            this.fixedIncome.valueAll(now, filter),
+            this.classInputs.load(),
+            this.rates.latest(USD_CURRENCY, now),
+            this.positions.declaredForCompany(filter)
+        ]);
         const market: MarketInputs = await this.loadMarket(positions, DateUtil.todayInBrazil(now));
         return {
             ...this.baseOf(classInputs, now),
             positions: positions.map((position: Position): SourcePosition => this.positionOf(position)),
+            declaredPositions: declared.map(declarationOf),
             ...market,
             titles: titles.map((entry: ValuedTitle): SourceTitle => this.titleOf(entry)),
             classes: classInputs.classes,

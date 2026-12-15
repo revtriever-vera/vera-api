@@ -1,13 +1,18 @@
 import { zodToOpenAPI } from 'nestjs-zod';
 import { ZodTypeAny } from 'zod';
 import { ProblemDoc } from '../../../core/http/api-problem.decorator';
+import { RateLimitOptions, RateLimitSubject } from '../../../core/throttle/rate-limit.decorator';
 
-export const FILES_PER_HOUR: number = 60;
-export const ONE_HOUR_SECONDS: number = 3600;
+export const ONBOARDING_FILE_LIMIT: RateLimitOptions = {
+    key: 'onboarding-conversation-files',
+    limit: 60,
+    windowSeconds: 3600,
+    identify: (subject: RateLimitSubject): string | null => subject.companyId ?? null
+};
 
 const MAX_FILE_MB: number = 10;
 
-export function fileMultipartBody(schema: ZodTypeAny): Record<string, unknown> {
+export function fileMultipartBody(schema: ZodTypeAny, description?: string): Record<string, unknown> {
     const base: Record<string, unknown> = zodToOpenAPI(schema) as Record<string, unknown>;
     const properties: Record<string, unknown> = (base['properties'] ?? {}) as Record<string, unknown>;
     return {
@@ -16,7 +21,9 @@ export function fileMultipartBody(schema: ZodTypeAny): Record<string, unknown> {
             file: {
                 type: 'string',
                 format: 'binary',
-                description: `The file the person sent: B3 Excel, exchange CSV, bank OFX or CSV, PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(MAX_FILE_MB)} MB`
+                description:
+                    description ??
+                    `The file the person sent: B3 Excel, exchange CSV, bank OFX or CSV, PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(MAX_FILE_MB)} MB`
             },
             ...properties
         },
