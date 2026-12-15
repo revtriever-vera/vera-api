@@ -16,11 +16,11 @@ const NO_GOAL: ScriptAction = { type: 'GOAL', goalBps: null, incomeMinor: null }
 const ALLOW: ScriptAction = { type: 'AI_CONSENT', allow: true };
 const DECLINE: ScriptAction = { type: 'AI_CONSENT', allow: false };
 
-function play(askAiConsent: boolean, actions: readonly ScriptAction[]): Run {
+function play(askAiConsent: boolean, actions: readonly ScriptAction[], aiAvailable: boolean = askAiConsent): Run {
     const first: ScriptTurn = ONBOARDING_SCRIPT.initial('Marina');
     return actions.reduce(
         (run: Run, action: ScriptAction): Run => {
-            const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce({ ...run.state, askAiConsent }, action);
+            const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce({ ...run.state, askAiConsent, aiAvailable }, action);
             return { state: turn.state, log: [...run.log, ...turn.messages], effects: [...run.effects, ...turn.effects] };
         },
         { state: first.state, log: first.messages, effects: [] }
@@ -94,6 +94,49 @@ describe('permissão de IA na configuração (hill climb #533)', () => {
         const run: Run = play(true, [ONLY_SPENDING, { type: 'FINISH_NOW' }]);
 
         expect(run.state.pending.map((item: { readonly key: string }): string => item.key)).toEqual(['setup.spendPath']);
+    });
+
+    it('a IA saiu do plano entre a pergunta e o "Permitir": diz que não ligou e não grava nada', () => {
+        const asked: Run = play(true, [ONLY_SPENDING, SPENDING_LATER, NO_GOAL]);
+        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce({ ...asked.state, askAiConsent: false, aiAvailable: false }, ALLOW);
+
+        expect(texts(turn.messages.slice(0, 2))).toEqual([
+            'person: Permitir',
+            'vera: Não consegui ligar a IA: ela não está disponível na sua conta agora. Quando voltar, dá para ligar em Configurações › Dados e privacidade.'
+        ]);
+        expect(turn.effects).toEqual([]);
+        expect(turn.state.status).toBe('done');
+    });
+
+    it('a permissão já tinha sido dada em outra tela: "Permitir" confirma sem prometer o que não fez', () => {
+        const asked: Run = play(true, [ONLY_SPENDING, SPENDING_LATER, NO_GOAL]);
+        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce({ ...asked.state, askAiConsent: false, aiAvailable: true }, ALLOW);
+
+        expect(texts(turn.messages.slice(1, 2))).toEqual([
+            'vera: Combinado. Já pode me perguntar sobre os seus números no Perguntar à Vera.'
+        ]);
+        expect(turn.state.status).toBe('done');
+    });
+
+    it('"Concluir agora" no passo da IA não promete pendência que não existe', () => {
+        const run: Run = play(true, [ONLY_SPENDING, SPENDING_LATER, NO_GOAL, { type: 'FINISH_NOW' }]);
+
+        expect(run.state.pending.map((item: { readonly key: string }): string => item.key)).toEqual(['spending.transactions']);
+        expect(texts(run.log.slice(-3, -1))).toEqual([
+            'person: Concluir agora',
+            'vera: Fechado. A IA fica desligada; dá para ligar quando quiser em Configurações › Dados e privacidade.'
+        ]);
+    });
+
+    it('"Concluir agora" antes do passo da IA avisa da pendência e de onde ligar a IA', () => {
+        const run: Run = play(true, [ONLY_SPENDING, { type: 'FINISH_NOW' }]);
+        const asked: number = run.log.findIndex((message: ScriptMessage): boolean => message.text === 'Concluir agora');
+        const closing: ScriptMessage | undefined = run.log[asked + 1];
+
+        expect(closing?.text).toBe(
+            'Fechado. Concluí com o que já temos; o que faltou fica como pendência no painel, e você pode me chamar para seguir quando quiser. ' +
+                'A IA fica desligada; dá para ligar quando quiser em Configurações › Dados e privacidade.'
+        );
     });
 
     it('AI_CONSENT fora do passo responde 409', () => {

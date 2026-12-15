@@ -32,9 +32,9 @@ describe('OnboardingAccountService', () => {
     });
 
     it('pergunta a IA só quando ela está disponível e a conta ainda não deu a permissão', async () => {
-        expect(await build(true, false).service.shouldAskAiConsent()).toBe(true);
-        expect(await build(true, true).service.shouldAskAiConsent()).toBe(false);
-        expect(await build(false, false).service.shouldAskAiConsent()).toBe(false);
+        expect(await build(true, false).service.aiFacts()).toEqual({ aiAvailable: true, askAiConsent: true });
+        expect(await build(true, true).service.aiFacts()).toEqual({ aiAvailable: true, askAiConsent: false });
+        expect(await build(false, false).service.aiFacts()).toEqual({ aiAvailable: false, askAiConsent: false });
     });
 
     it('grava a permissão de IA com a origem onboarding', async () => {

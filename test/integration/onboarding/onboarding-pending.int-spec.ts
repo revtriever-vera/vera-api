@@ -85,7 +85,7 @@ describe('onboarding pending items read from the account data', () => {
         return id;
     }
 
-    it('a carteira-alvo definida pela tela tira as duas pendências de carteira-alvo, sem outra ação', async () => {
+    it('só a carteira-alvo salva pela pessoa tira as duas pendências de carteira-alvo; voltar à meta sugerida não tira', async () => {
         const account: Account = await accountWithPending('target', [
             { key: 'portfolio.target', label: 'Investimentos: definir a carteira-alvo' },
             { key: 'setup.target', label: 'Configuração: Carteira-alvo' },
@@ -99,12 +99,21 @@ describe('onboarding pending items read from the account data', () => {
         ]);
 
         const classes = await harness.call<{ data: ClassBody[] }>(account.token, 'GET', '/allocation/classes');
+        const definedOf = async (): Promise<boolean> =>
+            (await harness.call<{ targetsDefined: boolean }>(account.token, 'GET', '/allocation/settings')).body.targetsDefined;
+        const reset = await harness.call(account.token, 'POST', '/allocation/targets/reset');
+        expect(reset.status).toBe(200);
+
+        expect(await keysOf(account)).toEqual(['portfolio.target', 'setup.target', C6.key]);
+        expect(await definedOf()).toBe(false);
+
         const saved = await harness.call(account.token, 'PUT', '/allocation/targets/classes', {
             targets: classes.body.data.map((item: ClassBody) => ({ classId: item.id, targetBps: item.targetBps }))
         });
         expect(saved.status).toBe(200);
 
         expect(await keysOf(account)).toEqual([C6.key]);
+        expect(await definedOf()).toBe(true);
     });
 
     it('as transações sem categoria usam a contagem atual, baixam ao revisar e somem no zero', async () => {

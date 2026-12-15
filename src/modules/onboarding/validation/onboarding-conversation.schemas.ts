@@ -108,6 +108,7 @@ export const storedScriptStateSchema = z.object({
         .default(null),
     sustainTold: z.nativeEnum(SUSTAIN_TOLD).nullable().default(null),
     askAiConsent: z.boolean().default(false),
+    aiAvailable: z.boolean().default(false),
     portfolio: portfolioStateSchema,
     spending: spendingStateSchema
 });

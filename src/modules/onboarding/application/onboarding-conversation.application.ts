@@ -29,7 +29,7 @@ import {
     ScriptState,
     ScriptTurn
 } from '../domain/script/script.types';
-import { OnboardingAccountService } from '../services/onboarding-account.service';
+import { AiFacts, OnboardingAccountService } from '../services/onboarding-account.service';
 import { OnboardingInsightsService } from '../services/onboarding-insights.service';
 import { OnboardingLogService } from '../services/onboarding-log.service';
 import { SpendingScriptService } from '../services/spending-script.service';
@@ -75,8 +75,8 @@ function withAccountModules(script: ScriptState, modules: ScriptModules): Script
     return { ...script, modules: { portfolio: modules.portfolio, spending: modules.spending } };
 }
 
-function withAccountFacts(script: ScriptState, modules: ScriptModules, askAiConsent: boolean): ScriptState {
-    return { ...withAccountModules(script, modules), askAiConsent };
+function withAccountFacts(script: ScriptState, modules: ScriptModules, ai: AiFacts): ScriptState {
+    return { ...withAccountModules(script, modules), aiAvailable: ai.aiAvailable, askAiConsent: ai.askAiConsent };
 }
 
 function firstNameOf(name: string): string | null {
@@ -197,7 +197,7 @@ export class OnboardingConversationApplication {
     }
 
     private async withFacts(script: ScriptState): Promise<ScriptState> {
-        return withAccountFacts(script, await this.account.currentModules(), await this.account.shouldAskAiConsent());
+        return withAccountFacts(script, await this.account.currentModules(), await this.account.aiFacts());
     }
 
     private async persist(
