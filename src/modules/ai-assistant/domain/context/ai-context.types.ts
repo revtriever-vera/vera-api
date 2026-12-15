@@ -61,7 +61,9 @@ export interface AiClassEntry {
     readonly chave: string;
     readonly rotulo_padrao?: string;
     readonly atual: string | null;
+    readonly valor: string | null;
     readonly meta: string;
+    readonly falta_para_meta?: string;
     readonly situacao: AiClassStatus | null;
     readonly sem_valor?: AiUnknownValue;
 }

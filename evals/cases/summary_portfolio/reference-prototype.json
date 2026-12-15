@@ -18,13 +18,16 @@
         "chave": "rf_pos",
         "rotulo_padrao": "Floating-rate fixed income",
         "atual": "22%",
+        "valor": "R$90,640",
         "meta": "30%",
+        "falta_para_meta": "R$32,960",
         "situacao": "abaixo"
       },
       {
         "chave": "acoes_br",
         "rotulo_padrao": "Brazilian stocks",
         "atual": "38%",
+        "valor": "R$156,560",
         "meta": "30%",
         "situacao": "acima"
       },
@@ -32,13 +35,16 @@
         "chave": "acoes_eua",
         "rotulo_padrao": "US stocks",
         "atual": "18%",
+        "valor": "R$74,160",
         "meta": "20%",
+        "falta_para_meta": "R$8,240",
         "situacao": "dentro"
       },
       {
         "chave": "fii",
         "rotulo_padrao": "Brazilian REITs (FIIs)",
         "atual": "22%",
+        "valor": "R$90,640",
         "meta": "20%",
         "situacao": "dentro"
       }

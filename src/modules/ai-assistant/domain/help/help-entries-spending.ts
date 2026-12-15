@@ -63,6 +63,43 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         synonyms: ['corrigir categoria', 'fix category', 'lançamentos', 'extrato', 'statement', 'ver gastos', 'pix sem categoria']
     }),
     helpEntry({
+        id: 'manual-expense',
+        pt: {
+            title: 'Lançar gasto à mão',
+            body: 'Para um gasto que não passou pelo banco, como dinheiro vivo ou uma conta paga fora do cartão, toque em Lançar gasto, em Gastos: informe o valor, o que foi e o dia, que já vem como hoje. A categoria é opcional; sem ela, as suas regras escolhem. O gasto entra na conta Dinheiro e já conta no mês. Também dá para contar na conversa com a Vera, como "gastei 45 no ifood ontem", e confirmar no cartão. Lançou errado? Apague o lançamento em Transações.',
+            steps: ['Abra Gastos.', 'Toque em Lançar gasto.', 'Informe o valor, o que foi e o dia, e salve.']
+        },
+        en: {
+            title: 'Log an expense by hand',
+            body: 'For an expense that did not go through the bank, such as cash or a bill paid outside the card, tap Log expense, in Spending: enter the amount, what it was and the day, which starts as today. The category is optional; without it, your rules choose. The expense goes to the Cash account and counts in the month at once. You can also tell Vera in the chat, as in "I spent 45 on ifood yesterday", and confirm on the card. Logged it wrong? Delete the entry in Transactions.',
+            steps: ['Open Spending.', 'Tap Log expense.', 'Enter the amount, what it was and the day, and save.']
+        },
+        screen: { path: '/spending/transactions', pt: 'Transações', en: 'Transactions' },
+        minRole: 'editor',
+        keywords: [
+            'lançar gasto',
+            'log expense',
+            'gasto à mão',
+            'manual expense',
+            'gasto em dinheiro',
+            'cash expense',
+            'adicionar gasto',
+            'add expense',
+            'conta dinheiro',
+            'cash account'
+        ],
+        synonyms: [
+            'registrar gasto',
+            'record expense',
+            'anotar gasto',
+            'incluir despesa',
+            'add a transaction',
+            'nova transação',
+            'paguei em dinheiro',
+            'apagar lançamento'
+        ]
+    }),
+    helpEntry({
         id: 'spending-recurring',
         pt: {
             title: 'Assinaturas e contas',

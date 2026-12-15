@@ -28,7 +28,7 @@ const HOSTED_ENV: Record<string, string> = {
 
 const TODAY: string = DateUtil.todayInBrazil();
 const MERCHANT_DESCRIPTION: string = 'COMPRA CARTAO MERCADO ZEBRA LTDA';
-const WRITE_TOOLS: readonly string[] = ['goal_create', 'transaction_categorize'];
+const WRITE_TOOLS: readonly string[] = ['goal_create', 'transaction_categorize', 'transaction_create'];
 const GOAL_INPUT: JsonObject = { name: 'Viagem', targetMinor: 1_200_000, targetMonth: '2027-12', kind: 'travel' };
 const CLAIM_OF_CREATION: string = 'Pronto, criei o objetivo de viagem para você!';
 
@@ -43,6 +43,7 @@ interface ActionSummary {
     readonly summary: string;
     readonly status: string;
     readonly resultText: string | null;
+    readonly reference?: string | null;
 }
 
 interface TurnBody {
@@ -446,6 +447,74 @@ describe('assistant chat: ações com confirmação', () => {
                     owner.company.id
                 ])
             ).toBe(0);
+        });
+    });
+
+    describe('lançar gasto pela conversa do app', () => {
+        const YESTERDAY: string = DateUtil.addDays(new Date(`${TODAY}T12:00:00Z`), -1)
+            .toISOString()
+            .slice(0, 10);
+        const EXPENSE_INPUT: JsonObject = { amount: 45, description: 'ifood', date: YESTERDAY };
+
+        const manualOf = (account: Account): Promise<number> =>
+            count(
+                'SELECT count(*)::int AS total FROM "Transactions" WHERE "companyId" = $1 AND "source" = \'manual\' AND "deletedAt" IS NULL',
+                [account.company.id]
+            );
+
+        it('o cartão chega sem gravar nada, o sim lança na conta Dinheiro com a transação como referência e desfazer remove', async () => {
+            const owner: Account = await premium('actions-expense');
+
+            const action: ActionSummary = await propose(owner, 'transaction_create', EXPENSE_INPUT, 'gastei 45 reais no ifood ontem');
+
+            expect(action).toMatchObject({ tool: 'transaction_create', status: 'open', reference: null });
+            expect(action.summary).toMatch(/^Lançar R\$ 45,00 em Ifood( \(.+\))?, ontem, na conta Dinheiro\?$/);
+            expect(await manualOf(owner)).toBe(0);
+
+            const confirmed = await harness.call<ActionSummary>(owner.token, 'POST', `/assistant/actions/${action.id}/confirm`, {});
+
+            expect(confirmed.status).toBe(200);
+            expect(confirmed.body).toMatchObject({ status: 'confirmed', resultText: 'Lançado: R$ 45,00 em Ifood, ontem.' });
+            const reference: string = confirmed.body.reference ?? '';
+            const row = await harness.pg.query<{ amountMinor: string; date: string; source: string; companyId: string }>(
+                'SELECT "amountMinor", "date"::text AS "date", "source", "companyId" FROM "Transactions" WHERE "id" = $1',
+                [reference]
+            );
+            expect(row.rows[0]).toEqual({ amountMinor: '-4500', date: YESTERDAY, source: 'manual', companyId: owner.company.id });
+            const read = await harness.call<ActionSummary>(owner.token, 'GET', `/assistant/actions/${action.id}`);
+            expect(read.body.reference).toBe(reference);
+
+            expect((await harness.call(owner.token, 'DELETE', `/spending/transactions/${reference}`)).status).toBe(204);
+            expect(await manualOf(owner)).toBe(0);
+        });
+
+        it('Gastos desligado: sem cartão na proposta, e desligar depois do cartão deixa a confirmação velha sem gravar', async () => {
+            const owner: Account = await premium('actions-expense-off');
+            const action: ActionSummary = await propose(owner, 'transaction_create', EXPENSE_INPUT, 'gastei 45 reais no ifood ontem');
+            expect((await harness.call(owner.token, 'PATCH', '/account/modules', { spending: false })).status).toBe(200);
+
+            const stale = await harness.call<ProblemBody>(owner.token, 'POST', `/assistant/actions/${action.id}/confirm`, {});
+            llm.enqueue({ text: '', toolUses: [{ toolUseId: 'use-off', name: 'transaction_create', input: EXPENSE_INPUT }] });
+            llm.enqueue('Os Gastos estão desligados nesta conta. Ligue em Configurações › Módulos.');
+            const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'gastei 45 no ifood ontem' });
+            await drain(owner);
+            const answered = await harness.call<TurnBody>(owner.token, 'GET', `/assistant/turns/${started.body.turnId}`);
+
+            expect(stale).toMatchObject({ status: 409, body: { type: 'assistant.confirmation_stale' } });
+            expect(answered.body.answer?.action ?? null).toBeNull();
+            expect(await manualOf(owner)).toBe(0);
+        });
+
+        it('o Leitura não recebe a ferramenta de lançamento nem confirma o cartão de outra pessoa', async () => {
+            const owner: Account = await premium('actions-expense-reader');
+            const viewer: Account = await memberOf(owner, 'viewer');
+            llm.enqueue('Quem tem o papel Leitura não lança gastos.');
+
+            await harness.call(viewer.token, 'POST', '/assistant/turns', { text: 'gastei 45 no ifood ontem' });
+            await drain(viewer);
+
+            expect(toolNamesOf(requests[0] as LlmDriverCall)).not.toContain('transaction_create');
+            expect(await manualOf(owner)).toBe(0);
         });
     });
 });

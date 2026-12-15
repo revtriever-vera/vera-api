@@ -39,7 +39,7 @@ export { INVESTMENT_NOTICE_TOOLS } from '../domain/ask-vera.types';
 export { investmentNoticeText, pixRefusalText } from '../domain/ask-fixed-replies';
 export { isReminderRequest } from '../domain/ask-prefilter';
 
-const PROPOSAL_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize']);
+const PROPOSAL_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize', 'transaction_create']);
 
 function systemPromptOf(input: AskVeraInput, today: string): string {
     return input.channel === 'app'

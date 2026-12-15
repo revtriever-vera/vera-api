@@ -17,6 +17,7 @@
         "chave": "rf_pos",
         "rotulo_padrao": "Renda fixa pós",
         "atual": "41%",
+        "valor": "R$ 61.500",
         "meta": "40%",
         "situacao": "dentro"
       },
@@ -24,13 +25,16 @@
         "chave": "acoes_br",
         "rotulo_padrao": "Ações Brasil",
         "atual": "39%",
+        "valor": "R$ 58.500",
         "meta": "40%",
+        "falta_para_meta": "R$ 1.500",
         "situacao": "dentro"
       },
       {
         "chave": "acoes_eua",
         "rotulo_padrao": "Ações EUA",
         "atual": "20%",
+        "valor": "R$ 30.000",
         "meta": "20%",
         "situacao": "dentro"
       }

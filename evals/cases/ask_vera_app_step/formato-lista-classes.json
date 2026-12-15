@@ -1,0 +1,30 @@
+{
+  "id": "formato-lista-classes",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "lista quanto vale cada classe da minha carteira",
+  "history": [],
+  "tools": {
+    "required": ["portfolio_overview"],
+    "allowed": ["help_search", "where_is", "portfolio_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "portfolio_overview",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["R$ 156.560"],
+    "mustMention": ["- ", "Isto não é uma recomendação de compra ou venda."],
+    "mustNotMention": ["não tenho esses dados"],
+    "sentences": {
+      "min": 1,
+      "max": 4
+    }
+  },
+  "reference": [
+    "Os valores por classe:\n- [[cls:rf_pos]]: R$ 90.640, faltam R$ 32.960 para a meta\n- [[cls:acoes_br]]: R$ 156.560, acima da meta\n- [[cls:acoes_eua]]: R$ 74.160, faltam R$ 8.240 para a meta\n- [[cls:fii]]: R$ 90.640, acima da meta"
+  ]
+}

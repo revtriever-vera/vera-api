@@ -9,7 +9,8 @@ describe('perfil por canal', () => {
             maxSentences: 3,
             maxChars: 600,
             format: 'whatsapp',
-            acceptsLink: false
+            acceptsLink: false,
+            acceptsStructure: false
         });
     });
 
@@ -20,7 +21,8 @@ describe('perfil por canal', () => {
             maxSentences: 5,
             maxChars: 900,
             format: 'markdown',
-            acceptsLink: true
+            acceptsLink: true,
+            acceptsStructure: true
         });
     });
 

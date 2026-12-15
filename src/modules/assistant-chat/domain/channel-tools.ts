@@ -29,7 +29,7 @@ export const APP_AI_TOOLS: ReadonlySet<string> = new Set([
     'self_sustain'
 ]);
 
-export const APP_WRITE_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize']);
+export const APP_WRITE_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize', 'transaction_create']);
 
 const APP_EDITOR_TOOLS: ReadonlySet<string> = new Set([...APP_AI_TOOLS, ...APP_WRITE_TOOLS]);
 

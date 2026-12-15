@@ -3,10 +3,11 @@ import { ZodTypeAny } from 'zod';
 import { JsonObject } from '../../../core/llm/llm.types';
 import { AppLocale } from '../../../shared/i18n/locale';
 import { AskVeraToolOutput, AskVeraToolPort, PaidFeature } from '../../ai-assistant/services/ask-vera-tool.port';
+import { ActionOutcome, AssistantActionExecutorPort } from '../../assistant-chat/services/assistant-action-executor.port';
 import { PendingActionExecutorPort } from '../../whatsapp-chat/services/pending-action-executor.port';
 import { manualCanceledText, transactionCreateDescription } from '../domain/manual-expense-texts';
 import { TransactionCreateInput, transactionCreateInputSchema } from '../validation/manual-expense.schemas';
-import { ManualExpenseProposal, ManualExpenseService } from './manual-expense.service';
+import { ManualExpenseProposal, ManualExpenseRecorded, ManualExpenseService } from './manual-expense.service';
 
 export const TRANSACTION_CREATE_TOOL: string = 'transaction_create';
 
@@ -43,7 +44,7 @@ export class TransactionCreateExecutor extends PendingActionExecutorPort {
     }
 
     public async execute(payload: JsonObject): Promise<string | null> {
-        return this.expenses.record(payload);
+        return (await this.expenses.record(payload)).text;
     }
 
     public describe(payload: JsonObject, locale: AppLocale): string {
@@ -52,5 +53,23 @@ export class TransactionCreateExecutor extends PendingActionExecutorPort {
 
     public override canceledText(locale: AppLocale): string {
         return manualCanceledText(locale);
+    }
+}
+
+@Injectable()
+export class TransactionCreateActionExecutor extends AssistantActionExecutorPort {
+    public readonly tool: string = TRANSACTION_CREATE_TOOL;
+
+    public constructor(private readonly expenses: ManualExpenseService) {
+        super();
+    }
+
+    public async stateOf(): Promise<string> {
+        return this.expenses.stateOf();
+    }
+
+    public async execute(payload: JsonObject): Promise<ActionOutcome> {
+        const recorded: ManualExpenseRecorded = await this.expenses.record(payload);
+        return { text: recorded.text, reference: recorded.transactionId };
     }
 }
