@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AppLocale } from '../../../shared/i18n/locale';
 import { AppContext } from '../../../core/context/app-context.port';
 import { LlmAvailabilityService } from '../../../core/llm/services/llm-availability.service';
 import { TransactionReaderService } from '../../transactions/services/transaction-reader.service';
@@ -19,7 +20,8 @@ function build(
     enabled: boolean,
     row?: AssistantMessage,
     actions: AssistantPendingAction[] = [],
-    activeIds: string[] = []
+    activeIds: string[] = [],
+    locale: AppLocale = 'pt-BR'
 ): AssistantConversationApplication {
     const messages: AssistantMessageDomain = {
         latestOf: vi.fn().mockResolvedValue([row]),
@@ -28,7 +30,7 @@ function build(
     } as unknown as AssistantMessageDomain;
     const logs: AssistantChatLogService = { turnLost: vi.fn() } as unknown as AssistantChatLogService;
     const metrics: AssistantChatMetricsService = { turn: vi.fn() } as unknown as AssistantChatMetricsService;
-    const context: AppContext = { get: vi.fn().mockReturnValue({ userId: 'user-1', locale: 'pt-BR' }) } as unknown as AppContext;
+    const context: AppContext = { get: vi.fn().mockReturnValue({ userId: 'user-1', locale }) } as unknown as AppContext;
     const reader: TransactionReaderService = {
         activeIds: vi.fn().mockResolvedValue(new Set(activeIds))
     } as unknown as TransactionReaderService;
@@ -85,7 +87,12 @@ const EXPENSE: { amountMinor: number; date: string; description: string } = { am
 const QUESTION: string = 'Lançar R$ 45,00 em Ifood, ontem, na conta Dinheiro?';
 const RESULT: string = 'Lançado: R$ 45,00 em Ifood, ontem.';
 
-function history(status: string, activeIds: string[], expiresAt: Date = new Date(Date.now() + 60_000)): AssistantConversationApplication {
+function history(
+    status: string,
+    activeIds: string[],
+    expiresAt: Date = new Date(Date.now() + 60_000),
+    locale: AppLocale = 'pt-BR'
+): AssistantConversationApplication {
     const createdAt: Date = new Date('2026-12-14T12:00:00Z');
     const row: AssistantMessage = {
         id: 'turn-1',
@@ -120,7 +127,7 @@ function history(status: string, activeIds: string[], expiresAt: Date = new Date
         resolvedAt: confirmed ? createdAt : null,
         expiresAt
     };
-    return build(true, row, [action], activeIds);
+    return build(true, row, [action], activeIds, locale);
 }
 
 describe('gasto ao reabrir a conversa', () => {
@@ -157,4 +164,11 @@ describe('gasto ao reabrir a conversa', () => {
         expect(message?.action).toMatchObject({ status: 'expired', reference: null });
         expect(message?.text).toBe('');
     });
+});
+
+it('ao reabrir em inglês usa o dia original tanto na proposta quanto no resultado confirmado', async () => {
+    const [open] = (await history('open', [], undefined, 'en').current()).messages;
+    const [confirmed] = (await history('confirmed', ['tx-1'], new Date(0), 'en').current()).messages;
+    expect(open?.action?.summary).toBe('Log R$45.00 for Ifood, 12/13/2026, in the Cash account?');
+    expect(confirmed?.action?.resultText).toBe('Logged: R$45.00 for Ifood, 12/13/2026.');
 });

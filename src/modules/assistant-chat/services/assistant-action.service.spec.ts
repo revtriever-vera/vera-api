@@ -52,7 +52,8 @@ function build(
     action: AssistantPendingAction | null,
     state: string = 'state-1',
     claimed: boolean = true,
-    always: boolean | null = null
+    always: boolean | null = null,
+    locale: 'pt-BR' | 'en' = 'pt-BR'
 ): Built {
     const claim: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(claimed ? action : null);
     const close: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(true);
@@ -76,7 +77,7 @@ function build(
             recordResult
         } as unknown as AssistantPendingActionDomain,
         { executorFor: vi.fn().mockReturnValue(executor) } as unknown as AssistantActionRegistry,
-        { get: vi.fn().mockReturnValue({ userId: 'user-1' }) } as unknown as AppContext,
+        { get: vi.fn().mockReturnValue({ userId: 'user-1', locale }) } as unknown as AppContext,
         { actionConfirmed: vi.fn(), actionStale: vi.fn() } as unknown as AssistantChatLogService,
         { activeIds } as unknown as TransactionReaderService
     );
@@ -120,6 +121,21 @@ describe('AssistantActionService', () => {
         expect(built.execute).toHaveBeenCalledTimes(1);
         expect(built.execute).toHaveBeenCalledWith(PAYLOAD, {});
         expect(confirmed).toMatchObject({ status: 'confirmed', resultText: 'Objetivo criado: Viagem.' });
+    });
+
+    it('confirma em inglês com a data civil do gasto', async () => {
+        const payload = { amountMinor: 4500, date: '2026-12-13', description: 'Ifood' };
+        const action: AssistantPendingAction = actionOf({
+            tool: 'transaction_create',
+            payload,
+            actionHash: actionHashOf('transaction_create', payload)
+        });
+        const built: Built = build(action, 'state-1', true, null, 'en');
+        built.execute.mockResolvedValue({ text: 'Logged yesterday.', reference: 'tx-1' });
+        expect(await built.service.confirm(action.id, {})).toMatchObject({
+            status: 'confirmed',
+            resultText: 'Logged: R$45.00 for Ifood, 12/13/2026.'
+        });
     });
 
     it('a referência do que foi criado entra no payload guardado e na resposta', async () => {
