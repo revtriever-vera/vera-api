@@ -63,11 +63,13 @@ export class PluggyConnectApplication {
 
     public async connectToken(): Promise<ConnectTokenView> {
         const session: PluggySession = await this.authenticator.authenticateStored(false);
+        const connectorId: number = await this.authenticator.requireMeuPluggyConnector(session);
         const companyId: string = this.companyId();
         const webhookUrl: string | null = this.webhookUrls.urlFor(companyId);
         const token: PluggyConnectToken = await this.issue(session, { clientUserId: companyId, webhookUrl });
         return {
             accessToken: token.reveal(),
+            connectorId,
             expiresAt: new Date(Date.now() + CONNECT_TOKEN_TTL_SECONDS * MILLISECONDS).toISOString(),
             webhookEnabled: webhookUrl !== null
         };

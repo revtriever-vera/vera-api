@@ -201,6 +201,7 @@ export interface ConnectionDetails {
 
 export interface ConnectTokenView {
     readonly accessToken: string;
+    readonly connectorId: number;
     readonly expiresAt: string;
     readonly webhookEnabled: boolean;
 }

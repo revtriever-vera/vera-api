@@ -15,7 +15,7 @@ const HTTP_CLIENT_ERROR_FLOOR: number = 400;
 const HTTP_SERVER_ERROR_FLOOR: number = 500;
 const HTTP_TOO_MANY_REQUESTS: number = 429;
 
-export type CredentialResult = 'ok' | 'rejected' | 'unavailable';
+export type CredentialResult = 'ok' | 'rejected' | 'connector_disabled' | 'unavailable';
 
 export function statusClassOf(status: number | null): string {
     if (status === null) {

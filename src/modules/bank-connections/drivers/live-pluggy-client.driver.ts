@@ -13,9 +13,11 @@ import {
 } from '../ports/pluggy-client.port';
 import { PluggyNotFoundError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
 import {
+    PluggyConnectorResponse,
     PluggyItemResponse,
     pluggyAccountsPageSchema,
     pluggyAuthResponseSchema,
+    pluggyConnectorsResponseSchema,
     pluggyConnectTokenResponseSchema,
     pluggyItemResponseSchema,
     pluggyTransactionsLegacyPageSchema,
@@ -27,6 +29,7 @@ import { PluggyConnectToken, PluggyCredentialsPlain, PluggySession } from './plu
 
 const MAX_PAGES: number = 100;
 const LEGACY_PAGE_SIZE: number = 500;
+const PERSONAL_CONNECTOR: string = 'MeuPluggy';
 
 function queryOf(params: Readonly<Record<string, string>>): string {
     return new URLSearchParams(params).toString();
@@ -61,6 +64,7 @@ export class LivePluggyClientDriver extends PluggyClientPort {
     private readonly http: PluggyHttp;
     private readonly itemPath: string;
     private readonly connectTokenPath: string;
+    private readonly connectorsPath: string;
     private readonly accountsPath: string;
     private readonly transactionsApi: 'v2' | 'legacy';
     private readonly transactionsPath: string;
@@ -70,6 +74,7 @@ export class LivePluggyClientDriver extends PluggyClientPort {
         this.http = new PluggyHttp(config.PLUGGY_BASE_URL, config.PLUGGY_AUTH_PATH, config.PLUGGY_HTTP_TIMEOUT_MS);
         this.itemPath = config.PLUGGY_ITEM_PATH;
         this.connectTokenPath = config.PLUGGY_CONNECT_TOKEN_PATH;
+        this.connectorsPath = config.PLUGGY_CONNECTORS_PATH;
         this.accountsPath = config.PLUGGY_ACCOUNTS_PATH;
         this.transactionsApi = config.PLUGGY_TRANSACTIONS_API;
         this.transactionsPath =
@@ -79,6 +84,16 @@ export class LivePluggyClientDriver extends PluggyClientPort {
     public async authenticate(credentials: PluggyCredentialsPlain): Promise<PluggySession> {
         const body: unknown = await this.http.postAuth(credentials.pair());
         return new PluggySession(parsed(pluggyAuthResponseSchema, body).apiKey);
+    }
+
+    public async findMeuPluggyConnectorId(session: PluggySession): Promise<number | null> {
+        const path: string = `${this.connectorsPath}?${queryOf({ name: PERSONAL_CONNECTOR })}`;
+        const body: unknown = await this.http.get(path, session.headerValue());
+        const { results }: z.infer<typeof pluggyConnectorsResponseSchema> = parsed(pluggyConnectorsResponseSchema, body);
+        const match: PluggyConnectorResponse | undefined = results.find(
+            (connector: PluggyConnectorResponse): boolean => connector.name === PERSONAL_CONNECTOR && !connector.isSandbox
+        );
+        return match?.id ?? null;
     }
 
     public async createConnectToken(session: PluggySession, request: PluggyConnectTokenRequest): Promise<PluggyConnectToken> {

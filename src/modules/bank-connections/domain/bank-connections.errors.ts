@@ -10,6 +10,16 @@ export class InvalidPluggyCredentialsError extends AppError {
     }
 }
 
+export class PluggyConnectorDisabledError extends AppError {
+    public constructor() {
+        super({
+            code: 'connections.connector_disabled',
+            status: 422,
+            detail: 'MeuPluggy is missing from the available connectors for this application.'
+        });
+    }
+}
+
 export class PluggyProviderUnavailableError extends AppError {
     public constructor(retryAfterSeconds: number | null) {
         super({

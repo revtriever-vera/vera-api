@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SecretSealerPort } from '../../src/core/crypto/secret-sealer.port';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
-import { Account, AllocationHarness } from './support/allocation-harness';
+import { Account, AllocationHarness, TextResponse } from './support/allocation-harness';
 
 const CLIENT_ID: string = '3f9a1b2c-4d5e-4f60-8a9b-c2e1d3f4a5b6';
 const SENTINEL: string = 'vera-sentinel-7c1d2e3f-4a5b-4c6d-8e7f-a1b2c3d4e5f6';
@@ -77,6 +77,28 @@ describe('bank connections credentials', () => {
         expect((await harness.call(alice.token, 'DELETE', PATH)).status).toBe(204);
         expect((await harness.call<CredentialsBody>(alice.token, 'GET', PATH)).body.configured).toBe(false);
         expect((await harness.call<ProblemBody>(alice.token, 'POST', `${PATH}/test`)).body.type).toBe('connections.credentials_missing');
+    });
+
+    it('responde com o problema do conector desligado sem gravar nem ecoar as chaves e permite tentar de novo', async () => {
+        const owner: Account = await harness.signUp('connector_disabled');
+        const clientSecret: string = 'mock-connector-disabled';
+        const failed: TextResponse = await harness.callText(
+            'PUT',
+            PATH,
+            { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' },
+            JSON.stringify({ clientId: CLIENT_ID, clientSecret })
+        );
+        expect(failed.status).toBe(422);
+        expect(failed.contentType).toContain('application/problem+json');
+        expect(JSON.parse(failed.text)).toMatchObject({
+            type: 'connections.connector_disabled',
+            status: 422,
+            requestId: expect.any(String)
+        });
+        expect(failed.text).not.toContain(CLIENT_ID);
+        expect(failed.text).not.toContain(clientSecret);
+        expect((await harness.call<CredentialsBody>(owner.token, 'GET', PATH)).body.configured).toBe(false);
+        expect((await harness.call(owner.token, 'PUT', PATH, { clientId: CLIENT_ID, clientSecret: SENTINEL })).status).toBe(200);
     });
 
     it('guarda o selado sem o texto do segredo e a rotação deixa uma única linha', async () => {

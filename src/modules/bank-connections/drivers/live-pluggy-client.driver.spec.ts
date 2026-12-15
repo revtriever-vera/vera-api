@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { configOf } from '../../../../test/support/bank-connections-fakes';
+import { buildFixture, CLIENT_ID, configOf, Fixture, SENTINEL } from '../../../../test/support/bank-connections-fakes';
 import { LivePluggyClientDriver } from './live-pluggy-client.driver';
 import { PluggyConnectToken, PluggyCredentialsPlain, PluggySession } from './pluggy-session';
 
@@ -25,6 +25,62 @@ describe('LivePluggyClientDriver', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
     });
+
+    it('busca o MeuPluggy pelo nome com a sessão autenticada e passa o id exato para a janela', async () => {
+        const fetchMock: ReturnType<typeof vi.fn> = vi.fn().mockImplementation((url: string): Promise<Response> => {
+            if (url.endsWith('/auth')) {
+                return Promise.resolve(json(200, { apiKey: 'session-sentinel' }));
+            }
+            if (url.endsWith('/connect_token')) {
+                return Promise.resolve(json(200, { accessToken: 'token-sentinel' }));
+            }
+            return Promise.resolve(
+                json(200, {
+                    results: [
+                        { id: 2, name: 'MeuPluggy Sandbox', isSandbox: true },
+                        { id: 91, name: 'MeuPluggy' }
+                    ]
+                })
+            );
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const fixture: Fixture = buildFixture({ client: driver });
+        await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
+        expect(fetchMock).toHaveBeenNthCalledWith(
+            2,
+            'https://pluggy.invalid/connectors?name=MeuPluggy',
+            expect.objectContaining({
+                method: 'GET',
+                headers: expect.objectContaining({ 'X-API-KEY': 'session-sentinel' })
+            })
+        );
+        await expect(fixture.pluggyConnectApplication.connectToken()).resolves.toMatchObject({ connectorId: 91 });
+        expect(JSON.stringify([fixture.logCalls, fixture.metricCalls])).not.toContain('sentinel');
+    });
+
+    it.each([
+        { status: 200, body: { results: [] }, code: 'connections.connector_disabled' },
+        { status: 200, body: { results: [{ id: 3, name: 'MeuPluggy', isSandbox: true }] }, code: 'connections.connector_disabled' },
+        { status: 200, body: { results: [{ name: 'MeuPluggy' }] }, code: 'connections.provider_unavailable' },
+        { status: 403, body: {}, code: 'connections.provider_unavailable' },
+        { status: 503, body: {}, code: 'connections.provider_unavailable' }
+    ])(
+        'diferencia ausência e falha ao verificar o conector %#',
+        async ({ status, body, code }: { status: number; body: unknown; code: string }) => {
+            vi.stubGlobal(
+                'fetch',
+                vi
+                    .fn()
+                    .mockResolvedValueOnce(json(200, { apiKey: 'session' }))
+                    .mockResolvedValueOnce(json(status, body))
+            );
+            const fixture: Fixture = buildFixture({ client: driver });
+            await expect(fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL })).rejects.toMatchObject({
+                code
+            });
+            expect(fixture.credentials.rows).toHaveLength(0);
+        }
+    );
 
     it('autentica com o corpo das credenciais e devolve uma sessão que não mostra a chave', async () => {
         const fetchMock: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(json(200, { apiKey: 'jwt-sentinel' }));

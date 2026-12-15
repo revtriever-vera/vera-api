@@ -24,6 +24,7 @@ interface ResultsBody {
 
 interface TokenBody {
     readonly accessToken: string;
+    readonly connectorId: number;
     readonly expiresAt: string;
     readonly webhookEnabled: boolean;
 }
@@ -101,6 +102,7 @@ describe('bank connections pluggy connect', () => {
         const response = await harness.call<TokenBody>(account.token, 'POST', CONNECT_TOKEN);
 
         expect(response.status).toBe(200);
+        expect(response.body.connectorId).toBeGreaterThan(0);
         expect(response.body).toMatchObject({ accessToken: `mock-connect-token-webhook-${account.company.id}`, webhookEnabled: true });
         expect(JSON.stringify(response.body)).not.toContain('sentinel');
     });

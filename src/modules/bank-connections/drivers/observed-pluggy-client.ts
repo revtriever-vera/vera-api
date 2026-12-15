@@ -47,6 +47,10 @@ export class ObservedPluggyClient extends PluggyClientPort {
         return this.track('auth', async () => this.inner.authenticate(credentials));
     }
 
+    public async findMeuPluggyConnectorId(session: PluggySession): Promise<number | null> {
+        return this.track('connectors', async () => this.inner.findMeuPluggyConnectorId(session));
+    }
+
     public async createConnectToken(session: PluggySession, request: PluggyConnectTokenRequest): Promise<PluggyConnectToken> {
         return this.track('connect_token', async () => this.inner.createConnectToken(session, request));
     }
@@ -66,7 +70,8 @@ export class ObservedPluggyClient extends PluggyClientPort {
     private async track<T>(endpoint: ProviderEndpoint, call: () => Promise<T>): Promise<T> {
         try {
             const result: T = await call();
-            this.record(endpoint, { status: result === null ? HTTP_NOT_FOUND : HTTP_OK, reason: null, retryAfterSeconds: null });
+            const missing: boolean = endpoint === 'item' && result === null;
+            this.record(endpoint, { status: missing ? HTTP_NOT_FOUND : HTTP_OK, reason: null, retryAfterSeconds: null });
             return result;
         } catch (error: unknown) {
             this.record(endpoint, outcomeOf(error));

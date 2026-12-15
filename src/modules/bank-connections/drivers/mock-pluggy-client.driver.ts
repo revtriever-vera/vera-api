@@ -23,6 +23,7 @@ import {
 import { PluggyConnectToken, PluggyCredentialsPlain, PluggySession } from './pluggy-session';
 
 export const MOCK_INVALID_SECRET: string = 'mock-invalid-secret';
+export const MOCK_CONNECTOR_DISABLED_SECRET: string = 'mock-connector-disabled';
 export const MOCK_UNAVAILABLE_SECRET: string = 'mock-unavailable-secret';
 export const MOCK_ITEM_NUBANK: string = '00000000-0000-4000-8000-00000000a001';
 export const MOCK_ITEM_ITAU: string = '00000000-0000-4000-8000-00000000a002';
@@ -32,6 +33,8 @@ export const MOCK_PAGE_SIZE: number = 50;
 export const MOCK_CONNECT_TOKEN_PREFIX: string = 'mock-connect-token';
 
 const MOCK_API_KEY: string = 'mock-api-key';
+const MOCK_WITHOUT_CONNECTOR: string = 'mock-session-without-connector';
+const MOCK_CONNECTOR_ID: number = 1;
 const CONSENT_DAYS: number = 90;
 const CREDIT_ACCOUNT_TYPE: string = 'CREDIT';
 const BANK_ACCOUNT_TYPE: string = 'BANK';
@@ -98,7 +101,11 @@ export class MockPluggyClientDriver extends PluggyClientPort {
         if (secret === MOCK_UNAVAILABLE_SECRET) {
             return Promise.reject(new PluggyUnavailableError('server_error', SERVICE_UNAVAILABLE, null));
         }
-        return Promise.resolve(new PluggySession(MOCK_API_KEY));
+        return Promise.resolve(new PluggySession(secret === MOCK_CONNECTOR_DISABLED_SECRET ? MOCK_WITHOUT_CONNECTOR : MOCK_API_KEY));
+    }
+
+    public findMeuPluggyConnectorId(session: PluggySession): Promise<number | null> {
+        return Promise.resolve(session.headerValue() === MOCK_WITHOUT_CONNECTOR ? null : MOCK_CONNECTOR_ID);
     }
 
     public createConnectToken(_session: PluggySession, request: PluggyConnectTokenRequest): Promise<PluggyConnectToken> {
