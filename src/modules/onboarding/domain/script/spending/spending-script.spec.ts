@@ -583,7 +583,7 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
 
         expect(texts(run.log.slice(-3))).toEqual([
             'person: Depois',
-            'vera: Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.',
+            'vera: Ok. Os gastos ficam ligados: dá para lançar um gasto à mão ou pelo copiloto, importar um extrato ou ligar a sincronização automática quando quiser.',
             'vera: Última coisa dos gastos: quer uma meta de economia por mês?'
         ]);
         expect(run.state.pending).toEqual([{ key: 'spending.transactions', label: 'Gastos: trazer as transações' }]);

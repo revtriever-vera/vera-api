@@ -55,7 +55,10 @@ function spendPath(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): Sc
     if (action.path === 'later') {
         const noted: ScriptTurn = addPending(answered, SPENDING_PENDING.transactions);
         return toGoal(
-            say(noted, 'Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.'),
+            say(
+                noted,
+                'Ok. Os gastos ficam ligados: dá para lançar um gasto à mão ou pelo copiloto, importar um extrato ou ligar a sincronização automática quando quiser.'
+            ),
             flow
         );
     }
