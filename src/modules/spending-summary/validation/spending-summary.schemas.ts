@@ -22,6 +22,7 @@ const declaredIncomeSchema = z
     .describe('Monthly income declared by the user, in cents. Required and greater than zero when the mode is `declared`');
 
 export const spendingSettingsSchema = z.object({
+    timezone: z.string().optional().describe('IANA time zone of the company for calendar dates in spending'),
     savingsGoalBps: savingsGoalBpsSchema,
     incomeMode: incomeModeSchema,
     declaredIncomeMinor: declaredIncomeSchema

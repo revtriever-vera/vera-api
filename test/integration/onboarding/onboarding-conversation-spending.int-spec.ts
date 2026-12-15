@@ -380,7 +380,9 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect((await harness.call(owner.token, 'POST', `${path}/connect-result`, { itemIds })).status).toBe(200);
         const connected: Conversation = await act(owner, { type: 'PLUGGY_CONNECTED' });
         expect(connected.step).toBe('pluggyRange');
-        expect(last(connected)?.text).toContain('Recebi 2 conexões');
+        expect(connected.messages.slice(widget.messages.length)).toContainEqual(
+            expect.objectContaining({ text: expect.stringContaining('Recebi 2 conexões') })
+        );
         expect(JSON.stringify(connected)).not.toContain(clientSecret);
         expect(JSON.stringify(connected)).not.toContain(clientId);
     });
@@ -424,7 +426,12 @@ describe('conversa do onboarding: etapas de gastos', () => {
             'GET',
             '/spending/settings'
         );
-        expect(settings.body).toEqual({ savingsGoalBps: 2000, incomeMode: 'declared', declaredIncomeMinor: 800_000 });
+        expect(settings.body).toEqual({
+            timezone: 'America/Sao_Paulo',
+            savingsGoalBps: 2000,
+            incomeMode: 'declared',
+            declaredIncomeMinor: 800_000
+        });
 
         const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: true });
 
