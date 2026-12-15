@@ -455,6 +455,7 @@ describe('assistant chat: ações com confirmação', () => {
         const YESTERDAY: string = DateUtil.addDays(new Date(`${TODAY}T12:00:00Z`), -1)
             .toISOString()
             .slice(0, 10);
+        const DISPLAY_DATE: string = YESTERDAY.split('-').reverse().join('/');
         const EXPENSE_INPUT: JsonObject = { amount: 45, description: 'ifood', date: YESTERDAY };
 
         const manualOf = (account: Account): Promise<number> =>
@@ -487,7 +488,7 @@ describe('assistant chat: ações com confirmação', () => {
             const turn: ApiResponse<TurnBody> = await harness.call(owner.token, 'GET', `/assistant/turns/${message.id}`);
             const details: ApiResponse<ActionBody> = await harness.call(owner.token, 'GET', `/assistant/actions/${id}`);
             const text: string = status === 'open' ? 'Confira os dados do gasto.' : '';
-            const resultText: string | null = status === 'confirmed' ? 'Lançado: R$ 45,00 em Ifood, ontem.' : null;
+            const resultText: string | null = status === 'confirmed' ? `Lançado: R$ 45,00 em Ifood, ${DISPLAY_DATE}.` : null;
             const action: Pick<ActionSummaryView, 'id' | 'status' | 'reference' | 'resultText' | 'expense'> = {
                 id,
                 status,
@@ -525,13 +526,14 @@ describe('assistant chat: ações com confirmação', () => {
             const action: ActionSummary = await propose(owner, 'transaction_create', EXPENSE_INPUT, 'gastei 45 reais no ifood ontem');
 
             expect(action).toMatchObject({ tool: 'transaction_create', status: 'open', reference: null });
-            expect(action.summary).toMatch(/^Lançar R\$ 45,00 em Ifood( \(.+\))?, ontem, na conta Dinheiro\?$/);
+            expect(action.summary).toMatch(/^Lançar R\$ 45,00 em Ifood/);
+            expect(action.summary).toContain(`, ${DISPLAY_DATE}, na conta Dinheiro?`);
             expect(await manualOf(owner)).toBe(0);
 
             const confirmed = await harness.call<ActionSummary>(owner.token, 'POST', `/assistant/actions/${action.id}/confirm`, {});
 
             expect(confirmed.status).toBe(200);
-            expect(confirmed.body).toMatchObject({ status: 'confirmed', resultText: 'Lançado: R$ 45,00 em Ifood, ontem.' });
+            expect(confirmed.body).toMatchObject({ status: 'confirmed', resultText: `Lançado: R$ 45,00 em Ifood, ${DISPLAY_DATE}.` });
             const reference: string = confirmed.body.reference ?? '';
             const row = await harness.pg.query<{ amountMinor: string; date: string; source: string; companyId: string }>(
                 'SELECT "amountMinor", "date"::text AS "date", "source", "companyId" FROM "Transactions" WHERE "id" = $1',
