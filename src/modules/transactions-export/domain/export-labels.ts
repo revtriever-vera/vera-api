@@ -40,9 +40,9 @@ export const EXPORT_LABELS: Readonly<Record<AppLocale, LocaleLabels>> = {
             source: 'Fonte'
         },
         uncategorized: 'Sem categoria',
-        origins: { user: 'Sua correção', rule: 'Sua regra', dictionary: 'Dicionário', provider: 'Pluggy', none: '—' },
+        origins: { user: 'Sua correção', rule: 'Sua regra', dictionary: 'Dicionário', provider: 'Open Finance', none: '—' },
         sources: {
-            pluggy: 'Open Finance (Meu Pluggy)',
+            pluggy: 'Sincronização automática',
             ofx: 'Arquivo OFX',
             csv: 'Arquivo CSV',
             model: 'Lido pelo modelo',
@@ -84,9 +84,9 @@ export const EXPORT_LABELS: Readonly<Record<AppLocale, LocaleLabels>> = {
             source: 'Source'
         },
         uncategorized: 'Uncategorized',
-        origins: { user: 'Your correction', rule: 'Your rule', dictionary: 'Dictionary', provider: 'Pluggy', none: '—' },
+        origins: { user: 'Your correction', rule: 'Your rule', dictionary: 'Dictionary', provider: 'Open Finance', none: '—' },
         sources: {
-            pluggy: 'Open Finance (Meu Pluggy)',
+            pluggy: 'Automatic sync',
             ofx: 'OFX file',
             csv: 'CSV file',
             model: 'Read by the model',

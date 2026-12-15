@@ -234,13 +234,21 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'connect-bank',
         pt: {
             title: 'Conectar banco',
-            body: 'Os extratos chegam pelo Open Finance, usando a sua própria conta gratuita no Meu Pluggy. O passo a passo leva uns 10 a 15 minutos, uma vez só. A senha do banco nunca passa pela Vera nem pela Pluggy. Só o Dono da conta cadastra e troca as credenciais.',
-            steps: ['Abra Bancos, em Configurações.', 'Escolha Ver passo a passo.', 'Cole as credenciais e escolha Testar e conectar.']
+            body: 'A sincronização automática traz seus extratos pelo Open Finance. Você usa sua própria conta gratuita no serviço. A configuração leva de 10 a 15 minutos e só precisa ser feita uma vez. Nem a Vera nem o serviço recebem sua senha bancária. Só o Dono da conta pode cadastrar ou trocar as chaves de acesso.',
+            steps: [
+                'Abra Bancos, em Configurações.',
+                'Escolha Ver passo a passo para criar as chaves de acesso.',
+                'Cole as chaves e escolha Testar e conectar.'
+            ]
         },
         en: {
             title: 'Connect a bank',
-            body: 'Statements arrive through Open Finance, using your own free Meu Pluggy account. The walkthrough takes about 10 to 15 minutes, once. The bank password never goes through Vera or Pluggy. Only the account Owner sets and changes the credentials.',
-            steps: ['Open Banks, in Settings.', 'Choose Show walkthrough.', 'Paste the credentials and choose Test and connect.']
+            body: 'Automatic sync brings in your statements through Open Finance. You use your own free account with the service. Setup takes 10 to 15 minutes and you only do it once. Neither Vera nor the service receives your bank password. Only the account Owner can add or change the access keys.',
+            steps: [
+                'Open Banks, in Settings.',
+                'Choose Show walkthrough to create your access keys.',
+                'Paste the keys and choose Test and connect.'
+            ]
         },
         screen: { path: '/settings/banks', pt: 'Bancos', en: 'Banks' },
         minRole: 'owner',

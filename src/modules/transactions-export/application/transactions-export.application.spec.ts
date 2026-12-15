@@ -78,8 +78,8 @@ describe('TransactionsExportApplication', () => {
         expect(file).toMatchObject({ filename: 'vera-transacoes-2026-10-11.csv', contentType: 'text/csv; charset=utf-8', rows: 2 });
         expect(file.content.toString('utf8').split('\r\n')).toEqual([
             '﻿Data;Descrição;Favorecido;Valor;Moeda;Categoria;Origem da categoria;Conta;Instituição;Fonte',
-            '05/09/2026;SALARIO EMPRESA X;;28000,00;BRL;Renda;Pluggy;Itaú Conta;Itaú;Open Finance (Meu Pluggy)',
-            '14/09/2026;"\'=HYPERLINK(""x"")";;-350,00;BRL;Sem categoria;—;Itaú Conta;Itaú;Open Finance (Meu Pluggy)',
+            '05/09/2026;SALARIO EMPRESA X;;28000,00;BRL;Renda;Open Finance;Itaú Conta;Itaú;Sincronização automática',
+            '14/09/2026;"\'=HYPERLINK(""x"")";;-350,00;BRL;Sem categoria;—;Itaú Conta;Itaú;Sincronização automática',
             ''
         ]);
         expect(logs.exported).toHaveBeenCalledWith('csv', 2, expect.any(Number), file.content.length);
@@ -101,6 +101,8 @@ describe('TransactionsExportApplication', () => {
         expect(sheet.getCell('D3').value).toBe(-350);
         expect((sheet.getCell('A2').value as Date).toISOString().slice(0, 10)).toBe('2026-09-05');
         expect(sheet.getCell('F3').value).toBe('Uncategorized');
+        expect(sheet.getCell('G2').value).toBe('Open Finance');
+        expect(sheet.getCell('J2').value).toBe('Automatic sync');
     });
 
     it('defaults to the current month of the company and applies the filters', async () => {

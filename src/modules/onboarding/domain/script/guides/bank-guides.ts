@@ -137,21 +137,21 @@ const BANK_GUIDE_LIST: readonly DownloadGuide[] = [
 
 export const PLUGGY_GUIDE: DownloadGuide = {
     key: 'pluggy',
-    title: 'Ligar a sincronização automática (Meu Pluggy)',
-    where: 'Dois sites da Pluggy. Leva uns 10 minutos na primeira vez.',
+    title: 'Ligar a sincronização automática',
+    where: 'Para configurar o serviço de Open Finance que a Vera usa (Pluggy), você vai acessar dois sites. Leva uns 10 minutos na primeira vez.',
     checked: true,
     steps: [
-        'Crie sua conta em meu.pluggy.ai, toque em "Conectar Minha Conta" e conecte cada banco (a autorização é no app do banco).',
-        'Crie sua conta em dashboard.pluggy.ai, de preferência com o mesmo e-mail, e crie uma aplicação.',
+        'Abra o link "Conectar bancos" e crie sua conta gratuita. Toque em "Conectar Minha Conta" e autorize a conexão no app de cada banco.',
+        'Abra o link "Painel" e cadastre-se, de preferência com o mesmo e-mail. Depois, crie uma aplicação.',
         'Em "Customization" › "Connectors", ligue o conector "MeuPluggy". Faça isso logo: a lista de conectores só pode ser mudada durante o teste do painel.',
         'Copie o Client ID e o Client Secret da aplicação e cole abaixo. O Secret aparece uma vez só: copie na hora.'
     ],
     links: [
-        { label: 'Meu Pluggy', url: 'https://meu.pluggy.ai' },
-        { label: 'Painel da Pluggy', url: 'https://dashboard.pluggy.ai' },
+        { label: 'Conectar bancos', url: 'https://meu.pluggy.ai' },
+        { label: 'Painel', url: 'https://dashboard.pluggy.ai' },
         { label: 'Guia oficial', url: 'https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use' }
     ],
-    notes: ['O Meu Pluggy é grátis para uso pessoal, com até 5 bancos. O aviso de teste de 15 dias do painel não limita esse uso.']
+    notes: ['O uso pessoal é grátis para até 5 bancos. O aviso de teste de 15 dias do painel não limita esse uso.']
 };
 
 export const BANK_GUIDES: ReadonlyMap<string, DownloadGuide> = new Map<string, DownloadGuide>(
