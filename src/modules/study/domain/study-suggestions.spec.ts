@@ -44,14 +44,19 @@ describe('suggestMaterials', () => {
         expect(idsOf(suggestions)).toEqual(['cvm-titulos-bancarios', 'td-ipca', 'cvm-fii']);
     });
 
-    it('Aprender e copiloto usam o total investido para a concentração por classe e emissor', () => {
+    it('Aprender e copiloto usam o total investido para a concentração por classe', () => {
         const fixed: FiredTrigger = { trigger: 'class_concentration', classKey: 'rf_pos', shareBps: 8480 };
-        const issuer: FiredTrigger = { trigger: 'issuer_concentration', groupName: 'Banco A', shareBps: 2500 };
         for (const reason of [reasonOf, anonymousReasonOf]) {
             expect(reason(fixed, 'pt-BR')).toBe('Sua renda fixa pós-fixada é 85% do que você tem investido.');
-            expect(reason(issuer, 'pt-BR')).toBe('Banco A concentra 25% do que você tem investido.');
             expect(reason(fixed, 'en')).toContain('85% of your investments');
-            expect(reason(issuer, 'en')).toContain('25% of your investments');
+        }
+    });
+
+    it('Aprender e copiloto deixam claro que os 100% do emissor excluem títulos vencidos', () => {
+        const issuer: FiredTrigger = { trigger: 'issuer_concentration', groupName: 'Banco A', shareBps: 10_000 };
+        for (const reason of [reasonOf, anonymousReasonOf]) {
+            expect(reason(issuer, 'pt-BR')).toBe('Banco A concentra 100% do que você tem investido, sem contar títulos vencidos.');
+            expect(reason(issuer, 'en')).toBe('Banco A holds 100% of your investments, excluding matured securities.');
         }
     });
 
@@ -139,7 +144,7 @@ describe('reasonOf', () => {
             'O que você tem em Banco A passa do limite de garantia do FGC.',
             'Tesouro IPCA+ 2027 vence em junho de 2027.',
             'Seus FIIs são 42% do que você tem investido.',
-            'Banco A concentra 25% do que você tem investido.',
+            'Banco A concentra 25% do que você tem investido, sem contar títulos vencidos.',
             'A classe FIIs está em 42% da carteira, com meta de 7%.',
             'Mercado está 35% acima da média dos últimos 3 meses.',
             'Os gastos do último mês não deixam espaço para a meta de guardar 20% da renda.',
@@ -162,7 +167,7 @@ describe('anonymousReasonOf', () => {
             'O que você tem em Banco A passa do limite de garantia do FGC.',
             'Um título de renda fixa da carteira vence em junho de 2027.',
             'Seus FIIs são 42% do que você tem investido.',
-            'Banco A concentra 25% do que você tem investido.',
+            'Banco A concentra 25% do que você tem investido, sem contar títulos vencidos.',
             'Uma classe está em 42% da carteira, com meta de 7%.',
             'Uma categoria de gasto está 35% acima da média dos últimos 3 meses.',
             'Os gastos do último mês não deixam espaço para a meta de guardar 20% da renda.',

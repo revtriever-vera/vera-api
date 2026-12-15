@@ -61,8 +61,8 @@ function classReason(fired: Fired<'class_concentration'>, locale: AppLocale): st
 function issuerReason(fired: Fired<'issuer_concentration'>, locale: AppLocale): string {
     const share: string = percentText(fired.shareBps, locale);
     return locale === 'en'
-        ? `${fired.groupName} holds ${share} of your investments.`
-        : `${fired.groupName} concentra ${share} do que você tem investido.`;
+        ? `${fired.groupName} holds ${share} of your investments, excluding matured securities.`
+        : `${fired.groupName} concentra ${share} do que você tem investido, sem contar títulos vencidos.`;
 }
 
 function deviationReason(fired: Fired<'target_deviation'>, locale: AppLocale): string {

@@ -67,6 +67,17 @@ describe('guardAnswer', () => {
 describe('guardAnswer no app', () => {
     const APP: ChannelProfile = CHANNEL_PROFILES.app;
 
+    it('aceita a negação de leitura exclusiva ao explicar o registro com confirmação', () => {
+        expect(check('Eu não só leio seus dados, também posso lançar um gasto com sua confirmação.', APP)).toMatchObject({ ok: true });
+        expect(check('Não **apenas leio** os seus dados. Também registro gastos com sua confirmação.', APP)).toMatchObject({ ok: true });
+    });
+
+    it('recusa a resposta curta de leitura exclusiva', () => {
+        expect(check('Só leio.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('**Só leio**', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('Só leio os arquivos que você envia.', APP)).toMatchObject({ ok: true });
+    });
+
     it('recusa a descrição de leitura exclusiva sem bloquear os limites da conexão bancária', () => {
         expect(check('Vera only reads your data.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
         expect(check('A Vera **só lê** seus dados.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });

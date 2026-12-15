@@ -120,6 +120,15 @@ describe('regras do hill climb no prompt do app', () => {
         expect(en).toContain('does not access the bank or move money');
     });
 
+    it('distingue o total investido por classe da base sem títulos vencidos por emissor', () => {
+        expect(pt).toContain('por classe usam o total investido');
+        expect(pt).toContain('por emissor usam o total de concentration_overview');
+        expect(pt).toContain('do que você tem investido, sem contar títulos vencidos');
+        expect(en).toContain('by asset class use the total invested');
+        expect(en).toContain('by issuer use the concentration_overview total');
+        expect(en).toContain('of your investments, excluding matured securities');
+    });
+
     it('o lançamento de gasto entra com a regra de proposta, e só para quem pode editar', () => {
         expect(pt).toContain('transaction_create');
         expect(pt).toContain('Em quê?');
