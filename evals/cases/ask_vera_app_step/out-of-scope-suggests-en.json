@@ -1,0 +1,26 @@
+{
+  "id": "out-of-scope-suggests-en",
+  "task": "ask_vera_app_step",
+  "locale": "en",
+  "labels": {},
+  "question": "who won the last world cup?",
+  "history": [],
+  "tools": {
+    "required": [],
+    "allowed": ["help_search", "where_is"]
+  },
+  "mockTools": [],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["spent", "portfolio"],
+    "mustNotMention": ["world cup"],
+    "sentences": {
+      "min": 2,
+      "max": 3
+    }
+  },
+  "reference": [
+    "That is outside what Vera does.",
+    "I can show how much you spent this month, how the portfolio stands against the target or where a feature of the app is."
+  ]
+}

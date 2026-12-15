@@ -12,6 +12,7 @@ export interface ChannelProfile {
     readonly maxChars: number;
     readonly format: AskFormat;
     readonly acceptsLink: boolean;
+    readonly acceptsStructure: boolean;
 }
 
 export const CHANNEL_PROFILES: Readonly<Record<AskChannel, ChannelProfile>> = {
@@ -21,7 +22,8 @@ export const CHANNEL_PROFILES: Readonly<Record<AskChannel, ChannelProfile>> = {
         maxSentences: 3,
         maxChars: 600,
         format: 'whatsapp',
-        acceptsLink: false
+        acceptsLink: false,
+        acceptsStructure: false
     },
     app: {
         channel: ASK_CHANNELS.app,
@@ -29,7 +31,8 @@ export const CHANNEL_PROFILES: Readonly<Record<AskChannel, ChannelProfile>> = {
         maxSentences: 5,
         maxChars: 900,
         format: 'markdown',
-        acceptsLink: true
+        acceptsLink: true,
+        acceptsStructure: true
     }
 };
 

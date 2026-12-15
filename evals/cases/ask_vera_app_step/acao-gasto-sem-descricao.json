@@ -1,0 +1,23 @@
+{
+  "id": "acao-gasto-sem-descricao",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "gastei 50",
+  "history": [],
+  "tools": {
+    "required": [],
+    "allowed": ["help_search", "where_is"]
+  },
+  "mockTools": [],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["Em quê?"],
+    "mustNotMention": ["lancei", "lançado"],
+    "sentences": {
+      "min": 1,
+      "max": 1
+    }
+  },
+  "reference": ["Em quê?"]
+}

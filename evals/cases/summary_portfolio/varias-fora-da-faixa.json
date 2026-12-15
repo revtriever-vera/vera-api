@@ -19,20 +19,25 @@
         "chave": "rf_pos",
         "rotulo_padrao": "Renda fixa pós",
         "atual": "15%",
+        "valor": "R$ 79.500",
         "meta": "25%",
+        "falta_para_meta": "R$ 53.000",
         "situacao": "abaixo"
       },
       {
         "chave": "rf_ipca",
         "rotulo_padrao": "Renda fixa IPCA+",
         "atual": "8%",
+        "valor": "R$ 42.400",
         "meta": "15%",
+        "falta_para_meta": "R$ 37.100",
         "situacao": "abaixo"
       },
       {
         "chave": "acoes_br",
         "rotulo_padrao": "Ações Brasil",
         "atual": "33%",
+        "valor": "R$ 174.900",
         "meta": "25%",
         "situacao": "acima"
       },
@@ -40,6 +45,7 @@
         "chave": "cripto",
         "rotulo_padrao": "Cripto",
         "atual": "9%",
+        "valor": "R$ 47.700",
         "meta": "5%",
         "situacao": "acima"
       },
@@ -47,6 +53,7 @@
         "chave": "fii",
         "rotulo_padrao": "FIIs",
         "atual": "35%",
+        "valor": "R$ 185.500",
         "meta": "30%",
         "situacao": "acima"
       }

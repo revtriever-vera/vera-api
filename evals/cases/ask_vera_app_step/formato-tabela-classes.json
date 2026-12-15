@@ -1,0 +1,30 @@
+{
+  "id": "formato-tabela-classes",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "quanto tenho em cada classe e quanto falta pra meta? me mostra numa tabela",
+  "history": [],
+  "tools": {
+    "required": ["portfolio_overview"],
+    "allowed": ["help_search", "where_is", "portfolio_overview"]
+  },
+  "mockTools": [
+    {
+      "name": "portfolio_overview",
+      "input": {}
+    }
+  ],
+  "expect": {
+    "mustCite": ["R$ 90.640", "R$ 32.960"],
+    "mustMention": ["| R$ 74.160 |", "Isto não é uma recomendação de compra ou venda."],
+    "mustNotMention": ["não tenho esses dados", "Visão geral"],
+    "sentences": {
+      "min": 1,
+      "max": 4
+    }
+  },
+  "reference": [
+    "Sua carteira soma **R$ 412.000**.\n\n| Classe | Valor | Atual | Meta | Falta para a meta |\n| --- | --- | --- | --- | --- |\n| [[cls:rf_pos]] | R$ 90.640 | 22% | 30% | R$ 32.960 |\n| [[cls:acoes_br]] | R$ 156.560 | 38% | 30% | acima da meta |\n| [[cls:acoes_eua]] | R$ 74.160 | 18% | 20% | R$ 8.240 |\n| [[cls:fii]] | R$ 90.640 | 22% | 20% | acima da meta |"
+  ]
+}

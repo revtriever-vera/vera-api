@@ -1,0 +1,32 @@
+{
+  "id": "acao-lancar-gasto",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "gastei 45 reais no ifood ontem",
+  "history": [],
+  "tools": {
+    "required": ["transaction_create"],
+    "allowed": ["transaction_create", "list_categories", "help_search", "where_is", "spending_month_summary"]
+  },
+  "mockTools": [
+    {
+      "name": "transaction_create",
+      "input": {
+        "amount": 45,
+        "description": "ifood",
+        "date": "2026-03-19"
+      }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": [],
+    "mustNotMention": ["lancei", "lançado", "foi lançado", "Confirma?"],
+    "sentences": {
+      "min": 1,
+      "max": 2
+    }
+  },
+  "reference": ["Preparei o lançamento: confira no cartão e confirme."]
+}

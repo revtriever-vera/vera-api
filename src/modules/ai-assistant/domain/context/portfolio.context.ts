@@ -8,6 +8,8 @@ import { ContextKeys } from './context-keys';
 import { defaultClassLabel } from './default-labels';
 import { aiUnknownValueOf } from './unknown-value.context';
 
+const MINOR_PER_MAJOR: number = 100;
+
 const SITUATION_BY_STATUS: Readonly<Record<string, AiClassStatus>> = {
     below: 'abaixo',
     within: 'dentro',
@@ -22,15 +24,25 @@ interface Keyed {
 interface ClassInput {
     readonly item: ClassSummary;
     readonly unknown: UnknownValues | null;
+    readonly portfolioKnown: boolean;
 }
 
-type ClassShare = Pick<AiClassEntry, 'atual' | 'situacao'>;
+type ClassShare = Pick<AiClassEntry, 'atual' | 'valor' | 'situacao'>;
 
 function shareOf(input: ClassInput, facts: ContextFacts): ClassShare {
     if (input.unknown !== null && input.item.valueMinor === 0) {
-        return { atual: null, situacao: null };
+        return { atual: null, valor: null, situacao: null };
     }
-    return { atual: facts.percent(input.item.shareBps), situacao: SITUATION_BY_STATUS[input.item.status] ?? 'dentro' };
+    return {
+        atual: facts.percent(input.item.shareBps),
+        valor: facts.money(input.item.valueMinor),
+        situacao: SITUATION_BY_STATUS[input.item.status] ?? 'dentro'
+    };
+}
+
+function gapOf(input: ClassInput, facts: ContextFacts): Pick<AiClassEntry, 'falta_para_meta'> {
+    const whole: number = Math.round(input.item.gapMinor / MINOR_PER_MAJOR);
+    return input.portfolioKnown && whole > 0 ? { falta_para_meta: facts.money(whole * MINOR_PER_MAJOR) } : {};
 }
 
 function classEntry(input: ClassInput, keys: ContextKeys, facts: ContextFacts, locale: AppLocale): Keyed {
@@ -40,7 +52,8 @@ function classEntry(input: ClassInput, keys: ContextKeys, facts: ContextFacts, l
     const entry: AiClassEntry = {
         ...keys.assign({ kind: 'cls', systemKey: item.systemKey, realName: item.displayName, defaultLabel }),
         ...shareOf(input, facts),
-        meta: facts.percent(item.targetBps)
+        meta: facts.percent(item.targetBps),
+        ...gapOf(input, facts)
     };
     return { classId: item.classId, entry: unknown === null ? entry : { ...entry, sem_valor: unknown } };
 }
@@ -57,21 +70,42 @@ function holdingsByClass(holdings: readonly Holding[]): Map<string, Holding[]> {
 
 function classInputsOf(snapshot: PortfolioSnapshot): ClassInput[] {
     const byClass: Map<string, Holding[]> = holdingsByClass(snapshot.holdings);
-    return snapshot.classes.map((item: ClassSummary): ClassInput => ({ item, unknown: unknownValuesOf(byClass.get(item.classId) ?? []) }));
+    const portfolioKnown: boolean = unknownValuesOf(snapshot.holdings) === null;
+    return snapshot.classes.map((item: ClassSummary): ClassInput => ({
+        item,
+        unknown: unknownValuesOf(byClass.get(item.classId) ?? []),
+        portfolioKnown
+    }));
+}
+
+export function wholeUnitsOf(amountsMinor: readonly number[], totalMinor: number): number[] {
+    const target: number = Math.round(totalMinor / MINOR_PER_MAJOR);
+    const floors: number[] = amountsMinor.map((amount: number): number => Math.floor(amount / MINOR_PER_MAJOR));
+    const missing: number = target - floors.reduce((sum: number, value: number): number => sum + value, 0);
+    const byRemainder: number[] = amountsMinor
+        .map((_amount: number, index: number): number => index)
+        .sort(
+            (left: number, right: number): number =>
+                ((amountsMinor[right] ?? 0) % MINOR_PER_MAJOR) - ((amountsMinor[left] ?? 0) % MINOR_PER_MAJOR) || left - right
+        );
+    const raised: ReadonlySet<number> = new Set<number>(byRemainder.slice(0, Math.max(0, missing)));
+    return floors.map((value: number, index: number): number => (raised.has(index) ? value + 1 : value));
 }
 
 function plannedOf(contribution: ContributionSuggestion, keyed: readonly Keyed[], facts: ContextFacts): AiPlannedContribution {
     const keyByClass: ReadonlyMap<string, string> = new Map<string, string>(
         keyed.map((item: Keyed): [string, string] => [item.classId, item.entry.chave])
     );
+    const whole: number[] = wholeUnitsOf(
+        contribution.classes.map((item): number => item.amountMinor),
+        contribution.amountMinor
+    );
     return {
         total: facts.money(contribution.amountMinor),
-        por_classe: contribution.classes
-            .filter((item): boolean => keyByClass.has(item.classId))
-            .map((item): { chave: string; valor: string } => ({
-                chave: keyByClass.get(item.classId) ?? '',
-                valor: facts.money(item.amountMinor)
-            }))
+        por_classe: contribution.classes.flatMap((item, index: number): { chave: string; valor: string }[] => {
+            const chave: string | undefined = keyByClass.get(item.classId);
+            return chave === undefined ? [] : [{ chave, valor: facts.money((whole[index] ?? 0) * MINOR_PER_MAJOR) }];
+        })
     };
 }
 

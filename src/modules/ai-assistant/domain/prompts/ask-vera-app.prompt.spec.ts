@@ -105,3 +105,30 @@ describe('regra do valor desconhecido nos prompts do copiloto', () => {
         expect(askVeraSystemPromptOf('en', '2026-03-20')).toContain('sem_cambio');
     });
 });
+
+describe('regras do hill climb no prompt do app', () => {
+    const pt: string = askVeraAppSystemPromptOf('pt-BR', '2026-03-20', undefined, true, null);
+    const en: string = askVeraAppSystemPromptOf('en', '2026-03-20', undefined, true, null);
+
+    it('o lançamento de gasto entra com a regra de proposta, e só para quem pode editar', () => {
+        expect(pt).toContain('transaction_create');
+        expect(pt).toContain('Em quê?');
+        expect(en).toContain('transaction_create');
+        expect(askVeraAppSystemPromptOf('pt-BR', '2026-03-20', undefined, false, null)).not.toContain('transaction_create');
+    });
+
+    it('lista e tabela entram quando pedidas ou ao comparar 3 itens, com no máximo uma tabela de 5 colunas', () => {
+        expect(pt).toContain('No máximo uma tabela, de até 5 colunas');
+        expect(pt).not.toContain('sem lista');
+        expect(en).toContain('At most one table, of up to 5 columns');
+        expect(askVeraSystemPromptOf('pt-BR', '2026-03-20')).not.toContain('tabela');
+    });
+
+    it('o valor por classe vem de portfolio_overview e a recusa fora do escopo sugere o que a Vera faz', () => {
+        expect(pt).toContain('falta_para_meta');
+        expect(en).toContain('falta_para_meta');
+        expect(pt).toContain('sugira 2 ou 3 coisas que ela faz');
+        expect(en).toContain('suggest 2 or 3 things it does');
+        expect(en).toContain('using the read tools.');
+    });
+});

@@ -78,14 +78,21 @@ export const confirmActionBodySchema = z
 
 export const actionSummarySchema = z.object({
     id: z.string().uuid().describe('Pending action id'),
-    tool: z.string().describe('Action kind: goal_create or transaction_categorize'),
+    tool: z
+        .string()
+        .describe('Action kind: goal_create, transaction_categorize, transaction_create, investment_import or manual_price_update'),
     summary: z.string().describe('What will happen if the person confirms, in the voice of Vera'),
     status: z
         .enum(['open', 'confirmed', 'canceled', 'expired', 'stale'])
         .describe('open while waiting for the person; expired is reported once the confirmation window passed'),
     expiresAt: z.string().describe('When the confirmation window ends, ISO 8601'),
     resultText: z.string().nullable().describe('What was done, once confirmed'),
-    reference: z.string().nullable().describe('Id of what the action created, once confirmed: the importId for an import')
+    reference: z
+        .string()
+        .nullable()
+        .describe(
+            'Id of what the action created, once confirmed: the importId for an import; the transaction id for transaction_create, undone with DELETE /spending/transactions/{id}'
+        )
 });
 
 const actionCandidateSchema = z.object({

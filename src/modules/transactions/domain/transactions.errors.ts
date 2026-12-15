@@ -97,3 +97,24 @@ export class InstitutionLogoNotFoundError extends AppError {
         });
     }
 }
+
+export class InvalidManualExpenseError extends AppError {
+    public constructor(reason: string) {
+        super({
+            code: 'transactions.invalid_manual_expense',
+            status: 422,
+            detail: 'The amount or the date of the expense cannot be recorded.',
+            meta: { reason }
+        });
+    }
+}
+
+export class SpendingOffError extends AppError {
+    public constructor() {
+        super({
+            code: 'transactions.spending_off',
+            status: 409,
+            detail: 'The spending module is turned off for the company.'
+        });
+    }
+}

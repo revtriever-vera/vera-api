@@ -51,7 +51,9 @@ const portfolioContext = z.object({
             chave: z.string(),
             rotulo_padrao: z.string().optional(),
             atual: z.string(),
+            valor: z.string(),
             meta: z.string(),
+            falta_para_meta: z.string().optional(),
             situacao: z.enum(['abaixo', 'dentro', 'acima'])
         })
     ),

@@ -18,13 +18,16 @@
         "chave": "rf_pos",
         "rotulo_padrao": "Renda fixa pós",
         "atual": "22%",
+        "valor": "R$ 21.560",
         "meta": "30%",
+        "falta_para_meta": "R$ 7.840",
         "situacao": "abaixo"
       },
       {
         "chave": "acoes_br",
         "rotulo_padrao": "Ações Brasil",
         "atual": "38%",
+        "valor": "R$ 37.240",
         "meta": "30%",
         "situacao": "acima"
       },
@@ -32,13 +35,16 @@
         "chave": "acoes_eua",
         "rotulo_padrao": "Ações EUA",
         "atual": "18%",
+        "valor": "R$ 17.640",
         "meta": "20%",
+        "falta_para_meta": "R$ 1.960",
         "situacao": "dentro"
       },
       {
         "chave": "fii",
         "rotulo_padrao": "FIIs",
         "atual": "22%",
+        "valor": "R$ 21.560",
         "meta": "20%",
         "situacao": "dentro"
       }

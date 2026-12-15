@@ -19,6 +19,10 @@ export class ManualExpenseGateService {
         if (!(await this.members.canEdit(this.context.get().userId ?? ''))) {
             return { status: 'reader', say: readerRefusalText(locale) };
         }
-        return (await this.modules.current()).spending ? null : { status: 'module_off', say: spendingOffText(locale) };
+        return (await this.spendingOn()) ? null : { status: 'module_off', say: spendingOffText(locale) };
+    }
+
+    public async spendingOn(): Promise<boolean> {
+        return (await this.modules.current()).spending;
     }
 }

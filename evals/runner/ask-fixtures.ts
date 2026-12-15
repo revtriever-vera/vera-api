@@ -261,7 +261,7 @@ function manualExpenseOutput(input: TransactionCreateInput, locale: AppLocale): 
     };
 }
 
-/** transaction_create do canal WhatsApp: o papel Leitura recebe o status reader, os outros a proposta montada pelo texto do produto. */
+/** transaction_create do WhatsApp e do app: o papel Leitura recebe o status reader, os outros a proposta montada pelo texto do produto. */
 export function transactionCreateFixtureOf(locale: AppLocale, role: HelpRole): AskVeraTool {
     return {
         name: 'transaction_create',
@@ -687,7 +687,8 @@ export function proposalToolsOf(locale: AppLocale): readonly AskVeraTool[] {
         }),
         proposalToolOf('transaction_categorize', transactionCategorizeInputSchema, (input: JsonObject): string =>
             transactionSummary(categoryLabel, input['always'] === true, locale)
-        )
+        ),
+        transactionCreateFixtureOf(locale, 'editor')
     ];
 }
 

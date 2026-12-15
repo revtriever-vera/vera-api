@@ -7,6 +7,8 @@ import { RequiresRole } from '../../../identity/services/requires-role.decorator
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { TransactionListApplication, TransactionListView, UncategorizedGroupsView } from '../../application/transaction-list.application';
 import { GroupCategorizedView, RecategorizedView, TransactionWriteApplication } from '../../application/transaction-write.application';
+import type { TransactionView } from '../../domain/transactions.types';
+import { CreateManualExpenseDto, createManualExpenseSchema } from '../../validation/manual-expense.schemas';
 import {
     CategorizeGroupDto,
     categorizeGroupSchema,
@@ -23,7 +25,8 @@ import {
     uncategorizedCountSchema,
     UncategorizedGroupsQueryDto,
     uncategorizedGroupsQuerySchema,
-    uncategorizedGroupsSchema
+    uncategorizedGroupsSchema,
+    transactionViewSchema
 } from '../../validation/transactions.schemas';
 
 const UNAUTHORIZED: string = 'Missing or invalid access token (identity.unauthorized)';
@@ -87,6 +90,66 @@ export class TransactionsController {
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
     public async listTransactions(@Query() query: ListQueryDto): Promise<TransactionListView> {
         return this.list.list(query);
+    }
+
+    @Post()
+    @RequiresRole('editor')
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({
+        summary: 'Record an expense by hand',
+        description:
+            'Records one expense in the Cash account of the company (created on first use), with `source = manual`, through the same ' +
+            'path as an expense told to the assistant. Without `categoryId` the rules and the dictionary categorize it; with it the ' +
+            'category is final. The month totals, the summary and the recurring detection count it at once. ' +
+            'Undo with `DELETE /spending/transactions/{id}`.'
+    })
+    @ApiZodBody(createManualExpenseSchema)
+    @ApiZodResponse({
+        status: 201,
+        description: 'The transaction recorded',
+        schema: transactionViewSchema,
+        example: {
+            ...TRANSACTION_EXAMPLE,
+            accountName: 'Dinheiro',
+            amountMinor: -4500,
+            description: 'Ifood',
+            categorySource: 'user',
+            source: 'manual',
+            isRecurring: false
+        }
+    })
+    @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
+    @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
+    @ApiProblemResponse({
+        status: 403,
+        description: 'The role of the user cannot write (members.forbidden_role)',
+        example: { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 }
+    })
+    @ApiProblemResponse({
+        status: 404,
+        description: 'The category does not exist in this company (categories.category_not_found)',
+        example: { type: 'categories.category_not_found', title: 'CategoryNotFoundError', status: 404 }
+    })
+    @ApiProblemResponse({
+        status: 409,
+        description: 'The spending module is turned off for the company (transactions.spending_off)',
+        example: { type: 'transactions.spending_off', title: 'SpendingOffError', status: 409 }
+    })
+    @ApiProblemResponse({
+        status: 422,
+        description:
+            'Amount not positive or above R$ 1.000.000,00, or a date that does not exist, is in the future or is older than 90 days ' +
+            '(transactions.invalid_manual_expense, `meta.reason`); an income category (transactions.category_kind_mismatch); or the ' +
+            'transactions limit (transactions.limit_reached)',
+        example: {
+            type: 'transactions.invalid_manual_expense',
+            title: 'InvalidManualExpenseError',
+            status: 422,
+            meta: { reason: 'future' }
+        }
+    })
+    public async createManual(@Body() body: CreateManualExpenseDto): Promise<TransactionView> {
+        return this.writes.createManual(body);
     }
 
     @Get('uncategorized-count')
