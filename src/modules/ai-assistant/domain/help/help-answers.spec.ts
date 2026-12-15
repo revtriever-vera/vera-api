@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { JsonObject } from '../../../../core/llm/llm.types';
+import type { AppLocale } from '../../../../shared/i18n/locale';
 import { HELP_CATALOG, HELP_ROUTES } from './help-catalog';
 import { HelpRole } from './help.types';
 import { helpSearchPayload, whereIsPayload } from './help-answers';
@@ -10,6 +12,16 @@ function canOpenAs(role: HelpRole): (min: HelpRole | undefined) => boolean {
 }
 
 describe('helpSearchPayload', () => {
+    it.each([
+        ['pt-BR', 'Como conecto meu banco?', /sincronização automática.*Open Finance/i],
+        ['en', 'How do I connect my bank?', /automatic sync.*Open Finance/i]
+    ] as const)('explica a conexão pelo Open Finance em %s', (locale: AppLocale, query: string, wording: RegExp): void => {
+        const answer: JsonObject = helpSearchPayload(HELP_CATALOG, query, locale);
+        const first: unknown = Array.isArray(answer.entradas) ? answer.entradas[0] : undefined;
+        expect(first).toMatchObject({ link: '/settings/banks', body: expect.stringMatching(wording) });
+        expect(JSON.stringify(answer)).not.toMatch(/pluggy/i);
+    });
+
     it('devolve texto, passos e link da tela', () => {
         const payload = helpSearchPayload(HELP_CATALOG, 'onde aportar', 'pt-BR');
         const first = (payload.entradas as Record<string, unknown>[])[0];

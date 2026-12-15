@@ -36,7 +36,7 @@ describe('csvCellsOf', () => {
             '—',
             'Itaú Conta',
             'Itaú',
-            'Open Finance (Meu Pluggy)'
+            'Sincronização automática'
         ]);
     });
 

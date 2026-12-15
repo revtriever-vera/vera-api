@@ -73,13 +73,13 @@ function credentialsSaved(turn: ScriptTurn, action: ScriptAction, flow: ScriptFl
         return say(
             turn,
             [
-                'Ainda não encontrei uma credencial que o Meu Pluggy aceite.',
-                'Cola o Client ID e o Client Secret no cartão abaixo. Se o Meu Pluggy recusar, confere se copiou o Client Secret inteiro: ele só aparece uma vez no painel; se perdeu, gera outro.'
+                'Ainda não encontrei chaves válidas para a sincronização automática.',
+                'Cola o Client ID e o Client Secret no cartão abaixo. Confere se copiou o Client Secret inteiro. Ele só aparece uma vez no painel. Se perdeu, gera outro.'
             ],
             { card: { ...CREDENTIALS_CARD, retry: true }, chips: [PREFER_STATEMENT_CHIP] }
         );
     }
-    return flow.enter(me(turn, 'Credencial do Meu Pluggy salva'), SPENDING_STEPS.pluggyWidget);
+    return flow.enter(me(turn, 'Chaves da sincronização automática salvas'), SPENDING_STEPS.pluggyWidget);
 }
 
 function pluggyConnected(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
@@ -90,13 +90,13 @@ function pluggyConnected(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlo
     if (connections === 0) {
         return say(
             turn,
-            'Ainda não recebi nenhum banco do Meu Pluggy. Abre a janela de novo e entra com a sua conta; se preferir, dá para mandar o extrato.',
+            'Ainda não encontrei nenhum banco conectado. Abre a janela de novo e entra com a conta que você usou para conectar os bancos. Se preferir, manda o extrato.',
             { card: PLUGGY_CONNECT_CARD, chips: [{ ...PREFER_STATEMENT_CHIP, label: PATH_LABELS.statement }] }
         );
     }
     const noted: ScriptTurn = sys(
         withSpending(turn, { connections }),
-        `A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu ${plural(connections, 'conexão', 'conexões')}.`
+        `A Vera recebeu ${plural(connections, 'conexão', 'conexões')} pelo Open Finance.`
     );
     return flow.enter(noted, SPENDING_STEPS.pluggyRange);
 }
@@ -191,11 +191,11 @@ const SPEND_PATH_STEP: ScriptStepDefinition = {
 
 const PLUGGY_SECRET_STEP: ScriptStepDefinition = {
     key: SPENDING_STEPS.pluggySecret,
-    label: 'Credencial do Meu Pluggy',
+    label: 'Chaves da sincronização automática',
     enter: (turn: ScriptTurn): ScriptTurn =>
         say(
             turn,
-            'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
+            'Com a sincronização automática pelo Open Finance, eu só leio os dados. Não posso movimentar seu dinheiro. Segue o passo a passo e cola as chaves no cartão abaixo.',
             { card: CREDENTIALS_CARD, chips: [PREFER_STATEMENT_CHIP] }
         ),
     actions: { CREDENTIALS_SAVED: credentialsSaved, SPEND_PATH: spendPath }
@@ -203,13 +203,13 @@ const PLUGGY_SECRET_STEP: ScriptStepDefinition = {
 
 const PLUGGY_WIDGET_STEP: ScriptStepDefinition = {
     key: SPENDING_STEPS.pluggyWidget,
-    label: 'Entrar no Meu Pluggy',
+    label: 'Conectar bancos pelo Open Finance',
     enter: (turn: ScriptTurn): ScriptTurn =>
         say(
             turn,
             [
-                'Guardei a chave cifrada e testei: está funcionando.',
-                'Agora abre a janela do Meu Pluggy aqui mesmo e entra com a sua conta. Eu pego seus bancos sozinha, sem você copiar nada.'
+                'Testei as chaves e guardei as duas cifradas. Está tudo certo.',
+                'Agora abre a janela aqui mesmo e entra com a conta que você usou para conectar os bancos. Eu busco as conexões sem você precisar copiar nada.'
             ],
             { card: PLUGGY_CONNECT_CARD, chips: [{ ...PREFER_STATEMENT_CHIP, label: PATH_LABELS.statement }] }
         ),
@@ -223,7 +223,7 @@ const PLUGGY_RANGE_STEP: ScriptStepDefinition = {
         say(
             turn,
             [
-                `Recebi ${plural(turn.state.spending.connections, 'conexão', 'conexões')} do Meu Pluggy.`,
+                `Recebi ${plural(turn.state.spending.connections, 'conexão', 'conexões')}.`,
                 'Na primeira sincronização eu trago o histórico que o banco liberar; depois, atualizo sozinha.'
             ],
             { chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }] }

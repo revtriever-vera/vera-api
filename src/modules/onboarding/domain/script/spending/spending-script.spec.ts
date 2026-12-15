@@ -520,12 +520,12 @@ describe('sincronização automática', () => {
 
         expect(texts(run.log).slice(-13)).toEqual([
             'person: Sincronização automática',
-            'vera: A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
-            'vera: Ainda não encontrei uma credencial que o Meu Pluggy aceite.',
-            'person: Credencial do Meu Pluggy salva',
-            'vera: Guardei a chave cifrada e testei: está funcionando.',
-            'system: A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu 2 conexões.',
-            'vera: Recebi 2 conexões do Meu Pluggy.',
+            'vera: Com a sincronização automática pelo Open Finance, eu só leio os dados. Não posso movimentar seu dinheiro. Segue o passo a passo e cola as chaves no cartão abaixo.',
+            'vera: Ainda não encontrei chaves válidas para a sincronização automática.',
+            'person: Chaves da sincronização automática salvas',
+            'vera: Testei as chaves e guardei as duas cifradas. Está tudo certo.',
+            'system: A Vera recebeu 2 conexões pelo Open Finance.',
+            'vera: Recebi 2 conexões.',
             'person: Combinado',
             'vera: As transações aparecem aqui conforme o banco responde, em alguns minutos.',
             'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
@@ -561,7 +561,7 @@ describe('sincronização automática', () => {
         ]);
 
         expect(texts(run.log).slice(-3)).toEqual([
-            'vera: Ainda não recebi nenhum banco do Meu Pluggy. Abre a janela de novo e entra com a sua conta; se preferir, dá para mandar o extrato.',
+            'vera: Ainda não encontrei nenhum banco conectado. Abre a janela de novo e entra com a conta que você usou para conectar os bancos. Se preferir, manda o extrato.',
             'person: Mandar o extrato',
             'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.'
         ]);
