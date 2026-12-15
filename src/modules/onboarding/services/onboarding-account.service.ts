@@ -4,6 +4,11 @@ import { AccountModules, AccountModulesService } from '../../identity/services/a
 import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { ScriptModules } from '../domain/script/script.types';
 
+export interface AiFacts {
+    readonly aiAvailable: boolean;
+    readonly askAiConsent: boolean;
+}
+
 const ONBOARDING_SOURCE: AcceptInput['source'] = 'onboarding';
 
 @Injectable()
@@ -22,15 +27,15 @@ export class OnboardingAccountService {
         await this.modules.change(modules);
     }
 
-    public async shouldAskAiConsent(): Promise<boolean> {
+    public async aiFacts(): Promise<AiFacts> {
         if (!(await this.gate.allows('ai'))) {
-            return false;
+            return { aiAvailable: false, askAiConsent: false };
         }
-        return !(await this.consent.isGranted());
+        return { aiAvailable: true, askAiConsent: !(await this.consent.isGranted()) };
     }
 
     public async allowAi(): Promise<void> {
-        if (await this.shouldAskAiConsent()) {
+        if ((await this.aiFacts()).askAiConsent) {
             await this.consent.accept({ source: ONBOARDING_SOURCE });
         }
     }

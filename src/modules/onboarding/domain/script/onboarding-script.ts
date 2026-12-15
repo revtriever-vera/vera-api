@@ -102,6 +102,9 @@ function greetingOf(name: string | null): string {
     return name === null ? 'Oi!' : `Oi, ${name}!`;
 }
 
+const FINISHED_WITH_PENDING: string =
+    'Fechado. Concluí com o que já temos; o que faltou fica como pendência no painel, e você pode me chamar para seguir quando quiser.';
+
 const INITIAL_STATE: ScriptState = {
     version: SCRIPT_VERSION,
     status: SCRIPT_STATUSES.active,
@@ -114,6 +117,7 @@ const INITIAL_STATE: ScriptState = {
     moduleOffer: null,
     sustainTold: null,
     askAiConsent: false,
+    aiAvailable: false,
     portfolio: INITIAL_PORTFOLIO_STATE,
     spending: INITIAL_SPENDING_STATE
 };
@@ -312,15 +316,20 @@ export class OnboardingScript implements ScriptFlow {
         const left: readonly string[] = [
             ...new Set<string>(state.status === SCRIPT_STATUSES.paused ? state.plan : [...current, ...state.plan])
         ];
-        const listed: ScriptTurn = left
-            .filter((step: string): boolean => this.steps.get(step)?.optional !== true)
-            .reduce((acc: ScriptTurn, step: string): ScriptTurn => addPending(acc, this.pendingOf(step)), me(turn, 'Concluir agora'));
+        const required: readonly string[] = left.filter((step: string): boolean => this.steps.get(step)?.optional !== true);
+        const listed: ScriptTurn = required.reduce(
+            (acc: ScriptTurn, step: string): ScriptTurn => addPending(acc, this.pendingOf(step)),
+            me(turn, 'Concluir agora')
+        );
         const withChoice: ScriptTurn = state.chosen ? listed : addPending(listed, CHOOSE_PENDING);
-        const closing: string =
-            left.length > 0 || !state.chosen
-                ? 'Fechado. Concluí com o que já temos; o que faltou fica como pendência no painel, e você pode me chamar para seguir quando quiser.'
-                : 'Fechado.';
-        return this.finish(say(withState(withChoice, { plan: [] }), closing));
+        const closing: string = required.length > 0 || !state.chosen ? FINISHED_WITH_PENDING : 'Fechado.';
+        return this.finish(say(withState(withChoice, { plan: [] }), [closing, ...this.skippedNotesOf(state, left)].join(' ')));
+    }
+
+    private skippedNotesOf(state: ScriptState, left: readonly string[]): string[] {
+        return left
+            .map((step: string): string | null => this.steps.get(step)?.skippedNote?.(state) ?? null)
+            .filter((note: string | null): note is string => note !== null);
     }
 
     private goDashboard(turn: ScriptTurn): ScriptTurn {

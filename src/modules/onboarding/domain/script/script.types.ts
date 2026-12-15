@@ -148,6 +148,7 @@ export interface ScriptState {
     readonly moduleOffer: ModuleOffer | null;
     readonly sustainTold: SustainTold | null;
     readonly askAiConsent: boolean;
+    readonly aiAvailable: boolean;
     readonly portfolio: PortfolioScriptState;
     readonly spending: SpendingScriptState;
 }
@@ -174,6 +175,7 @@ export interface ScriptStepDefinition {
     readonly key: string;
     readonly label: string;
     readonly optional?: boolean;
+    readonly skippedNote?: (state: ScriptState) => string | null;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;
 }

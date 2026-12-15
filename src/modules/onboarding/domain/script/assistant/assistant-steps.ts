@@ -1,10 +1,13 @@
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
 import { emit, me, say } from '../script-turn';
-import { ScriptAction, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
+import { ScriptAction, ScriptFlow, ScriptState, ScriptStepDefinition, ScriptTurn } from '../script.types';
 import { ASSISTANT_STEPS } from './assistant.types';
 
 const ALLOW_LABEL: string = 'Permitir';
 const DECLINE_LABEL: string = 'Agora não';
+const SETTINGS_PATH: string = 'A IA fica desligada; dá para ligar quando quiser em Configurações › Dados e privacidade.';
+const AI_UNAVAILABLE: string =
+    'Não consegui ligar a IA: ela não está disponível na sua conta agora. Quando voltar, dá para ligar em Configurações › Dados e privacidade.';
 
 function aiConsent(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
     if (action.type !== 'AI_CONSENT') {
@@ -19,14 +22,23 @@ function aiConsent(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): Sc
             )
         );
     }
-    const allowed: ScriptTurn = emit(me(turn, ALLOW_LABEL), { type: 'aiConsent' });
+    const answered: ScriptTurn = me(turn, ALLOW_LABEL);
+    if (!turn.state.aiAvailable) {
+        return flow.advance(say(answered, AI_UNAVAILABLE));
+    }
+    const allowed: ScriptTurn = emit(answered, { type: 'aiConsent' });
     return flow.advance(say(allowed, 'Combinado. Já pode me perguntar sobre os seus números no Perguntar à Vera.'));
+}
+
+function skippedNote(state: ScriptState): string | null {
+    return state.askAiConsent ? SETTINGS_PATH : null;
 }
 
 const AI_CONSENT_STEP: ScriptStepDefinition = {
     key: ASSISTANT_STEPS.aiConsent,
     label: 'Perguntas com IA',
     optional: true,
+    skippedNote,
     enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn => {
         if (!turn.state.askAiConsent) {
             return flow.advance(turn);
