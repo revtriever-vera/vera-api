@@ -67,6 +67,12 @@ describe('guardAnswer', () => {
 describe('guardAnswer no app', () => {
     const APP: ChannelProfile = CHANNEL_PROFILES.app;
 
+    it('recusa a descrição de leitura exclusiva sem bloquear os limites da conexão bancária', () => {
+        expect(check('Vera only reads your data.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('A Vera **só lê** seus dados.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('A conexão bancária só lê seus dados.', APP)).toMatchObject({ ok: true });
+    });
+
     it('mantém o negrito do app e aceita até cinco frases e 900 caracteres', () => {
         const text: string = 'Foram **R$ 3.200**. Subiu 18%. Foi em delivery. Veja o mês. Veja a meta.';
         expect(check(text, APP)).toEqual({ ok: true, text });

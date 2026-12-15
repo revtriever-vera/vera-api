@@ -3,8 +3,9 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { JsonObject } from '../../../core/llm/llm.types';
 import type { AskVeraProposal } from '../../ai-assistant/services/ask-vera.service';
+import { TransactionReaderService } from '../../transactions/services/transaction-reader.service';
 import { actionHashOf, stateHashOf } from '../domain/action-hash';
-import { actionSummaryOf, statusOf } from '../domain/action-view';
+import { actionSummaryOf, confirmedExpenseId, currentActionOf, statusOf } from '../domain/action-view';
 import { ActionExpiredError, ActionNotFoundError, ActionResolvedError } from '../domain/assistant-chat.errors';
 import { ACTION_STATUSES, AssistantMessage, AssistantPendingAction } from '../domain/assistant-chat.types';
 import { AssistantPendingActionDomain } from '../domain/assistant-pending-action.domain';
@@ -24,7 +25,8 @@ export class AssistantActionService {
         private readonly actions: AssistantPendingActionDomain,
         private readonly registry: AssistantActionRegistry,
         private readonly context: AppContext,
-        private readonly logs: AssistantChatLogService
+        private readonly logs: AssistantChatLogService,
+        private readonly transactions: TransactionReaderService
     ) {}
 
     public async propose(turn: AssistantMessage, proposal: AskVeraProposal): Promise<AssistantPendingAction | null> {
@@ -48,10 +50,25 @@ export class AssistantActionService {
         );
     }
 
+    public async currentByTurn(actions: readonly AssistantPendingAction[]): Promise<ReadonlyMap<string, ActionSummaryView>> {
+        const now: Date = new Date();
+        const entries: [string, ActionSummaryView][] = actions.map((action: AssistantPendingAction) => [
+            action.turnId,
+            actionSummaryOf(action, now)
+        ]);
+        const active: ReadonlySet<string> = await this.activeExpenses(entries.map(([, summary]) => summary));
+        return new Map(entries.map(([turnId, summary]) => [turnId, currentActionOf(summary, active)]));
+    }
+
+    private async activeExpenses(summaries: readonly ActionSummaryView[]): Promise<ReadonlySet<string>> {
+        const ids: string[] = summaries.map(confirmedExpenseId).filter((id: string | null): id is string => id !== null);
+        return ids.length === 0 ? new Set<string>() : this.transactions.activeIds(ids);
+    }
+
     public async view(id: string): Promise<ActionView> {
         const action: AssistantPendingAction = await this.owned(id);
-        const now: Date = new Date();
-        const summary: ActionSummaryView = actionSummaryOf(action, now);
+        const stored: ActionSummaryView = actionSummaryOf(action, new Date());
+        const summary: ActionSummaryView = currentActionOf(stored, await this.activeExpenses([stored]));
         const executor: AssistantActionExecutorPort | null = this.registry.executorFor(action.tool);
         if (summary.status !== ACTION_STATUSES.open || executor === null) {
             return { ...summary, always: executor?.alwaysOf(action.payload as JsonObject) ?? null, candidates: [], importPreview: null };

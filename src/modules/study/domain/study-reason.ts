@@ -55,14 +55,14 @@ function maturityReason(fired: Fired<'maturity_soon'>, locale: AppLocale): strin
 function classReason(fired: Fired<'class_concentration'>, locale: AppLocale): string {
     const share: string = percentText(fired.shareBps, locale);
     const subject: string = CLASS_SUBJECTS[fired.classKey][locale];
-    return locale === 'en' ? `${subject} ${share} of your net worth.` : `${subject} ${share} do patrimônio.`;
+    return locale === 'en' ? `${subject} ${share} of your investments.` : `${subject} ${share} do que você tem investido.`;
 }
 
 function issuerReason(fired: Fired<'issuer_concentration'>, locale: AppLocale): string {
     const share: string = percentText(fired.shareBps, locale);
     return locale === 'en'
-        ? `${fired.groupName} holds ${share} of your net worth.`
-        : `${fired.groupName} concentra ${share} do seu patrimônio.`;
+        ? `${fired.groupName} holds ${share} of your investments.`
+        : `${fired.groupName} concentra ${share} do que você tem investido.`;
 }
 
 function deviationReason(fired: Fired<'target_deviation'>, locale: AppLocale): string {

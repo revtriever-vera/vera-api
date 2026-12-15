@@ -57,7 +57,7 @@ export const studySuggestionSchema = z.object({
         .string()
         .describe(
             'Why the material was picked, one sentence ready to display, in the account language, with the account figures already ' +
-                'formatted ("Seus FIIs são 42% do patrimônio.", "Mercado está 35% acima da média dos últimos 3 meses.")'
+                'formatted ("Seus FIIs são 42% do que você tem investido.", "Mercado está 35% acima da média dos últimos 3 meses.")'
         ),
     material: studyMaterialSchema.describe('The library material picked for the state, same shape as GET /study/materials')
 });

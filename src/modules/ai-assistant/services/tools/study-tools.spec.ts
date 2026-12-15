@@ -75,7 +75,7 @@ describe('StudyForMeTool', () => {
     const suggestion: StudySuggestion = {
         trigger: 'class_concentration',
         classKey: 'fii',
-        reason: 'Seus FIIs são 42% do patrimônio.',
+        reason: 'Seus FIIs são 42% do que você tem investido.',
         material: {
             id: 'cvm-fii',
             source: 'cvm',
@@ -108,7 +108,7 @@ describe('StudyForMeTool', () => {
         expect(forAssistant).toHaveBeenCalledOnce();
         expect(forAccount).not.toHaveBeenCalled();
         expect(output.payload).toMatchObject({
-            sugestoes: [{ motivo: 'Seus FIIs são 42% do patrimônio.', fonte: 'CVM', link: '/learn/cvm-fii' }],
+            sugestoes: [{ motivo: 'Seus FIIs são 42% do que você tem investido.', fonte: 'CVM', link: '/learn/cvm-fii' }],
             tela: { link: '/learn' }
         });
         expect(JSON.stringify(output.payload)).not.toContain('https://');

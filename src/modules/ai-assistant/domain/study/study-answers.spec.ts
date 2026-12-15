@@ -110,14 +110,17 @@ describe('studySearchPayload', () => {
 
 describe('studyForMePayload', () => {
     const suggestions: readonly StudySuggestionRef[] = [
-        { reason: 'Seus FIIs são 42% do patrimônio.', material: material({ id: 'cvm-fii', source: 'cvm', theme: 'fiis', title: 'FII' }) }
+        {
+            reason: 'Seus FIIs são 42% do que você tem investido.',
+            material: material({ id: 'cvm-fii', source: 'cvm', theme: 'fiis', title: 'FII' })
+        }
     ];
 
     it('devolve o motivo de cada material com o link interno', () => {
         expect(studyForMePayload(suggestions, 'pt-BR', true)).toEqual({
             sugestoes: [
                 {
-                    motivo: 'Seus FIIs são 42% do patrimônio.',
+                    motivo: 'Seus FIIs são 42% do que você tem investido.',
                     titulo: 'FII',
                     resumo: 'O que o FGC cobre e o limite por CPF.',
                     fonte: 'CVM',

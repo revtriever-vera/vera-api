@@ -9,6 +9,7 @@ import { AiAssistantApplicationModule } from '../../ai-assistant/application/ai-
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
 import { InvestmentImportApplicationModule } from '../../investment-import/application/investment-import-application.module';
 import { PlansApplicationModule } from '../../plans/application/plans-application.module';
+import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { AssistantChatDomainModule } from '../domain/assistant-chat-domain.module';
 import { AssistantActionRegistry } from '../services/assistant-action.registry';
 import { AssistantActionService } from '../services/assistant-action.service';
@@ -21,6 +22,7 @@ import { AssistantChatEraser } from '../services/assistant-chat.eraser';
 import { AssistantChatExporter } from '../services/assistant-chat.exporter';
 import { AssistantChatMemberLifecycle } from '../services/assistant-chat.member-lifecycle';
 import { AssistantSentPurge } from '../services/assistant-sent.purge';
+import { AssistantTurnReader } from '../services/assistant-turn-reader.service';
 import { AssistantTurnExpiry } from '../services/assistant-turn.expiry';
 import { ScriptedConversationService } from '../services/scripted-conversation.service';
 import { AssistantAnswerApplication } from './assistant-answer.application';
@@ -30,6 +32,7 @@ import { AssistantTurnApplication } from './assistant-turn.application';
 @Module({
     imports: [
         AssistantChatDomainModule,
+        TransactionsApplicationModule,
         AiAssistantApplicationModule,
         PlansApplicationModule,
         IdentityApplicationModule,
@@ -51,6 +54,7 @@ import { AssistantTurnApplication } from './assistant-turn.application';
         AssistantAttachmentService,
         AssistantTurnPublisher,
         AssistantTurnExpiry,
+        AssistantTurnReader,
         AssistantChatLogService,
         AssistantChatMetricsService,
         AssistantChatExporter,

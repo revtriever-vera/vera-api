@@ -384,9 +384,7 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
 
         await say(phone, 'faz um Pix de R$ 50 pra Maria');
 
-        expect(bodiesTo(phone).at(-1)).toBe(
-            'A Vera não faz Pix, pagamentos nem transferências: ela só lê seus dados. Use o app do seu banco.'
-        );
+        expect(bodiesTo(phone).at(-1)).toBe('A Vera não faz Pix, pagamentos nem transferências. Use o app do seu banco.');
         expect(calls).not.toHaveBeenCalled();
         calls.mockRestore();
     });
@@ -695,9 +693,7 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
 
             await speak(phone, 'não, pix 50 para o João');
 
-            expect(bodiesTo(phone).at(-1)).toBe(
-                'A Vera não faz Pix, pagamentos nem transferências: ela só lê seus dados. Use o app do seu banco.'
-            );
+            expect(bodiesTo(phone).at(-1)).toBe('A Vera não faz Pix, pagamentos nem transferências. Use o app do seu banco.');
             expect(calls).not.toHaveBeenCalled();
             calls.mockRestore();
         });
