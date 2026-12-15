@@ -34,10 +34,11 @@ export const spendingActionFields = {
             'GOAL only: the monthly savings goal as a share of the income, in basis points (1000 = 10%, 2000 = 20%, 3000 = 30%); `null` for "Sem meta por enquanto", which saves no goal'
         ),
     incomeMinor: incomeMinorSchema
+        .nullable()
         .optional()
         .describe(
             'GOAL only, optional: the monthly income the person typed in the `income` card, in cents (BRL). Saved as the declared ' +
-                'income of PUT /spending/settings, with `incomeMode` `declared`, also with `goalBps: null`'
+                'income of PUT /spending/settings, with `incomeMode` `declared`, also with `goalBps: null`. `null` (as the goal chips carry it) saves no income'
         )
 };
 
