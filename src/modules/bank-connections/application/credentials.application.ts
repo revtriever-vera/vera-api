@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { FinancialAccountService } from '../../transactions/services/financial-account.service';
 import { BankConnectionDomain, Disconnection } from '../domain/bank-connection.domain';
-import { InvalidPluggyCredentialsError, PluggyProviderUnavailableError } from '../domain/bank-connections.errors';
+import {
+    InvalidPluggyCredentialsError,
+    PluggyConnectorDisabledError,
+    PluggyProviderUnavailableError
+} from '../domain/bank-connections.errors';
 import {
     BankConnection,
     CREDENTIAL_ACTIONS,
@@ -14,7 +18,7 @@ import {
 } from '../domain/bank-connections.types';
 import { toCredentialsView } from '../domain/connection.mapper';
 import { ReplacedCredentials, SealedCredentials } from '../domain/pluggy-credentials.domain';
-import { PluggyCredentialsPlain } from '../drivers/pluggy-session';
+import { PluggyCredentialsPlain, PluggySession } from '../drivers/pluggy-session';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
 import { BankSyncPublisherService } from '../services/bank-sync-publisher.service';
@@ -56,7 +60,8 @@ export class CredentialsApplication {
 
     public async test(): Promise<CredentialsView> {
         try {
-            await this.authenticator.authenticateStored(true);
+            const session: PluggySession = await this.authenticator.authenticateStored(true);
+            await this.authenticator.requireMeuPluggyConnector(session);
         } catch (error: unknown) {
             return this.rejectedTest(error);
         }
@@ -89,7 +94,8 @@ export class CredentialsApplication {
 
     private async verifyOrReject(plain: PluggyCredentialsPlain): Promise<void> {
         try {
-            await this.authenticator.authenticate(plain);
+            const session: PluggySession = await this.authenticator.authenticate(plain);
+            await this.authenticator.requireMeuPluggyConnector(session);
         } catch (error: unknown) {
             this.recordFailure(error, CREDENTIAL_ACTIONS.saved);
             throw error;
@@ -105,6 +111,10 @@ export class CredentialsApplication {
     }
 
     private recordFailure(error: unknown, action: CredentialAction): void {
+        if (error instanceof PluggyConnectorDisabledError) {
+            this.metrics.credentials(action, 'connector_disabled');
+            return;
+        }
         if (error instanceof InvalidPluggyCredentialsError) {
             this.logs.credentials(CREDENTIAL_ACTIONS.rejected, null);
             this.metrics.credentials(CREDENTIAL_ACTIONS.rejected, 'rejected');

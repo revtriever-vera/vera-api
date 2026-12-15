@@ -11,10 +11,11 @@ import { EXPORT_LABELS } from './modules/transactions-export/domain/export-label
 const PROVIDER: RegExp = /pluggy/i;
 const ALLOWED: ReadonlyMap<string, string> = new Map([
     ['guide.pluggy.where', 'o serviço de Open Finance que a Vera usa (Pluggy)'],
-    ['guide.pluggy.steps.2', '"MeuPluggy"'],
+    ['guide.pluggy.steps.1', '"MeuPluggy"'],
     ['guide.pluggy.links.0.url', 'https://meu.pluggy.ai'],
     ['guide.pluggy.links.1.url', 'https://dashboard.pluggy.ai'],
-    ['guide.pluggy.links.2.url', 'https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use'],
+    ['guide.pluggy.links.2.url', 'https://dashboard.pluggy.ai/customization'],
+    ['guide.pluggy.links.3.url', 'https://dashboard.pluggy.ai/applications'],
     ['help.settings-privacy.pt-BR.body', 'Pluggy'],
     ['help.settings-privacy.en.body', 'Pluggy']
 ]);
@@ -88,14 +89,23 @@ describe('nome do serviço de Open Finance', (): void => {
         }
         expect(offenders).toEqual([]);
         expect(PLUGGY_GUIDE.where).toContain(ALLOWED.get('guide.pluggy.where'));
-        expect(PLUGGY_GUIDE.steps[2]).toContain(ALLOWED.get('guide.pluggy.steps.2'));
+        expect(PLUGGY_GUIDE.steps[1]).toContain(ALLOWED.get('guide.pluggy.steps.1'));
         expect(PLUGGY_GUIDE.links.map((link: GuideLink): string => link.url)).toEqual([
             ALLOWED.get('guide.pluggy.links.0.url'),
             ALLOWED.get('guide.pluggy.links.1.url'),
-            ALLOWED.get('guide.pluggy.links.2.url')
+            ALLOWED.get('guide.pluggy.links.2.url'),
+            ALLOWED.get('guide.pluggy.links.3.url')
         ]);
         expect(PLUGGY_GUIDE.steps[0]).toContain(PLUGGY_GUIDE.links[0]?.label);
         expect(PLUGGY_GUIDE.steps[1]).toContain(PLUGGY_GUIDE.links[1]?.label);
+        expect(PLUGGY_GUIDE.steps[1]).toContain(PLUGGY_GUIDE.links[2]?.label);
+        expect(PLUGGY_GUIDE.steps[1]).toContain(PLUGGY_GUIDE.links[3]?.label);
+    });
+
+    it('orienta em quatro etapas até o e-mail na janela da Vera sem Demo nem Item ID', (): void => {
+        expect(PLUGGY_GUIDE.steps).toHaveLength(4);
+        expect(PLUGGY_GUIDE.steps[3]).toMatch(/janela.*Vera.*e-mail/);
+        expect(JSON.stringify(PLUGGY_GUIDE)).not.toMatch(/demo|item id/i);
     });
 
     it('fica fora dos textos de ajuda e de exportação, exceto na descrição de privacidade', (): void => {

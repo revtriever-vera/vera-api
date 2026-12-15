@@ -1,4 +1,3 @@
-import { guideViewOf } from '../guides/download-guide';
 import { PLUGGY_GUIDE } from '../guides/bank-guides';
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
 import { addPending, dropPending, emit, me, moneyText, plural, say, sys } from '../script-turn';
@@ -27,7 +26,7 @@ const PREFER_STATEMENT_CHIP: ScriptChip = {
 const CREDENTIALS_CARD: ScriptCard = {
     type: 'credentials',
     provider: 'pluggy',
-    guide: guideViewOf(PLUGGY_GUIDE),
+    guide: PLUGGY_GUIDE,
     submit: 'PUT /spending/connections/credentials'
 };
 
@@ -209,7 +208,7 @@ const PLUGGY_WIDGET_STEP: ScriptStepDefinition = {
             turn,
             [
                 'Testei as chaves e guardei as duas cifradas. Está tudo certo.',
-                'Agora abre a janela aqui mesmo e entra com a conta que você usou para conectar os bancos. Eu busco as conexões sem você precisar copiar nada.'
+                'Agora abre a janela aqui mesmo e entra com o e-mail que você usou para conectar os bancos. Eu busco as conexões sem você precisar copiar nada.'
             ],
             { card: PLUGGY_CONNECT_CARD, chips: [{ ...PREFER_STATEMENT_CHIP, label: PATH_LABELS.statement }] }
         ),

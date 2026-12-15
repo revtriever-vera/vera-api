@@ -355,6 +355,36 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(me.body.modules.spending).toBe(true);
     });
 
+    it('reabre o guia com a colagem na etapa 3 e recebe os bancos pela janela sem expor as chaves na conversa', async () => {
+        const owner: Account = await harness.signUp('spending_connector');
+        await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        await act(owner, { type: 'SPEND_PATH', path: 'pluggy' });
+        const { body }: Reply<Conversation> = await harness.call<Conversation>(owner.token, 'GET', '/onboarding/conversation');
+        expect(body.step).toBe('pluggySecret');
+        expect(last(body)?.payload?.card).toMatchObject({
+            type: 'credentials',
+            guide: { steps: [expect.any(String), expect.any(String), expect.stringMatching(/cole/i), expect.stringMatching(/e-mail/)] }
+        });
+
+        const clientId: string = crypto.randomUUID();
+        const clientSecret: string = crypto.randomUUID();
+        const path: string = '/spending/connections';
+        expect((await harness.call(owner.token, 'PUT', `${path}/credentials`, { clientId, clientSecret })).status).toBe(200);
+        const widget: Conversation = await act(owner, { type: 'CREDENTIALS_SAVED' });
+        expect(last(widget)?.payload?.card).toMatchObject({ type: 'pluggyConnect' });
+        expect(await harness.call(owner.token, 'POST', `${path}/connect-token`)).toMatchObject({
+            status: 200,
+            body: { accessToken: expect.any(String), connectorId: expect.any(Number) }
+        });
+        const itemIds: string[] = ['00000000-0000-4000-8000-00000000a001', '00000000-0000-4000-8000-00000000a002'];
+        expect((await harness.call(owner.token, 'POST', `${path}/connect-result`, { itemIds })).status).toBe(200);
+        const connected: Conversation = await act(owner, { type: 'PLUGGY_CONNECTED' });
+        expect(connected.step).toBe('pluggyRange');
+        expect(last(connected)?.text).toContain('Recebi 2 conexões');
+        expect(JSON.stringify(connected)).not.toContain(clientSecret);
+        expect(JSON.stringify(connected)).not.toContain(clientId);
+    });
+
     it('"Sem meta" não grava nada, e CREDENTIALS_SAVED sem credencial salva pede o cartão de novo', async () => {
         const owner: Account = await harness.signUp('spending_nogoal');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });

@@ -74,6 +74,7 @@ export interface PluggyConnectTokenRequest {
 
 export abstract class PluggyClientPort {
     public abstract authenticate(credentials: PluggyCredentialsPlain): Promise<PluggySession>;
+    public abstract findMeuPluggyConnectorId(session: PluggySession): Promise<number | null>;
     public abstract createConnectToken(session: PluggySession, request: PluggyConnectTokenRequest): Promise<PluggyConnectToken>;
     public abstract getItem(session: PluggySession, itemId: string): Promise<PluggyItem | null>;
     public abstract listAccounts(session: PluggySession, itemId: string): Promise<readonly PluggyAccount[]>;

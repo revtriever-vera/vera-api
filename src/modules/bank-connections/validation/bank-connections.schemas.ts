@@ -50,6 +50,7 @@ export const connectResultSchema = z.object({
 export type ConnectResultBody = z.infer<typeof connectResultSchema>;
 
 export const connectTokenResponseSchema = z.object({
+    connectorId: z.number().int().positive().describe('MeuPluggy connector id to pass to the widget as `selectedConnectorId`'),
     accessToken: z
         .string()
         .describe(

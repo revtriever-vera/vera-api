@@ -507,6 +507,38 @@ describe('extrato lido pelo modelo', () => {
 });
 
 describe('sincronização automática', () => {
+    it('orienta a colagem das duas chaves juntas ou separadas no terceiro passo', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'pluggy' } }]);
+        expect(cardOf(run.log.at(-1))).toMatchObject({
+            type: 'credentials',
+            guide: {
+                steps: [expect.any(String), expect.any(String), expect.stringMatching(/cole.*juntas ou separadas/i), expect.any(String)]
+            }
+        });
+    });
+
+    it('retoma no cartão de chaves com a colagem no passo 3 e a janela de e-mail no passo 4', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'pluggy' } },
+            { action: { type: 'SKIP' } },
+            { action: { type: 'RESUME' } }
+        ]);
+
+        expect(run.state.step).toBe('pluggySecret');
+        expect(cardOf(run.log.at(-1))).toMatchObject({
+            type: 'credentials',
+            guide: {
+                steps: [
+                    expect.stringContaining('Conectar Minha Conta'),
+                    expect.stringMatching(/MeuPluggy.*Client ID.*Client Secret/),
+                    expect.stringMatching(/cole/i),
+                    expect.stringMatching(/janela.*e-mail/)
+                ]
+            }
+        });
+    });
+
     it('Só gastos, com o Meu Pluggy: a credencial e o widget chegam como sinais, sem o valor da credencial', () => {
         const run: Run = play([
             { action: ONLY_SPENDING },

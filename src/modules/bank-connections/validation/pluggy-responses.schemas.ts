@@ -6,6 +6,12 @@ export const pluggyAuthResponseSchema = z.object({
     apiKey: z.string().min(1)
 });
 
+export const pluggyConnectorsResponseSchema = z.object({
+    results: z.array(z.object({ id: z.number().int().positive(), name: z.string().trim().min(1), isSandbox: z.boolean().optional() }))
+});
+
+export type PluggyConnectorResponse = z.infer<typeof pluggyConnectorsResponseSchema>['results'][number];
+
 export const pluggyItemResponseSchema = z.object({
     id: z.string().min(1),
     status: z.string().min(1),
