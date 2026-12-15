@@ -50,10 +50,15 @@ export class PositionIntakeService {
     }
 
     private async assetsFor(rows: readonly ExtractedBalance[]): Promise<ReadonlyMap<string, Asset>> {
-        const symbols: string[] = rows
-            .map((row: ExtractedBalance): string => row.product?.toUpperCase() ?? '')
-            .filter((symbol: string): boolean => /^[A-Z][A-Z0-9]{3}\d{1,2}F?$/.test(symbol));
-        const assets: Asset[] = symbols.length === 0 ? [] : await this.catalog.findBestByMarketAndSymbols('B3', [...new Set(symbols)]);
+        const symbols: Set<string> = new Set();
+        for (const row of rows) {
+            const symbol: string = row.product?.toUpperCase() ?? '';
+            if (classificationOf(symbol, new Map()) === null) symbols.add(symbol);
+        }
+        const domestic: string[] = [...symbols].filter((symbol: string): boolean => /^[A-Z][A-Z0-9]{3}\d{1,2}F?$/.test(symbol));
+        const foreign: string[] = [...symbols].filter((symbol: string): boolean => /^[A-Z]{1,5}(?:[.-][A-Z])?$/.test(symbol));
+        const assets: Asset[] = domestic.length === 0 ? [] : await this.catalog.findBestByMarketAndSymbols('B3', domestic);
+        if (foreign.length > 0) assets.push(...(await this.catalog.findBestByMarketAndSymbols('US', foreign)));
         return new Map(assets.map((asset: Asset): [string, Asset] => [asset.symbol, asset]));
     }
 }

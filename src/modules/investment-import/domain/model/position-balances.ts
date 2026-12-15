@@ -32,7 +32,8 @@ const ENVELOPE: z.ZodObject<{ positions: z.ZodArray<z.ZodUnknown> }> = z.object(
 
 export async function balanceRequests(input: string | Uint8Array): Promise<readonly ModelRequest[]> {
     if (typeof input === 'string') {
-        return [{ label: 'text', content: [{ kind: 'text', text: maskStatementText(input) }] }];
+        const sentence: string = input.replace(/\bconta(?: corrente)?(?=,?\s+(?:tenho|tem|possuo|investi|há)\s)/giu, 'carteira');
+        return [{ label: 'text', content: [{ kind: 'text', text: maskStatementText(sentence) }] }];
     }
     const kind: ModelFileKind | null = modelFileKindOf(input);
     if (kind === null) {

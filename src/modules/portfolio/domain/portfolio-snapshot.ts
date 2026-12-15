@@ -60,7 +60,7 @@ function bareHoldingsOf(source: PortfolioSourceData): BareHolding[] {
     });
     return [
         ...positions,
-        ...source.declaredPositions.map((row: SourceDeclaration): BareHolding => declaredHolding(row, context)),
+        ...source.declaredPositions.map((row: SourceDeclaration): BareHolding => declaredHolding(row, assets, context)),
         ...source.titles.map((title: SourceTitle): BareHolding => titleHolding(title, context))
     ];
 }

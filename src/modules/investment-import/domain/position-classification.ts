@@ -28,7 +28,7 @@ function fixedKey(index: string): ClassKey {
 }
 
 function catalogClass(asset: Asset): ClassKey | null {
-    if (asset.kind === 'stock') return 'acoes_br';
+    if (asset.kind === 'stock') return asset.market === 'US' ? 'acoes_eua' : 'acoes_br';
     if (asset.kind === 'fii') return 'fii';
     return balanceClassKeySchema.safeParse(asset.suggestedClassKey).data ?? null;
 }

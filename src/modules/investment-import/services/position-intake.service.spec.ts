@@ -105,3 +105,17 @@ describe('confirmação dos saldos', () => {
         expect(kit.save).not.toHaveBeenCalled();
     });
 });
+
+it('preserva o saldo na frase com conta e classifica a ação americana pelo catálogo', async () => {
+    const row: ConfirmedBalance = { ...PETR, product: 'AAPL', currency: 'USD' };
+    const kit: ReturnType<typeof setup> = setup([row]);
+    kit.catalog.mockResolvedValue([{ symbol: 'AAPL', id: 'apple', kind: 'stock', market: 'US', typeGroup: 'acoes_eua' }]);
+    const preview: PositionPreview = await kit.service.preview('Na minha conta tenho 5 mil em AAPL\nConta: 12345678', true);
+    const sent: string = JSON.stringify(kit.generate.mock.calls);
+    expect(sent).toContain('5 mil em AAPL');
+    expect(sent).not.toContain('12345678');
+    expect(kit.catalog).toHaveBeenCalledWith('US', ['AAPL']);
+    expect(preview.positions).toMatchObject([{ classKey: 'acoes_eua', status: 'ready' }]);
+    await kit.service.confirm([row]);
+    expect(kit.save).toHaveBeenCalledWith([{ classKey: 'acoes_eua', data: expect.objectContaining({ assetId: 'apple' }) }]);
+});

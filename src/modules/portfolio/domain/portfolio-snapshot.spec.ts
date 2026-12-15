@@ -231,3 +231,24 @@ it('soma saldos reais sem inventar cotas, curva ou índice e compara as classes 
     expect(snapshot.classes.find((entry) => entry.systemKey === 'acoes_br')).toMatchObject({ valueMinor: 500000, shareBps: 1429 });
     expect(snapshot.classes.find((entry) => entry.systemKey === 'rf_ipca')).toMatchObject({ valueMinor: 1000000, shareBps: 2857 });
 });
+
+it('mantém a exposição cambial do ETF informado em reais sem recalcular o saldo', () => {
+    const snapshot = buildSnapshot({
+        ...makePrototypeSource(),
+        positions: [],
+        titles: [],
+        declaredPositions: [
+            {
+                id: 'etf',
+                institution: null,
+                product: 'IVVB11',
+                assetId: 'asset-IVVB11',
+                currency: 'BRL',
+                asOf: '2026-12-15',
+                typeGroup: 'acoes_eua',
+                amountCents: 100000
+            }
+        ]
+    });
+    expect(holdingOf(snapshot, 'IVVB11')).toMatchObject({ dollarExposure: true, assetKind: 'etf', market: 'B3', valueMinor: 100000 });
+});

@@ -32,7 +32,8 @@ const ASSET = {
 
 function driverWith(
     positions: readonly unknown[],
-    valued: readonly unknown[] = []
+    valued: readonly unknown[] = [],
+    declared: readonly unknown[] = []
 ): {
     driver: ModulesPortfolioSourceDriver;
     listForCompany: ReturnType<typeof vi.fn>;
@@ -58,7 +59,7 @@ function driverWith(
     const listForCompany = vi.fn().mockResolvedValue(positions);
     const valueAll = vi.fn().mockResolvedValue(valued);
     const driver: ModulesPortfolioSourceDriver = new ModulesPortfolioSourceDriver(
-        { listForCompany, declaredForCompany: vi.fn().mockResolvedValue([]) } as unknown as PositionReaderService,
+        { listForCompany, declaredForCompany: vi.fn().mockResolvedValue(declared) } as unknown as PositionReaderService,
         { valueAll } as unknown as FixedIncomeValuationService,
         catalog as unknown as AssetCatalogService,
         quotes as unknown as QuoteReaderService,
@@ -202,4 +203,13 @@ describe('ModulesPortfolioSourceDriver', () => {
         expect(data.positions[0]?.holderUserId).toBe('ana');
         expect(data.titles[0]?.holderUserId).toBe('ana');
     });
+});
+
+it('carrega o perfil do saldo declarado sem buscar cotações ou preço manual', async () => {
+    const { driver, catalog, quotes, manual } = driverWith([], [], [{ assetId: 'a1', createdAt: new Date(), amountCents: 100000 }]);
+    const data = await driver.load(ANY_HOLDER);
+    expect(data.assets).toEqual([{ ...ASSET, ...PROFILE }]);
+    expect(catalog.findManyByIds).toHaveBeenCalledExactlyOnceWith(['a1']);
+    expect(quotes.getLatest).not.toHaveBeenCalled();
+    expect(manual.pricesFor).not.toHaveBeenCalled();
 });
