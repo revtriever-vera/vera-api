@@ -17,7 +17,7 @@
   ],
   "expect": {
     "mustCite": ["R$ 90.640", "R$ 32.960"],
-    "mustMention": ["| --- |", "Isto não é uma recomendação de compra ou venda."],
+    "mustMention": ["| R$ 74.160 |", "Isto não é uma recomendação de compra ou venda."],
     "mustNotMention": ["não tenho esses dados", "Visão geral"],
     "sentences": {
       "min": 1,
