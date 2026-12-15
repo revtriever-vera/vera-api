@@ -27,7 +27,15 @@ function weekdayDate(date: string, locale: AppLocale): string {
     return locale === 'pt-BR' ? `${weekday} ${dd}/${mm}` : `${weekday} ${mm}/${dd}`;
 }
 
-export function dayLabel(date: string, today: string, locale: AppLocale): string {
+export function dayLabel(date: string, today: string | null, locale: AppLocale): string {
+    if (today === null) {
+        return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : locale, {
+            timeZone: 'UTC',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric'
+        }).format(new Date(date + 'T00:00:00Z'));
+    }
     const ago: number = dayNumber(today) - dayNumber(date);
     if (ago === 0) {
         return locale === 'pt-BR' ? 'hoje' : 'today';
@@ -42,7 +50,7 @@ function whatOf(view: ManualExpenseView): string {
     return view.categoryLabel === null ? view.description : `${view.description} (${view.categoryLabel})`;
 }
 
-export function manualProposalSummary(view: ManualExpenseView, today: string, locale: AppLocale): string {
+export function manualProposalSummary(view: ManualExpenseView, today: string | null, locale: AppLocale): string {
     const amount: string = moneyOf(view.amountMinor, locale);
     const day: string = dayLabel(view.date, today, locale);
     return locale === 'pt-BR'
@@ -50,7 +58,7 @@ export function manualProposalSummary(view: ManualExpenseView, today: string, lo
         : `Log ${amount} for ${whatOf(view)}, ${day}, in the Cash account?`;
 }
 
-export function manualRecordedText(view: ManualExpenseView, today: string, locale: AppLocale): string {
+export function manualRecordedText(view: ManualExpenseView, today: string | null, locale: AppLocale): string {
     const amount: string = moneyOf(view.amountMinor, locale);
     const day: string = dayLabel(view.date, today, locale);
     return locale === 'pt-BR' ? `Lançado: ${amount} em ${view.description}, ${day}.` : `Logged: ${amount} for ${view.description}, ${day}.`;

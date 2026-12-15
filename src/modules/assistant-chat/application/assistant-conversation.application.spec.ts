@@ -140,7 +140,7 @@ describe('gasto ao reabrir a conversa', () => {
         expect(message?.action).toMatchObject({
             status: 'confirmed',
             reference: 'tx-1',
-            resultText: RESULT,
+            resultText: 'Lançado: R$ 45,00 em Ifood, 13/12/2026.',
             expense: { ...EXPENSE, currency: 'BRL' }
         });
         expect(message?.text).toBe('');
@@ -148,7 +148,7 @@ describe('gasto ao reabrir a conversa', () => {
 
     it('a pergunta de confirmação aparece só no cartão de gasto aberto', async () => {
         const [message] = (await history('open', []).current()).messages;
-        expect(message?.action).toMatchObject({ status: 'open', summary: QUESTION });
+        expect(message?.action).toMatchObject({ status: 'open', summary: 'Lançar R$ 45,00 em Ifood, 13/12/2026, na conta Dinheiro?' });
         expect(message?.text).toBe('Confira os dados do gasto.');
     });
 

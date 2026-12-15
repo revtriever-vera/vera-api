@@ -1,3 +1,5 @@
+import { AppLocale } from '../../../shared/i18n/locale';
+import { expenseCardText } from '../../transactions/services/expense-card-text';
 import { ACTION_STATUSES, ActionStatus, AssistantPendingAction, EXPENSE_TOOL } from './assistant-chat.types';
 import { actionExpenseSchema, type ActionSummaryView } from '../validation/assistant-chat.schemas';
 
@@ -31,15 +33,25 @@ export function currentActionOf(action: ActionSummaryView, activeIds: ReadonlySe
     return action;
 }
 
-export function actionSummaryOf(action: AssistantPendingAction, now: Date): ActionSummaryView {
+function categoryOf(payload: unknown): string | null {
+    return typeof payload === 'object' && payload !== null && 'categoryLabel' in payload && typeof payload.categoryLabel === 'string'
+        ? payload.categoryLabel
+        : null;
+}
+
+export function actionSummaryOf(action: AssistantPendingAction, now: Date, locale: AppLocale): ActionSummaryView {
+    const expense: ActionSummaryView['expense'] = expenseOf(action);
+    const text: ReturnType<typeof expenseCardText> | null =
+        expense === null ? null : expenseCardText({ ...expense, categoryLabel: categoryOf(action.payload) }, locale);
+    const reference: string | null = referenceOf(action.payload);
     return {
         id: action.id,
         tool: action.tool,
-        summary: action.summary,
+        summary: text?.summary ?? action.summary,
         status: statusOf(action, now),
         expiresAt: action.expiresAt.toISOString(),
-        expense: expenseOf(action),
-        resultText: action.resultText,
-        reference: referenceOf(action.payload)
+        expense,
+        resultText: reference !== null && action.resultText !== null && text !== null ? text.resultText : action.resultText,
+        reference
     };
 }
