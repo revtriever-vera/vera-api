@@ -126,7 +126,8 @@ describe('conversa do onboarding: a Vera diz o número do sustento', () => {
         expect(read.messages.at(-2)?.text).toContain('sem categoria');
 
         const later: Conversation = await act(owner, { type: 'REVIEW_UNCATEGORIZED', now: false });
-        const done: Conversation = await act(owner, { type: 'GOAL', goalBps: 1000 });
+        await act(owner, { type: 'GOAL', goalBps: 1000 });
+        const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: false });
 
         expect(sustainMessages(later)).toHaveLength(1);
         expect(done.status).toBe('done');
@@ -164,7 +165,8 @@ describe('conversa do onboarding: a Vera diz o número do sustento', () => {
 
         await sendOfx(owner);
         await act(owner, { type: 'REVIEW_UNCATEGORIZED', now: false });
-        const done: Conversation = await act(owner, { type: 'GOAL', goalBps: null });
+        await act(owner, { type: 'GOAL', goalBps: null });
+        const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: false });
 
         expect(done.status).toBe('done');
         expect(sustainMessages(done)).toEqual([]);

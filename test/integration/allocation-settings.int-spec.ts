@@ -38,11 +38,11 @@ describe('allocation settings', () => {
         const reread = await harness.call<SettingsBody>(account.token, 'GET', '/allocation/settings');
         const empty = await harness.call<SettingsBody>(account.token, 'PUT', '/allocation/settings', {});
 
-        expect(first.body).toEqual({ baseCurrency: 'BRL', toleranceBps: 500 });
-        expect(currency.body).toEqual({ baseCurrency: 'USD', toleranceBps: 500 });
-        expect(tolerance.body).toEqual({ baseCurrency: 'USD', toleranceBps: 0 });
-        expect(reread.body).toEqual({ baseCurrency: 'USD', toleranceBps: 0 });
-        expect(empty.body).toEqual({ baseCurrency: 'USD', toleranceBps: 0 });
+        expect(first.body).toEqual({ baseCurrency: 'BRL', toleranceBps: 500, targetsDefined: false });
+        expect(currency.body).toEqual({ baseCurrency: 'USD', toleranceBps: 500, targetsDefined: false });
+        expect(tolerance.body).toEqual({ baseCurrency: 'USD', toleranceBps: 0, targetsDefined: false });
+        expect(reread.body).toEqual({ baseCurrency: 'USD', toleranceBps: 0, targetsDefined: false });
+        expect(empty.body).toEqual({ baseCurrency: 'USD', toleranceBps: 0, targetsDefined: false });
         expect(await rowsOf(account.company.id)).toBe(1);
     });
 
@@ -51,7 +51,7 @@ describe('allocation settings', () => {
 
         const response = await harness.call<SettingsBody>(account.token, 'PUT', '/allocation/settings', { toleranceBps: 2000 });
 
-        expect(response.body).toEqual({ baseCurrency: 'BRL', toleranceBps: 2000 });
+        expect(response.body).toEqual({ baseCurrency: 'BRL', toleranceBps: 2000, targetsDefined: false });
     });
 
     it('rejeita tolerância 2001, negativa, fracionária e moeda EUR', async () => {
@@ -81,7 +81,7 @@ describe('allocation settings', () => {
 
         const view = await harness.inCompany(account.company.id, async () => reader.get());
 
-        expect(view).toEqual({ baseCurrency: 'USD', toleranceBps: 700 });
+        expect(view).toEqual({ baseCurrency: 'USD', toleranceBps: 700, targetsDefined: false });
     });
 
     it('isolamento: cada company tem as suas settings e sem sessão é 401', async () => {
@@ -94,8 +94,8 @@ describe('allocation settings', () => {
         const anonymousGet = await harness.call<ProblemBody>(null, 'GET', '/allocation/settings');
         const anonymousPut = await harness.call<ProblemBody>(null, 'PUT', '/allocation/settings', { toleranceBps: 1 });
 
-        expect(readB.body).toEqual({ baseCurrency: 'BRL', toleranceBps: 500 });
-        expect(readA.body).toEqual({ baseCurrency: 'USD', toleranceBps: 100 });
+        expect(readB.body).toEqual({ baseCurrency: 'BRL', toleranceBps: 500, targetsDefined: false });
+        expect(readA.body).toEqual({ baseCurrency: 'USD', toleranceBps: 100, targetsDefined: false });
         expect(anonymousGet.status).toBe(401);
         expect(anonymousPut.status).toBe(401);
     });

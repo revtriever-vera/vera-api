@@ -1,3 +1,4 @@
+import type { AssistantAction, AssistantEffect } from './assistant/assistant.types';
 import type { PortfolioAction, PortfolioEffect, PortfolioScriptState } from './portfolio/portfolio.types';
 import type { SpendingAction, SpendingEffect, SpendingScriptState } from './spending/spending.types';
 
@@ -13,6 +14,9 @@ export const SCRIPT_MODULES = { portfolio: 'portfolio', spending: 'spending' } a
 export type ScriptModule = (typeof SCRIPT_MODULES)[keyof typeof SCRIPT_MODULES];
 
 export const MODULE_ENTRY_STEPS = { portfolio: 'sources', spending: 'spendPath' } as const;
+
+export const EXIT_SCREENS = { targets: 'targets' } as const;
+export type ExitScreen = (typeof EXIT_SCREENS)[keyof typeof EXIT_SCREENS];
 
 export const SUSTAIN_TOLD = { partial: 'partial', full: 'full' } as const;
 export type SustainTold = (typeof SUSTAIN_TOLD)[keyof typeof SUSTAIN_TOLD];
@@ -40,6 +44,7 @@ export const STEP_ACTION_TYPES = [
     'PLUGGY_RANGE',
     'REVIEW_UNCATEGORIZED',
     'GOAL',
+    'AI_CONSENT',
     'ENABLE_MODULE',
     'CONFIGURE_MODULE'
 ] as const;
@@ -58,7 +63,9 @@ export const SCRIPT_CARD_TYPES = [
     'credentials',
     'pluggyConnect',
     'summary',
-    'evolutionPreview'
+    'evolutionPreview',
+    'aiConsent',
+    'income'
 ] as const;
 export type ScriptCardType = (typeof SCRIPT_CARD_TYPES)[number];
 
@@ -92,6 +99,7 @@ export type ScriptAction =
     | ModuleAction
     | PortfolioAction
     | SpendingAction
+    | AssistantAction
     | { readonly type: SimpleActionType };
 
 export interface ScriptChip {
@@ -139,11 +147,13 @@ export interface ScriptState {
     readonly offered: readonly ScriptChip[] | null;
     readonly moduleOffer: ModuleOffer | null;
     readonly sustainTold: SustainTold | null;
+    readonly askAiConsent: boolean;
     readonly portfolio: PortfolioScriptState;
     readonly spending: SpendingScriptState;
 }
 
-export type ScriptEffect = { readonly type: 'modules'; readonly modules: ScriptModules } | PortfolioEffect | SpendingEffect;
+export type ScriptEffect =
+    { readonly type: 'modules'; readonly modules: ScriptModules } | PortfolioEffect | SpendingEffect | AssistantEffect;
 
 export interface ScriptTurn {
     readonly state: ScriptState;
@@ -163,6 +173,7 @@ export type ScriptActionHandler = (turn: ScriptTurn, action: ScriptAction, flow:
 export interface ScriptStepDefinition {
     readonly key: string;
     readonly label: string;
+    readonly optional?: boolean;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;
 }
@@ -174,4 +185,5 @@ export interface ScriptView {
     readonly step: string;
     readonly remainingSteps: number;
     readonly pending: readonly PendingItem[];
+    readonly exitScreen: ExitScreen | null;
 }

@@ -6,6 +6,7 @@ import {
     SUSTAIN_TOLD,
     ScriptAction,
     ScriptActionType,
+    ScriptEffect,
     ScriptMessage,
     ScriptState,
     ScriptTurn,
@@ -33,7 +34,7 @@ export interface SustainMoment {
 const DATA_ACTIONS: ReadonlySet<ScriptActionType> = new Set<ScriptActionType>(['CONFIRM_STATEMENT', 'BANK_FIXED', 'PLUGGY_CONNECTED']);
 
 export function wroteDataIn(action: ScriptAction, turn: ScriptTurn): boolean {
-    return turn.effects.length > 0 || DATA_ACTIONS.has(action.type);
+    return turn.effects.some((effect: ScriptEffect): boolean => effect.type !== 'aiConsent') || DATA_ACTIONS.has(action.type);
 }
 
 export function sustainMomentOf(cue: SustainCue, turn: ScriptTurn): SustainMoment {

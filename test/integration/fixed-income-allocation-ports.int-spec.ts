@@ -14,7 +14,12 @@ interface FixedIncomeSection {
 }
 
 interface AllocationSection {
-    readonly settings: { readonly baseCurrency: string; readonly toleranceBps: number; readonly monthlyContributionMinor: number | null };
+    readonly settings: {
+        readonly baseCurrency: string;
+        readonly toleranceBps: number;
+        readonly monthlyContributionMinor: number | null;
+        readonly targetsDefinedAt: string | null;
+    };
     readonly classes: { readonly id: string; readonly systemKey: string | null; readonly targetBps: number }[];
     readonly assetTargets: { readonly subjectId: string; readonly classId: string; readonly targetInClassBps: number }[];
 }
@@ -130,7 +135,12 @@ describe('ports of fixed-income and allocation', () => {
         const { fixedIncome, allocation } = await exportSections(account.token);
 
         expect(fixedIncome.titles).toEqual([]);
-        expect(allocation.settings).toEqual({ baseCurrency: 'BRL', toleranceBps: 500, monthlyContributionMinor: null });
+        expect(allocation.settings).toEqual({
+            baseCurrency: 'BRL',
+            toleranceBps: 500,
+            monthlyContributionMinor: null,
+            targetsDefinedAt: expect.any(String)
+        });
         expect(allocation.classes).toHaveLength(8);
         expect(allocation.classes.find((item) => item.systemKey === 'cripto')?.targetBps).toBe(0);
         expect(allocation.assetTargets).toEqual([]);

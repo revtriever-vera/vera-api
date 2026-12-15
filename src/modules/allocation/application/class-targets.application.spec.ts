@@ -4,6 +4,7 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { AssetClassDomain } from '../domain/asset-class.domain';
 import { ClassAssignmentDomain } from '../domain/class-assignment.domain';
+import { PortfolioSettingsDomain } from '../domain/portfolio-settings.domain';
 import { ClassNotFoundError, TargetsIncompleteError, TargetsMustSum100Error } from '../domain/allocation.errors';
 import { AllocationLogService } from '../services/allocation-log.service';
 import { AllocationMetricsService } from '../services/allocation-metrics.service';
@@ -19,6 +20,7 @@ interface Built {
     readonly applyAssetTargets: ReturnType<typeof vi.fn>;
     readonly targetsSaved: ReturnType<typeof vi.fn>;
     readonly targetSave: ReturnType<typeof vi.fn>;
+    readonly markTargetsDefined: ReturnType<typeof vi.fn>;
 }
 
 function build(options: { classFound?: boolean } = {}): Built {
@@ -30,6 +32,7 @@ function build(options: { classFound?: boolean } = {}): Built {
     const applyAssetTargets: ReturnType<typeof vi.fn> = vi.fn();
     const targetsSaved: ReturnType<typeof vi.fn> = vi.fn();
     const targetSave: ReturnType<typeof vi.fn> = vi.fn();
+    const markTargetsDefined: ReturnType<typeof vi.fn> = vi.fn();
     const application: ClassTargetsApplication = new ClassTargetsApplication(
         {
             applyTargets: applyClassTargets,
@@ -44,11 +47,12 @@ function build(options: { classFound?: boolean } = {}): Built {
                 ]),
             applyTargets: applyAssetTargets
         } as unknown as ClassAssignmentDomain,
+        { markTargetsDefined } as unknown as PortfolioSettingsDomain,
         { listForCompany: vi.fn().mockResolvedValue(classes) } as unknown as ClassReaderService,
         { targetsSaved } as unknown as AllocationLogService,
         { targetSave } as unknown as AllocationMetricsService
     );
-    return { application, applyClassTargets, applyAssetTargets, targetsSaved, targetSave };
+    return { application, applyClassTargets, applyAssetTargets, targetsSaved, targetSave, markTargetsDefined };
 }
 
 beforeEach(() => {
@@ -56,8 +60,8 @@ beforeEach(() => {
 });
 
 describe('ClassTargetsApplication.saveClassTargets', () => {
-    it('grava, registra log sem valores e conta como saved', async () => {
-        const { application, applyClassTargets, targetsSaved, targetSave } = build();
+    it('grava, marca a meta como definida pela pessoa, registra log sem valores e conta como saved', async () => {
+        const { application, applyClassTargets, targetsSaved, targetSave, markTargetsDefined } = build();
 
         const views = await application.saveClassTargets([
             { classId: 'a', targetBps: 7000 },
@@ -69,6 +73,7 @@ describe('ClassTargetsApplication.saveClassTargets', () => {
             { classId: 'b', targetBps: 3000 }
         ]);
         expect(views).toHaveLength(2);
+        expect(markTargetsDefined).toHaveBeenCalledTimes(1);
         expect(targetsSaved).toHaveBeenCalledWith('classes', null);
         expect(targetSave).toHaveBeenCalledWith('classes', 'saved');
     });

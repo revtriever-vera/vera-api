@@ -10,6 +10,7 @@ function row(overrides: Partial<PortfolioSettingsRow> = {}): PortfolioSettingsRo
         baseCurrency: 'BRL',
         toleranceBps: 500,
         monthlyContributionMinor: null,
+        targetsDefinedAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
         deletedAt: null,
@@ -51,5 +52,13 @@ describe('PortfolioSettingsDomain', () => {
         updateFields.mockClear();
         expect((await domain.update({})).toleranceBps).toBe(500);
         expect(updateFields).not.toHaveBeenCalled();
+    });
+
+    it('marca a meta como definida pela pessoa na linha da conta', async () => {
+        const markTargetsDefined = vi.fn().mockResolvedValue(row());
+
+        await build({ findCurrent: vi.fn().mockResolvedValue(row()), markTargetsDefined }).markTargetsDefined();
+
+        expect(markTargetsDefined).toHaveBeenCalledWith('s1', expect.any(Date));
     });
 });

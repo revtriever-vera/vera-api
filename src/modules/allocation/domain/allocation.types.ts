@@ -81,6 +81,7 @@ export type TargetResult = (typeof TARGET_RESULTS)[keyof typeof TARGET_RESULTS];
 export interface PortfolioSettingsView {
     readonly baseCurrency: BaseCurrency;
     readonly toleranceBps: number;
+    readonly targetsDefined: boolean;
 }
 
 export interface AssetTargetView {

@@ -1,4 +1,5 @@
 import { OnboardingActionOutOfStepError } from '../onboarding.errors';
+import { ASSISTANT_STEPS } from './assistant/assistant.types';
 import { DASHBOARD_CHIP, moduleChips } from './script-chips';
 import { INITIAL_PORTFOLIO_STATE } from './portfolio/portfolio.types';
 import { INITIAL_SPENDING_STATE } from './spending/spending.types';
@@ -7,6 +8,7 @@ import { textIntentsOf } from './script-text';
 import { addPending, emit, isRunningStep, isWelcomeStep, me, say, startTurn, sys, withState } from './script-turn';
 import {
     DONE_STEP,
+    EXIT_SCREENS,
     MODULE_ENTRY_STEPS,
     PendingItem,
     SCRIPT_ACTION_TYPES,
@@ -67,13 +69,16 @@ export function isScriptActionType(type: string): type is ScriptActionType {
     return (SCRIPT_ACTION_TYPES as readonly string[]).includes(type);
 }
 
-function planFor(modules: ScriptModules): string[] {
+function planFor(modules: ScriptModules, askAiConsent: boolean): string[] {
     const plan: string[] = [];
     if (modules.portfolio) {
         plan.push(MODULE_ENTRY_STEPS.portfolio);
     }
     if (modules.spending) {
         plan.push(MODULE_ENTRY_STEPS.spending);
+    }
+    if (askAiConsent) {
+        plan.push(ASSISTANT_STEPS.aiConsent);
     }
     return plan;
 }
@@ -108,6 +113,7 @@ const INITIAL_STATE: ScriptState = {
     offered: null,
     moduleOffer: null,
     sustainTold: null,
+    askAiConsent: false,
     portfolio: INITIAL_PORTFOLIO_STATE,
     spending: INITIAL_SPENDING_STATE
 };
@@ -156,7 +162,8 @@ export class OnboardingScript implements ScriptFlow {
             status: state.status,
             step: state.status === SCRIPT_STATUSES.done ? DONE_STEP : state.step,
             remainingSteps: new Set<string>(state.plan).size + (state.chosen ? 0 : 1),
-            pending: state.pending
+            pending: state.pending,
+            exitScreen: state.portfolio.targetNow ? EXIT_SCREENS.targets : null
         };
     }
 
@@ -232,7 +239,7 @@ export class OnboardingScript implements ScriptFlow {
         const answered: ScriptTurn = me(turn, action.typed ?? choiceLabelOf(action));
         const chosen: ScriptTurn = withState(answered, { modules, chosen: true, status: SCRIPT_STATUSES.active });
         const said: ScriptTurn = say(emit(chosen, { type: 'modules', modules }), choiceAnswerOf(modules));
-        return this.advance(withState(said, { plan: planFor(modules) }));
+        return this.advance(withState(said, { plan: planFor(modules, said.state.askAiConsent) }));
     }
 
     private explain(turn: ScriptTurn): ScriptTurn {
@@ -305,10 +312,9 @@ export class OnboardingScript implements ScriptFlow {
         const left: readonly string[] = [
             ...new Set<string>(state.status === SCRIPT_STATUSES.paused ? state.plan : [...current, ...state.plan])
         ];
-        const listed: ScriptTurn = left.reduce(
-            (acc: ScriptTurn, step: string): ScriptTurn => addPending(acc, this.pendingOf(step)),
-            me(turn, 'Concluir agora')
-        );
+        const listed: ScriptTurn = left
+            .filter((step: string): boolean => this.steps.get(step)?.optional !== true)
+            .reduce((acc: ScriptTurn, step: string): ScriptTurn => addPending(acc, this.pendingOf(step)), me(turn, 'Concluir agora'));
         const withChoice: ScriptTurn = state.chosen ? listed : addPending(listed, CHOOSE_PENDING);
         const closing: string =
             left.length > 0 || !state.chosen

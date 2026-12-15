@@ -48,6 +48,7 @@ export function conversationViewOf(parts: ConversationParts): OnboardingConversa
         remainingSteps: parts.script.remainingSteps,
         modules: { portfolio: parts.modules.portfolio, spending: parts.modules.spending },
         pending: parts.script.pending.map((item: ScriptView['pending'][number]) => ({ key: item.key, label: item.label })),
+        exitScreen: parts.script.exitScreen,
         messages: parts.messages.map((message: ScriptedMessage, index: number): ConversationMessageView =>
             messageViewOf(message, index === lastIndex)
         )

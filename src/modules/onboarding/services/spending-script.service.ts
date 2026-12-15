@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BankConnectionReaderService } from '../../bank-connections/services/bank-connection-reader.service';
 import { CredentialsVaultService } from '../../bank-connections/services/credentials-vault.service';
-import { SpendingSettingsWriterService } from '../../spending-summary/services/spending-settings-writer.service';
+import { SettingsChange, SpendingSettingsWriterService } from '../../spending-summary/services/spending-settings-writer.service';
 import { IMPORT_CHANNELS } from '../../transactions/services/transaction-import.service';
 import {
     StatementFileFormat,
@@ -17,6 +17,7 @@ import { SCRIPT_STATUSES, ScriptAction, ScriptState } from '../domain/script/scr
 type ConfirmStatement = Extract<SpendingAction, { type: 'CONFIRM_STATEMENT' }>;
 
 const VALID_CREDENTIAL: string = 'valid';
+const DECLARED_INCOME_MODE: NonNullable<SettingsChange['incomeMode']> = 'declared';
 
 function reviewToCommit(state: ScriptState): SpendingReview | null {
     const atStatement: boolean = state.status === SCRIPT_STATUSES.active && state.step === SPENDING_STEPS.statement;
@@ -53,8 +54,10 @@ export class SpendingScriptService {
         }
     }
 
-    public async saveGoal(goalBps: GoalBps): Promise<void> {
-        await this.settings.update({ savingsGoalBps: goalBps });
+    public async saveGoal(goalBps: GoalBps | null, incomeMinor: number | null): Promise<void> {
+        const goal: SettingsChange = goalBps === null ? {} : { savingsGoalBps: goalBps };
+        const income: SettingsChange = incomeMinor === null ? {} : { incomeMode: DECLARED_INCOME_MODE, declaredIncomeMinor: incomeMinor };
+        await this.settings.update({ ...goal, ...income });
     }
 
     private async confirmed(state: ScriptState, action: ConfirmStatement): Promise<ScriptAction> {

@@ -32,7 +32,12 @@ export interface AllocationAssetTargetExport {
 }
 
 export interface AllocationExport {
-    readonly settings: { readonly baseCurrency: string; readonly toleranceBps: number; readonly monthlyContributionMinor: number | null };
+    readonly settings: {
+        readonly baseCurrency: string;
+        readonly toleranceBps: number;
+        readonly monthlyContributionMinor: number | null;
+        readonly targetsDefinedAt: string | null;
+    };
     readonly classes: AllocationClassExport[];
     readonly assetTargets: AllocationAssetTargetExport[];
 }
@@ -62,7 +67,8 @@ export class AllocationAccountExporter extends AccountDataExporterPort {
             settings: {
                 baseCurrency: settings?.baseCurrency ?? DEFAULT_BASE_CURRENCY,
                 toleranceBps: settings?.toleranceBps ?? DEFAULT_TOLERANCE_BPS,
-                monthlyContributionMinor: contributionOf(settings)
+                monthlyContributionMinor: contributionOf(settings),
+                targetsDefinedAt: settings?.targetsDefinedAt?.toISOString() ?? null
             },
             classes: classes.map((item: AssetClass): AllocationClassExport => this.classOf(item)),
             assetTargets: assignments

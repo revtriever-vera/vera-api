@@ -153,7 +153,10 @@ describe('conversa de roteiro do onboarding', () => {
         expect(after.messages[0]?.payload?.open).toBe(false);
 
         await act(owner, { type: 'SPEND_PATH', path: 'later' });
-        const done: Conversation = await act(owner, { type: 'GOAL', goalBps: null });
+        const aiAsked: Conversation = await act(owner, { type: 'GOAL', goalBps: null, incomeMinor: null });
+        expect(aiAsked).toMatchObject({ status: 'active', step: 'aiConsent', remainingSteps: 0 });
+        expect(aiAsked.messages.at(-1)?.payload).toMatchObject({ card: { type: 'aiConsent' }, open: true });
+        const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: false });
 
         expect(done).toMatchObject({
             status: 'done',

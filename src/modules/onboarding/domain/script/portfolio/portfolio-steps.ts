@@ -105,7 +105,13 @@ function target(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): Scrip
         throw outOfStep(turn, action);
     }
     if (action.choice === 'now') {
-        return flow.advance(say(me(turn, 'Definir agora'), 'Abro a tela da carteira-alvo quando você terminar aqui. Seguindo.'));
+        const chosen: ScriptTurn = addPending(withPortfolio(me(turn, 'Definir agora'), { targetNow: true }), PORTFOLIO_PENDING.target);
+        return flow.advance(
+            say(
+                chosen,
+                'Quando terminarmos aqui, abro a carteira-alvo já preenchida com uma sugestão moderada: você ajusta o que quiser ou só salva. Seguindo.'
+            )
+        );
     }
     return flow.advance(say(addPending(me(turn, 'Depois'), PORTFOLIO_PENDING.target), 'Ok, fica para depois.'));
 }

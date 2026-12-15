@@ -12,6 +12,7 @@ function row(overrides: Partial<PortfolioSettingsRow> = {}): PortfolioSettingsRo
         baseCurrency: 'BRL',
         toleranceBps: 500,
         monthlyContributionMinor: null,
+        targetsDefinedAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
         deletedAt: null,
@@ -43,7 +44,7 @@ describe('PortfolioSettingsApplication', () => {
         const view = await application.update({ baseCurrency: 'USD', toleranceBps: 300 });
 
         expect(update).toHaveBeenCalledWith({ baseCurrency: 'USD', toleranceBps: 300 });
-        expect(view).toEqual({ baseCurrency: 'USD', toleranceBps: 300 });
+        expect(view).toEqual({ baseCurrency: 'USD', toleranceBps: 300, targetsDefined: false });
         expect(settingsChanged).toHaveBeenCalledWith('USD', 300);
     });
 });

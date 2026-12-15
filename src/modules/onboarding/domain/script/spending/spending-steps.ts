@@ -1,13 +1,14 @@
 import { guideViewOf } from '../guides/download-guide';
 import { PLUGGY_GUIDE } from '../guides/bank-guides';
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
-import { addPending, dropPending, emit, me, plural, say, sys } from '../script-turn';
+import { addPending, dropPending, emit, me, moneyText, plural, say, sys } from '../script-turn';
 import { ScriptAction, ScriptCard, ScriptChip, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
 import { STATEMENT_STEP } from './spending-file-steps';
 import { bankLabelOf, toGoal, withSpending } from './spending-turn';
 import { BANKS, BankId, GOAL_CHOICES_BPS, GoalBps, OTHER_BANK, SPENDING_PENDING, SPENDING_STEPS, SpendPath } from './spending.types';
 
 const BPS_PER_UNIT: number = 10_000;
+const INCOME_CURRENCY: string = 'BRL';
 const PERCENT: Intl.NumberFormat = new Intl.NumberFormat('pt-BR', { style: 'percent' });
 
 const PATH_LABELS: Readonly<Record<SpendPath, string>> = {
@@ -111,16 +112,39 @@ function pickBank(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): Scr
     return flow.enter(answered, SPENDING_STEPS.statement);
 }
 
+function incomeText(incomeMinor: number): string {
+    return moneyText(incomeMinor, INCOME_CURRENCY);
+}
+
+function goalAnswerOf(goalBps: GoalBps | null, incomeMinor: number | null): string {
+    const income: string = incomeMinor === null ? '' : ` · renda de ${incomeText(incomeMinor)}`;
+    return goalBps === null ? `Sem meta por enquanto${income}` : `${percentOf(goalBps)} da renda${income}`;
+}
+
+function goalReplyOf(goalBps: GoalBps | null, incomeMinor: number | null): string {
+    if (goalBps === null && incomeMinor === null) {
+        return 'Ok, sem meta. Dá para definir depois em Gastos › Onde cortar.';
+    }
+    if (goalBps === null) {
+        return `Ok, sem meta. Anotei a renda de ${incomeText(incomeMinor ?? 0)} por mês; a meta dá para definir depois em Gastos › Onde cortar.`;
+    }
+    const percent: string = percentOf(goalBps);
+    if (incomeMinor === null) {
+        return `Meta de guardar ${percent} da renda por mês. Eu acompanho no resumo do mês.`;
+    }
+    const goalMinor: number = Math.round((incomeMinor * goalBps) / BPS_PER_UNIT);
+    return `Meta de guardar ${percent} da renda por mês: ${incomeText(goalMinor)} dos ${incomeText(incomeMinor)}. Eu acompanho no resumo do mês.`;
+}
+
 function goal(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
     if (action.type !== 'GOAL') {
         throw outOfStep(turn, action);
     }
-    if (action.goalBps === null) {
-        return flow.advance(say(me(turn, 'Sem meta por enquanto'), 'Ok, sem meta. Dá para definir depois em Gastos › Onde cortar.'));
-    }
-    const percent: string = percentOf(action.goalBps);
-    const saved: ScriptTurn = emit(me(turn, `${percent} da renda`), { type: 'savingsGoal', goalBps: action.goalBps });
-    return flow.advance(say(saved, `Meta de guardar ${percent} da renda por mês. Eu acompanho no resumo do mês.`));
+    const { goalBps, incomeMinor } = action;
+    const answered: ScriptTurn = me(turn, goalAnswerOf(goalBps, incomeMinor));
+    const saved: ScriptTurn =
+        goalBps === null && incomeMinor === null ? answered : emit(answered, { type: 'savingsGoal', goalBps, incomeMinor });
+    return flow.advance(say(saved, goalReplyOf(goalBps, incomeMinor)));
 }
 
 function bankChips(): readonly ScriptChip[] {
@@ -136,9 +160,12 @@ function goalChips(): readonly ScriptChip[] {
     const choices: ScriptChip[] = GOAL_CHOICES_BPS.map((goalBps: GoalBps): ScriptChip => ({
         id: `goal.${String(goalBps)}`,
         label: `${percentOf(goalBps)} da renda`,
-        action: { type: 'GOAL', goalBps }
+        action: { type: 'GOAL', goalBps, incomeMinor: null }
     }));
-    return [...choices, { id: 'goal.none', label: 'Sem meta por enquanto', quiet: true, action: { type: 'GOAL', goalBps: null } }];
+    return [
+        ...choices,
+        { id: 'goal.none', label: 'Sem meta por enquanto', quiet: true, action: { type: 'GOAL', goalBps: null, incomeMinor: null } }
+    ];
 }
 
 const SPEND_PATH_STEP: ScriptStepDefinition = {
@@ -217,9 +244,9 @@ const GOAL_STEP: ScriptStepDefinition = {
             turn,
             [
                 'Última coisa dos gastos: quer uma meta de economia por mês?',
-                'A meta é a parte da renda que você quer guardar. Eu mostro quanto falta e onde dá para cortar.'
+                'A meta é a parte da renda que você quer guardar. Se disser quanto ganha por mês, eu já mostro a meta em reais, mesmo antes do extrato.'
             ],
-            { chips: goalChips() }
+            { card: { type: 'income', currency: INCOME_CURRENCY }, chips: goalChips() }
         ),
     actions: { GOAL: goal }
 };

@@ -178,7 +178,9 @@ describe('conversa do onboarding: etapas de gastos', () => {
         const later: Conversation = await act(owner, { type: 'REVIEW_UNCATEGORIZED', now: false });
         expect(later.pending.map((item: { key: string }): string => item.key)).toEqual(['spending.uncategorized']);
 
-        const done: Conversation = await act(owner, { type: 'GOAL', goalBps: 1000 });
+        const aiAsked: Conversation = await act(owner, { type: 'GOAL', goalBps: 1000 });
+        expect(aiAsked.step).toBe('aiConsent');
+        const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: false });
 
         expect(done.status).toBe('done');
         expect(await savingsGoalBps(owner)).toBe(1000);
@@ -370,10 +372,35 @@ describe('conversa do onboarding: etapas de gastos', () => {
         await act(owner, { type: 'SPEND_PATH', path: 'statement' });
         await act(owner, { type: 'PICK_BANK', bank: 'nubank' });
         await act(owner, { type: 'NO_FILE' });
-        const done: Conversation = await act(owner, { type: 'GOAL', goalBps: null });
+        await act(owner, { type: 'GOAL', goalBps: null });
+        const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: false });
 
         expect(done.status).toBe('done');
         expect(await savingsGoalBps(owner)).toBeNull();
         expect((await harness.call(owner.token, 'POST', ACTIONS, { type: 'GOAL', goalBps: 1500 })).status).toBe(400);
+    });
+    it('a renda dita na meta vira a renda declarada, e a conta nova dá a permissão de IA no último passo', async () => {
+        const owner: Account = await harness.signUp('spending_income_ai');
+        await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        const goalAsked: Conversation = await act(owner, { type: 'SPEND_PATH', path: 'later' });
+        expect(last(goalAsked)?.payload?.card).toEqual({ type: 'income', currency: 'BRL' });
+
+        const asked: Conversation = await act(owner, { type: 'GOAL', goalBps: 2000, incomeMinor: 800_000 });
+
+        expect(asked.step).toBe('aiConsent');
+        expect(last(asked)?.payload?.card).toEqual({ type: 'aiConsent' });
+        const settings = await harness.call<{ savingsGoalBps: number; incomeMode: string; declaredIncomeMinor: number | null }>(
+            owner.token,
+            'GET',
+            '/spending/settings'
+        );
+        expect(settings.body).toEqual({ savingsGoalBps: 2000, incomeMode: 'declared', declaredIncomeMinor: 800_000 });
+
+        const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: true });
+
+        expect(done.status).toBe('done');
+        const consent = await harness.call<{ granted: boolean; source: string | null }>(owner.token, 'GET', '/ai/consent');
+        expect(consent.body).toMatchObject({ granted: true, source: 'onboarding' });
+        expect(generate).not.toHaveBeenCalled();
     });
 });

@@ -3,6 +3,7 @@ import { UsingTransaction } from '../../../core/database/using-transaction.decor
 import { AssetClassDomain } from '../domain/asset-class.domain';
 import { toAssetClassView, toAssetTargetView } from '../domain/asset-class.mapper';
 import { ClassAssignmentDomain } from '../domain/class-assignment.domain';
+import { PortfolioSettingsDomain } from '../domain/portfolio-settings.domain';
 import { ClassNotFoundError, TargetsIncompleteError, TargetsMustSum100Error } from '../domain/allocation.errors';
 import {
     AssetClass,
@@ -32,6 +33,7 @@ export class ClassTargetsApplication {
     public constructor(
         private readonly classes: AssetClassDomain,
         private readonly assignments: ClassAssignmentDomain,
+        private readonly settings: PortfolioSettingsDomain,
         private readonly reader: ClassReaderService,
         private readonly logs: AllocationLogService,
         private readonly metrics: AllocationMetricsService
@@ -43,6 +45,7 @@ export class ClassTargetsApplication {
             const existing: readonly AssetClass[] = await this.reader.listForCompany();
             const updates: ClassTargetUpdate[] = resolveClassTargets(existing, inputs);
             await this.classes.applyTargets(updates);
+            await this.settings.markTargetsDefined();
             return this.currentViews();
         });
     }

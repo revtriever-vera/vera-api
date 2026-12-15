@@ -65,7 +65,10 @@ export class OnboardingConversationController {
             'POST /spending/connections/connect-result; both carry no field, the server checks the saved credential and the connections ' +
             'itself, and the credential value never enters the conversation. `CONFIRM_STATEMENT` saves the statement read by the model ' +
             'in the suggested account, or in a new account named after the bank chosen. `GOAL` saves `savingsGoalBps` through the same ' +
-            'service as PUT /spending/settings; `goalBps: null` saves nothing.'
+            'service as PUT /spending/settings, and `incomeMinor`, when present, as the declared income (mode `declared`); `goalBps: null` ' +
+            'without `incomeMinor` saves nothing. `AI_CONSENT` with `allow: true` gives the AI permission of the account (source ' +
+            '`onboarding`, same notice version as PUT /ai/consent); the step only appears when the plan allows AI and the account ' +
+            'has not given it yet.'
     })
     @ApiZodBody(conversationActionBodySchema)
     @ApiZodResponse({ status: 200, description: 'The conversation after the action', schema: onboardingConversationSchema })

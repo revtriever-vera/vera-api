@@ -78,6 +78,7 @@ export interface PortfolioScriptState {
     readonly review: PortfolioReview | null;
     readonly consent: PortfolioConsent | null;
     readonly evolutionPreviewed: boolean;
+    readonly targetNow: boolean;
 }
 
 export const INITIAL_PORTFOLIO_STATE: PortfolioScriptState = {
@@ -87,7 +88,8 @@ export const INITIAL_PORTFOLIO_STATE: PortfolioScriptState = {
     movement: false,
     review: null,
     consent: null,
-    evolutionPreviewed: false
+    evolutionPreviewed: false,
+    targetNow: false
 };
 
 export type PortfolioAction =

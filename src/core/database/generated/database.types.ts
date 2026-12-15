@@ -1149,6 +1149,7 @@ export interface PortfolioSettings {
     deletedAt: Timestamp | null;
     id: string;
     monthlyContributionMinor: Int8 | null;
+    targetsDefinedAt: Timestamp | null;
     toleranceBps: Generated<number>;
     updatedAt: Generated<Timestamp>;
 }
