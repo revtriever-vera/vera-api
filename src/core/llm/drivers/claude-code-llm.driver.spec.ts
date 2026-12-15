@@ -6,7 +6,7 @@ import { ClaudeCodeCli } from './claude-code-cli';
 import { ClaudeCodeLlmDriver } from './claude-code-llm.driver';
 import { ClaudeCodeOutput, claudeCodeOutputSchema } from './claude-code-output.schemas';
 
-type Run = (args: readonly string[], timeoutMs: number) => Promise<ClaudeCodeOutput>;
+type Run = (args: readonly string[], timeoutMs: number, onLine?: (line: string) => void) => Promise<ClaudeCodeOutput>;
 
 const SPEC: LlmTaskSpec = {
     task: 'ask_vera_app_step',
@@ -95,6 +95,42 @@ describe('ClaudeCodeLlmDriver', () => {
             attempts: 1,
             latencyMs: expect.any(Number)
         });
+    });
+
+    it('com quem escute, pede a saída em stream e repassa o texto acumulado dos deltas', async () => {
+        const { driver, run } = build((_args: readonly string[], _timeout: number, onLine?: (line: string) => void) => {
+            const delta = (text: string): string =>
+                JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
+            onLine?.(JSON.stringify({ type: 'system', subtype: 'init' }));
+            onLine?.(JSON.stringify({ type: 'stream_event', event: { type: 'message_start' } }));
+            onLine?.(delta('Olá, '));
+            onLine?.('não é json');
+            onLine?.(delta('tudo bem.'));
+            return Promise.resolve(outputOf({ result: 'Olá, tudo bem.', stop_reason: 'end_turn' }));
+        });
+        const seen: string[] = [];
+
+        const result: LlmDriverResult = await driver.generate({
+            credentials: { driver: 'gateway', apiKey: '', modelId: 'sonnet' },
+            spec: SPEC,
+            request: REQUEST,
+            onText: (text: string): void => void seen.push(text)
+        });
+
+        const args: readonly string[] = run.mock.calls[0]?.[0] as readonly string[];
+        expect(flagOf(args, '--output-format')).toBe('stream-json');
+        expect(args).toContain('--include-partial-messages');
+        expect(seen).toEqual(['Olá, ', 'Olá, tudo bem.']);
+        expect(result.text).toBe('Olá, tudo bem.');
+    });
+
+    it('sem quem escute, pede a saída em JSON e não passa leitor de linhas', async () => {
+        const { driver, run } = build(() => Promise.resolve(outputOf({ result: 'Olá.' })));
+
+        await generate(driver, REQUEST);
+
+        expect(flagOf(run.mock.calls[0]?.[0] as readonly string[], '--output-format')).toBe('json');
+        expect(run.mock.calls[0]?.[2]).toBeUndefined();
     });
 
     it('saída estruturada vai pelo --json-schema e volta como o JSON do structured_output', async () => {

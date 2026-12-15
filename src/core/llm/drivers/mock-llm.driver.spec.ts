@@ -20,6 +20,27 @@ const CALL: LlmDriverCall = {
 };
 
 describe('MockLlmDriver', () => {
+    it('clear esvazia as respostas e falhas enfileiradas', async () => {
+        const driver: MockLlmDriver = new MockLlmDriver();
+        driver.enqueue('sobrou');
+        driver.enqueueFailure(new Error('sobrou'));
+
+        driver.clear();
+
+        expect((await driver.generate(CALL)).text).toBe('[mock] oi');
+    });
+
+    it('com quem escute, emite o texto em pedaços crescentes que terminam no texto inteiro', async () => {
+        const driver: MockLlmDriver = new MockLlmDriver();
+        driver.enqueue('Você tem R$ 10 investidos.');
+        const seen: string[] = [];
+
+        const result = await driver.generate({ ...CALL, onText: (text: string): void => void seen.push(text) });
+
+        expect(seen).toEqual(['Você ', 'Você tem ', 'Você tem R$ ', 'Você tem R$ 10 ', 'Você tem R$ 10 investidos.']);
+        expect(seen.at(-1)).toBe(result.text);
+    });
+
     it('ecoa a última mensagem com tokens estimados', async () => {
         const result = await new MockLlmDriver().generate(CALL);
 

@@ -5,7 +5,7 @@ import { AssistantConversation, AssistantMessage, StartedTurn, TurnMode, MESSAGE
 import { TurnNotFoundError, TurnTextRequiredError } from '../domain/assistant-chat.errors';
 import { AssistantConversationDomain } from '../domain/assistant-conversation.domain';
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
-import { accessOf, modeOf, sentAvailableOf, sentOf, splitNotice, toolsOf } from '../domain/turn-view';
+import { accessOf, draftOf, modeOf, sentAvailableOf, sentOf, splitNotice, toolsOf } from '../domain/turn-view';
 import type { ImportProposal, UploadedReport } from '../../investment-import/services/investment-import-assistant.service';
 import { questionTextOf } from '../domain/attachment-line';
 import { AssistantAccessService } from '../services/assistant-access.service';
@@ -64,22 +64,25 @@ export class AssistantTurnApplication {
         const turn: AssistantMessage = await this.expiry.settled(await this.ownedTurn(turnId));
         const mode: TurnMode = modeOf(turn);
         const usage: TurnView['usage'] = await this.access.usageOf(mode);
+        if (turn.status === MESSAGE_STATUSES.pending) {
+            return { status: 'pending', draft: draftOf(turn), usage };
+        }
         if (turn.status !== MESSAGE_STATUSES.done) {
             return { status: turn.status as TurnView['status'], usage };
         }
+        return { status: 'done', answer: await this.answerOf(turn, mode), usage };
+    }
+
+    private async answerOf(turn: AssistantMessage, mode: TurnMode): Promise<NonNullable<TurnView['answer']>> {
         const split: { text: string; notice: string | null } = splitNotice(turn.text);
         return {
-            status: 'done',
-            answer: {
-                text: split.text,
-                source: mode,
-                toolsUsed: toolsOf(turn),
-                sentAvailable: sentAvailableOf(turn),
-                access: accessOf(turn, await this.access.lockOf()),
-                notice: split.notice,
-                action: await this.actionOf(turn.id)
-            },
-            usage
+            text: split.text,
+            source: mode,
+            toolsUsed: toolsOf(turn),
+            sentAvailable: sentAvailableOf(turn),
+            access: accessOf(turn, await this.access.lockOf()),
+            notice: split.notice,
+            action: await this.actionOf(turn.id)
         };
     }
 

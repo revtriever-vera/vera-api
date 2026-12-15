@@ -43,6 +43,16 @@ describe('ClaudeCodeCli', () => {
         expect(output.usage.cache_creation_input_tokens).toBe(200);
     });
 
+    it('em stream, entrega cada linha assim que chega e lê o resultado da última linha', async () => {
+        const cli: ClaudeCodeCli = cliOf('stream', `printf '{"type":"stream_event"}\\n{"type":"x",'; printf '"n":1}\\n'; echo '${OUTPUT}'`);
+        const lines: string[] = [];
+
+        const output: ClaudeCodeOutput = await cli.run([], 5_000, (line: string): void => void lines.push(line));
+
+        expect(lines).toEqual(['{"type":"stream_event"}', '{"type":"x","n":1}', OUTPUT]);
+        expect(output.result).toBe('Pronto.');
+    });
+
     it('devolve a saída JSON mesmo quando o claude sai com código diferente de zero', async () => {
         const cli: ClaudeCodeCli = cliOf('max-turns', `echo '{"is_error":true,"subtype":"error_max_turns"}'; exit 1`);
 

@@ -1,9 +1,11 @@
 import { UsageState } from '../../../core/usage/usage.types';
 import { APP_LOCALES, AppLocale } from '../../../shared/i18n/locale';
 import { AskVeraSent, investmentNoticeText } from '../../ai-assistant/services/ask-vera.service';
-import type { UsageView } from '../validation/assistant-chat.schemas';
+import type { TurnView, UsageView } from '../validation/assistant-chat.schemas';
 import { DATA_LOCKED_TOOL } from '../../ai-assistant/services/tools/data-locked.tool';
 import { ACCESS_STATES, AccessState, AssistantMessage, TURN_MODES, TurnMode } from './assistant-chat.types';
+
+export type TurnDraftView = NonNullable<TurnView['draft']>;
 
 export interface SplitText {
     readonly text: string;
@@ -20,6 +22,11 @@ export function splitNotice(text: string): SplitText {
 export function toolsOf(message: Pick<AssistantMessage, 'toolsUsed'>): string[] {
     const value: unknown = message.toolsUsed;
     return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : [];
+}
+
+export function draftOf(message: Pick<AssistantMessage, 'text' | 'toolsUsed'>): TurnDraftView {
+    const text: string = message.text;
+    return { text, tool: text === '' ? (toolsOf(message).at(-1) ?? null) : null };
 }
 
 export function modeOf(message: Pick<AssistantMessage, 'mode'>): TurnMode {

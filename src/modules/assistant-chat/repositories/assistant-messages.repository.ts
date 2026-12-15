@@ -10,6 +10,7 @@ import {
     MESSAGE_STATUSES,
     NewAssistantMessage,
     ScriptedMessageInput,
+    TurnDraftRow,
     TurnMode
 } from '../domain/assistant-chat.types';
 
@@ -93,10 +94,17 @@ export class AssistantMessagesRepository extends BareTenantRepository<'Assistant
         return rows.length > 0;
     }
 
+    public async draft(id: string, draft: TurnDraftRow): Promise<void> {
+        await this.updateManyRows(
+            { id, status: MESSAGE_STATUSES.pending },
+            { text: draft.text, toolsUsed: JSON.stringify(draft.toolsUsed), updatedAt: new Date() }
+        );
+    }
+
     public async fail(id: string, mode: TurnMode): Promise<boolean> {
         const rows: AssistantMessage[] = await this.updateManyRows(
             { id, status: MESSAGE_STATUSES.pending },
-            { status: MESSAGE_STATUSES.failed, mode, updatedAt: new Date() }
+            { status: MESSAGE_STATUSES.failed, mode, text: '', updatedAt: new Date() }
         );
         return rows.length > 0;
     }

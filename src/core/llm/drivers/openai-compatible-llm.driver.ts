@@ -51,6 +51,7 @@ export class OpenAiCompatibleLlmDriver extends AiSdkLlmDriver {
             name: PROVIDER_NAME,
             baseURL: call.credentials.baseUrl,
             apiKey: call.credentials.apiKey,
+            includeUsage: true,
             supportsStructuredOutputs: true,
             fetch: (input: string | URL | Request, init?: RequestInit): Promise<Response> => fetch(input, { ...init, redirect: 'error' })
         });

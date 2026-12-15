@@ -58,7 +58,8 @@ function build(responses: LlmGenerationResponse[], allowed: boolean = true) {
         findQuestion: vi.fn().mockResolvedValue(messageOf('question-1', 'importa isso\nArquivo: nota-joao-silva.pdf', 'person')),
         answeredBefore: vi.fn().mockResolvedValue([messageOf('old', 'Arquivo: antiga.pdf', 'person')]),
         finish,
-        fail: vi.fn().mockResolvedValue(true)
+        fail: vi.fn().mockResolvedValue(true),
+        draftSinkOf: () => ({ push: vi.fn(), close: () => Promise.resolve() })
     };
     const application: AssistantAnswerApplication = new AssistantAnswerApplication(
         messages as never,

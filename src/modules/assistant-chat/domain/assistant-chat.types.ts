@@ -65,6 +65,11 @@ export interface FinishTurnInput {
     readonly sent: readonly AskVeraSent[] | null;
 }
 
+export interface TurnDraftRow {
+    readonly text: string;
+    readonly toolsUsed: readonly string[];
+}
+
 export interface TurnTrail {
     readonly turn: AssistantMessage;
     readonly question: AssistantMessage | null;

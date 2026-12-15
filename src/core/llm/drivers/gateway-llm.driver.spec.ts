@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateText } from 'ai';
+import { generateText, streamText } from 'ai';
 import { LogService } from '../../observability/log.service';
 import { LlmProviderUnavailableError } from '../llm.errors';
 import { GatewayLlmDriver, pinnedProviderOf } from './gateway-llm.driver';
@@ -8,10 +8,28 @@ import { LlmDriverCall } from './llm-driver';
 vi.mock('ai', async (importOriginal: () => Promise<Record<string, unknown>>) => ({
     ...(await importOriginal()),
     generateText: vi.fn(),
+    streamText: vi.fn(),
     createGateway: vi.fn(() => (modelId: string) => ({ modelId }))
 }));
 
 const generate = vi.mocked(generateText);
+const stream = vi.mocked(streamText);
+
+function streamed(parts: readonly Record<string, unknown>[], result: Record<string, unknown>): never {
+    return {
+        stream: (async function* (): AsyncGenerator<Record<string, unknown>> {
+            for (const part of parts) {
+                yield await Promise.resolve(part);
+            }
+        })(),
+        text: Promise.resolve(result['text']),
+        toolCalls: Promise.resolve(result['toolCalls']),
+        finishReason: Promise.resolve(result['finishReason']),
+        rawFinishReason: Promise.resolve(result['rawFinishReason']),
+        usage: Promise.resolve(result['usage']),
+        finalStep: Promise.resolve(result['finalStep'])
+    } as never;
+}
 
 function call(overrides: Partial<LlmDriverCall['spec']> = {}, request: Partial<LlmDriverCall['request']> = {}): LlmDriverCall {
     return {
@@ -89,6 +107,47 @@ describe('GatewayLlmDriver', () => {
             attempts: 1
         });
         expect(logService.warn).not.toHaveBeenCalled();
+    });
+
+    it('com quem escute, transmite o texto acumulado e devolve o mesmo resultado', async () => {
+        stream.mockReset();
+        const full: Record<string, unknown> = answer({ text: 'Você tem R$ 10.' });
+        stream.mockReturnValueOnce(
+            streamed(
+                [
+                    { type: 'text-delta', id: 't', text: 'Você ' },
+                    { type: 'tool-input-start', id: 'x' },
+                    { type: 'text-delta', id: 't', text: 'tem R$ 10.' }
+                ],
+                full
+            )
+        );
+        const seen: string[] = [];
+
+        const result = await driver.generate({ ...call(), onText: (text: string): void => void seen.push(text) });
+
+        expect(generate).not.toHaveBeenCalled();
+        expect(seen).toEqual(['Você ', 'Você tem R$ 10.']);
+        expect(result).toMatchObject({ text: 'Você tem R$ 10.', stopReason: 'end', providerCostUsd: 0.002 });
+    });
+
+    it('erro no meio da transmissão conta como falha da chamada', async () => {
+        stream.mockReset();
+        stream.mockReturnValueOnce(streamed([{ type: 'error', error: failure(400) }], {}));
+
+        await expect(driver.generate({ ...call({ maxRetries: 0 }), onText: (): void => undefined })).rejects.toBeInstanceOf(
+            LlmProviderUnavailableError
+        );
+    });
+
+    it('saída estruturada não transmite, mesmo com quem escute', async () => {
+        stream.mockReset();
+        generate.mockResolvedValueOnce(answer({ text: '{"a":1}' }));
+
+        await driver.generate({ ...call({}, { responseSchema: { type: 'object' } }), onText: (): void => undefined });
+
+        expect(stream).not.toHaveBeenCalled();
+        expect(generate).toHaveBeenCalledTimes(1);
     });
 
     it('devolve o motivo de parada e o raciocínio da chamada, sem o conteúdo', async () => {

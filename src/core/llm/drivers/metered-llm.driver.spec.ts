@@ -84,6 +84,17 @@ describe('MeteredLlmDriver', () => {
         );
     });
 
+    it('repassa ao driver quem escuta o texto em stream, e só quando há quem escute', async () => {
+        const { metered, driver } = build();
+        const onText = vi.fn();
+
+        await metered.generate(REQUEST, onText);
+        await metered.generate(REQUEST);
+
+        expect(driver.generate.mock.calls[0]?.[0]).toMatchObject({ onText });
+        expect(driver.generate.mock.calls[1]?.[0]).not.toHaveProperty('onText');
+    });
+
     it('a tarefa de transcrição não passa pela geração de texto', async () => {
         const { metered, driver } = build();
 

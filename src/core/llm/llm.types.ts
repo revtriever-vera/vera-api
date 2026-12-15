@@ -120,6 +120,8 @@ export interface LlmGenerationRequest {
     readonly referenceId?: string;
 }
 
+export type LlmTextListener = (text: string) => void;
+
 export interface LlmGenerationResponse {
     readonly text: string;
     readonly toolUses: readonly LlmToolUse[];

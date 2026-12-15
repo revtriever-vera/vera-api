@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { LlmPort } from '../../../core/llm/llm.port';
-import { LlmGenerationRequest, LlmGenerationResponse } from '../../../core/llm/llm.types';
+import { LlmGenerationRequest, LlmGenerationResponse, LlmTextListener } from '../../../core/llm/llm.types';
 import { PaidUsageMeter } from '../../../core/usage/services/paid-usage-meter.service';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { UsageState } from '../../../core/usage/usage.types';
@@ -35,9 +35,14 @@ import { AskVeraToolRegistry } from './ask-vera-tool.registry';
 export type { AskVeraAnswer, AskVeraInput, AskVeraProposal, AskVeraSent, AskVeraTurn } from '../domain/ask-vera.types';
 export { ASK_VERA_ATTACHMENTS, ASK_VERA_HELP_FEATURE, ASK_VERA_TOOL_KINDS } from '../domain/ask-vera.types';
 export type { AskVeraAttachment } from '../domain/ask-vera.types';
+export type { AskDraft, AskDraftListener } from '../domain/ask-draft';
 export { INVESTMENT_NOTICE_TOOLS } from '../domain/ask-vera.types';
 export { investmentNoticeText, pixRefusalText } from '../domain/ask-fixed-replies';
 export { isReminderRequest } from '../domain/ask-prefilter';
+
+function ignoreDraft(): void {
+    return;
+}
 
 const PROPOSAL_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize', 'transaction_create']);
 
@@ -133,8 +138,10 @@ export class AskVeraService {
             acceptsLink: profile.acceptsLink,
             messageId: input.messageId,
             maxSteps: ASK_VERA_MAX_STEPS,
-            generate: (request: LlmGenerationRequest): Promise<LlmGenerationResponse> => this.llm.generate(request),
+            generate: (request: LlmGenerationRequest, onText: LlmTextListener): Promise<LlmGenerationResponse> =>
+                this.llm.generate(request, input.onDraft === undefined ? undefined : onText),
             check: this.checkOf(input.locale, profile),
+            onDraft: input.onDraft ?? ignoreDraft,
             ...this.hooks()
         };
     }

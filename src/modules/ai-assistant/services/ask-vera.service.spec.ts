@@ -108,6 +108,7 @@ describe('AskVeraService', () => {
         await ask(service, 'quanto gastei?');
         expect(access.assertAllowed).toHaveBeenCalled();
         expect(generate).toHaveBeenCalledTimes(1);
+        expect(generate).toHaveBeenCalledWith(expect.objectContaining({ feature: 'whatsapp' }), undefined);
     });
 
     it('termina com o aviso quando usou a carteira, fora do texto do modelo', async () => {
