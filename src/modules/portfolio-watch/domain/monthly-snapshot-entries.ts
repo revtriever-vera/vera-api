@@ -1,5 +1,5 @@
 import { Decimal, DecimalUtil } from '../../../shared/utils/decimal.util';
-import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
+import { Holding, isDeclared, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
 import { MonthlySnapshotEntry, PRICE_QUALITIES, PriceQuality, SNAPSHOT_SOURCES, SnapshotSource } from './portfolio-watch.types';
 
 const FIXED_INCOME_KIND: string = 'fixed_income';
@@ -79,7 +79,7 @@ function merged(kept: MonthlySnapshotEntry, folded: MonthlySnapshotEntry): Month
 export function monthlySnapshotEntriesOf(snapshot: PortfolioSnapshot): MonthlySnapshotEntry[] {
     const byKey: Map<string, MonthlySnapshotEntry> = new Map();
     for (const holding of snapshot.holdings) {
-        if (holding.isSample || holding.isZeroQuantity) {
+        if (holding.isSample || holding.isZeroQuantity || isDeclared(holding)) {
             continue;
         }
         const entry: MonthlySnapshotEntry = entryOf(holding, snapshot.baseCurrency);
