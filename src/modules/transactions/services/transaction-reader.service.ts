@@ -59,6 +59,11 @@ export class TransactionReaderService {
         }
     }
 
+    public async activeIds(ids: readonly string[]): Promise<ReadonlySet<string>> {
+        const rows: Transaction[] = await this.transactions.listByIds(ids);
+        return new Set(rows.map((row: Transaction): string => row.id));
+    }
+
     public async findForRecurrence(ids: readonly string[]): Promise<RecurrenceTransaction[]> {
         return (await this.transactions.listByIds(ids)).map(toRecurrenceTransaction);
     }

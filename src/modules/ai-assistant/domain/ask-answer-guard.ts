@@ -25,6 +25,11 @@ export interface AnswerGuardInput {
     readonly routes: ReadonlySet<string>;
 }
 
+const READ_ONLY_CLAIMS: readonly RegExp[] = [
+    /(?<!\bnão )\b(?:só|apenas) leio(?: (?:os )?(?:seus )?dados\b|[.!?…]|$)/iu,
+    /\b(?:vera|ela) (?:só|apenas) lê (?:os )?(?:seus )?dados\b/iu,
+    /\b(?:i|vera|it|she) only reads? (?:your )?data\b/iu
+];
 const SENTENCE_END: RegExp = /[.!?]$/;
 const WHITESPACE: RegExp = /\s+/;
 const LINE_START: RegExp = /^(?:[-*•]|#+|\d+[.)])\s/;
@@ -173,6 +178,10 @@ export function guardAnswer(input: AnswerGuardInput): AnswerVerdict {
     const shape: AnswerVerdict | null = text === '' ? failure('length', 'the answer is empty') : shapeFailure(text, input);
     if (shape !== null) {
         return shape;
+    }
+    const plain: string = text.replaceAll('**', '').replace(/\s+/gu, ' ');
+    if (input.profile.channel === 'app' && READ_ONLY_CLAIMS.some((claim: RegExp): boolean => claim.test(plain))) {
+        return failure('forbidden_term', 'Vera can also record changes after confirmation. Check help_search for the available actions');
     }
     const result: GuardResult = guarded(text, input);
     if (!result.ok) {

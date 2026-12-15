@@ -12,14 +12,11 @@ import { AssistantAccessService } from '../services/assistant-access.service';
 import { AssistantAttachmentService } from '../services/assistant-attachment.service';
 import { AssistantTurnPublisher } from '../services/assistant-turn.publisher';
 import { AssistantChatMetricsService } from '../services/assistant-chat-metrics.service';
-import { actionSummaryOf } from '../domain/action-view';
-import { AssistantTurnExpiry } from '../services/assistant-turn.expiry';
-import { ActionSummaryView, SendTurnBody, SentView, TurnStartedView, TurnView } from '../validation/assistant-chat.schemas';
+import { AssistantTurnReader, ReadTurn } from '../services/assistant-turn-reader.service';
+import { SendTurnBody, SentView, TurnStartedView, TurnView } from '../validation/assistant-chat.schemas';
 import { TurnRequestedPayload } from '../validation/assistant-chat-jobs.schemas';
 
 const NO_TOOL: string = 'none';
-
-type TurnActionView = ActionSummaryView | null;
 
 type Attachment = ImportProposal;
 
@@ -34,7 +31,7 @@ export class AssistantTurnApplication {
         private readonly conversations: AssistantConversationDomain,
         private readonly messages: AssistantMessageDomain,
         private readonly access: AssistantAccessService,
-        private readonly expiry: AssistantTurnExpiry,
+        private readonly reader: AssistantTurnReader,
         private readonly publisher: AssistantTurnPublisher,
         private readonly attachments: AssistantAttachmentService,
         private readonly context: AppContext,
@@ -61,7 +58,10 @@ export class AssistantTurnApplication {
     }
 
     public async get(turnId: string): Promise<TurnView> {
-        const turn: AssistantMessage = await this.expiry.settled(await this.ownedTurn(turnId));
+        const [turn] = await this.reader.read([await this.ownedTurn(turnId)]);
+        if (turn === undefined) {
+            throw new TurnNotFoundError();
+        }
         const mode: TurnMode = modeOf(turn);
         const usage: TurnView['usage'] = await this.access.usageOf(mode);
         if (turn.status === MESSAGE_STATUSES.pending) {
@@ -73,7 +73,7 @@ export class AssistantTurnApplication {
         return { status: 'done', answer: await this.answerOf(turn, mode), usage };
     }
 
-    private async answerOf(turn: AssistantMessage, mode: TurnMode): Promise<NonNullable<TurnView['answer']>> {
+    private async answerOf(turn: ReadTurn, mode: TurnMode): Promise<NonNullable<TurnView['answer']>> {
         const split: { text: string; notice: string | null } = splitNotice(turn.text);
         return {
             text: split.text,
@@ -82,13 +82,8 @@ export class AssistantTurnApplication {
             sentAvailable: sentAvailableOf(turn),
             access: accessOf(turn, await this.access.lockOf()),
             notice: split.notice,
-            action: await this.actionOf(turn.id)
+            action: turn.action
         };
-    }
-
-    private async actionOf(turnId: string): Promise<TurnActionView> {
-        const [action] = await this.messages.actionsOfTurns([turnId]);
-        return action === undefined ? null : actionSummaryOf(action, new Date());
     }
 
     public async sent(turnId: string): Promise<SentView> {

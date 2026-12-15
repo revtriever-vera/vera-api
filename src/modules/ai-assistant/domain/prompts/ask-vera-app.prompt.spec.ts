@@ -110,6 +110,25 @@ describe('regras do hill climb no prompt do app', () => {
     const pt: string = askVeraAppSystemPromptOf('pt-BR', '2026-03-20', undefined, true, null);
     const en: string = askVeraAppSystemPromptOf('en', '2026-03-20', undefined, true, null);
 
+    it('separa consultas, registros com confirmação e operações bancárias', () => {
+        expect(pt).not.toMatch(/só lê/iu);
+        expect(en).not.toMatch(/only reads?/iu);
+        expect(pt).toContain('com a confirmação da pessoa');
+        expect(pt).toContain('não acessa o banco nem movimenta dinheiro');
+        expect(pt).toContain('total investido');
+        expect(en).toContain('with the person’s confirmation');
+        expect(en).toContain('does not access the bank or move money');
+    });
+
+    it('distingue o total investido por classe da base sem títulos vencidos por emissor', () => {
+        expect(pt).toContain('por classe usam o total investido');
+        expect(pt).toContain('por emissor usam o total de concentration_overview');
+        expect(pt).toContain('do que você tem investido, sem contar títulos vencidos');
+        expect(en).toContain('by asset class use the total invested');
+        expect(en).toContain('by issuer use the concentration_overview total');
+        expect(en).toContain('of your investments, excluding matured securities');
+    });
+
     it('o lançamento de gasto entra com a regra de proposta, e só para quem pode editar', () => {
         expect(pt).toContain('transaction_create');
         expect(pt).toContain('Em quê?');

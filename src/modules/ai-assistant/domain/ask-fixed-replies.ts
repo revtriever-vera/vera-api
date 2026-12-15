@@ -4,8 +4,8 @@ import { AskRoute } from './ask-channel-profiles';
 type Replies = Readonly<Record<AppLocale, string>>;
 
 const PIX_REFUSAL: Replies = {
-    'pt-BR': 'A Vera não faz Pix, pagamentos nem transferências: ela só lê seus dados. Use o app do seu banco.',
-    en: 'Vera does not make Pix, payments or transfers: she only reads your data. Use your bank app.'
+    'pt-BR': 'A Vera não faz Pix, pagamentos nem transferências. Use o app do seu banco.',
+    en: 'Vera does not make Pix, payments or transfers. Use your bank app.'
 };
 
 const GREETING: Replies = {

@@ -221,14 +221,27 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         synonyms: ['rodar no meu servidor', 'run on my server', 'instalar a vera', 'install vera', 'licença', 'license', 'docker']
     }),
     helpEntry({
+        id: 'vera-capabilities',
+        pt: {
+            title: 'O que a Vera consegue fazer',
+            body: 'A Vera explica como usar o app. Com a permissão de envio, consulta seus gastos e sua carteira. Se você pode editar a conta, com a sua confirmação ela pode lançar um gasto, criar um objetivo ou categorizar uma transação. Ela sugere como dividir um aporte entre as classes da carteira. Você registra o aporte em Aportar. A Vera não acessa seu banco nem movimenta dinheiro.'
+        },
+        en: {
+            title: 'What Vera can do',
+            body: 'Vera explains how to use the app. With permission to send data, it can check your spending and portfolio. If you can edit the account, Vera can log an expense, create a goal or categorize a transaction after you confirm. It can suggest how to split a contribution across asset classes. You record the contribution in Invest. Vera cannot access your bank or move money.'
+        },
+        keywords: ['o que você consegue fazer', 'o que a Vera consegue fazer', 'what can you do', 'capabilities', 'funções da Vera'],
+        synonyms: ['o que você sabe fazer', 'o que a Vera faz', 'what can Vera do for me']
+    }),
+    helpEntry({
         id: 'vera-limits',
         pt: {
             title: 'O que a Vera não faz',
-            body: 'A Vera não faz Pix nem pagamentos: ela só lê os seus dados. Não recomenda comprar ou vender ativo. Explica, compara e mostra a carteira contra a meta que você definiu. Não classifica transações por modelo de linguagem: a categoria vem do banco, de um dicionário e das suas regras. Não cancela assinaturas. Não monta a declaração do Imposto de Renda nem calcula imposto.'
+            body: 'A Vera não acessa seu banco nem movimenta dinheiro. Não faz Pix, pagamentos ou transferências. Não recomenda comprar ou vender ativo. Explica, compara e mostra a carteira contra a meta que você definiu. Não classifica transações por modelo de linguagem: a categoria vem do banco, de um dicionário e das suas regras. Não cancela assinaturas. Não monta a declaração do Imposto de Renda nem calcula imposto.'
         },
         en: {
             title: 'What Vera does not do',
-            body: 'Vera does not do Pix or payments: it only reads your data. It does not recommend buying or selling an asset. It explains, compares and shows the portfolio against the target you set. It does not classify transactions with a language model: the category comes from the bank, a dictionary and your rules. It does not cancel subscriptions. It does not build the income tax return or compute tax.'
+            body: 'Vera cannot access your bank or move money. It does not make Pix transfers or payments. It does not recommend buying or selling an asset. It explains, compares and shows the portfolio against the target you set. It does not classify transactions with a language model: the category comes from the bank, a dictionary and your rules. It does not cancel subscriptions. It does not build the income tax return or compute tax.'
         },
         keywords: [
             'não faz',

@@ -27,7 +27,7 @@ const FEED_EXAMPLE: LearnFeedResponse = {
             checkedAt: '2026-11-28',
             title: 'O que são FIIs',
             summary: 'Fundos de tijolo e de papel, rendimento mensal e o que olhar antes de comprar a cota.',
-            suggestion: { trigger: 'class_concentration', classKey: 'fii', reason: 'Seus FIIs são 42% do patrimônio.' }
+            suggestion: { trigger: 'class_concentration', classKey: 'fii', reason: 'Seus FIIs são 42% do que você tem investido.' }
         },
         {
             type: 'document',

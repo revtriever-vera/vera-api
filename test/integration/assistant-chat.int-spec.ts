@@ -451,6 +451,17 @@ describe('assistant chat', () => {
         expect(answered.body.draft).toBeUndefined();
     });
 
+    it('corrige a resposta de leitura exclusiva e entrega a explicação sobre lançar gastos com confirmação', async () => {
+        const owner: Account = await consented('chat-capabilities');
+        const corrected: string = 'Eu não só leio seus dados, também posso lançar um gasto com sua confirmação.';
+        llm.clear();
+        llm.enqueue('Só leio.');
+
+        const started: StartedBody = await ask(owner, 'o que você consegue fazer?', corrected);
+
+        expect((await turn(owner, started.turnId)).body).toMatchObject({ status: 'done', answer: { text: corrected } });
+    });
+
     it('texto que a trava recusa não aparece no rascunho', async () => {
         const owner: Account = await consented('chat-draft-refused');
         llm.clear();

@@ -430,6 +430,27 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         expect(payloads).not.toContain('Bradesco');
     });
 
+    it('Aprender e copiloto explicam a base por emissor quando ainda há um título vencido na carteira', async () => {
+        const owner: Account = await premium('tools-study-issuer');
+        await createTitle(owner, { issuerId: 'bradesco', appliedMinor: 90_000, rateBps: 0, maturityDate: addDays(TODAY, -1) });
+        await createTitle(owner, { issuerId: 'itau-unibanco', appliedMinor: 10_000, rateBps: 0, maturityDate: addDays(TODAY, 500) });
+        const reason: string = 'Itaú Unibanco concentra 100% do que você tem investido, sem contar títulos vencidos.';
+
+        expect((await harness.call(owner.token, 'GET', '/study/suggestions')).body).toMatchObject({
+            items: expect.arrayContaining([expect.objectContaining({ trigger: 'issuer_concentration', reason })])
+        });
+        const started: StartedBody = await askWithTools(owner, 'como está minha concentração e o que estudar?', [
+            toolUse('portfolio_overview'),
+            toolUse('concentration_overview'),
+            toolUse('study_for_me')
+        ]);
+        expect((await sentOf(owner, started.turnId)).body.sent).toMatchObject([
+            { tool: 'portfolio_overview', payload: { total: 'R$ 1.000' } },
+            { tool: 'concentration_overview', payload: { total: 'R$ 100', por_emissor: [{ emissor: 'Itaú Unibanco', pct: '100%' }] } },
+            { tool: 'study_for_me', payload: { sugestoes: expect.arrayContaining([expect.objectContaining({ motivo: reason })]) } }
+        ]);
+    });
+
     it('estudo no modo ai: study_search e study_for_me levam o link interno, sem a URL da fonte nem o nome do título, e a pergunta conta na cota', async () => {
         const owner: Account = await richAccount('tools-study');
         llm.enqueue({ text: '', toolUses: [toolUse('study_search', { query: 'FGC' }), toolUse('study_for_me')] });

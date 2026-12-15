@@ -79,7 +79,7 @@ export const learnFeedStudySchema = studyMaterialSchema.extend({
         .pick({ trigger: true, classKey: true, reason: true })
         .nullable()
         .describe(
-            'Why the material is suggested for the account ("Seus FIIs são 42% do patrimônio."); only on the suggestions at the top of the ' +
+            'Why the material is suggested for the account ("Seus FIIs são 42% do que você tem investido."); only on the suggestions at the top of the ' +
                 'first page of all and study without search, null elsewhere'
         )
 });

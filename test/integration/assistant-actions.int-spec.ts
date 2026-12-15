@@ -3,6 +3,7 @@ import { LlmDriverCall } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { JsonObject, LlmToolDefinition } from '../../src/core/llm/llm.types';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
+import type { ActionSummaryView } from '../../src/modules/assistant-chat/validation/assistant-chat.schemas';
 import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/access/queue/assistant-turn.handler';
 import { User } from '../../src/modules/identity/domain/identity.types';
 import { UserDomain } from '../../src/modules/identity/domain/user.domain';
@@ -11,7 +12,7 @@ import { PlanContractService } from '../../src/modules/plans/services/plan-contr
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
-import { Account, AllocationHarness } from './support/allocation-harness';
+import { Account, AllocationHarness, ApiResponse } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
@@ -461,6 +462,62 @@ describe('assistant chat: ações com confirmação', () => {
                 'SELECT count(*)::int AS total FROM "Transactions" WHERE "companyId" = $1 AND "source" = \'manual\' AND "deletedAt" IS NULL',
                 [account.company.id]
             );
+
+        interface ExpenseMessage {
+            readonly id: string;
+            readonly text: string;
+            readonly action: ActionSummary | null;
+        }
+
+        async function expectExpense(
+            owner: Account,
+            id: string,
+            status: 'open' | 'confirmed' | 'undone',
+            reference: string | null
+        ): Promise<void> {
+            const current: ApiResponse<{ messages: ExpenseMessage[] }> = await harness.call(
+                owner.token,
+                'GET',
+                '/assistant/conversations/current'
+            );
+            const message: ExpenseMessage | undefined = current.body.messages.at(-1);
+            if (message === undefined) {
+                throw new Error('Missing expense message');
+            }
+            const turn: ApiResponse<TurnBody> = await harness.call(owner.token, 'GET', `/assistant/turns/${message.id}`);
+            const details: ApiResponse<ActionBody> = await harness.call(owner.token, 'GET', `/assistant/actions/${id}`);
+            const text: string = status === 'open' ? 'Confira os dados do gasto.' : '';
+            const resultText: string | null = status === 'confirmed' ? 'Lançado: R$ 45,00 em Ifood, ontem.' : null;
+            const action: Pick<ActionSummaryView, 'id' | 'status' | 'reference' | 'resultText' | 'expense'> = {
+                id,
+                status,
+                reference,
+                resultText,
+                expense: { amountMinor: 4500, currency: 'BRL', description: 'Ifood', date: YESTERDAY }
+            };
+            expect(message).toMatchObject({ text, action });
+            expect(turn.body.answer).toMatchObject({ text, action });
+            expect(details.body).toMatchObject(action);
+        }
+
+        it('a conversa, o turno e o cartão mostram o gasto proposto, confirmado e depois desfeito', async () => {
+            const owner: Account = await premium('actions-expense-history');
+            const action: ActionSummary = await propose(owner, 'transaction_create', EXPENSE_INPUT, 'gastei 45 reais no ifood ontem');
+            await expectExpense(owner, action.id, 'open', null);
+            const confirmed: ApiResponse<ActionSummary> = await harness.call(
+                owner.token,
+                'POST',
+                `/assistant/actions/${action.id}/confirm`,
+                {}
+            );
+            const reference: string = confirmed.body.reference ?? '';
+            expect(reference).not.toBe('');
+            expect(confirmed.body).toMatchObject({ expense: { amountMinor: 4500, date: YESTERDAY } });
+            await expectExpense(owner, action.id, 'confirmed', reference);
+            expect((await harness.call(owner.token, 'DELETE', `/spending/transactions/${reference}`)).status).toBe(204);
+            await expectExpense(owner, action.id, 'undone', null);
+            expect(await manualOf(owner)).toBe(0);
+        });
 
         it('o cartão chega sem gravar nada, o sim lança na conta Dinheiro com a transação como referência e desfazer remove', async () => {
             const owner: Account = await premium('actions-expense');

@@ -40,6 +40,7 @@ const APP_RULES: Readonly<Record<AppLocale, readonly string[]>> = {
         PT.language,
         PT.period,
         PT.payments,
+        'Quando perguntarem o que a Vera faz, consulte help_search. Distinga a consulta de gastos e carteira dos registros que exigem permissão de edição. Só com a confirmação da pessoa a Vera pode lançar um gasto, criar um objetivo ou categorizar uma transação. Ofereça apenas as ações disponíveis nesta conversa. Para aportes, a Vera sugere a divisão e a pessoa registra em Aportar.',
         PT.injection,
         PT.currentTurn
     ],
@@ -73,6 +74,7 @@ const APP_RULES: Readonly<Record<AppLocale, readonly string[]>> = {
         EN.language,
         EN.period,
         EN.payments,
+        'When asked what Vera can do, consult help_search. Distinguish reading spending and portfolio data from changes that require edit access. Only with the person’s confirmation can Vera log an expense, create a goal or categorize a transaction. Offer only actions available in this conversation. Vera suggests how to split a contribution and the person records it in Invest.',
         EN.injection,
         EN.currentTurn
     ]

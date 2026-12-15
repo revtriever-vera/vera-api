@@ -7,21 +7,19 @@ import {
     AccessState,
     AssistantConversation,
     AssistantMessage,
-    AssistantPendingAction,
     CONVERSATION_KINDS,
     CURRENT_MESSAGES_LIMIT,
     MESSAGE_STATUSES,
     RETENTION_DAYS,
     TurnMode
 } from '../domain/assistant-chat.types';
-import { actionSummaryOf } from '../domain/action-view';
 import { AssistantConversationDomain } from '../domain/assistant-conversation.domain';
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
 import { accessOf, lastScriptedIdOf, payloadOf, retentionCutoffOf, sentAvailableOf, splitNotice, toolsOf } from '../domain/turn-view';
 import { AssistantActionService } from '../services/assistant-action.service';
 import { AssistantAccessService } from '../services/assistant-access.service';
 import { AssistantChatLogService } from '../services/assistant-chat-log.service';
-import { AssistantTurnExpiry } from '../services/assistant-turn.expiry';
+import { AssistantTurnReader, ReadTurn } from '../services/assistant-turn-reader.service';
 import { ActionSummaryView, ActionView, ConfirmActionBody, ConversationView } from '../validation/assistant-chat.schemas';
 
 type MessageView = ConversationView['messages'][number];
@@ -33,7 +31,7 @@ export class AssistantConversationApplication {
         private readonly messages: AssistantMessageDomain,
         private readonly actionRunner: AssistantActionService,
         private readonly access: AssistantAccessService,
-        private readonly expiry: AssistantTurnExpiry,
+        private readonly reader: AssistantTurnReader,
         private readonly context: AppContext,
         private readonly logs: AssistantChatLogService,
         private readonly availability: LlmAvailabilityService
@@ -48,13 +46,12 @@ export class AssistantConversationApplication {
             return { conversationId: null, messages: [], usage, enabled };
         }
         const rows: AssistantMessage[] = await this.messages.latestOf(conversation.id, CURRENT_MESSAGES_LIMIT);
-        const settled: AssistantMessage[] = await Promise.all(rows.map(async (row: AssistantMessage) => this.expiry.settled(row)));
+        const settled: ReadTurn[] = await this.reader.read(rows);
         const lock: AccessState = await this.lockFor(settled);
-        const pending: Map<string, AssistantPendingAction> = await this.pendingOf(settled);
         const lastScripted: string | null = lastScriptedIdOf(settled);
         return {
             conversationId: conversation.id,
-            messages: settled.map((row: AssistantMessage): MessageView => this.viewOf(row, lock, pending.get(row.id), lastScripted)),
+            messages: settled.map((row: ReadTurn): MessageView => this.viewOf(row, lock, lastScripted)),
             usage,
             enabled
         };
@@ -65,13 +62,6 @@ export class AssistantConversationApplication {
             (row: AssistantMessage): boolean => accessOf(row, ACCESS_STATES.premiumRequired) !== ACCESS_STATES.ok
         );
         return locked ? this.access.lockOf() : ACCESS_STATES.ok;
-    }
-
-    private async pendingOf(rows: readonly AssistantMessage[]): Promise<Map<string, AssistantPendingAction>> {
-        const actions: AssistantPendingAction[] = await this.messages.actionsOfTurns(rows.map((row: AssistantMessage): string => row.id));
-        return new Map<string, AssistantPendingAction>(
-            actions.map((action: AssistantPendingAction): [string, AssistantPendingAction] => [action.turnId, action])
-        );
     }
 
     public async action(actionId: string): Promise<ActionView> {
@@ -106,12 +96,7 @@ export class AssistantConversationApplication {
         return conversations + messages;
     }
 
-    private viewOf(
-        row: AssistantMessage,
-        lock: AccessState,
-        action: AssistantPendingAction | undefined,
-        lastScripted: string | null
-    ): MessageView {
+    private viewOf(row: ReadTurn, lock: AccessState, lastScripted: string | null): MessageView {
         const split: { text: string; notice: string | null } = splitNotice(row.text);
         const done: boolean = row.status === MESSAGE_STATUSES.done;
         return {
@@ -123,7 +108,7 @@ export class AssistantConversationApplication {
             access: accessOf(row, lock),
             sentAvailable: sentAvailableOf(row),
             notice: done ? split.notice : null,
-            action: action === undefined ? null : actionSummaryOf(action, new Date()),
+            action: row.action,
             payload: payloadOf(row, row.id === lastScripted),
             createdAt: row.createdAt.toISOString()
         };
