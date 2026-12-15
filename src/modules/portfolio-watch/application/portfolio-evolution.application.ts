@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DateUtil } from '../../../shared/utils/date.util';
-import { ClassSummary, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
+import { ClassSummary } from '../../portfolio/services/portfolio-snapshot.service';
 import { evolutionPointsOf } from '../domain/evolution-series';
 import { firstContributionOf, periodOf, rankingOf, windowOf } from '../domain/evolution-summary';
 import { EVOLUTION_STATUSES, EvolutionPoint, EvolutionStatus, MonthWindow } from '../domain/evolution.types';
@@ -18,6 +18,7 @@ import {
 } from '../services/portfolio-evolution-reader.service';
 import { PortfolioWatchLogService } from '../services/portfolio-watch-log.service';
 import { PortfolioWatchPublisherService } from '../services/portfolio-watch-publisher.service';
+import { EvolutionOverview } from '../ports/evolution-source.port';
 import { SimulationRequest, SimulationSourcePort } from '../ports/simulation-source.port';
 import { simulationOf } from '../domain/evolution-simulation';
 import {
@@ -32,7 +33,7 @@ import {
 import { Simulation, SimulationSourceData } from '../domain/simulation.types';
 import { EvolutionQuery, EvolutionResponse } from '../validation/portfolio-evolution.schemas';
 
-function classesOf(overview: PortfolioSnapshot): EvolutionResponse['classes'] {
+function classesOf(overview: EvolutionOverview): EvolutionResponse['classes'] {
     return overview.classes.map((item: ClassSummary) => ({
         classId: item.classId,
         systemKey: item.systemKey,
@@ -47,7 +48,7 @@ function statusOf(loaded: EvolutionLoaded, requested: boolean): EvolutionStatus 
     return requested || loaded.rebuild.building ? EVOLUTION_STATUSES.building : EVOLUTION_STATUSES.ready;
 }
 
-function emptyOf(overview: PortfolioSnapshot): EvolutionResponse {
+function emptyOf(overview: EvolutionOverview): EvolutionResponse {
     return {
         baseCurrency: evolutionBaseCurrencyOf(overview.baseCurrency),
         status: EVOLUTION_STATUSES.empty,

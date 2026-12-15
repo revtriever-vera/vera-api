@@ -2,8 +2,10 @@ import { PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.s
 import { CashOperationRow, EvolutionTitleRow, RatePair } from '../domain/evolution.types';
 import { HistoryOperationRow, HistoryPositionRow } from '../domain/history-inputs';
 
+export type EvolutionOverview = Pick<PortfolioSnapshot, 'baseCurrency' | 'classes' | 'holdings'>;
+
 export interface EvolutionSourceData {
-    readonly overview: PortfolioSnapshot;
+    readonly overview: EvolutionOverview;
     readonly positions: readonly HistoryPositionRow[];
     readonly quantityOperations: readonly HistoryOperationRow[];
     readonly cashOperations: readonly CashOperationRow[];

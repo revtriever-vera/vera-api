@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DateUtil } from '../../../shared/utils/date.util';
-import { ClassSummary, Holding } from '../../portfolio/services/portfolio-snapshot.service';
+import { ClassSummary, Holding, isDeclared } from '../../portfolio/services/portfolio-snapshot.service';
 import {
     byStop,
     incomesOf,
@@ -164,7 +164,9 @@ export class PortfolioEvolutionReaderService {
             this.rebuilds.view(),
             this.ledger.datedPaidBetween(EVOLUTION_LEDGER_FROM, today)
         ]);
-        return { data, history, rebuild, ledger };
+        const { baseCurrency, classes } = data.overview;
+        const holdings: Holding[] = data.overview.holdings.filter((holding: Holding): boolean => !isDeclared(holding));
+        return { data: { ...data, overview: { baseCurrency, classes, holdings } }, history, rebuild, ledger };
     }
 
     public async seriesOf(loaded: EvolutionLoaded, today: string): Promise<EvolutionSeries> {
