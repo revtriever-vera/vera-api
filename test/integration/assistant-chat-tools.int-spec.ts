@@ -69,7 +69,7 @@ const READ_TOOLS: readonly string[] = [
     'where_is'
 ];
 
-const OWNER_ACTION_TOOLS: readonly string[] = ['goal_create', 'transaction_categorize'];
+const OWNER_ACTION_TOOLS: readonly string[] = ['goal_create', 'transaction_categorize', 'transaction_create'];
 
 interface StartedBody {
     readonly turnId: string;

@@ -16,13 +16,16 @@
         "chave": "acoes_eua",
         "rotulo_padrao": "US stocks",
         "atual": "55%",
+        "valor": "$46,750",
         "meta": "60%",
+        "falta_para_meta": "$4,250",
         "situacao": "abaixo"
       },
       {
         "chave": "reits",
         "rotulo_padrao": "US REITs",
         "atual": "45%",
+        "valor": "$38,250",
         "meta": "40%",
         "situacao": "acima"
       }

@@ -16,7 +16,8 @@ import { TransactionAssistantService } from '../services/transaction-assistant.s
 import { TransactionCategorizeExecutor, TransactionCategorizeTool } from '../services/transaction-assistant.tools';
 import { ManualExpenseGateService } from '../services/manual-expense-gate.service';
 import { ManualExpenseService } from '../services/manual-expense.service';
-import { TransactionCreateExecutor, TransactionCreateTool } from '../services/manual-expense.tools';
+import { ManualExpenseWriterService } from '../services/manual-expense-writer.service';
+import { TransactionCreateActionExecutor, TransactionCreateExecutor, TransactionCreateTool } from '../services/manual-expense.tools';
 import { TransactionRecategorizeService } from '../services/transaction-recategorize.service';
 import { TransactionRemovalService } from '../services/transaction-removal.service';
 import { TransactionsAccountExporter } from '../services/transactions-account.exporter';
@@ -57,7 +58,9 @@ import { TransactionWriteApplication } from './transaction-write.application';
         TransactionCategorizeExecutor,
         ManualExpenseGateService,
         ManualExpenseService,
+        ManualExpenseWriterService,
         TransactionCreateTool,
+        TransactionCreateActionExecutor,
         TransactionCreateExecutor,
         AccountApplication,
         TransactionsLogService,

@@ -78,7 +78,13 @@ const classEntrySchema = z
         chave: text('Stable key of the class'),
         rotulo_padrao: text('Default label of a system class').optional(),
         atual: text('Current share, formatted; null when no holding of the class has a known value').nullable(),
+        valor: text(
+            'Current value of the class in the base currency, formatted; null when no holding of the class has a known value'
+        ).nullable(),
         meta: text('Target share, formatted'),
+        falta_para_meta: text(
+            'How much the class lacks to reach its target, formatted; absent when it is at or above the target or a value is unknown'
+        ).optional(),
         situacao: z
             .enum(['abaixo', 'dentro', 'acima'])
             .nullable()

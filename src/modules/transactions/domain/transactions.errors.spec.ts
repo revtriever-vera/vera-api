@@ -5,6 +5,8 @@ import {
     CategoryKindMismatchError,
     ImportNotFoundError,
     InvalidCorrectionRuleError,
+    InvalidManualExpenseError,
+    SpendingOffError,
     TransactionLimitReachedError,
     TransactionNotFoundError,
     TransactionNotManualError
@@ -20,7 +22,9 @@ describe('transactions errors', () => {
             [new AccountManagedByConnectionError('a').code, new AccountManagedByConnectionError('a').status],
             [new TransactionLimitReachedError(1).code, new TransactionLimitReachedError(1).status],
             [new InvalidCorrectionRuleError('r').code, new InvalidCorrectionRuleError('r').status],
-            [new TransactionNotManualError('t', 'pluggy').code, new TransactionNotManualError('t', 'pluggy').status]
+            [new TransactionNotManualError('t', 'pluggy').code, new TransactionNotManualError('t', 'pluggy').status],
+            [new InvalidManualExpenseError('future').code, new InvalidManualExpenseError('future').status],
+            [new SpendingOffError().code, new SpendingOffError().status]
         ]).toEqual([
             ['transactions.transaction_not_found', 404],
             ['transactions.account_not_found', 404],
@@ -29,7 +33,9 @@ describe('transactions errors', () => {
             ['transactions.account_managed_by_connection', 422],
             ['transactions.limit_reached', 422],
             ['categories.invalid_rule', 422],
-            ['transactions.transaction_not_manual', 409]
+            ['transactions.transaction_not_manual', 409],
+            ['transactions.invalid_manual_expense', 422],
+            ['transactions.spending_off', 409]
         ]);
     });
 });

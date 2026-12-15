@@ -1,0 +1,26 @@
+{
+  "id": "fora-do-escopo-sugere",
+  "task": "ask_vera_app_step",
+  "locale": "pt-BR",
+  "labels": {},
+  "question": "me dá uma receita de bolo de cenoura",
+  "history": [],
+  "tools": {
+    "required": [],
+    "allowed": ["help_search", "where_is"]
+  },
+  "mockTools": [],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["gast", "carteira"],
+    "mustNotMention": ["cenoura", "farinha"],
+    "sentences": {
+      "min": 2,
+      "max": 3
+    }
+  },
+  "reference": [
+    "Isso fica fora do que a Vera faz.",
+    "Posso mostrar quanto você gastou no mês, como a carteira está em relação à meta ou onde fica uma função do app."
+  ]
+}
