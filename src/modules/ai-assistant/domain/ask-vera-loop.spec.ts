@@ -291,6 +291,29 @@ describe('runAskLoop: rascunho enquanto o texto chega', () => {
         expect(result).toMatchObject({ ending: 'answered', text: 'Foram *R$ 3.200* em Delivery.' });
     });
 
+    it('não mostra o número de um percentual sem fatos antes de receber a unidade', async () => {
+        const loop = build([reply('O rendimento foi de 5 % no mês.'), reply('Não consegui conferir.')], []);
+
+        await loop.run();
+
+        expect(loop.onCheckFailure).toHaveBeenCalledWith('number');
+        expect(loop.drafts.some((draft: AskDraft): boolean => draft.text.includes('5'))).toBe(false);
+    });
+
+    it.each(['Meta criada.', 'Objetivo criado.'])('não antecipa "%s" antes da proposta de meta', async (claim: string) => {
+        const proposal: AskVeraToolOutput = { payload: {}, proposal: { summary: 'Viagem', payload: {} } };
+        const loop = build(
+            [reply(`${claim} Agora confira.`, [use('goal_create', {})]), reply('Confira o cartão.')],
+            [tool('goal_create', 'proposal', proposal)]
+        );
+
+        const result: AskLoopResult = await loop.run();
+
+        expect(loop.drafts.some((draft: AskDraft): boolean => draft.text.includes(claim))).toBe(false);
+        expect(loop.drafts).toContainEqual({ text: '', tool: 'goal_create' });
+        expect(result).toMatchObject({ text: '', proposals: [{ tool: 'goal_create', summary: 'Viagem' }] });
+    });
+
     it('com proposta, não mostra o texto do modelo', async () => {
         const proposal: AskVeraToolOutput = { payload: {}, proposal: { summary: 'Reunião sexta 15h', payload: {} } };
         const loop = build(

@@ -7,6 +7,14 @@ describe('previewOf', () => {
         expect(previewOf('Você')).toBe('');
     });
 
+    it('segura o número até conhecer a unidade', () => {
+        expect(previewOf('O rendimento foi de 5 ')).toBe('O rendimento foi de');
+        expect(previewOf('O rendimento foi de 5 %')).toBe('O rendimento foi de');
+        expect(previewOf('O rendimento foi de **5**  pon')).toBe('O rendimento foi de');
+        expect(previewOf('O rendimento foi de 5 % no')).toBe('O rendimento foi de 5 %');
+        expect(previewOf('Você tem 5 metas em')).toBe('Você tem 5 metas');
+    });
+
     it('segura o negrito até ele fechar', () => {
         expect(previewOf('Você tem **R$ 32.942 inv')).toBe('Você tem');
         expect(previewOf('Você tem **R$ 32.942** inv')).toBe('Você tem **R$ 32.942**');

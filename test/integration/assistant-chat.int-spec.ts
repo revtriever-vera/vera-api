@@ -15,7 +15,7 @@ import { User } from '../../src/modules/identity/domain/identity.types';
 import { UserDomain } from '../../src/modules/identity/domain/user.domain';
 import { AuthTokens, SessionIssuerPort } from '../../src/modules/identity/ports/session-issuer.port';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
-import { Account, AllocationHarness } from './support/allocation-harness';
+import { Account, AllocationHarness, ApiResponse } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
@@ -451,7 +451,7 @@ describe('assistant chat', () => {
         expect(answered.body.draft).toBeUndefined();
     });
 
-    it('texto que a trava recusa não aparece no rascunho, e a resposta que falha não guarda o rascunho', async () => {
+    it('texto que a trava recusa não aparece no rascunho', async () => {
         const owner: Account = await consented('chat-draft-refused');
         llm.clear();
         llm.enqueue('Você gastou R$ 9.999 este mês.');
@@ -465,14 +465,26 @@ describe('assistant chat', () => {
 
         expect(seen.some((body: TurnBody): boolean => (body.draft?.text ?? '').includes('9.999'))).toBe(false);
         expect((await turn(owner, started.turnId)).body.answer?.text).toBe('Abra **Gastos** no menu.');
+    });
 
-        llm.enqueue({ text: 'Vou procurar isso agora.', toolUses: [{ toolUseId: 'u1', name: 'help_search', input: { query: 'gastos' } }] });
+    it('a falha do modelo apaga o rascunho já gravado no turno pendente', async () => {
+        const owner: Account = await consented('chat-draft-failure');
+        llm.clear();
+        const messages: AssistantMessageDomain = harness.app.get(AssistantMessageDomain, { strict: false });
+        const started: ApiResponse<StartedBody> = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', {
+            text: 'quanto gastei?'
+        });
+        expect(started.status).toBe(202);
+        const turnId: string = started.body.turnId;
+        const text: string = 'Vou procurar isso agora.';
+        await harness.inCompany(owner.company.id, (): Promise<void> => messages.draft(turnId, { text, toolsUsed: [] }));
+        expect((await turn(owner, turnId)).body).toMatchObject({ status: 'pending', draft: { text } });
+
         llm.enqueueFailure(new Error('provider down'));
-        const failed = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'e agora?' });
         await drain(owner);
         const rows = await harness.pg.query<{ text: string; status: string }>(
             'SELECT "text","status" FROM "AssistantMessages" WHERE "id" = $1',
-            [failed.body.turnId]
+            [turnId]
         );
         expect(rows.rows).toEqual([{ text: '', status: 'failed' }]);
     });

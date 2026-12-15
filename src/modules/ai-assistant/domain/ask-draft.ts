@@ -10,6 +10,8 @@ const MARKER_OPEN: string = '[[';
 const MARKER_CLOSE: string = ']]';
 const TABLE_ROW_START: string = '|';
 const WHITESPACE: RegExp = /\s/;
+const TRAILING_NUMBER: RegExp = /\d(?:\*\*)?$/;
+const CURRENCY: RegExp = /[$€]$/;
 const LINK_AT_START: RegExp = /^\[[^\]\n]*\]\([^)\s]*\)/;
 
 function lastWhitespaceOf(text: string): number {
@@ -58,5 +60,10 @@ function withoutOpenLink(text: string): string {
 }
 
 export function previewOf(written: string): string {
-    return withoutOpenEmphasis(withoutOpenLink(withoutOpenMarker(completeWordsOf(written)))).trimEnd();
+    const cut: string = withoutOpenEmphasis(withoutOpenLink(withoutOpenMarker(completeWordsOf(written)))).trimEnd();
+    if (!TRAILING_NUMBER.test(cut)) {
+        return cut;
+    }
+    const before: string = cut.slice(0, lastWhitespaceOf(cut)).trimEnd();
+    return CURRENCY.test(before) ? cut : withoutOpenEmphasis(before).trimEnd();
 }

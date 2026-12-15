@@ -17,7 +17,7 @@ export type TextResult = Pick<
 export type CallOptions = Parameters<typeof generateText>[0];
 
 async function streamedOf(options: CallOptions, onText: LlmTextListener): Promise<TextResult> {
-    const result: ReturnType<typeof streamText> = streamText(options);
+    const result: ReturnType<typeof streamText> = streamText({ ...options, onError: (): void => undefined });
     let written: string = '';
     for await (const part of result.stream) {
         if (part.type === 'error') {

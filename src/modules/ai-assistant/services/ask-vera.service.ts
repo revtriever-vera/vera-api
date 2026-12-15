@@ -139,7 +139,7 @@ export class AskVeraService {
             messageId: input.messageId,
             maxSteps: ASK_VERA_MAX_STEPS,
             generate: (request: LlmGenerationRequest, onText: LlmTextListener): Promise<LlmGenerationResponse> =>
-                this.llm.generate(request, onText),
+                this.llm.generate(request, input.onDraft === undefined ? undefined : onText),
             check: this.checkOf(input.locale, profile),
             onDraft: input.onDraft ?? ignoreDraft,
             ...this.hooks()
