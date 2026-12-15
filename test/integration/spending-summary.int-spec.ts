@@ -186,8 +186,18 @@ describe('spending summary', () => {
         const saved = await harness.call<SettingsBody>(owner.token, 'PUT', '/spending/settings', { savingsGoalBps: 3500 });
         const body: SummaryBody = await summary(owner);
 
-        expect(first.body).toEqual({ savingsGoalBps: 2000, incomeMode: 'transactions', declaredIncomeMinor: null });
-        expect(saved.body).toEqual({ savingsGoalBps: 3500, incomeMode: 'transactions', declaredIncomeMinor: null });
+        expect(first.body).toEqual({
+            timezone: 'America/Sao_Paulo',
+            savingsGoalBps: 2000,
+            incomeMode: 'transactions',
+            declaredIncomeMinor: null
+        });
+        expect(saved.body).toEqual({
+            timezone: 'America/Sao_Paulo',
+            savingsGoalBps: 3500,
+            incomeMode: 'transactions',
+            declaredIncomeMinor: null
+        });
         expect(body.goal).toEqual({ bps: 3500, minor: 980_000 });
         expect(body.gapMinor).toBe(644_000);
     });
@@ -242,10 +252,20 @@ describe('spending summary', () => {
         const back = await harness.call<SettingsBody>(owner.token, 'PUT', '/spending/settings', { incomeMode: 'transactions' });
 
         expect([missing.status, missing.body.type]).toEqual([422, 'summary.declared_income_required']);
-        expect(declared.body).toEqual({ savingsGoalBps: 2000, incomeMode: 'declared', declaredIncomeMinor: 4_000_000 });
+        expect(declared.body).toEqual({
+            timezone: 'America/Sao_Paulo',
+            savingsGoalBps: 2000,
+            incomeMode: 'declared',
+            declaredIncomeMinor: 4_000_000
+        });
         expect(body.income).toEqual({ minor: 4_000_000, mode: 'declared', fromTransactionsMinor: 2_800_000 });
         expect(body.savedMinor).toBe(1_536_000);
-        expect(back.body).toEqual({ savingsGoalBps: 2000, incomeMode: 'transactions', declaredIncomeMinor: 4_000_000 });
+        expect(back.body).toEqual({
+            timezone: 'America/Sao_Paulo',
+            savingsGoalBps: 2000,
+            incomeMode: 'transactions',
+            declaredIncomeMinor: 4_000_000
+        });
     });
 
     it('company sem transação recebe a estrutura zerada com status 200', async () => {
