@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AcceptInput, AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { AccountModules, AccountModulesService } from '../../identity/services/account-modules.service';
+import { CurrentUserService } from '../../identity/services/current-user.service';
 import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { ScriptModules } from '../domain/script/script.types';
 
@@ -16,8 +17,18 @@ export class OnboardingAccountService {
     public constructor(
         private readonly modules: AccountModulesService,
         private readonly gate: PlanGateService,
-        private readonly consent: AiConsentService
+        private readonly consent: AiConsentService,
+        private readonly user: CurrentUserService
     ) {}
+
+    public async currentUser(): Promise<{ readonly id: string; readonly name: string }> {
+        return this.user.require();
+    }
+
+    public async assertAiAllowed(): Promise<void> {
+        await this.gate.assert('ai');
+        await this.consent.assertGranted();
+    }
 
     public async currentModules(): Promise<AccountModules> {
         return this.modules.current();

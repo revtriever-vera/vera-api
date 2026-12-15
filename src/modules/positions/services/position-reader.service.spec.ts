@@ -13,3 +13,12 @@ describe('PositionReaderService', () => {
         expect(listByHolder).toHaveBeenCalledWith(ANY_HOLDER);
     });
 });
+
+it('um saldo declarado é da conta toda e não de um titular específico', async () => {
+    const listDeclared: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue([{ id: 'balance' }]);
+    const reader: PositionReaderService = new PositionReaderService({ listDeclared } as unknown as PositionDomain);
+    expect(await reader.declaredForCompany({ kind: 'person', userId: 'a' })).toEqual([]);
+    expect(listDeclared).not.toHaveBeenCalled();
+    expect(await reader.declaredForCompany({ kind: 'all' })).toEqual([{ id: 'balance' }]);
+    expect(await reader.declaredForCompany(ANY_HOLDER)).toEqual([{ id: 'balance' }]);
+});

@@ -54,6 +54,12 @@ const chipSchema = z.object({
 
 const genericCardSchema = z
     .object({
+        positionInput: z
+            .enum(['unavailable', 'consent', 'ready'])
+            .optional()
+            .describe(
+                'sources card only. unavailable keeps the form, consent allows AI_CONSENT here, ready allows the balance preview with explicit modelConsent for this submission'
+            ),
         type: z.enum(SCRIPT_CARD_TYPES).exclude([EVOLUTION_PREVIEW_CARD]).describe('Which card the front draws under the message')
     })
     .passthrough()

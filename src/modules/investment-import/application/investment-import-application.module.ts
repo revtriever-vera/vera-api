@@ -9,6 +9,7 @@ import { FixedIncomeApplicationModule } from '../../fixed-income/application/fix
 import { MarketDataApplicationModule } from '../../market-data/application/market-data-application.module';
 import { PositionsApplicationModule } from '../../positions/application/positions-application.module';
 import { InvestmentImportDomainModule } from '../domain/investment-import-domain.module';
+import { PositionIntakeService } from '../services/position-intake.service';
 import { FixedIncomeProposalService } from '../services/fixed-income-proposal.service';
 import { ImportLineEvaluatorService } from '../services/import-line-evaluator.service';
 import { InvestmentImportAssistantService } from '../services/investment-import-assistant.service';
@@ -42,6 +43,7 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         ThrottleModule
     ],
     providers: [
+        PositionIntakeService,
         InvestmentImportPreviewApplication,
         InvestmentImportCommitApplication,
         InvestmentImportListApplication,
@@ -62,6 +64,7 @@ import { InvestmentImportPreviewApplication } from './investment-import-preview.
         InvestmentImportMetricsService
     ],
     exports: [
+        PositionIntakeService,
         InvestmentImportPreviewApplication,
         InvestmentImportCommitApplication,
         InvestmentImportListApplication,

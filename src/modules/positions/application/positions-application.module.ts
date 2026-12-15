@@ -9,6 +9,7 @@ import { IdentityApplicationModule } from '../../identity/application/identity-a
 import { MarketDataApplicationModule } from '../../market-data/application/market-data-application.module';
 import { PositionsDomainModule } from '../domain/positions-domain.module';
 import { PositionsHolderDepartureHandler } from '../services/holder-departure.handler';
+import { DeclaredPositionsService } from '../services/declared-positions.service';
 import { HeldAssetsService } from '../services/held-assets.service';
 import { InvestmentImportReaderService } from '../services/investment-import-reader.service';
 import { PositionReaderService } from '../services/position-reader.service';
@@ -41,6 +42,7 @@ import { PositionBuyApplication } from './position-buy.application';
         ContextModule
     ],
     providers: [
+        DeclaredPositionsService,
         PositionsAssetsFact,
         PositionApplication,
         PositionBuyApplication,
@@ -64,6 +66,7 @@ import { PositionBuyApplication } from './position-buy.application';
         PositionsHoldingsEventsService
     ],
     exports: [
+        DeclaredPositionsService,
         PositionApplication,
         PositionBuyApplication,
         PositionReaderService,

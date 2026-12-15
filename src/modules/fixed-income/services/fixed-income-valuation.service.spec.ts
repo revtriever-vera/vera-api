@@ -30,6 +30,14 @@ function build(series: CurveSeries, titles = [makeTitle()]) {
 describe('FixedIncomeValuationService', () => {
     const covered: CurveSeries = seriesOf(weekdayPoints('2025-01-06', '2025-03-02', '0.05'));
 
+    it('não carrega CDI e IPCA quando a carteira não tem títulos para avaliar', async () => {
+        const doubles = build(covered, []);
+
+        await expect(doubles.service.valueAll(ASOF, ANY_HOLDER)).resolves.toEqual([]);
+
+        expect(doubles.loadCurveSeries).not.toHaveBeenCalled();
+    });
+
     it('valueAll carrega as séries uma vez só, para todos os títulos', async () => {
         const doubles = build(covered, [makeTitle({ id: 'a' }), makeTitle({ id: 'b', rateBps: 12000 })]);
 

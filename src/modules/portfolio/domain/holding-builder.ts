@@ -4,6 +4,7 @@ import {
     FIXED_INCOME_TYPE_GROUP,
     HOLDING_KINDS,
     Holding,
+    SourceDeclaration,
     SourceAsset,
     SourceManualPrice,
     SourcePosition,
@@ -210,4 +211,67 @@ export function titleHolding(title: SourceTitle, context: ValuationContext): Bar
         ...titleFlagsOf(title),
         ...amountsOf(valued, title.currency)
     };
+}
+
+const DECLARED_FIELDS: Pick<
+    BareHolding,
+    | 'assetKind'
+    | 'sector'
+    | 'issuerGroupId'
+    | 'issuerId'
+    | 'titleKind'
+    | 'dailyLiquidity'
+    | 'holderUserId'
+    | 'valueSource'
+    | 'isSample'
+    | 'estimated'
+    | 'matured'
+    | 'indexDataMissing'
+> = {
+    assetKind: null,
+    sector: null,
+    issuerGroupId: null,
+    issuerId: null,
+    titleKind: null,
+    dailyLiquidity: false,
+    holderUserId: null,
+    valueSource: VALUE_SOURCES.manual,
+    isSample: false,
+    estimated: false,
+    matured: false,
+    indexDataMissing: false
+};
+
+function declaredProfile(
+    row: SourceDeclaration,
+    assets: ReadonlyMap<string, SourceAsset>
+): Pick<BareHolding, 'market' | 'assetKind' | 'sector' | 'issuerGroupId' | 'dollarExposure'> {
+    const asset: SourceAsset | undefined = row.assetId === null ? undefined : assets.get(row.assetId);
+    if (asset === undefined) {
+        return { market: null, assetKind: null, sector: null, issuerGroupId: null, dollarExposure: row.currency === USD_CURRENCY };
+    }
+    const { market, assetKind, sector, issuerGroupId, dollarExposure }: SourceAsset = asset;
+    return { market, assetKind, sector, issuerGroupId, dollarExposure };
+}
+
+export function declaredHolding(row: SourceDeclaration, assets: ReadonlyMap<string, SourceAsset>, context: ValuationContext): BareHolding {
+    const fixed: boolean = row.typeGroup === FIXED_INCOME_TYPE_GROUP;
+    const valued: ValuedAmount = valueNative(row.amountCents, row.currency, context.baseCurrency, context.usdRate);
+    return {
+        ...NO_QUOTE_FIELDS,
+        kind: fixed ? HOLDING_KINDS.fixedIncome : HOLDING_KINDS.position,
+        id: row.id,
+        symbol: row.product,
+        name: row.institution === null ? row.product : [row.product, row.institution].join(' · '),
+        typeGroup: row.typeGroup,
+        assetId: row.assetId,
+        ...DECLARED_FIELDS,
+        ...declaredProfile(row, assets),
+        priceDate: row.asOf,
+        ...amountsOf(valued, row.currency)
+    };
+}
+
+export function isDeclared(holding: Holding): boolean {
+    return holding.valueSource === VALUE_SOURCES.manual && holding.quantity === null;
 }

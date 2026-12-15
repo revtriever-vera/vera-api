@@ -183,7 +183,8 @@ export class PositionsController {
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiOperation({
         summary: 'Remove a position',
-        description: 'Removes the position and releases its class assignment and its target inside the class. The asset can be added again.'
+        description:
+            'Removes a position or a declared balance (including declared fixed income) and releases its class assignment and its target inside the class. The asset can be added again.'
     })
     @ApiParam(POSITION_ID_PARAM)
     @ApiNoContentResponse({ description: 'Position removed' })

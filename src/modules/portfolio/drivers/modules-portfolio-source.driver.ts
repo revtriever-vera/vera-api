@@ -8,10 +8,11 @@ import { FixedIncomeValuationService, ValuedTitle } from '../../fixed-income/ser
 import { ExchangeRateReaderService, StoredRate } from '../../market-data/services/exchange-rate-reader.service';
 import { QuoteReaderService, StoredQuote } from '../../market-data/services/quote-reader.service';
 import { ManualPriceReaderService, StoredManualPrice } from '../../positions/services/manual-price-reader.service';
-import { Position, PositionReaderService } from '../../positions/services/position-reader.service';
+import { DeclaredPosition, Position, PositionReaderService } from '../../positions/services/position-reader.service';
 import {
     INDEX_DATA_MISSING_STATUS,
     PortfolioSourceData,
+    SourceDeclaration,
     SourceAsset,
     SourceManualPrice,
     SourcePosition,
@@ -34,6 +35,21 @@ interface PricedAssets {
     readonly manualPrices: readonly StoredManualPrice[];
 }
 
+type SourceRows = [readonly Position[], readonly ValuedTitle[], ClassInputs, StoredRate | null, readonly DeclaredPosition[]];
+
+function declarationOf(row: DeclaredPosition): SourceDeclaration {
+    return {
+        id: row.id,
+        product: row.product,
+        institution: row.institution,
+        amountCents: Number(row.amountCents),
+        currency: row.currency,
+        asOf: DateUtil.todayInBrazil(row.createdAt),
+        typeGroup: row.typeGroup,
+        assetId: row.assetId
+    };
+}
+
 @Injectable()
 export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
     public constructor(
@@ -51,17 +67,18 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
 
     public async load(filter: HolderFilter): Promise<PortfolioSourceData> {
         const now: Date = new Date();
-        const [positions, titles, classInputs, usdRate]: [readonly Position[], readonly ValuedTitle[], ClassInputs, StoredRate | null] =
-            await Promise.all([
-                this.positions.listForCompany(filter),
-                this.fixedIncome.valueAll(now, filter),
-                this.classInputs.load(),
-                this.rates.latest(USD_CURRENCY, now)
-            ]);
-        const market: MarketInputs = await this.loadMarket(positions, DateUtil.todayInBrazil(now));
+        const [positions, titles, classInputs, usdRate, declared]: SourceRows = await Promise.all([
+            this.positions.listForCompany(filter),
+            this.fixedIncome.valueAll(now, filter),
+            this.classInputs.load(),
+            this.rates.latest(USD_CURRENCY, now),
+            this.positions.declaredForCompany(filter)
+        ]);
+        const market: MarketInputs = await this.loadMarket(positions, declared, DateUtil.todayInBrazil(now));
         return {
             ...this.baseOf(classInputs, now),
             positions: positions.map((position: Position): SourcePosition => this.positionOf(position)),
+            declaredPositions: declared.map(declarationOf),
             ...market,
             titles: titles.map((entry: ValuedTitle): SourceTitle => this.titleOf(entry)),
             classes: classInputs.classes,
@@ -74,14 +91,15 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
         return { asOf: DateUtil.todayInBrazil(now), baseCurrency: classInputs.baseCurrency, toleranceBps: classInputs.toleranceBps };
     }
 
-    private async loadMarket(positions: readonly Position[], today: string): Promise<MarketInputs> {
-        if (positions.length === 0) {
+    private async loadMarket(positions: readonly Position[], declared: readonly DeclaredPosition[], today: string): Promise<MarketInputs> {
+        const declaredIds: string[] = declared.flatMap((row: DeclaredPosition): string[] => (row.assetId === null ? [] : [row.assetId]));
+        if (positions.length === 0 && declaredIds.length === 0) {
             return { assets: [], quotes: [], manualPrices: [] };
         }
         const assetIds: string[] = positions.map((position: Position): string => position.assetId);
         const [priced, quotes]: [PricedAssets, ReadonlyMap<string, StoredQuote>] = await Promise.all([
-            this.loadPricedAssets(assetIds, today),
-            this.quotes.getLatest(assetIds)
+            this.loadPricedAssets(assetIds, declaredIds, today),
+            assetIds.length === 0 ? new Map<string, StoredQuote>() : this.quotes.getLatest(assetIds)
         ]);
         return {
             assets: priced.assets.map((asset: Asset): SourceAsset => this.assetOf(asset)),
@@ -90,9 +108,11 @@ export class ModulesPortfolioSourceDriver extends PortfolioSourcePort {
         };
     }
 
-    private async loadPricedAssets(assetIds: readonly string[], today: string): Promise<PricedAssets> {
-        const assets: Asset[] = await this.catalog.findManyByIds(assetIds);
-        return { assets, manualPrices: await this.manualPrices.pricesFor(assets, today) };
+    private async loadPricedAssets(assetIds: readonly string[], declaredIds: readonly string[], today: string): Promise<PricedAssets> {
+        const assets: Asset[] = await this.catalog.findManyByIds([...new Set([...assetIds, ...declaredIds])]);
+        const priced: Set<string> = new Set(assetIds);
+        const subjects: Asset[] = assets.filter((asset: Asset): boolean => priced.has(asset.id));
+        return { assets, manualPrices: subjects.length === 0 ? [] : await this.manualPrices.pricesFor(subjects, today) };
     }
 
     private positionOf(position: Position): SourcePosition {

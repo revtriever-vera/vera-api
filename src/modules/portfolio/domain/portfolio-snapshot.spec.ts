@@ -199,3 +199,56 @@ describe('portfolio snapshot', () => {
         expect(snapshot.holdings.some((holding: Holding) => holding.symbol === 'ITUB4')).toBe(false);
     });
 });
+
+it('soma saldos reais sem inventar cotas, curva ou índice e compara as classes conhecidas à meta', () => {
+    const source: PortfolioSourceData = makePrototypeSource();
+    const base = { institution: null, assetId: null, currency: 'BRL', asOf: '2026-12-15', typeGroup: 'fixed_income' };
+    const snapshot = buildSnapshot({
+        ...source,
+        positions: [],
+        titles: [],
+        declaredPositions: [
+            { ...base, id: 'c', product: 'CDB', institution: 'Nubank', amountCents: 2000000 },
+            { ...base, id: 'p', product: 'PETR4', assetId: 'asset-PETR4', typeGroup: 'acoes_br', amountCents: 500000 },
+            { ...base, id: 't', product: 'Tesouro IPCA', amountCents: 1000000 }
+        ],
+        assignments: [
+            { subjectType: 'position', subjectId: 'p', classId: classIdOf('acoes_br'), targetInClassBps: 0 },
+            { subjectType: 'fixed_income', subjectId: 't', classId: classIdOf('rf_ipca'), targetInClassBps: 0 }
+        ]
+    });
+    expect(snapshot.totalMinor).toBe(3500000);
+    expect(snapshot.unclassifiedMinor).toBe(2000000);
+    expect(snapshot.orphanHoldings).toEqual([]);
+    expect(holdingOf(snapshot, 'PETR4')).toMatchObject({
+        quantity: null,
+        unitPrice: null,
+        valueMinor: 500000,
+        valueSource: 'manual',
+        isSample: false,
+        missingQuote: false
+    });
+    expect(snapshot.classes.find((entry) => entry.systemKey === 'acoes_br')).toMatchObject({ valueMinor: 500000, shareBps: 1429 });
+    expect(snapshot.classes.find((entry) => entry.systemKey === 'rf_ipca')).toMatchObject({ valueMinor: 1000000, shareBps: 2857 });
+});
+
+it('mantém a exposição cambial do ETF informado em reais sem recalcular o saldo', () => {
+    const snapshot = buildSnapshot({
+        ...makePrototypeSource(),
+        positions: [],
+        titles: [],
+        declaredPositions: [
+            {
+                id: 'etf',
+                institution: null,
+                product: 'IVVB11',
+                assetId: 'asset-IVVB11',
+                currency: 'BRL',
+                asOf: '2026-12-15',
+                typeGroup: 'acoes_eua',
+                amountCents: 100000
+            }
+        ]
+    });
+    expect(holdingOf(snapshot, 'IVVB11')).toMatchObject({ dollarExposure: true, assetKind: 'etf', market: 'B3', valueMinor: 100000 });
+});
