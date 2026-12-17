@@ -40,10 +40,11 @@ describe('ferramentas do app por modo', () => {
     });
 
     it('as ferramentas de ação só vão para quem edita, e nunca em help', () => {
-        expect([...APP_WRITE_TOOLS].sort()).toEqual(['goal_create', 'transaction_categorize']);
+        expect([...APP_WRITE_TOOLS].sort()).toEqual(['goal_create', 'transaction_categorize', 'transaction_create']);
         expect([...appToolsOf('ai', true)].filter((tool: string): boolean => APP_WRITE_TOOLS.has(tool)).sort()).toEqual([
             'goal_create',
-            'transaction_categorize'
+            'transaction_categorize',
+            'transaction_create'
         ]);
         expect([...appToolsOf('ai', false)].some((tool: string): boolean => APP_WRITE_TOOLS.has(tool))).toBe(false);
         expect([...appToolsOf('help', true)].some((tool: string): boolean => APP_WRITE_TOOLS.has(tool))).toBe(false);

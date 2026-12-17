@@ -5,6 +5,8 @@ import { UsageSnapshotService } from '../../src/core/usage/services/usage-snapsh
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
 import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/access/queue/assistant-turn.handler';
 import { AssistantConversationApplication } from '../../src/modules/assistant-chat/application/assistant-conversation.application';
+import { TurnDraftRow } from '../../src/modules/assistant-chat/domain/assistant-chat.types';
+import { AssistantMessageDomain } from '../../src/modules/assistant-chat/domain/assistant-message.domain';
 import { AssistantChatEraser } from '../../src/modules/assistant-chat/services/assistant-chat.eraser';
 import { AssistantChatExporter } from '../../src/modules/assistant-chat/services/assistant-chat.exporter';
 import { AssistantChatMemberLifecycle } from '../../src/modules/assistant-chat/services/assistant-chat.member-lifecycle';
@@ -13,7 +15,7 @@ import { User } from '../../src/modules/identity/domain/identity.types';
 import { UserDomain } from '../../src/modules/identity/domain/user.domain';
 import { AuthTokens, SessionIssuerPort } from '../../src/modules/identity/ports/session-issuer.port';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
-import { Account, AllocationHarness } from './support/allocation-harness';
+import { Account, AllocationHarness, ApiResponse } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
@@ -42,6 +44,7 @@ interface TurnBody {
         readonly access: string;
         readonly notice: string | null;
     };
+    readonly draft?: { readonly text: string; readonly tool: string | null };
     readonly usage: { readonly state: string; readonly usedBps: number; readonly resetsAt: string };
 }
 
@@ -407,6 +410,94 @@ describe('assistant chat', () => {
         expect((await turn(owner, started.body.turnId)).body.status).toBe('failed');
         await drain(owner);
         expect((await turn(owner, started.body.turnId)).body.status).toBe('failed');
+    });
+
+    async function watchingDrafts(account: Account, run: () => Promise<StartedBody>): Promise<{ started: StartedBody; seen: TurnBody[] }> {
+        const messages: AssistantMessageDomain = harness.app.get(AssistantMessageDomain, { strict: false });
+        const original: AssistantMessageDomain['draft'] = messages.draft.bind(messages);
+        const seen: TurnBody[] = [];
+        messages.draft = async (id: string, draft: TurnDraftRow): Promise<void> => {
+            await original(id, draft);
+            seen.push((await turn(account, id)).body);
+        };
+        try {
+            return { started: await run(), seen };
+        } finally {
+            messages.draft = original;
+        }
+    }
+
+    it('enquanto escreve, o turno mostra a ferramenta e o texto já conferido, e termina igual à resposta final', async () => {
+        const free: Account = await harness.signUp('chat-draft');
+        llm.clear();
+        const final: string = 'Veja os cortes em [Cortes](/spending/cuts), no menu de gastos.';
+        llm.enqueue({ text: '', toolUses: [{ toolUseId: 'u1', name: 'help_search', input: { query: 'reduzir gastos' } }] });
+        llm.enqueue(final);
+
+        const { started, seen } = await watchingDrafts(free, async () => {
+            const posted = await harness.call<StartedBody>(free.token, 'POST', '/assistant/turns', { text: 'como reduzir gastos?' });
+            await drain(free);
+            return posted.body;
+        });
+
+        expect(seen[0]).toMatchObject({ status: 'pending', draft: { text: '', tool: 'help_search' } });
+        const texts: string[] = seen.map((body: TurnBody): string => body.draft?.text ?? '').filter((text: string) => text !== '');
+        expect(texts.length).toBeGreaterThan(0);
+        texts.forEach((text: string): void => {
+            expect(final.startsWith(text)).toBe(true);
+        });
+        const answered = await turn(free, started.turnId);
+        expect(answered.body).toMatchObject({ status: 'done', answer: { text: final } });
+        expect(answered.body.draft).toBeUndefined();
+    });
+
+    it('corrige a resposta de leitura exclusiva e entrega a explicação sobre lançar gastos com confirmação', async () => {
+        const owner: Account = await consented('chat-capabilities');
+        const corrected: string = 'Eu não só leio seus dados, também posso lançar um gasto com sua confirmação.';
+        llm.clear();
+        llm.enqueue('Só leio.');
+
+        const started: StartedBody = await ask(owner, 'o que você consegue fazer?', corrected);
+
+        expect((await turn(owner, started.turnId)).body).toMatchObject({ status: 'done', answer: { text: corrected } });
+    });
+
+    it('texto que a trava recusa não aparece no rascunho', async () => {
+        const owner: Account = await consented('chat-draft-refused');
+        llm.clear();
+        llm.enqueue('Você gastou R$ 9.999 este mês.');
+        llm.enqueue('Abra **Gastos** no menu.');
+
+        const { started, seen } = await watchingDrafts(owner, async () => {
+            const posted = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'quanto gastei?' });
+            await drain(owner);
+            return posted.body;
+        });
+
+        expect(seen.some((body: TurnBody): boolean => (body.draft?.text ?? '').includes('9.999'))).toBe(false);
+        expect((await turn(owner, started.turnId)).body.answer?.text).toBe('Abra **Gastos** no menu.');
+    });
+
+    it('a falha do modelo apaga o rascunho já gravado no turno pendente', async () => {
+        const owner: Account = await consented('chat-draft-failure');
+        llm.clear();
+        const messages: AssistantMessageDomain = harness.app.get(AssistantMessageDomain, { strict: false });
+        const started: ApiResponse<StartedBody> = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', {
+            text: 'quanto gastei?'
+        });
+        expect(started.status).toBe(202);
+        const turnId: string = started.body.turnId;
+        const text: string = 'Vou procurar isso agora.';
+        await harness.inCompany(owner.company.id, (): Promise<void> => messages.draft(turnId, { text, toolsUsed: [] }));
+        expect((await turn(owner, turnId)).body).toMatchObject({ status: 'pending', draft: { text } });
+
+        llm.enqueueFailure(new Error('provider down'));
+        await drain(owner);
+        const rows = await harness.pg.query<{ text: string; status: string }>(
+            'SELECT "text","status" FROM "AssistantMessages" WHERE "id" = $1',
+            [turnId]
+        );
+        expect(rows.rows).toEqual([{ text: '', status: 'failed' }]);
     });
 
     it('valida o corpo: texto vazio ou acima de 1000 caracteres dá 400', async () => {

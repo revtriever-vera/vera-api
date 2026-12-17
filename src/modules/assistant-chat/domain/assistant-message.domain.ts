@@ -1,7 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { AssistantMessagesRepository } from '../repositories/assistant-messages.repository';
-import { AssistantMessage, AssistantPendingAction, FinishTurnInput, ScriptedMessageInput, TurnMode } from './assistant-chat.types';
+import {
+    AssistantMessage,
+    AssistantPendingAction,
+    FinishTurnInput,
+    ScriptedMessageInput,
+    TurnDraftRow,
+    TurnMode
+} from './assistant-chat.types';
 import { AssistantPendingActionDomain } from './assistant-pending-action.domain';
+import { TurnDraftFailure, TurnDraftSink } from './turn-draft-sink';
+
+const DRAFT_INTERVAL_MS: number = 150;
 
 @Injectable()
 export class AssistantMessageDomain {
@@ -41,6 +51,14 @@ export class AssistantMessageDomain {
 
     public async finish(id: string, input: FinishTurnInput): Promise<boolean> {
         return this.messages.finish(id, input);
+    }
+
+    public async draft(id: string, draft: TurnDraftRow): Promise<void> {
+        await this.messages.draft(id, draft);
+    }
+
+    public draftSinkOf(turnId: string, onFailure: TurnDraftFailure): TurnDraftSink {
+        return new TurnDraftSink(async (draft: TurnDraftRow): Promise<void> => this.draft(turnId, draft), DRAFT_INTERVAL_MS, onFailure);
     }
 
     public async fail(id: string, mode: TurnMode): Promise<boolean> {

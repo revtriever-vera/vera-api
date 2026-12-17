@@ -42,6 +42,9 @@ export class FixedIncomeValuationService {
 
     public async valueAll(asOf: Date, filter: HolderFilter): Promise<ReadonlyArray<ValuedTitle>> {
         const titles: FixedIncomeTitle[] = await this.titles.listByHolder(filter);
+        if (titles.length === 0) {
+            return [];
+        }
         return this.valueMany(titles, asOf);
     }
 

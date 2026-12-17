@@ -22,6 +22,6 @@ export class AssistantTurnExpiry {
             this.logs.turnLost(message.id);
             this.metrics.turn(mode, TURN_OUTCOMES.failed);
         }
-        return { ...message, status: MESSAGE_STATUSES.failed };
+        return { ...message, status: MESSAGE_STATUSES.failed, text: '' };
     }
 }

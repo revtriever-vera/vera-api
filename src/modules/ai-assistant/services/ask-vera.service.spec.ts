@@ -77,11 +77,21 @@ function sentRequest(generate: { mock: { calls: unknown[][] } }): {
 }
 
 describe('AskVeraService', () => {
+    it.each(['Ela só lê os seus dados, então não faz Pix.', 'Só leio seus dados.'])(
+        'corrige "%s" ao explicar o que a Vera consegue fazer',
+        async (claim: string) => {
+            const corrected: string = 'A Vera consulta seus gastos e pode lançar um gasto com a sua confirmação. Não movimenta dinheiro.';
+            const { service } = build([reply(claim), reply(corrected)]);
+            const answer: string = (await askApp(service, 'o que você consegue fazer?')).text;
+            expect(answer).toBe(corrected);
+        }
+    );
+
     it('recusa Pix sem modelo, sem permissão e sem cota', async () => {
         const { service, generate, access, telemetry } = build([]);
         const answer = await ask(service, 'faz um Pix de R$ 50 pra Maria');
         expect(answer).toMatchObject({
-            text: 'A Vera não faz Pix, pagamentos nem transferências: ela só lê seus dados. Use o app do seu banco.',
+            text: 'A Vera não faz Pix, pagamentos nem transferências. Use o app do seu banco.',
             source: 'fixed',
             truncated: false
         });
@@ -108,6 +118,7 @@ describe('AskVeraService', () => {
         await ask(service, 'quanto gastei?');
         expect(access.assertAllowed).toHaveBeenCalled();
         expect(generate).toHaveBeenCalledTimes(1);
+        expect(generate).toHaveBeenCalledWith(expect.objectContaining({ feature: 'whatsapp' }), undefined);
     });
 
     it('termina com o aviso quando usou a carteira, fora do texto do modelo', async () => {

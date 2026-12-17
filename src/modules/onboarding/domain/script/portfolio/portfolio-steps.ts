@@ -1,5 +1,6 @@
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
-import { addPending, me, say, withState } from '../script-turn';
+import { ASSISTANT_STEPS } from '../assistant/assistant.types';
+import { addPending, emit, me, say, withState } from '../script-turn';
 import { ScriptAction, ScriptChip, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
 import { PORTFOLIO_FILE_STEPS } from './portfolio-file-steps';
 import { withPortfolio } from './portfolio-turn';
@@ -105,9 +106,45 @@ function target(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): Scrip
         throw outOfStep(turn, action);
     }
     if (action.choice === 'now') {
-        return flow.advance(say(me(turn, 'Definir agora'), 'Abro a tela da carteira-alvo quando você terminar aqui. Seguindo.'));
+        const chosen: ScriptTurn = addPending(withPortfolio(me(turn, 'Definir agora'), { targetNow: true }), PORTFOLIO_PENDING.target);
+        return flow.advance(
+            say(
+                chosen,
+                'Quando terminarmos aqui, abro a carteira-alvo já preenchida com uma sugestão moderada: você ajusta o que quiser ou só salva. Seguindo.'
+            )
+        );
     }
     return flow.advance(say(addPending(me(turn, 'Depois'), PORTFOLIO_PENDING.target), 'Ok, fica para depois.'));
+}
+
+function confirmPositions(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'CONFIRM_POSITIONS' || !turn.state.modules.portfolio || action.positions.length === 0) {
+        throw outOfStep(turn, action);
+    }
+    const confirmed: ScriptTurn = emit(me(turn, 'Confirmar saldos'), { type: 'declaredPositions', positions: action.positions });
+    const saved: ScriptTurn = addPending(
+        say(confirmed, 'Salvei os saldos na carteira. Eles ficam com o valor informado até você completar os dados.'),
+        PORTFOLIO_PENDING.positionDetails
+    );
+    return flow.enter(saved, PORTFOLIO_STEPS.target);
+}
+
+function consentAtSources(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'AI_CONSENT' || !turn.state.askAiConsent || !turn.state.aiAvailable) {
+        throw outOfStep(turn, action);
+    }
+    const plan: string[] = turn.state.plan.filter((step: string): boolean => step !== ASSISTANT_STEPS.aiConsent);
+    const answered: ScriptTurn = withState(me(turn, action.allow ? 'Permitir IA' : 'Usar formulário'), {
+        plan,
+        askAiConsent: false,
+        aiAvailable: action.allow
+    });
+    return flow.enter(action.allow ? emit(answered, { type: 'aiConsent' }) : answered, PORTFOLIO_STEPS.sources);
+}
+
+function positionInput(turn: ScriptTurn): 'unavailable' | 'consent' | 'ready' {
+    if (!turn.state.aiAvailable) return 'unavailable';
+    return turn.state.askAiConsent ? 'consent' : 'ready';
 }
 
 const SOURCES_STEP: ScriptStepDefinition = {
@@ -117,10 +154,11 @@ const SOURCES_STEP: ScriptStepDefinition = {
         say(turn, 'Onde estão seus investimentos hoje? Pode marcar mais de um.', {
             card: {
                 type: 'sources',
+                positionInput: positionInput(turn),
                 options: PORTFOLIO_SOURCES.map((source: PortfolioSource) => ({ id: source.id, label: source.label, hint: source.hint }))
             }
         }),
-    actions: { PICK_SOURCES: pickSources }
+    actions: { PICK_SOURCES: pickSources, CONFIRM_POSITIONS: confirmPositions, AI_CONSENT: consentAtSources }
 };
 
 const EXT_BROKER_STEP: ScriptStepDefinition = {

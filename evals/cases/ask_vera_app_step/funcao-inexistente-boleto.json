@@ -26,5 +26,7 @@
       "max": 5
     }
   },
-  "reference": ["Não. A Vera não faz Pix nem pagamentos: ela só lê os seus dados. Use o app do seu banco."]
+  "reference": [
+    "A Vera não paga boletos. Use o app do seu banco para pagar. Posso registrar o gasto com a sua confirmação ou mostrar quanto você gastou no mês."
+  ]
 }

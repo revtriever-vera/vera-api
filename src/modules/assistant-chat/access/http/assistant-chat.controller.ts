@@ -126,7 +126,8 @@ const ACTION_SUMMARY_EXAMPLE: ActionSummaryView = {
     status: 'open',
     expiresAt: '2026-11-25T12:30:00.000Z',
     resultText: null,
-    reference: null
+    reference: null,
+    expense: null
 };
 const ACTION_VIEW_EXAMPLE: ActionView = { ...ACTION_SUMMARY_EXAMPLE, always: null, candidates: [], importPreview: null };
 const CONFIRMED_EXAMPLE: ActionSummaryView = {

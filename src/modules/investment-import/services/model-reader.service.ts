@@ -5,13 +5,14 @@ import { LLM_TASK_CATALOG } from '../../../core/llm/catalog/llm-task.catalog';
 import { LlmTaskSpec } from '../../../core/llm/catalog/llm-task.types';
 import { LlmInvalidResponseError, LlmProviderDisabledError } from '../../../core/llm/llm.errors';
 import { LlmPort } from '../../../core/llm/llm.port';
-import { LLM_TASKS, LlmGenerationResponse } from '../../../core/llm/llm.types';
+import { JsonObject, LLM_TASKS, LlmGenerationResponse } from '../../../core/llm/llm.types';
 import { LlmAvailabilityService } from '../../../core/llm/services/llm-availability.service';
 import { ThrottleService } from '../../../core/throttle/throttle.service';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { ModelConfirmationRequiredError, ModelUnavailableError, ModelUnreadableError } from '../domain/investment-import.errors';
 import { MODEL_READS_PER_HOUR, ONE_HOUR_SECONDS } from '../domain/investment-import.types';
 import { ParsedInvestmentStatement } from '../domain/investment-statement.types';
+import { BALANCE_PROMPT, BALANCE_SCHEMA, balanceRequests, balancesOf } from '../domain/model/position-balances';
 import { modelFileKindOf } from '../domain/model/file-kind';
 import { ModelFileKind } from '../domain/model/model-file.types';
 import { collectAnswers, ModelAnswers, ModelDocument, modelDocumentOf, ModelPrompts, ModelRequest } from '../domain/model/model-requests';
@@ -22,6 +23,7 @@ import {
     INVESTMENT_EXTRACT_SYSTEM_PROMPT,
     INVESTMENT_EXTRACT_TEXT_INTRO
 } from '../domain/prompts/investment-extract.prompt';
+import { ExtractedBalance } from '../validation/position-balances.schemas';
 import { InvestmentImportLogService } from './investment-import-log.service';
 import { NoteAssetResolverService } from './note-asset-resolver.service';
 
@@ -63,6 +65,15 @@ export class ModelReaderService {
         return modelFileKindOf(bytes) !== null;
     }
 
+    public async readBalances(input: string | Uint8Array, consent: boolean): Promise<ExtractedBalance[]> {
+        await this.assertAllowed(consent);
+        const requests: readonly ModelRequest[] = await balanceRequests(input);
+        const answers: ModelAnswers = await collectAnswers(requests, specOf().maxCostMicros, async (request: ModelRequest) =>
+            this.generate(request, BALANCE_PROMPT, BALANCE_SCHEMA)
+        );
+        return balancesOf(answers);
+    }
+
     public async read(bytes: Uint8Array, consent: boolean): Promise<ParsedInvestmentStatement> {
         const kind: ModelFileKind | null = modelFileKindOf(bytes);
         if (kind === null) {
@@ -102,12 +113,17 @@ export class ModelReaderService {
         await this.throttle.assertAllowed(`${THROTTLE_KEY}:${companyId}`, MODEL_READS_PER_HOUR, ONE_HOUR_SECONDS);
     }
 
-    private async generate(request: ModelRequest): Promise<LlmGenerationResponse> {
+    private async generate(
+        request: ModelRequest,
+        system: string = INVESTMENT_EXTRACT_SYSTEM_PROMPT,
+        responseSchema?: JsonObject
+    ): Promise<LlmGenerationResponse> {
         try {
             return await this.llm.generate({
                 task: LLM_TASKS.investmentExtract,
                 feature: 'ai',
-                system: INVESTMENT_EXTRACT_SYSTEM_PROMPT,
+                system,
+                ...(responseSchema === undefined ? {} : { responseSchema }),
                 messages: [{ role: 'user', content: request.content }]
             });
         } catch (error: unknown) {

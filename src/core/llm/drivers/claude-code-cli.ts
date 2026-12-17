@@ -25,27 +25,35 @@ interface CollectedOutput {
     timedOut: boolean;
 }
 
+export type ClaudeCodeLineListener = (line: string) => void;
+
+const LINE_BREAK: string = '\n';
+
 function neutralDirectory(): string {
     const directory: string = join(tmpdir(), NEUTRAL_DIRECTORY_NAME);
     mkdirSync(directory, { recursive: true });
     return directory;
 }
 
-function outputOf(stdout: string): ClaudeCodeOutput | null {
+function parsedOf(text: string): ClaudeCodeOutput | null {
     try {
-        const parsed: ReturnType<typeof claudeCodeOutputSchema.safeParse> = claudeCodeOutputSchema.safeParse(JSON.parse(stdout));
+        const parsed: ReturnType<typeof claudeCodeOutputSchema.safeParse> = claudeCodeOutputSchema.safeParse(JSON.parse(text));
         return parsed.success ? parsed.data : null;
     } catch {
         return null;
     }
 }
 
+function outputOf(stdout: string): ClaudeCodeOutput | null {
+    return parsedOf(stdout) ?? parsedOf(stdout.slice(stdout.lastIndexOf(LINE_BREAK) + 1));
+}
+
 @Injectable()
 export class ClaudeCodeCli {
     protected readonly binary: string = DEFAULT_BINARY;
 
-    public async run(args: readonly string[], timeoutMs: number): Promise<ClaudeCodeOutput> {
-        const exit: ProcessExit = await this.spawn(args, timeoutMs);
+    public async run(args: readonly string[], timeoutMs: number, onLine?: ClaudeCodeLineListener): Promise<ClaudeCodeOutput> {
+        const exit: ProcessExit = await this.spawn(args, timeoutMs, onLine);
         if (exit.timedOut) {
             throw new LlmProviderUnavailableError('timeout', 1);
         }
@@ -57,7 +65,7 @@ export class ClaudeCodeCli {
         return output;
     }
 
-    private spawn(args: readonly string[], timeoutMs: number): Promise<ProcessExit> {
+    private spawn(args: readonly string[], timeoutMs: number, onLine: ClaudeCodeLineListener | undefined): Promise<ProcessExit> {
         return new Promise<ProcessExit>((resolve: (exit: ProcessExit) => void, reject: (error: unknown) => void): void => {
             const child: ChildProcess = spawn(this.binary, args, {
                 stdio: ['ignore', 'pipe', 'pipe'],
@@ -65,7 +73,7 @@ export class ClaudeCodeCli {
                 cwd: neutralDirectory(),
                 detached: true
             });
-            const exit: CollectedOutput = this.collect(child);
+            const exit: CollectedOutput = this.collect(child, onLine);
             const timer: NodeJS.Timeout = this.deadline(child, exit, timeoutMs);
             child.on('error', (error: Error): void => {
                 clearTimeout(timer);
@@ -85,10 +93,18 @@ export class ClaudeCodeCli {
         }, timeoutMs);
     }
 
-    private collect(child: ChildProcess): CollectedOutput {
+    private collect(child: ChildProcess, onLine: ClaudeCodeLineListener | undefined): CollectedOutput {
         const exit: CollectedOutput = { stdout: '', stderr: '', timedOut: false };
-        child.stdout?.on('data', (chunk: Buffer): void => {
-            exit.stdout += chunk.toString('utf8');
+        let pending: string = '';
+        child.stdout?.setEncoding('utf8');
+        child.stdout?.on('data', (text: string): void => {
+            exit.stdout += text;
+            if (onLine === undefined) {
+                return;
+            }
+            const lines: string[] = (pending + text).split(LINE_BREAK);
+            pending = lines.pop() ?? '';
+            lines.forEach(onLine);
         });
         child.stderr?.on('data', (chunk: Buffer): void => {
             exit.stderr += chunk.toString('utf8');

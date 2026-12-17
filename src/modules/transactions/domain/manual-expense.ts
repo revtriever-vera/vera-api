@@ -36,7 +36,10 @@ function refusedAmount(amountMinor: number): ManualExpenseRefusal | null {
 }
 
 export function checkManualExpense(amount: number, date: string | undefined, today: string): ManualExpenseCheck {
-    const amountMinor: number = amountMinorOf(amount);
+    return checkManualExpenseMinor(amountMinorOf(amount), date, today);
+}
+
+export function checkManualExpenseMinor(amountMinor: number, date: string | undefined, today: string): ManualExpenseCheck {
     const day: string = date ?? today;
     const refusal: ManualExpenseRefusal | null = refusedAmount(amountMinor) ?? refusedDate(day, today);
     return refusal === null ? { ok: true, amountMinor, date: day } : { ok: false, refusal };

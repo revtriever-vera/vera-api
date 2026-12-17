@@ -1,3 +1,4 @@
+import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { MANUAL_EXPENSE_DESCRIPTION_MAX } from '../domain/manual-expense';
 
@@ -37,3 +38,37 @@ export const manualExpensePayloadSchema = z.object({
 });
 
 export type ManualExpensePayload = z.infer<typeof manualExpensePayloadSchema>;
+
+export const createManualExpenseSchema = z
+    .object({
+        amountMinor: z
+            .number()
+            .int()
+            .describe(
+                'Amount spent in cents, positive and at most 100000000 (4500 for R$ 45,00); it is recorded as money out. Out of range answers 422'
+            ),
+        description: z
+            .string()
+            .trim()
+            .min(1)
+            .max(MANUAL_EXPENSE_DESCRIPTION_MAX)
+            .describe('What the expense was, 1 to 60 characters ("Mercado", "Uber")'),
+        date: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .optional()
+            .describe(
+                'Day of the expense, YYYY-MM-DD; today in the time zone of the company when absent. A day that does not exist, in the future or older than 90 days answers 422'
+            ),
+        categoryId: z
+            .string()
+            .uuid()
+            .nullable()
+            .optional()
+            .describe('Spending category chosen by the person; absent or null lets the rules and the dictionary choose')
+    })
+    .strict();
+
+export type CreateManualExpenseInput = z.infer<typeof createManualExpenseSchema>;
+
+export class CreateManualExpenseDto extends createZodDto(createManualExpenseSchema) {}

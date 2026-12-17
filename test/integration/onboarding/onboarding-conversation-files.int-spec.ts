@@ -174,7 +174,8 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         const movement: Conversation = await send(owner, fixture('b3/b3-movimentacao.xlsx'), 'b3-movimentacao.xlsx');
         expect(last(movement)?.payload?.card).toMatchObject({ type: 'review' });
         await act(owner, { type: 'CONFIRM_IMPORT' });
-        const done: Conversation = await act(owner, { type: 'TARGET', choice: 'later' });
+        await act(owner, { type: 'TARGET', choice: 'later' });
+        const done: Conversation = await act(owner, { type: 'AI_CONSENT', allow: false });
 
         expect(done).toMatchObject({ status: 'done', pending: [{ key: 'portfolio.target' }] });
         expect(await count('InvestmentImports', owner)).toBe(2);
@@ -294,8 +295,12 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         }
     );
 
-    async function walletStep(label: string): Promise<{ account: Account; print: Buffer }> {
+    async function walletStep(
+        label: string,
+        prepare: (account: Account) => Promise<void> = (): Promise<void> => Promise.resolve()
+    ): Promise<{ account: Account; print: Buffer }> {
         const account: Account = await harness.signUp(label);
+        await prepare(account);
         await act(account, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
         await act(account, { type: 'PICK_SOURCES', sources: ['crypto'] });
         await act(account, { type: 'PICK_EXCHANGE', exchange: 'selfcustody' });
@@ -318,12 +323,13 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         );
         expect(usage.rows).toEqual([{ feature: 'ai', task: 'investment_extract' }]);
 
-        const capped: { account: Account; print: Buffer } = await walletStep('files_quota_capped');
-        await harness.pg.query(
-            `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
-             VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary_month','seed',100000000,'answered')`,
-            [crypto.randomUUID(), capped.account.company.id]
-        );
+        const capped: { account: Account; print: Buffer } = await walletStep('files_quota_capped', async (account: Account) => {
+            await harness.pg.query(
+                `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
+                 VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary_month','seed',100000000,'answered')`,
+                [crypto.randomUUID(), account.company.id]
+            );
+        });
         const before: Conversation = (await harness.call<Conversation>(capped.account.token, 'GET', '/onboarding/conversation')).body;
         generate.mockClear();
 

@@ -74,7 +74,7 @@ export class CredentialsController {
     @ApiOperation({
         summary: 'Save or replace the Pluggy credentials',
         description:
-            'Tests the credentials against Pluggy first and saves them sealed only when the test passes. The same route creates and ' +
+            'Tests the credentials and checks for MeuPluggy before sealing and saving them. The same route creates and ' +
             'rotates: the previous credentials are hard deleted so a replaced secret is not kept, and connections paused because of ' +
             `invalid credentials are resumed and queued for a synchronization. ${SECRET_NOTICE} The error body never repeats what was sent.`
     })
@@ -92,8 +92,9 @@ export class CredentialsController {
     })
     @ApiProblemResponse({
         status: 422,
-        description: 'Pluggy rejected the credentials (connections.invalid_credentials). Nothing was saved',
-        example: { type: 'connections.invalid_credentials', title: 'InvalidPluggyCredentialsError', status: 422 }
+        description:
+            'Pluggy rejected the credentials (connections.invalid_credentials) or MeuPluggy is disabled (connections.connector_disabled). Nothing was saved',
+        example: { type: 'connections.connector_disabled', title: 'PluggyConnectorDisabledError', status: 422 }
     })
     @ApiProblemResponse({ status: 429, description: 'More than 5 attempts in 10 minutes for the company', example: TOO_MANY_EXAMPLE })
     @ApiProblemResponse({
@@ -112,7 +113,7 @@ export class CredentialsController {
     @ApiOperation({
         summary: 'Test the saved Pluggy credentials again',
         description:
-            'Authenticates with the saved credentials. On success the status becomes valid; when Pluggy answers 401 the status becomes ' +
+            'Checks the saved credentials and MeuPluggy. On success the status becomes valid; when authentication fails the status becomes ' +
             `invalid and the route still answers 200. ${SECRET_NOTICE}`
     })
     @ApiZodResponse({
@@ -126,7 +127,12 @@ export class CredentialsController {
         description: 'Missing or invalid access token (identity.unauthorized)',
         example: UNAUTHORIZED_EXAMPLE
     })
-    @ApiProblemResponse({ status: 422, description: 'No credentials saved (connections.credentials_missing)', example: MISSING_EXAMPLE })
+    @ApiProblemResponse({
+        status: 422,
+        description:
+            'No credentials saved (connections.credentials_missing) or MeuPluggy is disabled (connections.connector_disabled). The stored status is unchanged',
+        example: MISSING_EXAMPLE
+    })
     @ApiProblemResponse({ status: 429, description: 'More than 10 tests in 10 minutes for the company', example: TOO_MANY_EXAMPLE })
     @ApiProblemResponse({
         status: 502,

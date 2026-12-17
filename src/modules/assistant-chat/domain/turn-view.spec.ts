@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UsageState } from '../../../core/usage/usage.types';
 import { investmentNoticeText } from '../../ai-assistant/services/ask-vera.service';
-import { accessOf, retentionCutoffOf, sentAvailableOf, sentOf, splitNotice, toolsOf, usageViewOf } from './turn-view';
+import { accessOf, draftOf, retentionCutoffOf, sentAvailableOf, sentOf, splitNotice, toolsOf, usageViewOf } from './turn-view';
 
 const STATE: UsageState = {
     period: '2026-11',
@@ -20,6 +20,12 @@ describe('turn-view', () => {
 
         expect(splitNotice(`Resposta.\n${line}`)).toEqual({ text: 'Resposta.', notice: line });
         expect(splitNotice('Sem aviso.')).toEqual({ text: 'Sem aviso.', notice: null });
+    });
+
+    it('rascunho mostra o texto, ou a última ferramenta enquanto não há texto', () => {
+        expect(draftOf({ text: '', toolsUsed: [] })).toEqual({ text: '', tool: null });
+        expect(draftOf({ text: '', toolsUsed: ['help_search', 'portfolio_overview'] })).toEqual({ text: '', tool: 'portfolio_overview' });
+        expect(draftOf({ text: 'Você tem', toolsUsed: ['portfolio_overview'] })).toEqual({ text: 'Você tem', tool: null });
     });
 
     it('lê as ferramentas e se há o que foi enviado', () => {

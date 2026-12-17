@@ -8,19 +8,24 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { CategoryReaderService, SpendingCategory } from '../../spending-categories/services/category-reader.service';
 import { DescriptionNormalizerService } from '../../spending-categories/services/description-normalizer.service';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
-import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import {
     ManualExpenseCheck,
     ManualExpenseRefusal,
     checkManualExpense,
-    displayDescription,
-    manualExternalIdOf
+    checkManualExpenseMinor,
+    displayDescription
 } from '../domain/manual-expense';
-import { cashAccountName, manualProposalSummary, manualRecordedText } from '../domain/manual-expense-texts';
-import { BASE_CURRENCY, FinancialAccount, IncomingTransaction, TRANSACTION_SOURCES } from '../domain/transactions.types';
-import { ManualExpensePayload, TransactionCreateInput, manualExpensePayloadSchema } from '../validation/manual-expense.schemas';
+import { manualProposalSummary, manualRecordedText } from '../domain/manual-expense-texts';
+import { CategoryKindMismatchError, InvalidManualExpenseError, SpendingOffError } from '../domain/transactions.errors';
+import { Transaction } from '../domain/transactions.types';
+import {
+    CreateManualExpenseInput,
+    ManualExpensePayload,
+    TransactionCreateInput,
+    manualExpensePayloadSchema
+} from '../validation/manual-expense.schemas';
 import { ManualExpenseBlock, ManualExpenseGateService } from './manual-expense-gate.service';
-import { TransactionIngestionService } from './transaction-ingestion.service';
+import { ManualExpenseWriterService } from './manual-expense-writer.service';
 
 export type { ManualExpenseBlock };
 
@@ -30,13 +35,17 @@ export type ManualExpenseProposal =
     | ManualExpenseRefusal
     | { readonly status: 'unknown_category' };
 
+export interface ManualExpenseRecorded {
+    readonly text: string;
+    readonly transactionId: string | null;
+}
+
 type ChosenCategory = { readonly found: true; readonly category: SpendingCategory | null } | { readonly found: false };
 
 @Injectable()
 export class ManualExpenseService {
     public constructor(
-        private readonly accounts: FinancialAccountDomain,
-        private readonly ingestion: TransactionIngestionService,
+        private readonly writer: ManualExpenseWriterService,
         private readonly categories: CategoryReaderService,
         private readonly categorizer: TransactionCategorizerService,
         private readonly normalizer: DescriptionNormalizerService,
@@ -69,27 +78,53 @@ export class ManualExpenseService {
         return manualProposalSummary(parsed, parsed.today, locale);
     }
 
-    public async record(payload: JsonObject): Promise<string> {
+    public async record(payload: JsonObject): Promise<ManualExpenseRecorded> {
         const parsed: ManualExpensePayload = manualExpensePayloadSchema.parse(payload);
         const locale: AppLocale = this.context.get().locale;
         const blocked: ManualExpenseBlock | null = await this.gate.blocked(locale);
         if (blocked !== null) {
-            return blocked.say;
+            return { text: blocked.say, transactionId: null };
         }
-        const account: FinancialAccount = await this.accounts.ensureCash({ name: cashAccountName(locale), currency: BASE_CURRENCY });
-        await this.ingestion.ingest({ accountId: account.id, source: TRANSACTION_SOURCES.manual, items: [this.itemOf(parsed, account)] });
-        return manualRecordedText(parsed, await this.timezones.todayInCompany(), locale);
+        const recorded: Transaction = await this.writer.write(parsed, locale);
+        return { text: manualRecordedText(parsed, await this.timezones.todayInCompany(), locale), transactionId: recorded.id };
     }
 
-    private itemOf(parsed: ManualExpensePayload, account: FinancialAccount): IncomingTransaction {
-        return {
-            externalId: manualExternalIdOf(parsed.proposalId),
-            date: parsed.date,
-            amountMinor: -parsed.amountMinor,
-            currency: account.currency,
-            description: parsed.description,
-            categoryId: parsed.categoryId
+    public async create(input: CreateManualExpenseInput): Promise<Transaction> {
+        if (!(await this.gate.spendingOn())) {
+            throw new SpendingOffError();
+        }
+        const today: string = await this.timezones.todayInCompany();
+        const check: ManualExpenseCheck = checkManualExpenseMinor(input.amountMinor, input.date, today);
+        if (!check.ok) {
+            throw new InvalidManualExpenseError(check.refusal.reason);
+        }
+        const proposalId: string = IdUtil.newId();
+        await this.assertSpendingCategory(input.categoryId ?? null, proposalId);
+        const payload: ManualExpensePayload = {
+            proposalId,
+            amountMinor: check.amountMinor,
+            description: displayDescription(input.description),
+            date: check.date,
+            today,
+            categoryId: input.categoryId ?? null,
+            categoryLabel: null
         };
+        return this.writer.write(payload, this.context.get().locale);
+    }
+
+    public async stateOf(): Promise<string> {
+        const blocked: ManualExpenseBlock | null = await this.gate.blocked(this.context.get().locale);
+        return blocked?.status ?? 'open';
+    }
+
+    private async assertSpendingCategory(categoryId: string | null, proposalId: string): Promise<void> {
+        if (categoryId === null) {
+            return;
+        }
+        const category: SpendingCategory = await this.categories.requireById(categoryId);
+        if (category.kind === 'income') {
+            throw new CategoryKindMismatchError(categoryId, proposalId);
+        }
     }
 
     private async payloadOf(

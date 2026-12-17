@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, MockInstance, vi } from 'vitest';
 import {
     buildFixture,
     CLIENT_ID,
@@ -9,7 +9,8 @@ import {
     ITEM_NUBANK,
     SENTINEL
 } from '../../../../test/support/bank-connections-fakes';
-import { PluggyConnectToken } from '../drivers/pluggy-session';
+import { ConnectTokenView, ItemResultView } from '../domain/bank-connections.types';
+import { PluggyConnectToken, PluggyCredentialsPlain } from '../drivers/pluggy-session';
 import { PluggyAuthRejectedError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
 
 const WEBHOOK_BASE: string = 'https://api.vera.example';
@@ -35,6 +36,33 @@ function itemCreated(overrides: Record<string, unknown> = {}): Record<string, un
 
 describe('PluggyConnectApplication', () => {
     describe('connectToken', () => {
+        it('pré-seleciona o conector e registra os bancos do retorno da janela sem colagem manual', async () => {
+            const fixture: Fixture = await withCredentials();
+            const view: ConnectTokenView = await fixture.pluggyConnectApplication.connectToken();
+            expect(view.connectorId).toBeGreaterThan(0);
+
+            const { results }: { results: ItemResultView[] } = await fixture.pluggyConnectApplication.connectResult([
+                ITEM_NUBANK,
+                ITEM_ITAU
+            ]);
+            expect(results.map((item: ItemResultView): string => item.outcome)).toEqual(['connected', 'connected']);
+            expect(fixture.connections.rows).toHaveLength(2);
+            expect(fixture.publisher.published).toHaveLength(2);
+        });
+
+        it('ao retomar com o conector desligado não emite token nem invalida o par salvo', async () => {
+            const fixture: Fixture = buildFixture();
+            await fixture.vault.store(await fixture.vault.seal(new PluggyCredentialsPlain(CLIENT_ID, 'mock-connector-disabled')));
+            const issue: MockInstance<Fixture['client']['createConnectToken']> = vi.spyOn(fixture.client, 'createConnectToken');
+
+            await expect(fixture.pluggyConnectApplication.connectToken()).rejects.toMatchObject({
+                code: 'connections.connector_disabled',
+                status: 422
+            });
+            expect(issue).not.toHaveBeenCalled();
+            expect(fixture.credentials.rows[0]?.status).toBe('valid');
+        });
+
         it('sem credencial devolve credentials_missing', async () => {
             await expect(buildFixture().pluggyConnectApplication.connectToken()).rejects.toMatchObject({
                 code: 'connections.credentials_missing'

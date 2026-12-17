@@ -21,9 +21,17 @@ export type TurnMode = (typeof TURN_MODES)[keyof typeof TURN_MODES];
 export const ACCESS_STATES = { ok: 'ok', premiumRequired: 'premium_required', permissionRequired: 'permission_required' } as const;
 export type AccessState = (typeof ACCESS_STATES)[keyof typeof ACCESS_STATES];
 
-export const ACTION_STATUSES = { open: 'open', confirmed: 'confirmed', canceled: 'canceled', expired: 'expired', stale: 'stale' } as const;
+export const ACTION_STATUSES = {
+    open: 'open',
+    confirmed: 'confirmed',
+    undone: 'undone',
+    canceled: 'canceled',
+    expired: 'expired',
+    stale: 'stale'
+} as const;
 export type ActionStatus = (typeof ACTION_STATUSES)[keyof typeof ACTION_STATUSES];
 
+export const EXPENSE_TOOL: string = 'transaction_create';
 export const ACTION_TTL_MS: number = 30 * 60 * 1000;
 
 export const MAX_TURN_CHARS: number = 1000;
@@ -63,6 +71,11 @@ export interface FinishTurnInput {
     readonly mode: TurnMode;
     readonly toolsUsed: readonly string[];
     readonly sent: readonly AskVeraSent[] | null;
+}
+
+export interface TurnDraftRow {
+    readonly text: string;
+    readonly toolsUsed: readonly string[];
 }
 
 export interface TurnTrail {

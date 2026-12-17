@@ -67,6 +67,23 @@ describe('guardAnswer', () => {
 describe('guardAnswer no app', () => {
     const APP: ChannelProfile = CHANNEL_PROFILES.app;
 
+    it('aceita a negação de leitura exclusiva ao explicar o registro com confirmação', () => {
+        expect(check('Eu não só leio seus dados, também posso lançar um gasto com sua confirmação.', APP)).toMatchObject({ ok: true });
+        expect(check('Não **apenas leio** os seus dados. Também registro gastos com sua confirmação.', APP)).toMatchObject({ ok: true });
+    });
+
+    it('recusa a resposta curta de leitura exclusiva', () => {
+        expect(check('Só leio.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('**Só leio**', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('Só leio os arquivos que você envia.', APP)).toMatchObject({ ok: true });
+    });
+
+    it('recusa a descrição de leitura exclusiva sem bloquear os limites da conexão bancária', () => {
+        expect(check('Vera only reads your data.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('A Vera **só lê** seus dados.', APP)).toMatchObject({ ok: false, check: 'forbidden_term' });
+        expect(check('A conexão bancária só lê seus dados.', APP)).toMatchObject({ ok: true });
+    });
+
     it('mantém o negrito do app e aceita até cinco frases e 900 caracteres', () => {
         const text: string = 'Foram **R$ 3.200**. Subiu 18%. Foi em delivery. Veja o mês. Veja a meta.';
         expect(check(text, APP)).toEqual({ ok: true, text });
@@ -84,9 +101,28 @@ describe('guardAnswer no app', () => {
         expect(check('Veja em [Objetivos](/portfolio/goals', APP)).toMatchObject({ ok: false, check: 'format' });
     });
 
-    it('continua reprovando lista, título e código', () => {
-        expect(check('- R$ 3.200 em delivery', APP)).toMatchObject({ ok: false, check: 'format' });
+    it('aceita lista e uma tabela de até 5 colunas, com os números conferidos dentro delas', () => {
+        const list: string = 'Os maiores gastos:\n- [[cat:eating_out]]: R$ 3.200\n- Mercado: 18% acima';
+        expect(check(list, APP)).toEqual({
+            ok: true,
+            text: 'Os maiores gastos:\n- Delivery e restaurantes: R$ 3.200\n- Mercado: 18% acima'
+        });
+        const table: string = '| Categoria | Valor |\n| --- | --- |\n| [[cat:eating_out]] | R$ 3.200 |';
+        expect(check(table, APP)).toMatchObject({ ok: true });
+        expect(check('| Categoria | Valor |\n| --- | --- |\n| Mercado | R$ 9.999 |', APP)).toMatchObject({ ok: false, check: 'number' });
+    });
+
+    it('não conta os itens da lista como frases e mantém o limite de frases do texto corrido', () => {
+        const items: string = ['a.', 'b.', 'c.', 'd.', 'e.', 'f.'].map((item: string): string => `- ${item}`).join('\n');
+        expect(check(`Foram R$ 3.200.\n${items}`, APP)).toMatchObject({ ok: true });
+        expect(check(`Um. Dois. Três. Quatro. Cinco. Seis.\n${items}`, APP)).toMatchObject({ ok: false, check: 'sentences' });
+    });
+
+    it('reprova título, código, duas tabelas e tabela de mais de 5 colunas', () => {
+        expect(check('# R$ 3.200 em delivery', APP)).toMatchObject({ ok: false, check: 'format' });
         expect(check('Foram `R$ 3.200`', APP)).toMatchObject({ ok: false, check: 'format' });
+        expect(check('| a | b |\n| - | - |\n\n| c | d |\n| - | - |', APP)).toMatchObject({ ok: false, check: 'format' });
+        expect(check('| a | b | c | d | e | f |\n| - | - | - | - | - | - |', APP)).toMatchObject({ ok: false, check: 'format' });
     });
 
     it('não confunde o número da rota com número da resposta', () => {

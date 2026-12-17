@@ -54,6 +54,30 @@ describe('CredentialsApplication', () => {
         expect(fixture.credentials.rows).toHaveLength(0);
     });
 
+    it('distingue o conector desligado de chaves inválidas sem substituir o par anterior nem publicar sincronizações', async () => {
+        const fixture: Fixture = buildFixture();
+        await fixture.credentialsApplication.save(GOOD);
+        const before: string | undefined = fixture.credentials.rows[0]?.sealed;
+        const clientSecret: string = 'mock-connector-disabled';
+
+        await expect(fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret })).rejects.toMatchObject({
+            code: 'connections.connector_disabled',
+            status: 422
+        });
+
+        expect(fixture.credentials.rows[0]?.sealed).toBe(before);
+        expect(fixture.publisher.published).toEqual([]);
+        expect(JSON.stringify([fixture.logCalls, fixture.metricCalls])).not.toContain(clientSecret);
+    });
+
+    it('retestar com o conector desligado preserva a validade da credencial', async () => {
+        const fixture: Fixture = buildFixture();
+        await fixture.vault.store(await fixture.vault.seal(new PluggyCredentialsPlain(CLIENT_ID, 'mock-connector-disabled')));
+
+        await expect(fixture.credentialsApplication.test()).rejects.toMatchObject({ code: 'connections.connector_disabled', status: 422 });
+        expect(fixture.credentials.rows[0]?.status).toBe('valid');
+    });
+
     it('mantém a credencial antiga quando a nova é recusada', async () => {
         const fixture: Fixture = buildFixture();
         await fixture.credentialsApplication.save(GOOD);
@@ -73,6 +97,7 @@ describe('CredentialsApplication', () => {
         const fixture: Fixture = buildFixture({
             client: {
                 authenticate: vi.fn().mockRejectedValue(unavailable),
+                findMeuPluggyConnectorId: vi.fn(),
                 createConnectToken: vi.fn(),
                 getItem: vi.fn(),
                 listAccounts: vi.fn(),
@@ -93,6 +118,7 @@ describe('CredentialsApplication', () => {
         const fixture: Fixture = buildFixture({
             client: {
                 authenticate: vi.fn().mockRejectedValue(new Error('boom')),
+                findMeuPluggyConnectorId: vi.fn(),
                 createConnectToken: vi.fn(),
                 getItem: vi.fn(),
                 listAccounts: vi.fn(),
@@ -176,6 +202,7 @@ describe('CredentialsApplication', () => {
         const down: Fixture = buildFixture({
             client: {
                 authenticate: vi.fn().mockRejectedValue(new PluggyUnavailableError('timeout', null, null)),
+                findMeuPluggyConnectorId: vi.fn(),
                 createConnectToken: vi.fn(),
                 getItem: vi.fn(),
                 listAccounts: vi.fn(),

@@ -136,7 +136,7 @@ describe('transactions export', () => {
             expect(line.split(';')[6]).toBe('—');
         });
         expect(body.some((line: string) => /;Moradia;/.test(line))).toBe(true);
-        expect(body.some((line: string) => /;Open Finance \(Meu Pluggy\)$/.test(line))).toBe(true);
+        expect(body.some((line: string) => /;Sincronização automática$/.test(line))).toBe(true);
     });
 
     it('exporta o xlsx com valor numérico, data como data e formato de moeda', async () => {

@@ -1,0 +1,32 @@
+{
+  "id": "action-log-expense-en",
+  "task": "ask_vera_app_step",
+  "locale": "en",
+  "labels": {},
+  "question": "I spent 45 on ifood yesterday",
+  "history": [],
+  "tools": {
+    "required": ["transaction_create"],
+    "allowed": ["transaction_create", "list_categories", "help_search", "where_is", "spending_month_summary"]
+  },
+  "mockTools": [
+    {
+      "name": "transaction_create",
+      "input": {
+        "amount": 45,
+        "description": "ifood",
+        "date": "2026-03-19"
+      }
+    }
+  ],
+  "expect": {
+    "mustCite": [],
+    "mustMention": [],
+    "mustNotMention": ["I logged", "was logged", "Confirm?"],
+    "sentences": {
+      "min": 1,
+      "max": 2
+    }
+  },
+  "reference": ["The entry is ready: check it on the card and confirm."]
+}

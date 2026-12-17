@@ -414,7 +414,7 @@ describe('roteiro de investimentos (roteiros guiados do protótipo)', () => {
         expect(pendingKeys(run.state)).toEqual(['portfolio.c6']);
     });
 
-    it('renda fixa no banco: o formulário e o FGC do emissor', () => {
+    it('renda fixa no banco: o formulário, o FGC do emissor e "Definir agora", que abre o editor da carteira-alvo no fim', () => {
         const run: Run = play([
             { action: ONLY_PORTFOLIO },
             { action: { type: 'PICK_SOURCES', sources: ['bank'] } },
@@ -429,7 +429,23 @@ describe('roteiro de investimentos (roteiros guiados do protótipo)', () => {
             'vera: Quer definir a carteira-alvo agora? É a divisão que você quer entre as classes.',
             'person: Definir agora'
         ]);
-        expect(run.state.pending).toEqual([]);
+        expect(texts(run.log.slice(10, 11))).toEqual([
+            'vera: Quando terminarmos aqui, abro a carteira-alvo já preenchida com uma sugestão moderada: você ajusta o que quiser ou só salva. Seguindo.'
+        ]);
+        expect(pendingKeys(run.state)).toEqual(['portfolio.target']);
+        expect(run.state.portfolio.targetNow).toBe(true);
+        expect(ONBOARDING_SCRIPT.view(run.state)).toMatchObject({ status: 'done', exitScreen: 'targets' });
+    });
+
+    it('"Depois" na carteira-alvo deixa a pendência e sai pela tela inicial do módulo', () => {
+        const run: Run = play([
+            { action: ONLY_PORTFOLIO },
+            { action: { type: 'PICK_SOURCES', sources: [] } },
+            { action: { type: 'TARGET', choice: 'later' } }
+        ]);
+
+        expect(pendingKeys(run.state)).toContain('portfolio.target');
+        expect(ONBOARDING_SCRIPT.view(run.state)).toMatchObject({ status: 'done', exitScreen: null });
     });
 
     it('nenhuma fonte marcada deixa a pendência de cadastro à mão e segue para a carteira-alvo', () => {
@@ -593,7 +609,7 @@ describe('arquivo de investimento com Investimentos desligado', () => {
         const run: Run = play([
             { action: ONLY_SPENDING },
             { action: { type: 'SPEND_PATH', path: 'later' } },
-            { action: { type: 'GOAL', goalBps: null } },
+            { action: { type: 'GOAL', goalBps: null, incomeMinor: null } },
             { action: { type: 'ENABLE_MODULE', module: 'portfolio' } },
             { action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false } }
         ]);
@@ -711,5 +727,64 @@ describe('arquivo fora da etapa e ações fora de hora', () => {
         const { state } = play(before);
 
         expect(() => ONBOARDING_SCRIPT.reduce(state, action)).toThrow(OnboardingActionOutOfStepError);
+    });
+});
+
+describe('saldos na primeira configuração', () => {
+    const positions = [
+        { product: 'CDB', institution: 'Nubank', amountCents: 2000000, currency: 'BRL', status: 'ready' },
+        { product: 'PETR4', institution: null, amountCents: 500000, currency: 'BRL', status: 'ready' },
+        { product: 'Tesouro IPCA', institution: null, amountCents: 1000000, currency: 'BRL', status: 'ready' }
+    ] as const;
+    const confirm: ScriptAction = { type: 'CONFIRM_POSITIONS', positions };
+
+    it('um toque confirma o lote direto em sources, sem gravar antes nem aceitar repetição', () => {
+        const chosen: Run = play([{ action: ONLY_PORTFOLIO }]);
+        expect(chosen.effects).toEqual([{ type: 'modules', modules: { portfolio: true, spending: false } }]);
+        const saved: ScriptTurn = ONBOARDING_SCRIPT.reduce(chosen.state, confirm);
+        expect(saved.effects).toEqual([{ type: 'declaredPositions', positions }]);
+        expect(saved.state.step).toBe('target');
+        expect(() => ONBOARDING_SCRIPT.reduce(saved.state, confirm)).toThrow(OnboardingActionOutOfStepError);
+    });
+
+    it('taxa, índice e vencimento ausentes geram pendência sem exigir o formulário', () => {
+        const result: Run = play([{ action: ONLY_PORTFOLIO }, { action: confirm }]);
+        expect(result.state.pending).toContainEqual({
+            key: 'portfolio.positionDetails',
+            label: expect.stringMatching(/taxa.*índice.*vencimento/i)
+        });
+    });
+
+    it('sem IA indica indisponibilidade e mantém o formulário de renda fixa', () => {
+        const chosen: Run = play([{ action: ONLY_PORTFOLIO }]);
+        expect(chosen.log.at(-1)?.payload.card).toMatchObject({ type: 'sources', positionInput: 'unavailable' });
+        const bank: ScriptTurn = ONBOARDING_SCRIPT.reduce(chosen.state, { type: 'PICK_SOURCES', sources: ['bank'] });
+        expect(bank.messages.at(-1)?.payload.card).toEqual({ type: 'fixedIncome', submit: 'POST /fixed-income/titles' });
+        expect(ONBOARDING_SCRIPT.reduce(bank.state, { type: 'BANK_FIXED', issuer: 'Nubank' }).state.step).toBe('target');
+    });
+
+    it('recusar o consentimento não chama IA nem bloqueia o cadastro manual', () => {
+        const first: ScriptState = { ...ONBOARDING_SCRIPT.initial(null).state, aiAvailable: true, askAiConsent: true };
+        const chosen: ScriptTurn = ONBOARDING_SCRIPT.reduce(first, ONLY_PORTFOLIO);
+        const declined: ScriptTurn = ONBOARDING_SCRIPT.reduce(chosen.state, { type: 'AI_CONSENT', allow: false });
+        expect(declined.effects).toEqual([]);
+        expect(declined.messages.at(-1)?.payload.card).toMatchObject({ positionInput: 'unavailable' });
+        const manual: ScriptTurn = ONBOARDING_SCRIPT.reduce(declined.state, { type: 'PICK_SOURCES', sources: ['bank'] });
+        expect(manual.messages.at(-1)?.payload.card).toMatchObject({ type: 'fixedIncome' });
+        const saved: ScriptTurn = ONBOARDING_SCRIPT.reduce(manual.state, { type: 'BANK_FIXED', issuer: 'Nubank' });
+        expect(ONBOARDING_SCRIPT.reduce(saved.state, TARGET_LATER).state.status).toBe('done');
+    });
+
+    it('conta nova permite a IA na origem e confirma sem escolher origens nem passar pelo formulário', () => {
+        const first: ScriptState = { ...ONBOARDING_SCRIPT.initial(null).state, aiAvailable: true, askAiConsent: true };
+        const chosen: ScriptTurn = ONBOARDING_SCRIPT.reduce(first, ONLY_PORTFOLIO);
+        expect(chosen.messages.at(-1)?.payload.card).toMatchObject({ positionInput: 'consent' });
+        const consent: ScriptTurn = ONBOARDING_SCRIPT.reduce(chosen.state, { type: 'AI_CONSENT', allow: true });
+        expect(consent.effects).toEqual([{ type: 'aiConsent' }]);
+        expect(consent.messages.at(-1)?.payload.card).toMatchObject({ positionInput: 'ready' });
+        const saved: ScriptTurn = ONBOARDING_SCRIPT.reduce(consent.state, confirm);
+        expect(saved.effects).toHaveLength(1);
+        expect(saved.state.step).toBe('target');
+        expect(ONBOARDING_SCRIPT.reduce(saved.state, TARGET_LATER).state.status).toBe('done');
     });
 });

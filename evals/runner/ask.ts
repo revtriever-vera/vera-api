@@ -155,7 +155,8 @@ function loopInputOf(engine: Engine, spec: LlmTaskSpec, item: AskCase, meter: Me
         generate: generator(engine, spec, meter),
         check: checkOf(item, profile),
         onToolFailure: (): void => undefined,
-        onCheckFailure: (): void => undefined
+        onCheckFailure: (): void => undefined,
+        onDraft: (): void => undefined
     };
 }
 

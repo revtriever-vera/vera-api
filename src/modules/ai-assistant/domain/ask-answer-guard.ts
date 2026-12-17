@@ -25,9 +25,19 @@ export interface AnswerGuardInput {
     readonly routes: ReadonlySet<string>;
 }
 
+const READ_ONLY_CLAIMS: readonly RegExp[] = [
+    /(?<!\bnão )\b(?:só|apenas) leio(?: (?:os )?(?:seus )?dados\b|[.!?…]|$)/iu,
+    /\b(?:vera|ela) (?:só|apenas) lê (?:os )?(?:seus )?dados\b/iu,
+    /\b(?:i|vera|it|she) only reads? (?:your )?data\b/iu
+];
 const SENTENCE_END: RegExp = /[.!?]$/;
 const WHITESPACE: RegExp = /\s+/;
 const LINE_START: RegExp = /^(?:[-*•]|#+|\d+[.)])\s/;
+const HEADING: RegExp = /^#+\s/;
+const LIST_ITEM: RegExp = /^(?:[-*•]|\d+[.)])\s/;
+const TABLE_ROW: RegExp = /^\|.*\|$/;
+const MAX_TABLES: number = 1;
+const MAX_TABLE_COLUMNS: number = 5;
 const LINK: RegExp = /\[([^\]\n]{0,120})\]\(([^)\s]{0,200})\)/g;
 const LINK_TARGET_SLOTS: RegExp = /\]\(#\)/g;
 const CODE: RegExp = /`|__/;
@@ -44,11 +54,28 @@ function failure(check: AnswerCheck, detail: string): AnswerVerdict {
     return { ok: false, check, detail };
 }
 
+function linesOf(text: string): string[] {
+    return text.split('\n').map((line: string): string => line.trim());
+}
+
+function isStructured(line: string): boolean {
+    return LIST_ITEM.test(line) || TABLE_ROW.test(line);
+}
+
+function proseOf(text: string, profile: ChannelProfile): string {
+    if (!profile.acceptsStructure) {
+        return text;
+    }
+    return linesOf(text)
+        .filter((line: string): boolean => !isStructured(line))
+        .join('\n');
+}
+
 function shapeOf(text: string, profile: ChannelProfile): AnswerVerdict | null {
     if (text.length > profile.maxChars) {
         return failure('length', `the answer must have at most ${String(profile.maxChars)} characters`);
     }
-    if (sentencesIn(text) > profile.maxSentences) {
+    if (sentencesIn(proseOf(text, profile)) > profile.maxSentences) {
         return failure('sentences', `the answer must have at most ${String(profile.maxSentences)} sentences`);
     }
     return null;
@@ -58,6 +85,40 @@ function hasMarkdown(text: string): boolean {
     const plain: string = text.replaceAll('**', '');
     const listed: boolean = plain.split('\n').some((line: string): boolean => LINE_START.test(line.trimStart()));
     return listed || CODE.test(plain);
+}
+
+function tablesOf(lines: readonly string[]): string[][] {
+    const tables: string[][] = [];
+    let current: string[] = [];
+    for (const line of [...lines, '']) {
+        if (TABLE_ROW.test(line)) {
+            current.push(line);
+            continue;
+        }
+        if (current.length > 0) {
+            tables.push(current);
+        }
+        current = [];
+    }
+    return tables;
+}
+
+function columnsOf(row: string): number {
+    return row.split('|').length - 2;
+}
+
+function structureFailure(text: string): AnswerVerdict | null {
+    const plain: string = text.replaceAll('**', '');
+    const lines: string[] = linesOf(plain);
+    if (CODE.test(plain) || lines.some((line: string): boolean => HEADING.test(line))) {
+        return failure('format', 'no headings or code; lists and one table are allowed');
+    }
+    const tables: string[][] = tablesOf(lines);
+    if (tables.length > MAX_TABLES) {
+        return failure('format', 'use at most one table');
+    }
+    const wide: boolean = tables.some((rows: string[]): boolean => rows.some((row: string): boolean => columnsOf(row) > MAX_TABLE_COLUMNS));
+    return wide ? failure('format', `a table has at most ${String(MAX_TABLE_COLUMNS)} columns`) : null;
 }
 
 function linksOf(text: string): readonly string[] {
@@ -91,11 +152,15 @@ function slotted(text: string): string {
     return text.replace(LINK, (_whole: string, label: string): string => `[${label}](#)`);
 }
 
-function shapeFailure(text: string, input: AnswerGuardInput): AnswerVerdict | null {
-    if (hasMarkdown(text)) {
-        return failure('format', 'write plain text: no lists, headings or code');
+function formatFailure(text: string, profile: ChannelProfile): AnswerVerdict | null {
+    if (profile.acceptsStructure) {
+        return structureFailure(text);
     }
-    return linkVerdict(text, input);
+    return hasMarkdown(text) ? failure('format', 'write plain text: no lists, headings or code') : null;
+}
+
+function shapeFailure(text: string, input: AnswerGuardInput): AnswerVerdict | null {
+    return formatFailure(text, input.profile) ?? linkVerdict(text, input);
 }
 
 function guarded(text: string, input: AnswerGuardInput): GuardResult {
@@ -113,6 +178,10 @@ export function guardAnswer(input: AnswerGuardInput): AnswerVerdict {
     const shape: AnswerVerdict | null = text === '' ? failure('length', 'the answer is empty') : shapeFailure(text, input);
     if (shape !== null) {
         return shape;
+    }
+    const plain: string = text.replaceAll('**', '').replace(/\s+/gu, ' ');
+    if (input.profile.channel === 'app' && READ_ONLY_CLAIMS.some((claim: RegExp): boolean => claim.test(plain))) {
+        return failure('forbidden_term', 'Vera can also record changes after confirmation. Check help_search for the available actions');
     }
     const result: GuardResult = guarded(text, input);
     if (!result.ok) {

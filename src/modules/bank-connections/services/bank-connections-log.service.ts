@@ -27,7 +27,7 @@ export interface SyncLogFields {
 
 export type WebhookOutcome = 'queued' | 'ignored' | 'rejected' | 'client_mismatch' | 'credentials_unusable' | ItemOutcome;
 
-export type ProviderEndpoint = 'auth' | 'connect_token' | 'item' | 'accounts' | 'transactions';
+export type ProviderEndpoint = 'auth' | 'connectors' | 'connect_token' | 'item' | 'accounts' | 'transactions';
 
 @Injectable()
 export class BankConnectionsLogService {

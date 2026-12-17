@@ -6,8 +6,9 @@ import {
     ScriptedMessage,
     ScriptedMessageInput
 } from '../../assistant-chat/services/scripted-conversation.service';
-import { AccountModulesService } from '../../identity/services/account-modules.service';
-import { CurrentUserService } from '../../identity/services/current-user.service';
+import { PositionIntakeService, PositionPreview } from '../../investment-import/services/position-intake.service';
+import { OnboardingActionOutOfStepError } from '../domain/onboarding.errors';
+import { PORTFOLIO_STEPS } from '../domain/script/portfolio/portfolio.types';
 import {
     InvestmentFileFacts,
     InvestmentFileIntakeService,
@@ -30,6 +31,7 @@ import {
     ScriptState,
     ScriptTurn
 } from '../domain/script/script.types';
+import { AiFacts, OnboardingAccountService } from '../services/onboarding-account.service';
 import { OnboardingInsightsService } from '../services/onboarding-insights.service';
 import { OnboardingLogService } from '../services/onboarding-log.service';
 import { SpendingScriptService } from '../services/spending-script.service';
@@ -75,6 +77,10 @@ function withAccountModules(script: ScriptState, modules: ScriptModules): Script
     return { ...script, modules: { portfolio: modules.portfolio, spending: modules.spending } };
 }
 
+function withAccountFacts(script: ScriptState, modules: ScriptModules, ai: AiFacts): ScriptState {
+    return { ...withAccountModules(script, modules), aiAvailable: ai.aiAvailable, askAiConsent: ai.askAiConsent };
+}
+
 function firstNameOf(name: string): string | null {
     const first: string | undefined = name.trim().split(/\s+/)[0];
     return first === undefined || first === '' ? null : first;
@@ -85,8 +91,8 @@ export class OnboardingConversationApplication {
     public constructor(
         private readonly onboarding: OnboardingStateDomain,
         private readonly conversations: ScriptedConversationService,
-        private readonly modules: AccountModulesService,
-        private readonly currentUser: CurrentUserService,
+        private readonly account: OnboardingAccountService,
+        private readonly positions: PositionIntakeService,
         private readonly investmentFiles: InvestmentFileIntakeService,
         private readonly spending: SpendingScriptService,
         private readonly insights: OnboardingInsightsService,
@@ -107,6 +113,23 @@ export class OnboardingConversationApplication {
         const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn, cue);
         this.log.scriptAction(action.type, session.script.status, saved.script.status);
         return this.viewOf(saved);
+    }
+
+    public async previewPositions(input: string | UploadedReport | undefined, consent: boolean): Promise<PositionPreview> {
+        const script: ScriptState | null = storedScriptOf(await this.onboarding.current());
+        if (
+            script?.step !== PORTFOLIO_STEPS.sources ||
+            script.status !== SCRIPT_STATUSES.active ||
+            !(await this.account.currentModules()).portfolio
+        ) {
+            throw new OnboardingActionOutOfStepError(
+                'CONFIRM_POSITIONS',
+                script?.step ?? 'modules',
+                script?.status ?? SCRIPT_STATUSES.active
+            );
+        }
+        await this.account.assertAiAllowed();
+        return this.positions.preview(typeof input === 'string' ? input : this.investmentFiles.present(input).buffer, consent);
     }
 
     public async receive(upload: UploadedReport | undefined, options: ConversationFileOptions): Promise<OnboardingConversationView> {
@@ -180,15 +203,20 @@ export class OnboardingConversationApplication {
     }
 
     private async session(): Promise<ScriptSession> {
-        const user: { readonly id: string; readonly name: string } = await this.currentUser.require();
+        const user: { readonly id: string; readonly name: string } = await this.account.currentUser();
         const record: OnboardingState = await this.onboarding.lockForScript();
         const conversation: ScriptedConversation = await this.conversations.openOnboarding(user.id, new Date());
         const stored: ScriptState | null = storedScriptOf(record);
         if (stored !== null) {
-            return { record, conversationId: conversation.id, script: withAccountModules(stored, await this.modules.current()) };
+            return { record, conversationId: conversation.id, script: await this.withFacts(stored) };
         }
         this.log.scriptStarted();
-        return this.persist(record, conversation.id, ONBOARDING_SCRIPT.initial(firstNameOf(user.name)), null);
+        const started: ScriptSession = await this.persist(record, conversation.id, ONBOARDING_SCRIPT.initial(firstNameOf(user.name)), null);
+        return { ...started, script: await this.withFacts(started.script) };
+    }
+
+    private async withFacts(script: ScriptState): Promise<ScriptState> {
+        return withAccountFacts(script, await this.account.currentModules(), await this.account.aiFacts());
     }
 
     private async persist(
@@ -213,21 +241,30 @@ export class OnboardingConversationApplication {
             const message: ScriptMessage | null = await this.insights.evolutionMessage();
             return message === null ? [] : [{ at: effect.at, message }];
         }
+        await this.write(effect);
+        return [];
+    }
+
+    private async write(effect: Exclude<ScriptEffect, { type: 'evolutionPreview' }>): Promise<void> {
+        if (effect.type === 'declaredPositions') {
+            return this.positions.confirm(effect.positions);
+        }
         if (effect.type === 'portfolioImport') {
             await this.investmentFiles.commit(effect.previewId);
-            return [];
+            return;
         }
         if (effect.type === 'savingsGoal') {
-            await this.spending.saveGoal(effect.goalBps);
-            return [];
+            return this.spending.saveGoal(effect.goalBps, effect.incomeMinor);
         }
-        await this.modules.change(effect.modules);
-        return [];
+        if (effect.type === 'aiConsent') {
+            return this.account.allowAi();
+        }
+        return this.account.changeModules(effect.modules);
     }
 
     private async viewOf(session: ScriptSession): Promise<OnboardingConversationView> {
         const messages: ScriptedMessage[] = await this.conversations.history(session.conversationId);
-        const modules: ScriptModules = await this.modules.current();
+        const modules: ScriptModules = await this.account.currentModules();
         return conversationViewOf({
             conversationId: session.conversationId,
             script: ONBOARDING_SCRIPT.view(session.script),

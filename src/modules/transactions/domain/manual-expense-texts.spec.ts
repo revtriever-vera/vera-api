@@ -34,3 +34,8 @@ describe('textos do lançamento à mão', () => {
         expect(manualRecordedText(VIEW, '2026-11-29', 'en')).toBe('Logged: R$80.00 for Mercado, yesterday.');
     });
 });
+
+it('mantém a data da proposta e do resultado do app em inglês', () => {
+    expect(manualProposalSummary(VIEW, null, 'en')).toContain('11/28/2026');
+    expect(manualRecordedText(VIEW, null, 'en')).toContain('11/28/2026');
+});

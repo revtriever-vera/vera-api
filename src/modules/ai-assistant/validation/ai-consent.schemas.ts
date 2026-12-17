@@ -16,9 +16,9 @@ export const consentViewSchema = z.object({
     acceptedNoticeVersion: z.number().int().nullable().describe('Notice version the account accepted, null when never accepted'),
     grantedAt: z.string().datetime().nullable().describe('When the permission was given, null when never given'),
     source: z
-        .enum(['summary_card', 'privacy_settings', 'whatsapp_link'])
+        .enum(['summary_card', 'privacy_settings', 'whatsapp_link', 'onboarding'])
         .nullable()
-        .describe('Where the permission was given, null when never given'),
+        .describe('Where the permission was given (`onboarding`: the AI step of the setup conversation), null when never given'),
     canChange: z.boolean().describe('The signed-in member may turn the permission on and off (owner and editor)')
 });
 

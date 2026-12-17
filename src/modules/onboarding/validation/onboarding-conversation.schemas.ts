@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import {
+    EXIT_SCREENS,
     MAX_SCRIPT_TEXT_CHARS,
     SCRIPT_ACTION_TYPES,
     SCRIPT_CARD_TYPES,
@@ -31,6 +32,7 @@ export const scriptActionSchema = z.union([
     }),
     z.object({ type: z.literal('TEXT'), text: z.string() }),
     z.object({ type: z.literal('CONSENT'), allow: z.boolean() }),
+    z.object({ type: z.literal('AI_CONSENT'), allow: z.boolean() }),
     z.object({
         type: z.literal('ENABLE_MODULE'),
         module: z.nativeEnum(SCRIPT_MODULES),
@@ -52,6 +54,12 @@ const chipSchema = z.object({
 
 const genericCardSchema = z
     .object({
+        positionInput: z
+            .enum(['unavailable', 'consent', 'ready'])
+            .optional()
+            .describe(
+                'sources card only. unavailable keeps the form, consent allows AI_CONSENT here, ready allows the balance preview with explicit modelConsent for this submission'
+            ),
         type: z.enum(SCRIPT_CARD_TYPES).exclude([EVOLUTION_PREVIEW_CARD]).describe('Which card the front draws under the message')
     })
     .passthrough()
@@ -105,12 +113,15 @@ export const storedScriptStateSchema = z.object({
         .nullable()
         .default(null),
     sustainTold: z.nativeEnum(SUSTAIN_TOLD).nullable().default(null),
+    askAiConsent: z.boolean().default(false),
+    aiAvailable: z.boolean().default(false),
     portfolio: portfolioStateSchema,
     spending: spendingStateSchema
 });
 
 const REQUIRED_FIELDS: Readonly<Record<string, readonly string[]>> = {
     CONSENT: ['allow'],
+    AI_CONSENT: ['allow'],
     ENABLE_MODULE: ['module'],
     CONFIGURE_MODULE: ['module', 'now'],
     ...PORTFOLIO_REQUIRED_FIELDS,
@@ -135,7 +146,9 @@ export const conversationActionBodySchema = z
             .boolean()
             .optional()
             .describe(
-                'CONSENT only: `false` declines sending the file to the model. `true` is never sent here: the front sends the same file again to POST /onboarding/conversation/files with modelConsent=true'
+                'CONSENT: `false` declines sending the file to the model; `true` is never sent here: the front sends the same file again ' +
+                    'to POST /onboarding/conversation/files with modelConsent=true. AI_CONSENT: `true` gives the AI permission of the account ' +
+                    '(same notice and version as PUT /ai/consent, source `onboarding`); `false` skips it'
             ),
         module: z.nativeEnum(SCRIPT_MODULES).optional().describe('ENABLE_MODULE and CONFIGURE_MODULE only: the module'),
         fromFile: z
@@ -214,6 +227,13 @@ export const onboardingConversationSchema = z.object({
     remainingSteps: z.number().int().describe('Steps still ahead, for the "Continuar configuração" card'),
     modules: moduleFlagsSchema.describe('Modules of the account, as in GET /auth/me'),
     pending: z.array(pendingSchema).describe('What was left for later, one item per step that was not done'),
+    exitScreen: z
+        .nativeEnum(EXIT_SCREENS)
+        .nullable()
+        .describe(
+            'Screen to open when the person leaves the concluded conversation ("Ir para o painel"): `targets` is the target allocation ' +
+                'editor, after "Definir agora" in the target step; null opens the home of the modules'
+        ),
     messages: z.array(messageSchema).describe('The whole conversation, oldest first')
 });
 

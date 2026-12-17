@@ -138,7 +138,19 @@ export interface SourceRate {
     readonly source: string;
 }
 
+export interface SourceDeclaration {
+    readonly id: string;
+    readonly product: string;
+    readonly institution: string | null;
+    readonly amountCents: number;
+    readonly currency: string;
+    readonly asOf: string;
+    readonly typeGroup: string;
+    readonly assetId: string | null;
+}
+
 export interface PortfolioSourceData {
+    readonly declaredPositions: readonly SourceDeclaration[];
     readonly asOf: string;
     readonly baseCurrency: string;
     readonly toleranceBps: number;

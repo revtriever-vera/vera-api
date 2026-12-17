@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
+import { Holding, PortfolioSnapshot } from '../../portfolio/services/portfolio-snapshot.service';
+import { evolutionPointsOf } from '../domain/evolution-series';
 import { CashOperationRow } from '../domain/evolution.types';
 import { MonthlySnapshotEntry } from '../domain/portfolio-watch.types';
 import { HistoryOperationRow } from '../domain/history-inputs';
@@ -85,6 +86,19 @@ function readerOf(
     );
     return { reader, markQueued: rebuilds.markQueued };
 }
+
+it('declarar saldo não altera o retorno nem a moeda do aporte da posição detalhada com preço manual', async () => {
+    const detailed: Holding = { ...OVERVIEW.holdings[0]!, quantity: '1', unitPrice: '110', valueSource: 'manual' };
+    const declared: Holding = { ...detailed, id: 'declared', quantity: null, unitPrice: null, valueMinor: 80_000, nativeCurrency: 'USD' };
+    const overview: PortfolioSnapshot = { ...OVERVIEW, holdings: [detailed, declared] };
+    const { reader } = readerOf({ ...DATA, overview, cashOperations: [], quantityOperations: [] }, IDLE);
+    const loaded = await reader.load('2026-11-28');
+    const series = await reader.seriesOf(loaded, '2026-11-28');
+
+    expect(evolutionPointsOf(series.input)).toMatchObject([{ totalMinor: 11_000, contributionMinor: 10_000, appreciationMinor: 1000 }]);
+    expect(series.sources.currencyByAsset.get('petr4')).toBe('BRL');
+    expect(overview.holdings).toEqual([detailed, declared]);
+});
 
 describe('PortfolioEvolutionReaderService.preview', () => {
     it('conta as operações das posições da conta e dá o primeiro aporte sem preço; idle com posição é building, sem pedir nada', async () => {

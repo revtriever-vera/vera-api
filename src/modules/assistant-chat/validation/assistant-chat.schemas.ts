@@ -76,16 +76,31 @@ export const confirmActionBodySchema = z
     })
     .strict();
 
+export const actionExpenseSchema = z.object({
+    amountMinor: z.number().int().positive().describe('Original expense amount in minor units, positive'),
+    currency: z.string().describe('ISO 4217 currency of the expense'),
+    date: z.string().date().describe('Original expense date, YYYY-MM-DD'),
+    description: z.string().describe('Original expense description')
+});
+
 export const actionSummarySchema = z.object({
     id: z.string().uuid().describe('Pending action id'),
-    tool: z.string().describe('Action kind: goal_create or transaction_categorize'),
+    tool: z
+        .string()
+        .describe('Action kind: goal_create, transaction_categorize, transaction_create, investment_import or manual_price_update'),
     summary: z.string().describe('What will happen if the person confirms, in the voice of Vera'),
     status: z
-        .enum(['open', 'confirmed', 'canceled', 'expired', 'stale'])
-        .describe('open while waiting for the person; expired is reported once the confirmation window passed'),
+        .enum(['open', 'confirmed', 'undone', 'canceled', 'expired', 'stale'])
+        .describe('open until confirmation or expiry; undone when the confirmed expense was removed'),
     expiresAt: z.string().describe('When the confirmation window ends, ISO 8601'),
-    resultText: z.string().nullable().describe('What was done, once confirmed'),
-    reference: z.string().nullable().describe('Id of what the action created, once confirmed: the importId for an import')
+    expense: actionExpenseSchema.nullable().describe('Original transaction_create details, including after undo; null for other actions'),
+    resultText: z.string().nullable().describe('What was done, once confirmed; null after undo'),
+    reference: z
+        .string()
+        .nullable()
+        .describe(
+            'Id of what the action created, once confirmed: the importId for an import; the transaction id for transaction_create, undo with DELETE /spending/transactions/{id}; null after undo'
+        )
 });
 
 const actionCandidateSchema = z.object({
@@ -127,18 +142,29 @@ export const turnResponseSchema = z.object({
     status: z.enum(['pending', 'done', 'failed']).describe('pending while the answer is written'),
     answer: z
         .object({
-            text: z.string().describe('The answer, in markdown'),
+            text: z
+                .string()
+                .describe('The answer in markdown. For a proposed expense, only the introduction while open, empty once closed'),
             source: z.enum(['help', 'ai']).describe('help: from the help content; ai: from the language model with the account figures'),
             toolsUsed: z.array(z.string()).describe('Names of the tools the answer used'),
             sentAvailable: z.boolean().describe('The figures sent to the language model are still stored'),
             access: accessSchema,
             notice: z.string().nullable().describe('Investment notice line, when the answer needs one'),
-            action: actionSummarySchema
-                .nullable()
-                .describe('Pending action the answer proposes, waiting for the confirmation of the person')
+            action: actionSummarySchema.nullable().describe('Current state of the action proposed in this answer')
         })
         .optional()
         .describe('Present when the status is done'),
+    draft: z
+        .object({
+            text: z
+                .string()
+                .describe(
+                    'The part of the answer already written and accepted by the answer checks, in markdown; empty while nothing is shown yet. The done answer replaces it'
+                ),
+            tool: z.string().nullable().describe('Name of the tool the answer is consulting now, when no text is shown; null otherwise')
+        })
+        .optional()
+        .describe('Present while the status is pending: what to show until the answer is done'),
     usage: usageSchema.describe('Usage band, so the panel shows the quota without another call')
 });
 
@@ -170,13 +196,13 @@ export const conversationResponseSchema = z.object({
                 role: z
                     .enum(['person', 'vera', 'system'])
                     .describe('Who wrote it; system lines come only from the onboarding script, in the onboarding conversation'),
-                text: z.string().describe('The text'),
+                text: z.string().describe('The text. For a proposed expense, only the introduction while open, empty once closed'),
                 status: z.enum(['pending', 'done', 'failed']).describe('Status of the message'),
                 toolsUsed: z.array(z.string()).describe('Tools the answer used'),
                 access: accessSchema,
                 sentAvailable: z.boolean().describe('The figures sent to the language model are still stored'),
                 notice: z.string().nullable().describe('Investment notice line, when the answer needs one'),
-                action: actionSummarySchema.nullable().describe('Pending action the message proposes'),
+                action: actionSummarySchema.nullable().describe('Current state of the action proposed in this message'),
                 payload: z
                     .record(z.string(), z.unknown())
                     .nullable()

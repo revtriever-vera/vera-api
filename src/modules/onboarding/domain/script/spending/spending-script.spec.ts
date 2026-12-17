@@ -28,7 +28,7 @@ const ONLY_PORTFOLIO: ScriptAction = { type: 'CHOOSE_MODULES', portfolio: true, 
 const BOTH: ScriptAction = { type: 'CHOOSE_MODULES', portfolio: true, spending: true };
 const BY_STATEMENT: ScriptAction = { type: 'SPEND_PATH', path: 'statement' };
 const REVIEW_LATER: ScriptAction = { type: 'REVIEW_UNCATEGORIZED', now: false };
-const NO_GOAL: ScriptAction = { type: 'GOAL', goalBps: null };
+const NO_GOAL: ScriptAction = { type: 'GOAL', goalBps: null, incomeMinor: null };
 
 function file(name: string, format: ScriptFile['format']): ScriptFile {
     return { name, sha256: `sha-${name}`, format, b3Reports: [], modelConsent: false, enableModule: null };
@@ -135,7 +135,7 @@ describe('roteiro de gastos (roteiros guiados do protótipo)', () => {
             { action: { type: 'PICK_BANK', bank: 'nubank' } },
             { file: OFX, expectRead: { consent: false } },
             { action: REVIEW_LATER },
-            { action: { type: 'GOAL', goalBps: 2000 } },
+            { action: { type: 'GOAL', goalBps: 2000, incomeMinor: null } },
             { action: { type: 'GO_DASHBOARD' } }
         ]);
 
@@ -166,7 +166,7 @@ describe('roteiro de gastos (roteiros guiados do protótipo)', () => {
         expect(run.reads).toEqual([{ module: 'spending', consent: false }]);
         expect(run.effects).toEqual([
             { type: 'modules', modules: { portfolio: false, spending: true } },
-            { type: 'savingsGoal', goalBps: 2000 }
+            { type: 'savingsGoal', goalBps: 2000, incomeMinor: null }
         ]);
         expect(run.state.pending).toEqual([{ key: 'spending.uncategorized', label: 'Gastos: revisar 12 transações sem categoria' }]);
         expect(run.state.status).toBe('done');
@@ -281,7 +281,7 @@ describe('roteiro de gastos (roteiros guiados do protótipo)', () => {
             { action: { type: 'PICK_BANK', bank: 'itau' } },
             { file: OFX, expectRead: { consent: false }, outcome: imported({ accountName: 'Itaú' }) },
             { action: { type: 'REVIEW_UNCATEGORIZED', now: true } },
-            { action: { type: 'GOAL', goalBps: 1000 } }
+            { action: { type: 'GOAL', goalBps: 1000, incomeMinor: null } }
         ]);
 
         expect(texts(run.log).slice(-17)).toEqual([
@@ -306,7 +306,7 @@ describe('roteiro de gastos (roteiros guiados do protótipo)', () => {
         expect(run.effects).toEqual([
             { type: 'modules', modules: { portfolio: true, spending: false } },
             { type: 'modules', modules: { portfolio: true, spending: true } },
-            { type: 'savingsGoal', goalBps: 1000 }
+            { type: 'savingsGoal', goalBps: 1000, incomeMinor: null }
         ]);
         expect(pendingKeys(run.state)).toEqual(['portfolio.manual', 'portfolio.target']);
     });
@@ -507,6 +507,38 @@ describe('extrato lido pelo modelo', () => {
 });
 
 describe('sincronização automática', () => {
+    it('orienta a colagem das duas chaves juntas ou separadas no terceiro passo', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'pluggy' } }]);
+        expect(cardOf(run.log.at(-1))).toMatchObject({
+            type: 'credentials',
+            guide: {
+                steps: [expect.any(String), expect.any(String), expect.stringMatching(/cole.*juntas ou separadas/i), expect.any(String)]
+            }
+        });
+    });
+
+    it('retoma no cartão de chaves com a colagem no passo 3 e a janela de e-mail no passo 4', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'pluggy' } },
+            { action: { type: 'SKIP' } },
+            { action: { type: 'RESUME' } }
+        ]);
+
+        expect(run.state.step).toBe('pluggySecret');
+        expect(cardOf(run.log.at(-1))).toMatchObject({
+            type: 'credentials',
+            guide: {
+                steps: [
+                    expect.stringContaining('Conectar Minha Conta'),
+                    expect.stringMatching(/MeuPluggy.*Client ID.*Client Secret/),
+                    expect.stringMatching(/cole/i),
+                    expect.stringMatching(/janela.*e-mail/)
+                ]
+            }
+        });
+    });
+
     it('Só gastos, com o Meu Pluggy: a credencial e o widget chegam como sinais, sem o valor da credencial', () => {
         const run: Run = play([
             { action: ONLY_SPENDING },
@@ -515,17 +547,17 @@ describe('sincronização automática', () => {
             { action: { type: 'CREDENTIALS_SAVED', saved: true } },
             { action: { type: 'PLUGGY_CONNECTED', connections: 2 } },
             { action: { type: 'PLUGGY_RANGE' } },
-            { action: { type: 'GOAL', goalBps: 3000 } }
+            { action: { type: 'GOAL', goalBps: 3000, incomeMinor: null } }
         ]);
 
         expect(texts(run.log).slice(-13)).toEqual([
             'person: Sincronização automática',
-            'vera: A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
-            'vera: Ainda não encontrei uma credencial que o Meu Pluggy aceite.',
-            'person: Credencial do Meu Pluggy salva',
-            'vera: Guardei a chave cifrada e testei: está funcionando.',
-            'system: A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu 2 conexões.',
-            'vera: Recebi 2 conexões do Meu Pluggy.',
+            'vera: Com a sincronização automática pelo Open Finance, eu só leio os dados. Não posso movimentar seu dinheiro. Segue o passo a passo e cola as chaves no cartão abaixo.',
+            'vera: Ainda não encontrei chaves válidas para a sincronização automática.',
+            'person: Chaves da sincronização automática salvas',
+            'vera: Testei as chaves e guardei as duas cifradas. Está tudo certo.',
+            'system: A Vera recebeu 2 conexões pelo Open Finance.',
+            'vera: Recebi 2 conexões.',
             'person: Combinado',
             'vera: As transações aparecem aqui conforme o banco responde, em alguns minutos.',
             'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
@@ -547,7 +579,7 @@ describe('sincronização automática', () => {
             token: 'POST /spending/connections/connect-token',
             result: 'POST /spending/connections/connect-result'
         });
-        expect(run.effects.at(-1)).toEqual({ type: 'savingsGoal', goalBps: 3000 });
+        expect(run.effects.at(-1)).toEqual({ type: 'savingsGoal', goalBps: 3000, incomeMinor: null });
         expect(run.state.status).toBe('done');
     });
 
@@ -561,7 +593,7 @@ describe('sincronização automática', () => {
         ]);
 
         expect(texts(run.log).slice(-3)).toEqual([
-            'vera: Ainda não recebi nenhum banco do Meu Pluggy. Abre a janela de novo e entra com a sua conta; se preferir, dá para mandar o extrato.',
+            'vera: Ainda não encontrei nenhum banco conectado. Abre a janela de novo e entra com a conta que você usou para conectar os bancos. Se preferir, manda o extrato.',
             'person: Mandar o extrato',
             'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.'
         ]);
@@ -583,7 +615,7 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
 
         expect(texts(run.log.slice(-3))).toEqual([
             'person: Depois',
-            'vera: Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.',
+            'vera: Ok. Os gastos ficam ligados: dá para lançar um gasto à mão ou pelo copiloto, importar um extrato ou ligar a sincronização automática quando quiser.',
             'vera: Última coisa dos gastos: quer uma meta de economia por mês?'
         ]);
         expect(run.state.pending).toEqual([{ key: 'spending.transactions', label: 'Gastos: trazer as transações' }]);
@@ -680,5 +712,47 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
 
         expect(run.state.pending).toEqual([{ key: 'setup.statementBank', label: 'Gastos: escolher o banco do extrato' }]);
         expect(run.state.status).toBe('done');
+    });
+});
+
+describe('meta de economia com a renda (hill climb #533)', () => {
+    function atGoal(): Run {
+        return play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'later' } }]);
+    }
+
+    it('o passo da meta traz o cartão da renda junto com os botões da meta', () => {
+        const run: Run = atGoal();
+
+        expect(run.log.at(-1)?.payload.card).toEqual({ type: 'income', currency: 'BRL' });
+        expect(chipIds(run.log.at(-1))).toEqual(['goal.1000', 'goal.2000', 'goal.3000', 'goal.none']);
+        expect(run.log.at(-1)?.payload.chips?.[1]?.action).toEqual({ type: 'GOAL', goalBps: 2000, incomeMinor: null });
+    });
+
+    it('meta com renda grava as duas e diz a meta em reais', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'later' } },
+            { action: { type: 'GOAL', goalBps: 2000, incomeMinor: 800_000 } }
+        ]);
+
+        expect(texts(run.log.slice(-3, -1))).toEqual([
+            'person: 20% da renda · renda de R$\u00a08.000,00',
+            'vera: Meta de guardar 20% da renda por mês: R$\u00a01.600,00 dos R$\u00a08.000,00. Eu acompanho no resumo do mês.'
+        ]);
+        expect(run.effects.at(-1)).toEqual({ type: 'savingsGoal', goalBps: 2000, incomeMinor: 800_000 });
+    });
+
+    it('sem meta, a renda digitada ainda é gravada', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'later' } },
+            { action: { type: 'GOAL', goalBps: null, incomeMinor: 550_050 } }
+        ]);
+
+        expect(texts(run.log.slice(-3, -1))).toEqual([
+            'person: Sem meta por enquanto · renda de R$\u00a05.500,50',
+            'vera: Ok, sem meta. Anotei a renda de R$\u00a05.500,50 por mês; a meta dá para definir depois em Gastos › Onde cortar.'
+        ]);
+        expect(run.effects.at(-1)).toEqual({ type: 'savingsGoal', goalBps: null, incomeMinor: 550_050 });
     });
 });

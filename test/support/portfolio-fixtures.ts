@@ -331,6 +331,7 @@ export function makePrototypeSource(overrides: PrototypeOverrides = {}): Portfol
         asOf: '2026-10-11',
         baseCurrency: overrides.baseCurrency ?? 'BRL',
         toleranceBps: overrides.toleranceBps ?? 500,
+        declaredPositions: [],
         positions: positionsOf(),
         assets: assetsOf(),
         quotes: quotesOf(overrides.withoutQuotes ?? []),

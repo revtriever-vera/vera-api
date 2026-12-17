@@ -55,7 +55,7 @@ export class PluggyConnectController {
     @ApiOperation({
         summary: 'Create a Pluggy Connect token with the saved credentials',
         description:
-            "Authenticates with the company's own Pluggy credentials and asks Pluggy for a connect token for the Connect widget, with " +
+            "Checks MeuPluggy with the company's credentials and returns its id and a token for the Connect widget, with " +
             'the company as `clientUserId` and `avoidDuplicates`. When the public webhook URL is configured, the token also carries the ' +
             'signed `webhookUrl` of the company, so Pluggy reports `item/created` to the API. The Client Secret is never returned.'
     })
@@ -63,14 +63,18 @@ export class PluggyConnectController {
         status: 200,
         description: 'Connect token for the widget',
         schema: connectTokenResponseSchema,
-        example: { accessToken: '<connect-token>', expiresAt: '2026-11-28T12:30:00.000Z', webhookEnabled: true }
+        example: { accessToken: '<connect-token>', connectorId: 1, expiresAt: '2026-11-28T12:30:00.000Z', webhookEnabled: true }
     })
     @ApiProblemResponse({
         status: 401,
         description: 'Missing or invalid access token (identity.unauthorized)',
         example: UNAUTHORIZED_EXAMPLE
     })
-    @ApiProblemResponse({ status: 422, description: UNUSABLE_DESCRIPTION, example: UNUSABLE_EXAMPLE })
+    @ApiProblemResponse({
+        status: 422,
+        description: `${UNUSABLE_DESCRIPTION}, or MeuPluggy is disabled (connections.connector_disabled)`,
+        example: { type: 'connections.connector_disabled', title: 'PluggyConnectorDisabledError', status: 422 }
+    })
     @ApiProblemResponse({ status: 429, description: 'More than 10 tokens in 10 minutes for the company', example: TOO_MANY_EXAMPLE })
     @ApiProblemResponse({
         status: 502,

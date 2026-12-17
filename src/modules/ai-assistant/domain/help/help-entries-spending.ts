@@ -63,6 +63,43 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         synonyms: ['corrigir categoria', 'fix category', 'lançamentos', 'extrato', 'statement', 'ver gastos', 'pix sem categoria']
     }),
     helpEntry({
+        id: 'manual-expense',
+        pt: {
+            title: 'Lançar gasto à mão',
+            body: 'Para um gasto que não passou pelo banco, como dinheiro vivo ou uma conta paga fora do cartão, toque em Lançar gasto, em Gastos: informe o valor, o que foi e o dia, que já vem como hoje. A categoria é opcional; sem ela, as suas regras escolhem. O gasto entra na conta Dinheiro e já conta no mês. Também dá para contar na conversa com a Vera, como "gastei 45 no ifood ontem", e confirmar no cartão. Lançou errado? Apague o lançamento em Transações.',
+            steps: ['Abra Gastos.', 'Toque em Lançar gasto.', 'Informe o valor, o que foi e o dia, e salve.']
+        },
+        en: {
+            title: 'Log an expense by hand',
+            body: 'For an expense that did not go through the bank, such as cash or a bill paid outside the card, tap Log expense, in Spending: enter the amount, what it was and the day, which starts as today. The category is optional; without it, your rules choose. The expense goes to the Cash account and counts in the month at once. You can also tell Vera in the chat, as in "I spent 45 on ifood yesterday", and confirm on the card. Logged it wrong? Delete the entry in Transactions.',
+            steps: ['Open Spending.', 'Tap Log expense.', 'Enter the amount, what it was and the day, and save.']
+        },
+        screen: { path: '/spending/transactions', pt: 'Transações', en: 'Transactions' },
+        minRole: 'editor',
+        keywords: [
+            'lançar gasto',
+            'log expense',
+            'gasto à mão',
+            'manual expense',
+            'gasto em dinheiro',
+            'cash expense',
+            'adicionar gasto',
+            'add expense',
+            'conta dinheiro',
+            'cash account'
+        ],
+        synonyms: [
+            'registrar gasto',
+            'record expense',
+            'anotar gasto',
+            'incluir despesa',
+            'add a transaction',
+            'nova transação',
+            'paguei em dinheiro',
+            'apagar lançamento'
+        ]
+    }),
+    helpEntry({
         id: 'spending-recurring',
         pt: {
             title: 'Assinaturas e contas',
@@ -197,13 +234,21 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'connect-bank',
         pt: {
             title: 'Conectar banco',
-            body: 'Os extratos chegam pelo Open Finance, usando a sua própria conta gratuita no Meu Pluggy. O passo a passo leva uns 10 a 15 minutos, uma vez só. A senha do banco nunca passa pela Vera nem pela Pluggy. Só o Dono da conta cadastra e troca as credenciais.',
-            steps: ['Abra Bancos, em Configurações.', 'Escolha Ver passo a passo.', 'Cole as credenciais e escolha Testar e conectar.']
+            body: 'A sincronização automática traz seus extratos pelo Open Finance. Você usa sua própria conta gratuita no serviço. A configuração leva de 10 a 15 minutos e só precisa ser feita uma vez. Nem a Vera nem o serviço recebem sua senha bancária. Só o Dono da conta pode cadastrar ou trocar as chaves de acesso.',
+            steps: [
+                'Abra Bancos, em Configurações.',
+                'Escolha Ver passo a passo para criar as chaves de acesso.',
+                'Cole as chaves e escolha Testar e conectar.'
+            ]
         },
         en: {
             title: 'Connect a bank',
-            body: 'Statements arrive through Open Finance, using your own free Meu Pluggy account. The walkthrough takes about 10 to 15 minutes, once. The bank password never goes through Vera or Pluggy. Only the account Owner sets and changes the credentials.',
-            steps: ['Open Banks, in Settings.', 'Choose Show walkthrough.', 'Paste the credentials and choose Test and connect.']
+            body: 'Automatic sync brings in your statements through Open Finance. You use your own free account with the service. Setup takes 10 to 15 minutes and you only do it once. Neither Vera nor the service receives your bank password. Only the account Owner can add or change the access keys.',
+            steps: [
+                'Open Banks, in Settings.',
+                'Choose Show walkthrough to create your access keys.',
+                'Paste the keys and choose Test and connect.'
+            ]
         },
         screen: { path: '/settings/banks', pt: 'Bancos', en: 'Banks' },
         minRole: 'owner',

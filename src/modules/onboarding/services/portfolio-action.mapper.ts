@@ -16,6 +16,8 @@ function pickOf(body: ConversationActionBody): PortfolioAction | null {
 
 export function portfolioActionOf(body: ConversationActionBody): PortfolioAction | null {
     switch (body.type) {
+        case 'CONFIRM_POSITIONS':
+            return { type: body.type, positions: body.positions ?? [] };
         case 'CONFIRM_IMPORT':
             return { type: body.type };
         case 'BANK_FIXED':

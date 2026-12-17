@@ -53,6 +53,15 @@ describe('monthlySnapshotEntriesOf', () => {
         ]);
     });
 
+    it('preserva o preço manual sem somar o saldo declarado do mesmo ativo nem fotografar renda fixa declarada', () => {
+        const detailed = holding({ valueSource: 'manual' });
+        const declared = holding({ id: 'declared', valueSource: 'manual', quantity: null, unitPrice: null, valueMinor: 90_000 });
+        const fixed = holding({ ...declared, id: 'fixed', kind: 'fixed_income', assetId: null });
+
+        expect(monthlySnapshotEntriesOf(snapshotOf([declared, detailed, fixed]))).toEqual(monthlySnapshotEntriesOf(snapshotOf([detailed])));
+        expect(monthlySnapshotEntriesOf(snapshotOf([detailed]))).toMatchObject([{ quantity: '10', price: '2.5', valueMinor: 2500 }]);
+    });
+
     it('soma o mesmo ativo de donos diferentes', () => {
         const entries = monthlySnapshotEntriesOf(
             snapshotOf([holding({ id: 'p1' }), holding({ id: 'p2', quantity: '5.5', valueMinor: 1375 })])

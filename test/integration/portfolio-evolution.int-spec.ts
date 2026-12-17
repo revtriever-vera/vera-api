@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AddressInfo, Server } from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { LlmPort } from '../../src/core/llm/llm.port';
 import { AlphaVantageQuoteDriver } from '../../src/modules/market-data/drivers/alphavantage-quote.driver';
 import { CoinGeckoQuoteDriver } from '../../src/modules/market-data/drivers/coingecko-quote.driver';
@@ -14,6 +14,7 @@ import { PortfolioWatchSnapshotApplication } from '../../src/modules/portfolio-w
 import { PortfolioMonthlySnapshotDomain } from '../../src/modules/portfolio-watch/domain/portfolio-monthly-snapshot.domain';
 import { MonthlySnapshotEntry } from '../../src/modules/portfolio-watch/domain/portfolio-watch.types';
 import { EvolutionResponse, evolutionResponseSchema } from '../../src/modules/portfolio-watch/validation/portfolio-evolution.schemas';
+import { DeclaredPositionsService } from '../../src/modules/positions/services/declared-positions.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { monthEndOf, shiftMonth } from '../../src/shared/utils/month.util';
 import { asRole } from '../support/as-role';
@@ -285,6 +286,49 @@ describe('série da evolução do patrimônio', () => {
         const domain: PortfolioMonthlySnapshotDomain = harness.app.get(PortfolioMonthlySnapshotDomain, { strict: false });
         return harness.inCompany(account.company.id, async () => domain.completeLiveEntriesOf(month));
     }
+
+    it('declarar saldo e retirá-lo após o fechamento muda só o patrimônio atual, sem ganho nem perda na Evolução', async () => {
+        const account: Account = await harness.signUp('evolution-declared');
+        const assetId = assetIds['PETR4'];
+        expect((await harness.call(account.token, 'POST', '/positions', { assetId, quantity: '10', averagePrice: '30' })).status).toBe(201);
+        await markReady(account);
+        const before: EvolutionResponse = await evolution(account);
+        const declarations: DeclaredPositionsService = harness.app.get(DeclaredPositionsService, { strict: false });
+        await harness.inCompany(account.company.id, async () =>
+            declarations.save([
+                {
+                    classKey: null,
+                    data: {
+                        product: 'CDB',
+                        institution: null,
+                        amountCents: 90_000,
+                        currency: 'BRL',
+                        typeGroup: 'fixed_income',
+                        assetId: null
+                    }
+                }
+            ])
+        );
+
+        const overview = await harness.call(account.token, 'GET', '/portfolio/overview');
+        expect(overview.body).toMatchObject({ totalMinor: 130_000 });
+        const mixed: EvolutionResponse = await evolution(account);
+        expect(mixed.points).toEqual(before.points);
+        expect(mixed.simulation).toEqual(before.simulation);
+
+        const snapshot: PortfolioWatchSnapshotApplication = harness.app.get(PortfolioWatchSnapshotApplication, { strict: false });
+        await harness.inCompany(account.company.id, async () =>
+            snapshot.snapshotCompany(account.company.id, CURRENT_MONTH, FIRST_OF_MONTH)
+        );
+        expect(await snapshotRowsOf(account, CURRENT_MONTH)).toEqual([{ assetId, source: 'live', valueMinor: '40000' }]);
+        const closed: EvolutionResponse = await evolution(account);
+        const holdings = await harness.call<{ data: { id: string; declared?: boolean }[] }>(account.token, 'GET', '/portfolio/holdings');
+        const id = holdings.body.data.find((row) => row.declared)?.id;
+        assert.isDefined(id);
+        expect((await harness.call(account.token, 'DELETE', `/positions/${id}`)).status).toBe(204);
+        expect((await harness.call(account.token, 'GET', '/portfolio/overview')).body).toMatchObject({ totalMinor: 40_000 });
+        expect((await evolution(account)).points).toEqual(closed.points);
+    });
 
     it('título com aplicação antiga e operação antiga importada depois da foto ao vivo entram no mês da foto, as contas fecham, Hoje não ganha valorização falsa e o Raio-X segue com a foto', async () => {
         const sync: IndexSyncApplication = harness.app.get(IndexSyncApplication, { strict: false });

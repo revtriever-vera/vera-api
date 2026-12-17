@@ -184,3 +184,14 @@ export class InvalidCorrectionsError extends AppError {
         });
     }
 }
+
+export class UnresolvedPositionError extends AppError {
+    public constructor(index: number) {
+        super({
+            code: 'import.unresolved_position',
+            status: 422,
+            detail: 'Correct the product or ticker before confirming this position.',
+            meta: { index }
+        });
+    }
+}

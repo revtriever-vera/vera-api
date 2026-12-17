@@ -15,6 +15,7 @@ export type {
     PortfolioSnapshot,
     ValueSource
 } from '../domain/portfolio.types';
+export { isDeclared } from '../domain/holding-builder';
 export { effectiveAssetTargets } from '../domain/effective-targets';
 export { sharesBpsOf } from '../domain/class-summary';
 export { unknownValuesOf, UNKNOWN_VALUE_REASONS } from '../domain/unknown-value';

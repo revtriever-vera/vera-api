@@ -72,6 +72,7 @@ function build(asset: Asset = makeAsset(), domainOverrides: Record<string, Mock>
         countAll: vi.fn().mockResolvedValue(0),
         update: vi.fn().mockResolvedValue(makePosition({ quantity: '10.0000000000' })),
         remove: vi.fn().mockResolvedValue(true),
+        removeDeclared: vi.fn().mockResolvedValue(null),
         ...domainOverrides
     };
     const assignments: Record<string, Mock> = {
@@ -297,4 +298,14 @@ describe('PositionApplication.get, update e remove', () => {
         expect(doubles.logs['written']).toHaveBeenCalledWith('removed', 'position-1', 'asset-1');
         expect(doubles.metrics).toHaveBeenCalledWith('removed');
     });
+});
+
+it('remove um saldo informado e libera a classe mesmo sem título completo', async () => {
+    const doubles: Doubles = build(makeAsset(), {
+        findById: vi.fn().mockResolvedValue(null),
+        removeDeclared: vi.fn().mockResolvedValue({ id: 'cdb', typeGroup: 'fixed_income' })
+    });
+    await doubles.application.remove('cdb');
+    expect(doubles.assignments['release']).toHaveBeenCalledWith('fixed_income', 'cdb');
+    expect(doubles.changed).toHaveBeenCalledOnce();
 });

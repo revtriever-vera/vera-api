@@ -15,6 +15,22 @@ describe('normalizedWords', () => {
 });
 
 describe('searchHelp', () => {
+    it.each(['o que você consegue fazer?', 'O que a Vera consegue fazer por mim? Me responde em lista.'])(
+        'explica consultas, confirmação e limites para "%s"',
+        (query: string) => {
+            const entries: readonly HelpEntry[] = searchHelp(HELP_CATALOG, query, 'pt-BR');
+            const body: string = entries[0]?.texts['pt-BR'].body ?? '';
+            expect(body).toContain('consulta');
+            expect(body).toMatch(/confirmação.*gasto.*objetivo.*categorizar/u);
+            expect(body).toContain('aporte');
+            expect(body).toContain('não acessa seu banco nem movimenta dinheiro');
+            for (const entry of entries) {
+                expect(entry.texts['pt-BR'].body).not.toMatch(/só lê/iu);
+                expect(entry.texts.en.body).not.toMatch(/only reads/iu);
+            }
+        }
+    );
+
     it('acha pela palavra-chave', () => {
         expect(idsOf('onde aportar')[0]).toBe('portfolio-contribution');
         expect(idsOf('meta de economia')[0]).toBe('savings-goal');

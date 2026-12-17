@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { confirmedBalancesSchema } from '../../investment-import/services/position-intake.service';
 import {
     BROKER_IDS,
     EXCHANGE_IDS,
@@ -10,6 +11,7 @@ import {
 } from '../domain/script/portfolio/portfolio.types';
 
 export const portfolioActionSchemas = [
+    z.object({ type: z.literal('CONFIRM_POSITIONS'), positions: confirmedBalancesSchema }),
     z.object({ type: z.literal('PICK_SOURCES'), sources: z.array(z.enum(PORTFOLIO_SOURCE_IDS)) }),
     z.object({ type: z.literal('PICK_BROKER'), broker: z.enum(BROKER_IDS) }),
     z.object({ type: z.literal('PICK_EXCHANGE'), exchange: z.enum(EXCHANGE_IDS) }),
@@ -19,6 +21,11 @@ export const portfolioActionSchemas = [
 ] as const;
 
 export const portfolioActionFields = {
+    positions: confirmedBalancesSchema
+        .optional()
+        .describe(
+            'CONFIRM_POSITIONS only. All reviewed balances, including any corrections, saved together at sources. The API resolves class and ticker again'
+        ),
     sources: z
         .array(z.enum(PORTFOLIO_SOURCE_IDS))
         .max(PORTFOLIO_SOURCE_IDS.length)
@@ -37,6 +44,7 @@ export const portfolioActionFields = {
 };
 
 export const PORTFOLIO_REQUIRED_FIELDS: Readonly<Record<string, readonly string[]>> = {
+    CONFIRM_POSITIONS: ['positions'],
     PICK_SOURCES: ['sources'],
     PICK_BROKER: ['broker'],
     PICK_EXCHANGE: ['exchange'],
@@ -61,6 +69,7 @@ export const portfolioStateSchema = z
             })
             .nullable(),
         consent: z.object({ sha256: z.string(), step: z.string(), origin: z.enum(['note', 'foreign', 'cryptoPrint']) }).nullable(),
-        evolutionPreviewed: z.boolean().default(false)
+        evolutionPreviewed: z.boolean().default(false),
+        targetNow: z.boolean().default(false)
     })
     .default(INITIAL_PORTFOLIO_STATE);

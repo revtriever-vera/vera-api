@@ -8,7 +8,7 @@ describe('conversationViewOf', () => {
     it('só a última mensagem com botões fica aberta, e a pergunta livre vem sem payload', () => {
         const view: OnboardingConversationView = conversationViewOf({
             conversationId: '01970000-0000-7000-8000-000000000001',
-            script: { status: 'active', step: 'modules', remainingSteps: 1, pending: [] },
+            script: { status: 'active', step: 'modules', remainingSteps: 1, pending: [], exitScreen: null },
             modules: { portfolio: true, spending: true },
             messages: [
                 {

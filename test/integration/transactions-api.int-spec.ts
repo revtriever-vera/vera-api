@@ -4,6 +4,7 @@ import { FinancialAccountDomain } from '../../src/modules/transactions/domain/fi
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { IncomingTransaction } from '../../src/modules/transactions/domain/transactions.types';
+import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
@@ -135,6 +136,9 @@ describe('transactions api', () => {
 
         const statuses: number[] = await Promise.all([
             harness.call(null, 'GET', '/spending/transactions').then((response) => response.status),
+            harness
+                .call(null, 'POST', '/spending/transactions', { amountMinor: 100, description: 'x' })
+                .then((response) => response.status),
             harness.call(null, 'GET', '/spending/transactions/uncategorized-count').then((response) => response.status),
             harness.call(null, 'PATCH', `/spending/transactions/${id}`, {}).then((response) => response.status),
             harness.call(null, 'DELETE', `/spending/transactions/${id}`).then((response) => response.status),
@@ -143,7 +147,7 @@ describe('transactions api', () => {
             harness.call(null, 'DELETE', `/spending/accounts/${id}`).then((response) => response.status)
         ]);
 
-        expect(statuses).toEqual([401, 401, 401, 401, 401, 401, 401]);
+        expect(statuses).toEqual([401, 401, 401, 401, 401, 401, 401, 401]);
     });
 
     it('PATCH com regra de favorecido recategoriza o passado na mesma transação e a regra aparece em /spending/rules', async () => {
@@ -548,5 +552,121 @@ describe('transactions api', () => {
         expect(reader).toMatchObject({ status: 403, body: { type: 'members.forbidden_role' } });
         expect(invalid.status).toBe(400);
         expect((await list(first, 'month=2026-10')).body.totals).toEqual({ inMinor: 0, outMinor: -4000, count: 1 });
+    });
+
+    describe('POST lançamento à mão', () => {
+        function daysAgo(days: number): string {
+            const day: Date = new Date(`${DateUtil.todayInBrazil()}T00:00:00Z`);
+            day.setUTCDate(day.getUTCDate() - days);
+            return day.toISOString().slice(0, 10);
+        }
+
+        it('grava o gasto na conta Dinheiro, ele aparece na lista e no resumo do mês, e o DELETE desfaz', async () => {
+            const owner: Account = await harness.signUp('manual-post');
+            const groceries: CategoryBody = await category(owner, 'groceries');
+            const day: string = daysAgo(1);
+
+            const created = await harness.call<TransactionBody>(owner.token, 'POST', '/spending/transactions', {
+                amountMinor: 4500,
+                description: '  ifood ',
+                date: day,
+                categoryId: groceries.id
+            });
+
+            expect(created.status).toBe(201);
+            expect(created.body).toMatchObject({
+                accountName: 'Dinheiro',
+                date: day,
+                amountMinor: -4500,
+                description: 'Ifood',
+                categoryId: groceries.id,
+                categorySource: 'user',
+                source: 'manual'
+            });
+            const month: string = day.slice(0, 7);
+            expect((await list(owner, `month=${month}`)).body.data.map((row: TransactionBody) => row.id)).toEqual([created.body.id]);
+            expect(await expensesOf(owner, month)).toBe(4500);
+            expect((await harness.call(owner.token, 'DELETE', `/spending/transactions/${created.body.id}`)).status).toBe(204);
+            expect((await list(owner, `month=${month}`)).body.totals.count).toBe(0);
+        });
+
+        it('sem data grava hoje, e sem categoria as regras e o dicionário escolhem', async () => {
+            const owner: Account = await harness.signUp('manual-post-today');
+
+            const created = await harness.call<TransactionBody>(owner.token, 'POST', '/spending/transactions', {
+                amountMinor: 8000,
+                description: 'Uber'
+            });
+
+            expect(created.status).toBe(201);
+            expect(created.body.date).toBe(DateUtil.todayInBrazil());
+            expect(created.body.categorySource).not.toBe('user');
+        });
+
+        it('recusa valor, data e categoria inválidos e o módulo de Gastos desligado, sem gravar nada', async () => {
+            const owner: Account = await harness.signUp('manual-post-invalid');
+            const salary: CategoryBody = await category(owner, 'income');
+            const post = (body: Record<string, unknown>): Promise<{ status: number; body: ProblemBody & { meta?: { reason?: string } } }> =>
+                harness.call(owner.token, 'POST', '/spending/transactions', body);
+
+            const answers = [
+                await post({ amountMinor: 0, description: 'x' }),
+                await post({ amountMinor: 100_000_001, description: 'x' }),
+                await post({ amountMinor: 100, description: 'x', date: daysAgo(-1) }),
+                await post({ amountMinor: 100, description: 'x', date: daysAgo(91) }),
+                await post({ amountMinor: 100, description: 'x', date: '2026-02-30' })
+            ].map((answer) => [answer.status, answer.body.type, answer.body.meta?.reason]);
+            const income = await post({ amountMinor: 100, description: 'x', categoryId: salary.id });
+            const unknown = await post({ amountMinor: 100, description: 'x', categoryId: crypto.randomUUID() });
+            const malformed = await post({ amountMinor: 1.5, description: '' });
+            await harness.call(owner.token, 'PATCH', '/account/modules', { spending: false });
+            const off = await post({ amountMinor: 100, description: 'x' });
+
+            expect(answers).toEqual([
+                [422, 'transactions.invalid_manual_expense', 'not_positive'],
+                [422, 'transactions.invalid_manual_expense', 'too_large'],
+                [422, 'transactions.invalid_manual_expense', 'future'],
+                [422, 'transactions.invalid_manual_expense', 'too_old'],
+                [422, 'transactions.invalid_manual_expense', 'malformed']
+            ]);
+            expect(income).toMatchObject({ status: 422, body: { type: 'transactions.category_kind_mismatch' } });
+            expect(unknown).toMatchObject({ status: 404, body: { type: 'categories.category_not_found' } });
+            expect(malformed.status).toBe(400);
+            expect(off).toMatchObject({ status: 409, body: { type: 'transactions.spending_off' } });
+            const rows = await harness.pg.query('SELECT 1 FROM "Transactions" WHERE "companyId" = $1', [owner.company.id]);
+            expect(rows.rowCount).toBe(0);
+        });
+
+        it('isolamento e papel: o Leitura recebe 403, a categoria de outra company é 404 e a company B não vê o gasto da A', async () => {
+            const first: Account = await harness.signUp('manual-post-a');
+            const second: Account = await harness.signUp('manual-post-b');
+            const viewer: Account = await asRole(harness, first, 'viewer');
+            const editor: Account = await asRole(harness, first, 'editor');
+            const foreign: CategoryBody = await category(second, 'groceries');
+
+            const reader = await harness.call<ProblemBody>(viewer.token, 'POST', '/spending/transactions', {
+                amountMinor: 100,
+                description: 'x'
+            });
+            const stranger = await harness.call<ProblemBody>(first.token, 'POST', '/spending/transactions', {
+                amountMinor: 100,
+                description: 'x',
+                categoryId: foreign.id
+            });
+            const created = await harness.call<TransactionBody>(editor.token, 'POST', '/spending/transactions', {
+                amountMinor: 2500,
+                description: 'Padaria'
+            });
+
+            expect(reader).toMatchObject({ status: 403, body: { type: 'members.forbidden_role' } });
+            expect(stranger).toMatchObject({ status: 404, body: { type: 'categories.category_not_found' } });
+            expect(created.status).toBe(201);
+            expect((await list(second, `month=${DateUtil.todayInBrazil().slice(0, 7)}`)).body.totals.count).toBe(0);
+            expect((await harness.call(second.token, 'DELETE', `/spending/transactions/${created.body.id}`)).status).toBe(404);
+            const row = await harness.pg.query<{ companyId: string }>('SELECT "companyId" FROM "Transactions" WHERE "id" = $1', [
+                created.body.id
+            ]);
+            expect(row.rows[0]?.companyId).toBe(first.company.id);
+        });
     });
 });

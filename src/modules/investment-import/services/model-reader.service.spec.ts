@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext } from '../../../core/context/app-context.port';
+import { LLM_TASK_CATALOG } from '../../../core/llm/catalog/llm-task.catalog';
+import { LlmTaskSpec } from '../../../core/llm/catalog/llm-task.types';
+import { LlmDriverResult } from '../../../core/llm/drivers/llm-driver';
+import { MockLlmDriver } from '../../../core/llm/drivers/mock-llm.driver';
 import { LlmInvalidResponseError, LlmProviderDisabledError } from '../../../core/llm/llm.errors';
 import { LlmContentBlock, LlmGenerationRequest, LlmGenerationResponse, LlmMessage } from '../../../core/llm/llm.types';
 import { LlmAvailabilityService } from '../../../core/llm/services/llm-availability.service';
@@ -286,5 +291,105 @@ describe('ModelReaderService', () => {
         expect(kit.logs['modelRead']).toHaveBeenCalledWith(
             expect.objectContaining({ kind: 'pdf', calls: 1, operations: 1, documentType: 'note' })
         );
+    });
+});
+
+describe('prévia de saldos sem operações', () => {
+    const positions = [
+        { product: 'CDB', institution: 'Nubank', amountCents: 2000000, currency: 'BRL', status: 'ready' },
+        { product: 'PETR4', institution: null, amountCents: 500000, currency: 'BRL', status: 'ready' },
+        { product: 'Tesouro IPCA', institution: null, amountCents: 1000000, currency: 'BRL', status: 'ready' }
+    ] as const;
+
+    it('lê as três posições de uma mensagem numa chamada da cota de investimentos', async () => {
+        const kit: ReturnType<typeof build> = build();
+        kit.generate.mockResolvedValue(response(JSON.stringify({ positions })));
+        const message: string = '20 mil em CDB no Nubank, 5 mil em PETR4, 10 mil no Tesouro IPCA';
+        expect(await kit.reader.readBalances(message, true)).toEqual(positions);
+        expect(kit.generate).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                task: 'investment_extract',
+                feature: 'ai',
+                responseSchema: expect.objectContaining({ required: ['positions'] }),
+                messages: [{ role: 'user', content: [{ kind: 'text', text: expect.stringContaining(message) }] }]
+            })
+        );
+        expect(kit.assertAllowed).toHaveBeenCalledWith('investment-import-model:company-1', 30, 3600);
+    });
+
+    it('lê o print sintético pelo driver mock e devolve as mesmas linhas editáveis', async () => {
+        const kit: ReturnType<typeof build> = build();
+        const driver: MockLlmDriver = new MockLlmDriver();
+        const screenshot = [
+            ['PETR4', 874404],
+            ['VALE3', 611000],
+            ['ITUB4', 1338000],
+            ['BOVA11', 644500],
+            ['HGLG11', 949200]
+        ] as const;
+        const rows = screenshot.map(([product, amountCents]) => ({
+            product,
+            amountCents,
+            institution: null,
+            currency: 'BRL',
+            status: 'ready'
+        }));
+        driver.enqueue(JSON.stringify({ positions: rows }));
+        kit.generate.mockImplementation(async (request: LlmGenerationRequest) => {
+            const spec: LlmTaskSpec | undefined = LLM_TASK_CATALOG.find((entry) => entry.task === request.task);
+            if (!spec) throw new Error('missing investment task');
+            const result: LlmDriverResult = await driver.generate({
+                request,
+                spec,
+                credentials: { driver: 'gateway', apiKey: '', modelId: 'mock' }
+            });
+            return response(result.text);
+        });
+        const print: Buffer = readFileSync('test/fixtures/investment-import/generated/prints/tela-nitida.png');
+        expect(await kit.reader.readBalances(print, true)).toEqual(rows);
+        expect(kit.generate).toHaveBeenCalledWith(
+            expect.objectContaining({
+                messages: [{ role: 'user', content: expect.arrayContaining([expect.objectContaining({ kind: 'image' })]) }]
+            })
+        );
+    });
+
+    it('lê o PDF sintético de saldos ocultando os dados pessoais antes de chamar o modelo', async () => {
+        const kit: ReturnType<typeof build> = build();
+        kit.generate.mockResolvedValue(response(JSON.stringify({ positions })));
+        const pdf: Uint8Array = await textPdf([
+            'Titular: PESSOA EXEMPLO',
+            'CDB Nubank 20.000,00',
+            'PETR4 5.000,00',
+            'Tesouro IPCA 10.000,00'
+        ]);
+        expect(await kit.reader.readBalances(pdf, true)).toEqual(positions);
+        const sent: string = textsOf(kit.generate.mock.calls[0]?.[0] as LlmGenerationRequest);
+        expect(sent).toContain('PETR4 5.000,00');
+        expect(sent).not.toContain('PESSOA EXEMPLO');
+    });
+
+    it('sem permissão do envio ou sem cota não entrega posições', async () => {
+        const kit: ReturnType<typeof build> = build();
+        await expect(kit.reader.readBalances('CDB 10 mil', false)).rejects.toMatchObject({ code: 'model.confirmation_required' });
+        expect(kit.generate).not.toHaveBeenCalled();
+        kit.generate.mockRejectedValue(new CapReachedError('ai', null, null));
+        await expect(kit.reader.readBalances('CDB 10 mil', true)).rejects.toMatchObject({ code: 'usage.cap_reached' });
+    });
+
+    it('preserva ambiguidade e sinaliza uma linha com centavos fracionários sem descartar as demais', async () => {
+        const kit: ReturnType<typeof build> = build();
+        kit.generate.mockResolvedValue(
+            response(
+                JSON.stringify({
+                    positions: [positions[0], { ...positions[1], status: 'ambiguous' }, { ...positions[2], amountCents: 1.5 }]
+                })
+            )
+        );
+        expect(await kit.reader.readBalances('CDB 20 mil, talvez 5 mil em PETR4, Tesouro IPCA', true)).toMatchObject([
+            positions[0],
+            { status: 'ambiguous' },
+            { status: 'unrecognized', product: 'Tesouro IPCA', amountCents: null }
+        ]);
     });
 });

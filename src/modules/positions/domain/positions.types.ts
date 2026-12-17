@@ -1,5 +1,5 @@
 import { Insertable, Selectable, Updateable } from 'kysely';
-import { Positions } from '../../../core/database/generated/database.types';
+import { DeclaredPositions, Positions } from '../../../core/database/generated/database.types';
 
 export type Position = Selectable<Positions>;
 export type NewPosition = Insertable<Positions>;
@@ -54,3 +54,9 @@ export interface UpdatePositionInput {
     readonly averagePrice?: string | null;
     readonly holderUserId?: string | null;
 }
+
+export type DeclaredPosition = Selectable<DeclaredPositions>;
+export type DeclaredPositionData = Pick<
+    Insertable<DeclaredPositions>,
+    'product' | 'institution' | 'assetId' | 'amountCents' | 'currency' | 'typeGroup'
+>;

@@ -1,5 +1,5 @@
 import { DATA_LOCKED_TOOL } from '../../ai-assistant/services/tools/data-locked.tool';
-import { TURN_MODES, TurnMode } from './assistant-chat.types';
+import { EXPENSE_TOOL, TURN_MODES, TurnMode } from './assistant-chat.types';
 
 const HELP_TOOLS: readonly string[] = ['help_search', 'where_is', 'study_search'];
 
@@ -29,7 +29,7 @@ export const APP_AI_TOOLS: ReadonlySet<string> = new Set([
     'self_sustain'
 ]);
 
-export const APP_WRITE_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize']);
+export const APP_WRITE_TOOLS: ReadonlySet<string> = new Set(['goal_create', 'transaction_categorize', EXPENSE_TOOL]);
 
 const APP_EDITOR_TOOLS: ReadonlySet<string> = new Set([...APP_AI_TOOLS, ...APP_WRITE_TOOLS]);
 

@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { InvalidPluggyCredentialsError, PluggyProviderUnavailableError } from '../domain/bank-connections.errors';
+import {
+    InvalidPluggyCredentialsError,
+    PluggyConnectorDisabledError,
+    PluggyProviderUnavailableError
+} from '../domain/bank-connections.errors';
 import { PluggyCredentialsPlain, PluggySession } from '../drivers/pluggy-session';
-import { PluggyAuthRejectedError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
+import { PluggyAuthRejectedError, PluggyNotFoundError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
 import { PluggyClientPort } from '../ports/pluggy-client.port';
 import { CredentialsVaultService } from './credentials-vault.service';
 import { PluggyAvailabilityService } from './pluggy-availability.service';
@@ -29,6 +33,25 @@ export class PluggyAuthenticatorService {
             }
             throw error;
         }
+    }
+
+    public async requireMeuPluggyConnector(session: PluggySession): Promise<number> {
+        let id: number | null;
+        try {
+            id = await this.client.findMeuPluggyConnectorId(session);
+        } catch (error: unknown) {
+            if (error instanceof PluggyUnavailableError) {
+                throw new PluggyProviderUnavailableError(error.retryAfterSeconds);
+            }
+            if (error instanceof PluggyNotFoundError || error instanceof PluggyAuthRejectedError) {
+                throw new PluggyProviderUnavailableError(null);
+            }
+            throw error;
+        }
+        if (id === null) {
+            throw new PluggyConnectorDisabledError();
+        }
+        return id;
     }
 
     public async openSession(): Promise<PluggySession> {
