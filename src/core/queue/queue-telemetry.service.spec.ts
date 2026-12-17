@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QUEUES } from '../../shared/constants/queues.constants';
 import { QueueLogService } from './queue-log.service';
+import { QUEUE_STREAMS_OPTIONS } from './queue-retention';
 import { QueueTelemetryService } from './queue-telemetry.service';
 import { RedisConnection } from './redis.connection';
 
@@ -9,7 +10,8 @@ const queueMock: {
     getFailedCount: ReturnType<typeof vi.fn>;
     getJobs: ReturnType<typeof vi.fn>;
     getJobSchedulers: ReturnType<typeof vi.fn>;
-} = vi.hoisted(() => ({ getFailedCount: vi.fn(), getJobs: vi.fn(), getJobSchedulers: vi.fn() }));
+    options: unknown[];
+} = vi.hoisted(() => ({ getFailedCount: vi.fn(), getJobs: vi.fn(), getJobSchedulers: vi.fn(), options: [] as unknown[] }));
 
 vi.mock('bullmq', () => ({
     Queue: class {
@@ -18,6 +20,10 @@ vi.mock('bullmq', () => ({
         public readonly getJobSchedulers: typeof queueMock.getJobSchedulers = queueMock.getJobSchedulers;
         public readonly on: () => void = vi.fn();
         public readonly close: () => Promise<void> = vi.fn().mockResolvedValue(undefined);
+
+        public constructor(_name: string, options: unknown) {
+            queueMock.options.push(options);
+        }
     }
 }));
 
@@ -112,5 +118,20 @@ describe('QueueTelemetryService', () => {
 
         expect(calls).toBeGreaterThan(0);
         expect(logs['failedJobs']?.mock.calls.length).toBe(calls);
+    });
+
+    it('opens queues with the capped events stream length so sampling does not reset opts.maxLenEvents to 10000', async () => {
+        queueMock.options = [];
+        queueMock.getFailedCount.mockResolvedValue(0);
+        queueMock.getJobs.mockResolvedValue([]);
+        queueMock.getJobSchedulers.mockResolvedValue([]);
+        const { service } = harness();
+
+        await service.sample();
+
+        expect(queueMock.options.length).toBeGreaterThan(0);
+        for (const options of queueMock.options) {
+            expect(options).toMatchObject({ streams: QUEUE_STREAMS_OPTIONS });
+        }
     });
 });
