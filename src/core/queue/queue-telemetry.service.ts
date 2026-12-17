@@ -2,6 +2,7 @@ import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/com
 import { Job, JobSchedulerJson, Queue } from 'bullmq';
 import { QUEUES, QueueName } from '../../shared/constants/queues.constants';
 import { QueueLogService } from './queue-log.service';
+import { QUEUE_STREAMS_OPTIONS } from './queue-retention';
 import { RedisConnection } from './redis.connection';
 import { bullPrefixFromEnvironment } from '../../shared/config/bull-prefix';
 
@@ -81,7 +82,11 @@ export class QueueTelemetryService implements OnApplicationBootstrap, OnModuleDe
         if (existing) {
             return existing;
         }
-        const created: Queue = new Queue(name, { connection: this.redis.connection, prefix: bullPrefixFromEnvironment() });
+        const created: Queue = new Queue(name, {
+            connection: this.redis.connection,
+            prefix: bullPrefixFromEnvironment(),
+            streams: QUEUE_STREAMS_OPTIONS
+        });
         created.on('error', (error: Error) => {
             this.logs.connectionFailed(name, 'producer', error);
         });

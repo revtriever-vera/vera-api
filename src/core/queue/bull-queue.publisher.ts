@@ -5,12 +5,13 @@ import { AppContext, AppContextData } from '../context/app-context.port';
 import { DatabaseClient } from '../database/database.client';
 import { TracingService } from '../observability/tracing.service';
 import { QueueLogService } from './queue-log.service';
+import { DEFAULT_JOB_OPTIONS, QUEUE_STREAMS_OPTIONS } from './queue-retention';
 import { RedisConnection } from './redis.connection';
 import { PublishOptions, QueueEnvelope, QueuePublisherPort } from './queue.types';
 import { bullPrefixFromEnvironment } from '../../shared/config/bull-prefix';
 
-const KEEP_COMPLETED: number = 1000;
-const KEEP_FAILED: number = 5000;
+export const KEEP_COMPLETED: number = 1000;
+export const KEEP_FAILED: number = 5000;
 export const DEFAULT_ATTEMPTS: number = 5;
 export const BACKOFF_DELAY_MS: number = 5000;
 
@@ -120,7 +121,12 @@ export class BullQueuePublisher extends QueuePublisherPort implements BeforeAppl
         if (existing) {
             return existing;
         }
-        const created: Queue = new Queue(name, { connection: this.redis.connection, prefix: bullPrefixFromEnvironment() });
+        const created: Queue = new Queue(name, {
+            connection: this.redis.connection,
+            prefix: bullPrefixFromEnvironment(),
+            defaultJobOptions: DEFAULT_JOB_OPTIONS,
+            streams: QUEUE_STREAMS_OPTIONS
+        });
         created.on('error', (error: Error) => {
             this.logs.connectionFailed(name, 'producer', error);
         });

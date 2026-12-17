@@ -5,6 +5,7 @@ import { DatabaseClient } from '../database/database.client';
 import { TracingService } from '../observability/tracing.service';
 import { QueueName } from '../../shared/constants/queues.constants';
 import { QueueLogService } from './queue-log.service';
+import { DEFAULT_JOB_OPTIONS, QUEUE_STREAMS_OPTIONS } from './queue-retention';
 import { RedisConnection } from './redis.connection';
 import { PublishOptions } from './queue.types';
 
@@ -22,16 +23,18 @@ interface JobStub {
     readonly remove: () => Promise<void>;
 }
 
-const state: { added: AddedJob[]; jobs: Map<string, JobStub> } = vi.hoisted(() => ({
+const state: { added: AddedJob[]; jobs: Map<string, JobStub>; queueOptions: unknown[] } = vi.hoisted(() => ({
     added: [] as AddedJob[],
-    jobs: new Map<string, JobStub>()
+    jobs: new Map<string, JobStub>(),
+    queueOptions: [] as unknown[]
 }));
 
 vi.mock('bullmq', () => {
     class Queue {
         public readonly name: string;
-        public constructor(name: string) {
+        public constructor(name: string, options: unknown) {
             this.name = name;
+            state.queueOptions.push(options);
         }
 
         public on(): void {
@@ -109,6 +112,7 @@ describe('BullQueuePublisher', () => {
     beforeEach(() => {
         state.added = [];
         state.jobs.clear();
+        state.queueOptions = [];
     });
 
     it('publishes only after the database commit runs, not at the call site', async () => {
@@ -206,5 +210,18 @@ describe('BullQueuePublisher', () => {
         await flush();
 
         expect(state.added).toHaveLength(1);
+    });
+
+    it('creates queues with default retention and capped events stream while preserving jobId deduplication counts', async () => {
+        const { publish, flush } = await publisherOf();
+
+        await publish('sample.type', { id: '1' }, { jobId: 'r1' });
+        await flush();
+
+        expect(state.queueOptions[0]).toMatchObject({
+            defaultJobOptions: DEFAULT_JOB_OPTIONS,
+            streams: QUEUE_STREAMS_OPTIONS
+        });
+        expect(state.added[0]?.opts).toMatchObject({ removeOnComplete: 1000, removeOnFail: 5000 });
     });
 });

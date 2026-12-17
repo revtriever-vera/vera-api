@@ -5,6 +5,7 @@ import { JobSchedulerJson, Queue } from 'bullmq';
 import { CRON_TIMEZONE } from '../../shared/constants/commands.constants';
 import { QueueName } from '../../shared/constants/queues.constants';
 import { BaseCommand } from './base.command';
+import { DEFAULT_JOB_OPTIONS, QUEUE_STREAMS_OPTIONS, SCHEDULED_JOB_RETENTION } from './queue-retention';
 import { QueueLogService } from './queue-log.service';
 import { RedisConnection } from './redis.connection';
 import { ScheduledEnvelope } from './queue.types';
@@ -62,7 +63,7 @@ export class CommandReconcilerService implements OnApplicationBootstrap, BeforeA
             await queue.upsertJobScheduler(
                 command.key,
                 { pattern: command.pattern, tz: CRON_TIMEZONE },
-                { name: command.type, data: envelope }
+                { name: command.type, data: envelope, opts: SCHEDULED_JOB_RETENTION }
             );
             this.logs.commandScheduled(command.key, command.queue, command.type, command.pattern);
         } catch (error: unknown) {
@@ -86,7 +87,12 @@ export class CommandReconcilerService implements OnApplicationBootstrap, BeforeA
         if (existing) {
             return existing;
         }
-        const created: Queue = new Queue(name, { connection: this.redis.connection, prefix: bullPrefixFromEnvironment() });
+        const created: Queue = new Queue(name, {
+            connection: this.redis.connection,
+            prefix: bullPrefixFromEnvironment(),
+            defaultJobOptions: DEFAULT_JOB_OPTIONS,
+            streams: QUEUE_STREAMS_OPTIONS
+        });
         created.on('error', (error: Error) => {
             this.logs.connectionFailed(name, 'producer', error);
         });
