@@ -16,6 +16,7 @@ import { EmailLoginApplication } from './email-login.application';
 interface Setup {
     readonly application: EmailLoginApplication;
     readonly issue: ReturnType<typeof vi.fn>;
+    readonly purgeExpired: ReturnType<typeof vi.fn>;
     readonly check: ReturnType<typeof vi.fn>;
     readonly send: ReturnType<typeof vi.fn>;
     readonly assertAllowed: ReturnType<typeof vi.fn>;
@@ -29,6 +30,7 @@ function setup(
     const previous: (LoginCode | null)[] = [...(options.previous ?? [null])];
     const issue: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(options.issued ?? true);
     const check: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(options.check ?? 'accepted');
+    const purgeExpired: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(0);
     const send: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const assertAllowed: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const complete: ReturnType<typeof vi.fn> = vi.fn(options.complete ?? ((): Promise<unknown> => Promise.resolve({ isNewAccount: true })));
@@ -36,7 +38,8 @@ function setup(
     const codes: LoginCodeDomain = {
         findByEmailHash: vi.fn(async (): Promise<LoginCode | null> => Promise.resolve(previous.shift() ?? null)),
         issue,
-        check
+        check,
+        purgeExpired
     } as unknown as LoginCodeDomain;
     const hasher: LoginCodeHasher = {
         emailHashOf: (email: string): string => `hash(${email})`,
@@ -52,7 +55,7 @@ function setup(
         { loginCodeSent: vi.fn(), loginCodeRefused: vi.fn(), loginCodeAccepted: vi.fn() } as unknown as IdentityLogService,
         metrics as unknown as IdentityMetricsService
     );
-    return { application, issue, check, send, assertAllowed, complete, metrics };
+    return { application, issue, purgeExpired, check, send, assertAllowed, complete, metrics };
 }
 
 function recent(secondsAgo: number): LoginCode {
@@ -78,6 +81,15 @@ describe('EmailLoginApplication', () => {
         );
         expect(send).toHaveBeenCalledWith('ana@example.test', expect.stringMatching(/^\d{6}$/), 'en');
         expect(metrics['loginCode']).toHaveBeenCalledWith('sent');
+    });
+
+    it('cada pedido que passa dos limites apaga os códigos vencidos antes de emitir o novo', async () => {
+        const { application, issue, purgeExpired } = setup();
+
+        await application.requestCode('ana@example.test');
+
+        expect(purgeExpired).toHaveBeenCalledWith(expect.any(Date));
+        expect(purgeExpired.mock.invocationCallOrder[0]).toBeLessThan(issue.mock.invocationCallOrder[0] ?? 0);
     });
 
     it('com código pedido há menos de 60 segundos responde cooldown sem gastar limite nem mandar e-mail', async () => {

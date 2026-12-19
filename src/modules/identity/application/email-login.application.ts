@@ -42,6 +42,7 @@ export class EmailLoginApplication {
         await this.assertNotCoolingDown(emailHash, now);
         await this.throttle.assertAllowed(`login-code-request-email:${emailHash}`, REQUESTS_PER_EMAIL_PER_HOUR, ONE_HOUR_SECONDS);
         await this.throttle.assertAllowed(`login-code-request-email-day:${emailHash}`, REQUESTS_PER_EMAIL_PER_DAY, ONE_DAY_SECONDS);
+        await this.codes.purgeExpired(now);
         const code: string = generateLoginCode();
         if (!(await this.codes.issue(emailHash, this.hasher.codeHashOf(emailHash, code), now))) {
             await this.assertNotCoolingDown(emailHash, now);

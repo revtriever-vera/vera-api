@@ -13,6 +13,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         .addColumn('updatedAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`now()`))
         .execute();
     await sql`CREATE UNIQUE INDEX "LoginCodes_email_hash_unique" ON "LoginCodes" ("emailHash")`.execute(db);
+    await sql`CREATE INDEX "LoginCodes_expires_at_idx" ON "LoginCodes" ("expiresAt")`.execute(db);
 }
 
 export async function down(db: Kysely<unknown>): Promise<void> {

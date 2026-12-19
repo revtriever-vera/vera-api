@@ -329,6 +329,46 @@ describe('login com e-mail e código', () => {
         expect(fresh.status).toBe(200);
     });
 
+    it('cada pedido apaga os códigos vencidos de qualquer e-mail e mantém os que ainda valem', async () => {
+        const seeded: { label: string; expiresAt: Date }[] = [
+            { label: 'vencido-a', expiresAt: new Date(Date.now() - MINUTE_MS) },
+            { label: 'vencido-b', expiresAt: new Date(Date.now() - 24 * 60 * MINUTE_MS) },
+            { label: 'valendo', expiresAt: new Date(Date.now() + 5 * MINUTE_MS) }
+        ];
+        const hashes: string[] = [];
+        for (const row of seeded) {
+            const emailHash: string = `seed-${row.label}-${crypto.randomUUID()}`;
+            hashes.push(emailHash);
+            await pg.query(`INSERT INTO "LoginCodes" (id, "emailHash", "codeHash", "issuedAt", "expiresAt") VALUES ($1, $2, 'x', $3, $3)`, [
+                crypto.randomUUID(),
+                emailHash,
+                row.expiresAt
+            ]);
+        }
+        const email: string = emailOf('limpeza');
+
+        expect((await requestCode(email)).status).toBe(202);
+        const left = await pg.query<{ emailHash: string }>('SELECT "emailHash" FROM "LoginCodes" WHERE "emailHash" = ANY($1)', [hashes]);
+        const fresh = await pg.query('SELECT 1 FROM "LoginCodes" WHERE "emailHash" = $1', [app.get(LoginCodeHasher).emailHashOf(email)]);
+
+        expect(left.rows.map((row: { emailHash: string }) => row.emailHash)).toEqual([hashes[2]]);
+        expect(fresh.rowCount).toBe(1);
+    });
+
+    it('reemitir o código troca o id da linha, para uma limpeza em curso não apagar o código novo', async () => {
+        const email: string = emailOf('reemissao');
+        const emailHash: string = app.get(LoginCodeHasher).emailHashOf(email);
+        await requestCode(email);
+        const before = await pg.query<{ id: string }>('SELECT id FROM "LoginCodes" WHERE "emailHash" = $1', [emailHash]);
+
+        advance(61 * 1000);
+        expect((await requestCode(email)).status).toBe(202);
+        const after = await pg.query<{ id: string }>('SELECT id FROM "LoginCodes" WHERE "emailHash" = $1', [emailHash]);
+
+        expect(after.rows[0]?.id).toBeDefined();
+        expect(after.rows[0]?.id).not.toBe(before.rows[0]?.id);
+    });
+
     it('o pedido para e-mail sem conta devolve a mesma resposta HTTP que para e-mail com conta', async () => {
         const known: string = emailOf('com-conta');
         await signIn(known);

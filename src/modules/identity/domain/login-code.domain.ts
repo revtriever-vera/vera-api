@@ -38,6 +38,10 @@ export class LoginCodeDomain {
         return checkAfterFailure(await this.codes.countFailure(locked, now));
     }
 
+    public async purgeExpired(now: Date): Promise<number> {
+        return this.codes.deleteExpired(now);
+    }
+
     public async eraseForEmailHashes(emailHashes: readonly string[]): Promise<number> {
         return this.codes.eraseByEmailHashes(emailHashes);
     }

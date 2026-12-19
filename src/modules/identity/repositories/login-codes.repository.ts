@@ -6,6 +6,7 @@ import { LoginCode, NewLoginCode } from '../domain/identity.types';
 export type LoginCodeIssue = Pick<NewLoginCode, 'id' | 'emailHash' | 'codeHash' | 'issuedAt' | 'expiresAt'>;
 
 const ERASE_BATCH: number = 500;
+const PURGE_BATCH: number = 100;
 
 @Injectable()
 export class LoginCodesRepository extends BareGlobalRepository<'LoginCodes'> {
@@ -33,6 +34,7 @@ export class LoginCodesRepository extends BareGlobalRepository<'LoginCodes'> {
                 conflict
                     .column('emailHash')
                     .doUpdateSet({
+                        id: values.id,
                         codeHash: values.codeHash,
                         attempts: 0,
                         issuedAt: values.issuedAt,
@@ -53,6 +55,10 @@ export class LoginCodesRepository extends BareGlobalRepository<'LoginCodes'> {
     public async countFailure(locked: LoginCode, now: Date): Promise<number> {
         const updated: LoginCode | null = await this.updateRow(locked.id, { attempts: locked.attempts + 1, updatedAt: now });
         return updated?.attempts ?? locked.attempts + 1;
+    }
+
+    public async deleteExpired(now: Date): Promise<number> {
+        return this.hardDeleteBefore('expiresAt', now, PURGE_BATCH);
     }
 
     public async eraseByEmailHashes(emailHashes: readonly string[]): Promise<number> {
