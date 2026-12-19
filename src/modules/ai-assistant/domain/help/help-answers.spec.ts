@@ -11,7 +11,7 @@ function canOpenAs(role: HelpRole): (min: HelpRole | undefined) => boolean {
 
 describe('helpSearchPayload', () => {
     it('devolve texto, passos e link da tela', () => {
-        const payload = helpSearchPayload(HELP_CATALOG, 'onde aportar', 'pt-BR');
+        const payload = helpSearchPayload(HELP_CATALOG, 'onde aportar', 'pt-BR', canOpenAs('owner'));
         const first = (payload.entradas as Record<string, unknown>[])[0];
         expect(first).toMatchObject({ titulo: 'Aportar', link: '/net-worth', plano: 'todos' });
         expect(first?.steps).toHaveLength(3);
@@ -19,31 +19,44 @@ describe('helpSearchPayload', () => {
     });
 
     it('responde no idioma pedido', () => {
-        const payload = helpSearchPayload(HELP_CATALOG, 'delete account', 'en');
+        const payload = helpSearchPayload(HELP_CATALOG, 'delete account', 'en', canOpenAs('owner'));
         expect((payload.entradas as Record<string, unknown>[])[0]).toMatchObject({ titulo: 'Delete the account' });
     });
 
     it('não devolve link para entrada sem tela', () => {
-        const payload = helpSearchPayload(HELP_CATALOG, 'auto-hospedagem', 'pt-BR');
+        const payload = helpSearchPayload(HELP_CATALOG, 'auto-hospedagem', 'pt-BR', canOpenAs('owner'));
         const first = (payload.entradas as Record<string, unknown>[])[0];
         expect(first?.titulo).toBe('Auto-hospedagem');
         expect(first).not.toHaveProperty('link');
     });
 
     it('marca o que é do Premium', () => {
-        const premium = helpSearchPayload(HELP_CATALOG, 'vincular whatsapp', 'pt-BR');
-        const everyPlan = helpSearchPayload(HELP_CATALOG, 'google agenda', 'pt-BR');
+        const premium = helpSearchPayload(HELP_CATALOG, 'vincular whatsapp', 'pt-BR', canOpenAs('owner'));
+        const everyPlan = helpSearchPayload(HELP_CATALOG, 'google agenda', 'pt-BR', canOpenAs('owner'));
         expect((premium.entradas as Record<string, unknown>[])[0]).toMatchObject({ plano: 'premium' });
         expect((everyPlan.entradas as Record<string, unknown>[])[0]).toMatchObject({ plano: 'todos' });
     });
 
+    it('tira o link da tela que o papel não abre e diz o papel que a abre', () => {
+        const viewer = helpSearchPayload(HELP_CATALOG, 'convidar pessoas', 'pt-BR', canOpenAs('viewer'));
+        const first = (viewer.entradas as Record<string, unknown>[])[0];
+        expect(first).toMatchObject({ semAcesso: true, papel: 'Dono' });
+        expect(first).not.toHaveProperty('link');
+        expect(JSON.stringify(viewer)).not.toContain('/settings/people');
+    });
+
     it('avisa quando não há resultado', () => {
-        expect(helpSearchPayload(HELP_CATALOG, 'receita de bolo', 'pt-BR')).toEqual({ status: 'no_result', entradas: [] });
+        expect(helpSearchPayload(HELP_CATALOG, 'receita de bolo', 'pt-BR', canOpenAs('owner'))).toEqual({
+            status: 'no_result',
+            entradas: []
+        });
     });
 
     it('só devolve links que estão em HELP_ROUTES', () => {
         const links: unknown[] = ['carteira', 'gastos', 'conta', 'plano', 'importar'].flatMap((query: string): unknown[] =>
-            (helpSearchPayload(HELP_CATALOG, query, 'pt-BR').entradas as Record<string, unknown>[]).map((entry) => entry.link)
+            (helpSearchPayload(HELP_CATALOG, query, 'pt-BR', canOpenAs('owner')).entradas as Record<string, unknown>[]).map(
+                (entry) => entry.link
+            )
         );
         expect(links.filter((link: unknown): boolean => typeof link === 'string' && !HELP_ROUTES.has(link))).toEqual([]);
     });
@@ -107,7 +120,7 @@ describe('whereIsPayload', () => {
     });
 
     it('diz que a Vera não monta o Imposto de Renda', () => {
-        const payload = helpSearchPayload(HELP_CATALOG, 'imposto de renda', 'pt-BR');
+        const payload = helpSearchPayload(HELP_CATALOG, 'imposto de renda', 'pt-BR', canOpenAs('owner'));
         const first = (payload.entradas as Record<string, unknown>[])[0];
         expect(first).toMatchObject({ titulo: 'O que a Vera não faz' });
         expect(first).not.toHaveProperty('link');

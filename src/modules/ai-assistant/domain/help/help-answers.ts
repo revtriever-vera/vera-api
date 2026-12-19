@@ -13,23 +13,34 @@ const NO_RESULT: string = 'no_result';
 
 export type RoleCheck = (minRole: HelpRole | undefined) => boolean;
 
-function entryPayload(entry: HelpEntry, locale: AppLocale): JsonObject {
+function roleOf(entry: HelpEntry, locale: AppLocale): string {
+    return ROLE_LABELS[locale][entry.minRole ?? 'viewer'];
+}
+
+function screenLinkOf(entry: HelpEntry, locale: AppLocale, canOpen: RoleCheck): JsonObject {
+    if (entry.screen === undefined) {
+        return {};
+    }
+    return canOpen(entry.minRole) ? { link: entry.screen.path } : { semAcesso: true, papel: roleOf(entry, locale) };
+}
+
+function entryPayload(entry: HelpEntry, locale: AppLocale, canOpen: RoleCheck): JsonObject {
     const text: HelpText = entry.texts[locale];
     return {
         titulo: text.title,
         body: text.body,
         ...(text.steps === undefined ? {} : { steps: [...text.steps] }),
-        ...(entry.screen === undefined ? {} : { link: entry.screen.path }),
+        ...screenLinkOf(entry, locale, canOpen),
         plano: entry.plans === 'premium' ? 'premium' : 'todos'
     };
 }
 
-export function helpSearchPayload(catalog: readonly HelpEntry[], query: string, locale: AppLocale): JsonObject {
+export function helpSearchPayload(catalog: readonly HelpEntry[], query: string, locale: AppLocale, canOpen: RoleCheck): JsonObject {
     const found: readonly HelpEntry[] = searchHelp(catalog, query, locale, HELP_MAX_RESULTS);
     if (found.length === 0) {
         return { status: NO_RESULT, entradas: [] };
     }
-    return { entradas: found.map((entry: HelpEntry): JsonObject => entryPayload(entry, locale)) };
+    return { entradas: found.map((entry: HelpEntry): JsonObject => entryPayload(entry, locale, canOpen)) };
 }
 
 function distinctScreens(entries: readonly HelpEntry[]): readonly HelpEntry[] {
@@ -42,10 +53,6 @@ function distinctScreens(entries: readonly HelpEntry[]): readonly HelpEntry[] {
         }
     }
     return distinct.slice(0, HELP_MAX_RESULTS);
-}
-
-function roleOf(entry: HelpEntry, locale: AppLocale): string {
-    return ROLE_LABELS[locale][entry.minRole ?? 'viewer'];
 }
 
 function screenPayload(entry: HelpEntry, locale: AppLocale, withLink: boolean): JsonObject {
