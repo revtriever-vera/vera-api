@@ -34,4 +34,17 @@ describe('QueueMailer', () => {
             jobId: 'email-identity.email-otp-otp-user-1'
         });
     });
+
+    it('marks the job as ephemeral when the request carries a secret that must not stay in the queue', async () => {
+        const publish: ReturnType<typeof vi.fn> = vi.fn();
+        const publisher: QueuePublisherPort = { publish, remove: vi.fn() };
+        const mailer: QueueMailer = new QueueMailer(publisher);
+
+        await mailer.enqueue(requestOf({ ephemeral: true }));
+
+        expect(publish).toHaveBeenCalledWith('vera-email-send', 'email.send.requested', requestOf({ ephemeral: true }), {
+            jobId: undefined,
+            ephemeral: true
+        });
+    });
 });

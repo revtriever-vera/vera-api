@@ -277,3 +277,35 @@ export class PlatformTokenNotFoundError extends AppError {
         });
     }
 }
+
+export class LoginCodeInvalidError extends AppError {
+    public constructor() {
+        super({
+            code: 'identity.login_code_invalid',
+            status: 400,
+            detail: 'The sign-in code does not match; the same code can still be tried again.'
+        });
+    }
+}
+
+export class LoginCodeSpentError extends AppError {
+    public constructor() {
+        super({
+            code: 'identity.login_code_spent',
+            status: 400,
+            detail: 'The sign-in code expired, was already used or ran out of attempts; a new code must be requested.'
+        });
+    }
+}
+
+export class LoginCodeCooldownError extends AppError {
+    public constructor(retryAfterSeconds: number) {
+        super({
+            code: 'identity.login_code_cooldown',
+            status: 429,
+            detail: 'A sign-in code was sent less than a minute ago; wait before asking for another.',
+            meta: { retryAfterSeconds },
+            retryAfterSeconds
+        });
+    }
+}

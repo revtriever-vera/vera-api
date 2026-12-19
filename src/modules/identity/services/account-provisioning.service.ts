@@ -5,7 +5,7 @@ import { UsingTransaction } from '../../../core/database/using-transaction.decor
 import { AppLocale } from '../../../shared/i18n/locale';
 import { AuthIdentityDomain } from '../domain/auth-identity.domain';
 import { CompanyDomain } from '../domain/company.domain';
-import { AccountClosedError, EmailInUseError, EmailNotProvidedError } from '../domain/identity.errors';
+import { AccountClosedError, AdminAudienceRequiredError, EmailInUseError, EmailNotProvidedError } from '../domain/identity.errors';
 import { AuthIdentity, Company, LOGIN_OUTCOMES, LoginOutcome, SocialIdentity, User } from '../domain/identity.types';
 import { nameFromEmail } from '../domain/name-from-email.util';
 import { UserDomain } from '../domain/user.domain';
@@ -104,6 +104,9 @@ export class AccountProvisioningService {
     private async linkToExisting(existing: User, identity: SocialIdentity): Promise<ProvisionResult> {
         if (!identity.emailVerified || existing.emailVerifiedAt === null) {
             throw new EmailInUseError();
+        }
+        if (await this.isPlatformCompany(existing.companyId)) {
+            throw new AdminAudienceRequiredError();
         }
         await this.linkInCompany(existing.companyId, existing.id, identity);
         this.logs.identityLinked(existing.id, identity.provider);

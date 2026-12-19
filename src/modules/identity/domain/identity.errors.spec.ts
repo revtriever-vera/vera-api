@@ -7,6 +7,9 @@ import {
     InvalidFacebookTokenError,
     InvalidGoogleTokenError,
     InvalidRefreshTokenError,
+    LoginCodeCooldownError,
+    LoginCodeInvalidError,
+    LoginCodeSpentError,
     ProviderDisabledError,
     ProviderUnavailableError,
     ReusedRefreshTokenError,
@@ -38,6 +41,17 @@ describe('identity errors', () => {
         expect(new ProviderUnavailableError('facebook')).toMatchObject({ code: 'identity.provider_unavailable', status: 502 });
         expect(new EmailNotProvidedError('facebook')).toMatchObject({ code: 'identity.email_not_provided', status: 422 });
         expect(new EmailInUseError()).toMatchObject({ code: 'identity.email_in_use', status: 409 });
+    });
+
+    it('expõe os códigos do login por código, com o tempo que falta no meta e no Retry-After', () => {
+        expect(new LoginCodeInvalidError()).toMatchObject({ code: 'identity.login_code_invalid', status: 400 });
+        expect(new LoginCodeSpentError()).toMatchObject({ code: 'identity.login_code_spent', status: 400 });
+        expect(new LoginCodeCooldownError(42)).toMatchObject({
+            code: 'identity.login_code_cooldown',
+            status: 429,
+            meta: { retryAfterSeconds: 42 },
+            retryAfterSeconds: 42
+        });
     });
 
     it('expõe os códigos de papel insuficiente e de rota sem papel', () => {

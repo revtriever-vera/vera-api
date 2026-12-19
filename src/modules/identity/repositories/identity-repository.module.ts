@@ -5,6 +5,7 @@ import { AccountInvitesRepository } from './account-invites.repository';
 import { AccountDeletionLogRepository } from './account-deletion-log.repository';
 import { AuthIdentitiesRepository } from './auth-identities.repository';
 import { CompaniesRepository } from './companies.repository';
+import { LoginCodesRepository } from './login-codes.repository';
 import { PlatformAccessTokensRepository } from './platform-access-tokens.repository';
 import { PlatformAuditLogRepository } from './platform-audit-log.repository';
 import { SessionsRepository } from './sessions.repository';
@@ -24,7 +25,8 @@ import { UsersRepository } from './users.repository';
         PlatformAuditLogRepository,
         PlatformAccessTokensRepository,
         UserTotpsRepository,
-        UserRecoveryCodesRepository
+        UserRecoveryCodesRepository,
+        LoginCodesRepository
     ],
     exports: [
         CompaniesRepository,
@@ -36,7 +38,8 @@ import { UsersRepository } from './users.repository';
         PlatformAuditLogRepository,
         PlatformAccessTokensRepository,
         UserTotpsRepository,
-        UserRecoveryCodesRepository
+        UserRecoveryCodesRepository,
+        LoginCodesRepository
     ]
 })
 export class IdentityRepositoryModule {}

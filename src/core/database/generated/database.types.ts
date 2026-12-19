@@ -814,6 +814,17 @@ export interface LlmCalls {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface LoginCodes {
+    attempts: Generated<number>;
+    codeHash: string;
+    createdAt: Generated<Timestamp>;
+    emailHash: string;
+    expiresAt: Timestamp;
+    id: string;
+    issuedAt: Timestamp;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface ManualPrices {
     assetId: string;
     companyId: string;
@@ -1689,6 +1700,7 @@ export interface DB {
     InvestmentImports: InvestmentImports;
     InvestmentOperations: InvestmentOperations;
     LlmCalls: LlmCalls;
+    LoginCodes: LoginCodes;
     ManualPrices: ManualPrices;
     MarketDocuments: MarketDocuments;
     MarketDocumentSummaries: MarketDocumentSummaries;

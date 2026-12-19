@@ -9,6 +9,7 @@ const ACCOUNT_EXPORT: string = 'account-export';
 const REFRESH_REUSE: string = 'auth-refresh-reuse';
 const MEMBERS_AUTHZ: string = 'members-authz';
 const ROUTE_ROLE_MISSING: string = 'route-role-missing';
+const LOGIN_CODE: string = 'identity-login-code';
 
 @Injectable()
 export class IdentityLogService {
@@ -32,6 +33,18 @@ export class IdentityLogService {
 
     public emailNotProvided(provider: LoginProvider): void {
         this.logService.warn({ message: 'email not provided by provider', identifier: PROVISIONING, meta: { provider } });
+    }
+
+    public loginCodeSent(): void {
+        this.logService.info({ message: 'login code sent', identifier: LOGIN_CODE });
+    }
+
+    public loginCodeRefused(reason: string): void {
+        this.logService.info({ message: 'login code refused', identifier: LOGIN_CODE, meta: { reason } });
+    }
+
+    public loginCodeAccepted(): void {
+        this.logService.info({ message: 'login code accepted', identifier: LOGIN_CODE });
     }
 
     public refreshed(userId: string): void {
