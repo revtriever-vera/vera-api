@@ -412,6 +412,26 @@ describe('login com e-mail e código', () => {
         });
     });
 
+    it('login recusado depois do código certo devolve o código: convite vencido dá 410 e o mesmo código entra sem o convite', async () => {
+        const email: string = emailOf('convite-vencido');
+        const emailHash: string = app.get(LoginCodeHasher).emailHashOf(email);
+        await requestCode(email);
+        const code: string = MAILER.latestCodeFor(email);
+        const accounts: number = await count('Companies');
+
+        const refused = await verify(email, code, { inviteToken: `stale-${crypto.randomUUID()}` });
+        const kept = await pg.query<{ attempts: number }>('SELECT attempts FROM "LoginCodes" WHERE "emailHash" = $1', [emailHash]);
+        const accepted = await verify(email, code);
+
+        expect(refused.status).toBe(410);
+        expect(refused.body.type).toBe('invites.invalid');
+        expect(kept.rows).toEqual([{ attempts: 0 }]);
+        expect(accepted.status).toBe(200);
+        expect(accepted.body.isNewAccount).toBe(true);
+        expect(await count('Companies')).toBe(accounts + 1);
+        expect((await verify(email, code)).body.type).toBe('identity.login_code_spent');
+    });
+
     it('com offerToken a oferta é resgatada', async () => {
         const offerToken: string = await seedOffer();
 

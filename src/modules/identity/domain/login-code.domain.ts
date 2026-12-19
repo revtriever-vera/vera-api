@@ -12,6 +12,13 @@ import {
     sameLoginCodeHash
 } from './login-code-rules';
 
+export interface LoginCodeVerdict {
+    readonly check: LoginCodeCheck;
+    readonly consumed: LoginCode | null;
+}
+
+const SPENT: LoginCodeVerdict = { check: LOGIN_CODE_CHECKS.spent, consumed: null };
+
 @Injectable()
 export class LoginCodeDomain {
     public constructor(private readonly codes: LoginCodesRepository) {}
@@ -27,15 +34,19 @@ export class LoginCodeDomain {
         );
     }
 
-    public async check(emailHash: string, codeHash: string, now: Date): Promise<LoginCodeCheck> {
+    public async check(emailHash: string, codeHash: string, now: Date): Promise<LoginCodeVerdict> {
         const locked: LoginCode | null = await this.codes.lockByEmailHash(emailHash);
         if (locked === null || !isLoginCodeUsable(locked, now)) {
-            return LOGIN_CODE_CHECKS.spent;
+            return SPENT;
         }
         if (sameLoginCodeHash(locked.codeHash, codeHash)) {
-            return (await this.codes.consume(locked)) ? LOGIN_CODE_CHECKS.accepted : LOGIN_CODE_CHECKS.spent;
+            return (await this.codes.consume(locked)) ? { check: LOGIN_CODE_CHECKS.accepted, consumed: locked } : SPENT;
         }
-        return checkAfterFailure(await this.codes.countFailure(locked, now));
+        return { check: checkAfterFailure(await this.codes.countFailure(locked, now)), consumed: null };
+    }
+
+    public async restore(consumed: LoginCode): Promise<void> {
+        await this.codes.restore(consumed);
     }
 
     public async purgeExpired(now: Date): Promise<number> {

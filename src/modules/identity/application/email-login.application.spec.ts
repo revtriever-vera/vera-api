@@ -17,6 +17,7 @@ interface Setup {
     readonly application: EmailLoginApplication;
     readonly issue: ReturnType<typeof vi.fn>;
     readonly purgeExpired: ReturnType<typeof vi.fn>;
+    readonly restore: ReturnType<typeof vi.fn>;
     readonly check: ReturnType<typeof vi.fn>;
     readonly send: ReturnType<typeof vi.fn>;
     readonly assertAllowed: ReturnType<typeof vi.fn>;
@@ -24,12 +25,18 @@ interface Setup {
     readonly metrics: Record<string, ReturnType<typeof vi.fn>>;
 }
 
+const CONSUMED: LoginCode = { id: 'code-1', emailHash: 'hash(a@example.test)', codeHash: 'h', attempts: 2 } as LoginCode;
+
 function setup(
     options: { previous?: (LoginCode | null)[]; issued?: boolean; check?: string; complete?: () => Promise<unknown> } = {}
 ): Setup {
     const previous: (LoginCode | null)[] = [...(options.previous ?? [null])];
     const issue: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(options.issued ?? true);
-    const check: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(options.check ?? 'accepted');
+    const verdict: string = options.check ?? 'accepted';
+    const check: ReturnType<typeof vi.fn> = vi
+        .fn()
+        .mockResolvedValue({ check: verdict, consumed: verdict === 'accepted' ? CONSUMED : null });
+    const restore: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const purgeExpired: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(0);
     const send: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const assertAllowed: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
@@ -39,7 +46,8 @@ function setup(
         findByEmailHash: vi.fn(async (): Promise<LoginCode | null> => Promise.resolve(previous.shift() ?? null)),
         issue,
         check,
-        purgeExpired
+        purgeExpired,
+        restore
     } as unknown as LoginCodeDomain;
     const hasher: LoginCodeHasher = {
         emailHashOf: (email: string): string => `hash(${email})`,
@@ -55,7 +63,7 @@ function setup(
         { loginCodeSent: vi.fn(), loginCodeRefused: vi.fn(), loginCodeAccepted: vi.fn() } as unknown as IdentityLogService,
         metrics as unknown as IdentityMetricsService
     );
-    return { application, issue, purgeExpired, check, send, assertAllowed, complete, metrics };
+    return { application, issue, purgeExpired, restore, check, send, assertAllowed, complete, metrics };
 }
 
 function recent(secondsAgo: number): LoginCode {
@@ -137,10 +145,21 @@ describe('EmailLoginApplication', () => {
         expect(spent.metrics['loginCode']).toHaveBeenCalledWith('spent');
     });
 
-    it('conta a falha do login quando a conta não pode ser resolvida', async () => {
-        const { application, metrics } = setup({ complete: (): Promise<unknown> => Promise.reject(new EmailInUseError()) });
+    it('conta a falha do login e devolve o código consumido quando a conta recusa o login', async () => {
+        const { application, metrics, restore } = setup({ complete: (): Promise<unknown> => Promise.reject(new EmailInUseError()) });
 
         await expect(application.verifyCode('a@example.test', '123456', {}, {})).rejects.toBeInstanceOf(EmailInUseError);
         expect(metrics['login']).toHaveBeenCalledWith('email', 'failed');
+        expect(restore).toHaveBeenCalledWith(CONSUMED);
+    });
+
+    it('login concluído não devolve o código; falha que não é do contrato também não', async () => {
+        const succeeded = setup();
+        const crashed = setup({ complete: (): Promise<unknown> => Promise.reject(new Error('db down')) });
+
+        await succeeded.application.verifyCode('a@example.test', '123456', {}, {});
+        await expect(crashed.application.verifyCode('a@example.test', '123456', {}, {})).rejects.toThrow('db down');
+        expect(succeeded.restore).not.toHaveBeenCalled();
+        expect(crashed.restore).not.toHaveBeenCalled();
     });
 });

@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
+import { AppError } from '../../../shared/errors/app.error';
 import { ThrottleService } from '../../../core/throttle/throttle.service';
 import { LoginCodeCooldownError, LoginCodeInvalidError, LoginCodeSpentError } from '../domain/identity.errors';
 import { LOGIN_OUTCOMES, LOGIN_PROVIDERS, LoginCode, SocialIdentity } from '../domain/identity.types';
 import { normalizeEmail } from '../domain/invite-rules';
-import { LoginCodeDomain } from '../domain/login-code.domain';
+import { LoginCodeDomain, LoginCodeVerdict } from '../domain/login-code.domain';
 import { cooldownLeftSeconds, generateLoginCode, LOGIN_CODE_CHECKS, LOGIN_CODE_OUTCOMES, LoginCodeCheck } from '../domain/login-code-rules';
 import { RequestMeta } from '../ports/session-issuer.port';
 import { IdentityLogService } from '../services/identity-log.service';
@@ -61,20 +62,29 @@ export class EmailLoginApplication {
             VERIFICATIONS_PER_EMAIL_PER_WINDOW,
             FIFTEEN_MINUTES_SECONDS
         );
-        this.assertAccepted(await this.checkCode(emailHash, this.hasher.codeHashOf(emailHash, code)));
+        const verdict: LoginCodeVerdict = await this.checkCode(emailHash, this.hasher.codeHashOf(emailHash, code));
+        this.assertAccepted(verdict.check);
         this.logs.loginCodeAccepted();
         this.metrics.loginCode(LOGIN_CODE_OUTCOMES.accepted);
         try {
             return await this.completion.complete(this.identityOf(normalized), meta, links);
         } catch (error: unknown) {
             this.metrics.login(LOGIN_PROVIDERS.email, LOGIN_OUTCOMES.failed);
+            await this.giveBack(verdict.consumed, error);
             throw error;
         }
     }
 
     @UsingTransaction()
-    private async checkCode(emailHash: string, codeHash: string): Promise<LoginCodeCheck> {
+    private async checkCode(emailHash: string, codeHash: string): Promise<LoginCodeVerdict> {
         return this.codes.check(emailHash, codeHash, new Date());
+    }
+
+    private async giveBack(consumed: LoginCode | null, error: unknown): Promise<void> {
+        if (consumed === null || !(error instanceof AppError)) {
+            return;
+        }
+        await this.codes.restore(consumed);
     }
 
     private async assertNotCoolingDown(emailHash: string, now: Date): Promise<void> {

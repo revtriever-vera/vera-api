@@ -52,6 +52,20 @@ export class LoginCodesRepository extends BareGlobalRepository<'LoginCodes'> {
         return (await this.hardDeleteWhere({ id: locked.id, codeHash: locked.codeHash }, 1)) > 0;
     }
 
+    public async restore(consumed: LoginCode): Promise<void> {
+        await this.insertBuilder()
+            .values({
+                id: consumed.id,
+                emailHash: consumed.emailHash,
+                codeHash: consumed.codeHash,
+                attempts: consumed.attempts,
+                issuedAt: consumed.issuedAt,
+                expiresAt: consumed.expiresAt
+            })
+            .onConflict((conflict) => conflict.doNothing())
+            .execute();
+    }
+
     public async countFailure(locked: LoginCode, now: Date): Promise<number> {
         const updated: LoginCode | null = await this.updateRow(locked.id, { attempts: locked.attempts + 1, updatedAt: now });
         return updated?.attempts ?? locked.attempts + 1;
