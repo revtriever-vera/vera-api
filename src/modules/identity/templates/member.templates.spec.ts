@@ -21,16 +21,26 @@ describe('MemberTemplates', () => {
         const ptBr = registry().render(MEMBER_INVITED_TEMPLATE, 'pt-BR', props);
         const en = registry().render(MEMBER_INVITED_TEMPLATE, 'en', props);
 
-        expect(ptBr.subject).toBe('Marcos te convidou para a conta dele na Vera');
+        expect(ptBr.subject).toBe('Marcos te convidou para uma conta na Vera');
         expect(ptBr.text).toContain('papel Editor');
         expect(ptBr.text).toContain('https://app.example.test/convite/abc');
         expect(ptBr.text).toContain('7 dias');
         expect(en.subject).toBe('Marcos invited you to their account on Vera');
         expect(en.text).toContain('Editor role');
-        expect(ptBr.text).toContain('conta do Google neste e-mail');
-        expect(ptBr.text).not.toContain('Facebook');
-        expect(en.text).toContain('Google account for this e-mail');
-        expect(en.text).not.toContain('Facebook');
+    });
+
+    it('o convite não presume o jeito de entrar nem o gênero de quem convida', () => {
+        const props = { inviterName: 'Marcos', role: 'editor', link: 'https://app.example.test/convite/abc', days: '7' };
+
+        const ptBr = registry().render(MEMBER_INVITED_TEMPLATE, 'pt-BR', props);
+        const en = registry().render(MEMBER_INVITED_TEMPLATE, 'en', props);
+
+        expect(ptBr.text).toContain('entre com o mesmo e-mail que recebeu este convite');
+        expect(en.text).toContain('sign in with the same email address that received this invitation');
+        for (const mail of [ptBr, en]) {
+            expect(`${mail.subject} ${mail.text} ${mail.html}`).not.toMatch(/Google|Facebook/);
+        }
+        expect(`${ptBr.subject} ${ptBr.text}`).not.toMatch(/\bdel[ea]\b/);
     });
 
     it('escapa o nome no HTML', () => {

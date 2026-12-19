@@ -32,11 +32,11 @@ function plain(lines: readonly string[]): string {
 function invitedPtBr(props: TemplateProps): MailContent {
     const role: string = ROLE_LABELS['pt-BR'][prop(props, 'role')] ?? prop(props, 'role');
     const lines: string[] = [
-        `${prop(props, 'inviterName')} te convidou para a conta dele na Vera, com o papel ${role}.`,
-        `Abra o link e entre com a conta do Google neste e-mail. Não precisa criar senha. O link vale ${prop(props, 'days')} dias.`
+        `${prop(props, 'inviterName')} te convidou para uma conta na Vera, com o papel ${role}.`,
+        `Abra o link e entre com o mesmo e-mail que recebeu este convite. Não precisa criar senha. O link vale ${prop(props, 'days')} dias.`
     ];
     return {
-        subject: `${prop(props, 'inviterName')} te convidou para a conta dele na Vera`,
+        subject: `${prop(props, 'inviterName')} te convidou para uma conta na Vera`,
         html: baseLayout({
             title: 'Convite para a conta na Vera',
             bodyHtml: paragraphs(lines),
@@ -51,7 +51,7 @@ function invitedEn(props: TemplateProps): MailContent {
     const role: string = ROLE_LABELS.en[prop(props, 'role')] ?? prop(props, 'role');
     const lines: string[] = [
         `${prop(props, 'inviterName')} invited you to their account on Vera, with the ${role} role.`,
-        `Open the link and sign in with the Google account for this e-mail. No password to create. The link is valid for ${prop(props, 'days')} days.`
+        `Open the link and sign in with the same email address that received this invitation. No password to create. The link is valid for ${prop(props, 'days')} days.`
     ];
     return {
         subject: `${prop(props, 'inviterName')} invited you to their account on Vera`,
