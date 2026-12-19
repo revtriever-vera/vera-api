@@ -387,6 +387,7 @@ describe('login com e-mail e código', () => {
         await requestCode(adminEmail);
         const code: string = MAILER.latestCodeFor(adminEmail);
         const sessions: number = await count('Sessions');
+        const identities: number = await count('AuthIdentities');
 
         const withAudience = await verify(adminEmail, code, { audience: 'admin' });
         const response = await verify(adminEmail, code);
@@ -395,6 +396,7 @@ describe('login com e-mail e código', () => {
         expect(response.status).toBe(403);
         expect(response.body.type).toBe('identity.admin_audience_required');
         expect(await count('Sessions')).toBe(sessions);
+        expect(await count('AuthIdentities')).toBe(identities);
     });
 
     it('o 6º pedido do mesmo e-mail na hora responde core.too_many_attempts', async () => {

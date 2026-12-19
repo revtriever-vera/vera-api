@@ -5,7 +5,7 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { AuthIdentityDomain } from '../domain/auth-identity.domain';
 import { CompanyDomain } from '../domain/company.domain';
-import { AccountClosedError, EmailInUseError, EmailNotProvidedError } from '../domain/identity.errors';
+import { AccountClosedError, AdminAudienceRequiredError, EmailInUseError, EmailNotProvidedError } from '../domain/identity.errors';
 import { AuthIdentity, SocialIdentity, User } from '../domain/identity.types';
 import { UserDomain } from '../domain/user.domain';
 import { InviteAcceptanceService } from './invite-acceptance.service';
@@ -155,6 +155,15 @@ describe('AccountProvisioningService', () => {
         expect(result).toMatchObject({ outcome: 'linked', user: { id: 'user-9' } });
         expect(harness.link).toHaveBeenCalledWith('user-9', expect.objectContaining({ provider: 'google', subject: 'sub-1' }));
         expect(harness.logs['identityLinked']).toHaveBeenCalledWith('user-9', 'google');
+        expect(harness.createCompany).not.toHaveBeenCalled();
+    });
+
+    it('e-mail de pessoa da company de sistema recusa a audiência do app antes de vincular', async () => {
+        harness.findByEmail.mockResolvedValue(makeUser({ id: 'admin-1', companyId: 'company-platform' }));
+        harness.findCompany.mockResolvedValue({ id: 'company-platform', isPlatform: true });
+
+        await expect(run(async () => harness.service.resolve(google(), 'pt-BR'))).rejects.toBeInstanceOf(AdminAudienceRequiredError);
+        expect(harness.link).not.toHaveBeenCalled();
         expect(harness.createCompany).not.toHaveBeenCalled();
     });
 
