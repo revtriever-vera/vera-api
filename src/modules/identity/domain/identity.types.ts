@@ -4,6 +4,7 @@ import {
     AccountInvites,
     AuthIdentities,
     Companies,
+    LoginCodes,
     PlatformAccessTokens,
     PlatformAuditLog,
     Sessions,
@@ -34,6 +35,8 @@ export type UserTotp = Selectable<UserTotps>;
 export type NewUserTotp = Insertable<UserTotps>;
 export type UserRecoveryCode = Selectable<UserRecoveryCodes>;
 export type NewUserRecoveryCode = Insertable<UserRecoveryCodes>;
+export type LoginCode = Selectable<LoginCodes>;
+export type NewLoginCode = Insertable<LoginCodes>;
 
 export const USER_ROLES = {
     owner: 'owner',
@@ -51,7 +54,8 @@ export const ROLE_RANK: Readonly<Record<UserRole, number>> = {
 
 export const LOGIN_PROVIDERS = {
     google: 'google',
-    facebook: 'facebook'
+    facebook: 'facebook',
+    email: 'email'
 } as const;
 
 export type LoginProvider = (typeof LOGIN_PROVIDERS)[keyof typeof LOGIN_PROVIDERS];

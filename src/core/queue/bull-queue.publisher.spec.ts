@@ -224,4 +224,13 @@ describe('BullQueuePublisher', () => {
         });
         expect(state.added[0]?.opts).toMatchObject({ removeOnComplete: 1000, removeOnFail: 5000 });
     });
+
+    it('an ephemeral job leaves Redis as soon as it finishes, completed or failed for good', async () => {
+        const { publish, flush } = await publisherOf();
+
+        await publish('sample.type', { id: '1' }, { ephemeral: true });
+        await flush();
+
+        expect(state.added[0]?.opts).toMatchObject({ removeOnComplete: true, removeOnFail: true });
+    });
 });

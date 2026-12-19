@@ -2,37 +2,30 @@ import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { AppError } from '../../../shared/errors/app.error';
 import { PlatformOnlyError, ProviderDisabledError } from '../domain/identity.errors';
-import { LOGIN_AUDIENCES, LOGIN_OUTCOMES, LOGIN_PROVIDERS, LoginProvider, SocialIdentity, User } from '../domain/identity.types';
-import { AuthTokens, RequestMeta, SessionIssuerPort } from '../ports/session-issuer.port';
+import { LOGIN_OUTCOMES, LOGIN_PROVIDERS, LoginProvider, SocialIdentity, User } from '../domain/identity.types';
+import { RequestMeta } from '../ports/session-issuer.port';
 import { SocialIdentityVerifierPort } from '../ports/social-identity-verifier.port';
-import { AccountProvisioningService, ProvisionResult } from '../services/account-provisioning.service';
+import { AccountProvisioningService } from '../services/account-provisioning.service';
 import { IdentityLogService } from '../services/identity-log.service';
 import { IdentityMetricsService } from '../services/identity-metrics.service';
-import { LoginOfferOutcome } from '../services/login-offer.port';
-import { LoginOfferRegistry } from '../services/login-offer.registry';
+import { LoginCompletionService, LoginResult } from '../services/login-completion.service';
 import { AdminLoginStep, PlatformLoginService } from '../services/platform-login.service';
 import { SocialIdentityRegistry } from '../services/social-identity.registry';
 
 const MS_PER_SECOND: number = 1000;
 
-export interface SocialLoginResult {
-    readonly tokens: AuthTokens;
-    readonly isNewAccount: boolean;
-    readonly joinedAccount: boolean;
-    readonly offer: LoginOfferOutcome | null;
-}
+export type SocialLoginResult = LoginResult;
 
 @Injectable()
 export class SocialLoginApplication {
     public constructor(
         private readonly registry: SocialIdentityRegistry,
         private readonly provisioning: AccountProvisioningService,
-        private readonly sessionIssuer: SessionIssuerPort,
+        private readonly completion: LoginCompletionService,
         private readonly context: AppContext,
         private readonly logs: IdentityLogService,
         private readonly metrics: IdentityMetricsService,
-        private readonly platformLogin: PlatformLoginService,
-        private readonly offers: LoginOfferRegistry
+        private readonly platformLogin: PlatformLoginService
     ) {}
 
     public async login(
@@ -87,26 +80,7 @@ export class SocialLoginApplication {
         offerToken?: string
     ): Promise<SocialLoginResult> {
         const identity: SocialIdentity = await this.verified(verifier, credential);
-        const result: ProvisionResult = await this.provisioning.resolve(identity, this.context.get().locale, inviteToken);
-        this.context.enrich({ companyId: result.user.companyId, userId: result.user.id });
-        const tokens: AuthTokens = await this.sessionIssuer.issueForNewLogin(result.user, meta, verifier.provider, LOGIN_AUDIENCES.app);
-        this.metrics.login(verifier.provider, result.outcome);
-        const isNewAccount: boolean = result.outcome === LOGIN_OUTCOMES.newAccount;
-        const joinedAccount: boolean = result.outcome === LOGIN_OUTCOMES.joined;
-        const offer: LoginOfferOutcome | null =
-            offerToken === undefined || joinedAccount ? null : await this.redeemOffer(offerToken, result.user, isNewAccount, meta);
-        return { tokens, isNewAccount, joinedAccount, offer };
-    }
-
-    private async redeemOffer(token: string, user: User, isNewAccount: boolean, meta: RequestMeta): Promise<LoginOfferOutcome | null> {
-        try {
-            return await this.offers.redeem({ token, user, isNewAccount, ip: meta.ip ?? null });
-        } catch (error: unknown) {
-            if (error instanceof AppError) {
-                return { redeemed: false, reason: error.code };
-            }
-            throw error;
-        }
+        return this.completion.complete(identity, meta, { inviteToken, offerToken });
     }
 
     private async verified(verifier: SocialIdentityVerifierPort, credential: string): Promise<SocialIdentity> {
