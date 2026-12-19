@@ -16,7 +16,9 @@ import { LoginCompletionService, LoginLinks, LoginResult } from '../services/log
 
 const ONE_HOUR_SECONDS: number = 60 * 60;
 const FIFTEEN_MINUTES_SECONDS: number = 15 * 60;
+const ONE_DAY_SECONDS: number = 24 * ONE_HOUR_SECONDS;
 const REQUESTS_PER_EMAIL_PER_HOUR: number = 5;
+const REQUESTS_PER_EMAIL_PER_DAY: number = 10;
 const VERIFICATIONS_PER_EMAIL_PER_WINDOW: number = 10;
 const MIN_RETRY_AFTER_SECONDS: number = 1;
 
@@ -39,6 +41,7 @@ export class EmailLoginApplication {
         const now: Date = new Date();
         await this.assertNotCoolingDown(emailHash, now);
         await this.throttle.assertAllowed(`login-code-request-email:${emailHash}`, REQUESTS_PER_EMAIL_PER_HOUR, ONE_HOUR_SECONDS);
+        await this.throttle.assertAllowed(`login-code-request-email-day:${emailHash}`, REQUESTS_PER_EMAIL_PER_DAY, ONE_DAY_SECONDS);
         const code: string = generateLoginCode();
         if (!(await this.codes.issue(emailHash, this.hasher.codeHashOf(emailHash, code), now))) {
             await this.assertNotCoolingDown(emailHash, now);

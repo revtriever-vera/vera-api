@@ -70,6 +70,7 @@ describe('EmailLoginApplication', () => {
         await application.requestCode('  Ana@Example.TEST ');
 
         expect(assertAllowed).toHaveBeenCalledWith('login-code-request-email:hash(ana@example.test)', 5, 3600);
+        expect(assertAllowed).toHaveBeenCalledWith('login-code-request-email-day:hash(ana@example.test)', 10, 86400);
         expect(issue).toHaveBeenCalledWith(
             'hash(ana@example.test)',
             expect.stringMatching(/^hash\(ana@example\.test\):\d{6}$/),

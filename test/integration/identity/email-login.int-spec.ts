@@ -12,6 +12,7 @@ import { LoginProvider, SocialIdentity } from '../../../src/modules/identity/dom
 import { SocialIdentityVerifierPort } from '../../../src/modules/identity/ports/social-identity-verifier.port';
 import { FacebookIdentityVerifier } from '../../../src/modules/identity/services/facebook-identity.verifier';
 import { GoogleIdentityVerifier } from '../../../src/modules/identity/services/google-identity.verifier';
+import { LoginCodeHasher } from '../../../src/modules/identity/services/login-code-hasher.service';
 import { LoginCodesAccountEraser } from '../../../src/modules/identity/services/login-codes-account.eraser';
 import { PlatformSeedService } from '../../../src/modules/identity/services/platform-seed.service';
 import { CapturingMailer } from '../support/capturing-mailer';
@@ -408,6 +409,21 @@ describe('login com e-mail e código', () => {
         }
 
         expect(statuses).toEqual([202, 202, 202, 202, 202, 429]);
+    });
+
+    it('o 11º pedido do mesmo e-mail em 24 horas responde core.too_many_attempts, mesmo abaixo do limite da hora', async () => {
+        const email: string = emailOf('limite-dia');
+        const emailHash: string = app.get(LoginCodeHasher).emailHashOf(email);
+        await pg.query(`INSERT INTO "Throttles" (id, key, "windowStartedAt", count) VALUES ($1, $2, now() - interval '20 hours', 10)`, [
+            crypto.randomUUID(),
+            `login-code-request-email-day:${emailHash}`
+        ]);
+
+        const response = await requestCode(email);
+
+        expect(response.status).toBe(429);
+        expect(response.body.type).toBe('core.too_many_attempts');
+        expect(await pg.query('SELECT 1 FROM "LoginCodes" WHERE "emailHash" = $1', [emailHash])).toMatchObject({ rowCount: 0 });
     });
 
     it('a 21ª requisição de código do mesmo IP na hora responde 429', async () => {
