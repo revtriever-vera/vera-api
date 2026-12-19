@@ -16,12 +16,12 @@ The repositories are public. A contributor's pull request goes through the same 
 
 Classify every request before acting, and name the class in your first reply.
 
-| Class             | What it is                                                                                                                                                            | What you do                                                            |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Question          | asks to know or understand; names no change                                                                                                                           | answer from source, runtime or production evidence                     |
+| Class             | What it is                                                                                                                                                         | What you do                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Question          | asks to know or understand; names no change                                                                                                                        | answer from source, runtime or production evidence                     |
 | Hotfix            | a defect in production: something plainly broken (an error, a crash, lost data), or behavior that differs from what an issue, a PRD or `docs/regras/` already decided | reproduce it (`diagnosing-bugs`), fix it in one PR into `main`, report |
-| Small improvement | new or different behavior that fits one card in one repo                                                                                                              | propose, wait for the GO, deliver in one PR into `main`                |
-| Epic              | an improvement that takes several cards, or the API and the web app together                                                                                          | propose, wait for the GO, deliver through a milestone                  |
+| Small improvement | new or different behavior that fits one card in one repo                                                                                                           | propose, wait for the GO, deliver in one PR into `main`                |
+| Epic              | an improvement that takes several cards, or the API and the web app together                                                                                       | propose, wait for the GO, deliver through a milestone                  |
 
 Work that changes no behavior (a refactor, an upgrade, tooling) follows Small improvement or Epic, by its size.
 
@@ -43,13 +43,13 @@ A skill named in this contract is loaded whole at that step, before you act: its
 
 ### Done
 
-| Step                                    | What makes it done                                                                                                                                                                            |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| card PR into `milestone/<slug>`         | lint, typecheck and the tests localized to the change; CI and the automatic review run only on PRs into `main`, so nothing reads this PR but you: say in it what ran                          |
-| Epic ready                              | pull `main` into the milestone and let the CI of every repo it touches pass on the PR into `main`; then the QA round, run by an agent that built none of it (`qa-run`)                        |
-| QA round                                | each failure is a bug PR against the milestone; the round is finished when every case passes. A case that stays blocked goes to the maintainer, who decides whether the Epic ships without it |
-| `milestone/<slug>` into `main`          | QA finished; pull `main` again, CI green and the review with no blocking finding open, and merge in every repo the Epic touches, the API first                                                |
-| Hotfix or Small improvement into `main` | lint, typecheck and the localized tests before opening the PR, CI green; for a Hotfix, a test that fails on the current code and passes with the fix; review with no blocking finding open    |
+| Step                                    | What makes it done                                                                                                                                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| card PR into `milestone/<slug>`         | lint, typecheck and the tests localized to the change; the automatic review runs on it too, but the CI runs only on PRs into `main`: say in it what ran                                                             |
+| Epic ready                              | pull `main` into the milestone and let the CI of every repo it touches pass on the PR into `main`; then the QA round, run by an agent that built none of it (`qa-run`)                                              |
+| QA round                                | each failure is a bug PR against the milestone; the round is finished when every case passes. A case that stays blocked goes to the maintainer, who decides whether the Epic ships without it                       |
+| `milestone/<slug>` into `main`          | QA finished; pull `main` again, CI green and the review with no blocking finding open, and merge in every repo the Epic touches, the API first                                                                     |
+| Hotfix or Small improvement into `main` | lint, typecheck and the localized tests before opening the PR, CI green; for a Hotfix, a test that fails on the current code and passes with the fix; review with no blocking finding open                          |
 
 The checks are the ones the repo's `package.json` and CI name. The review is one read of the finished PR (`pr-review`): the one that runs on the PR by itself, or a fresh agent where none ran. It approves with `VEREDITO: APROVADO` or says `Nenhum achado`. A risk PR touches what waits for the maintainer's sign-off (Stops) or the tooling that builds what production runs, such as the compiler or the image: a fresh agent reads it whole, with proof, even where the automatic review ran, and the two count as one read. PRs that mirror one change across repos go to one reviewer. A fresh agent means what Delegating says.
 
@@ -111,22 +111,35 @@ No corpo do PR:
 
 A primeira edição vem depois do passo 2. PR sem a linha `Skills consultadas` está incompleto.
 
-| Skill                   | Cobre                                                                             | Consulte quando                                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `conventions`           | divisão de idiomas, glossário pt-BR para inglês, dados (dinheiro, tempo), TS, git | qualquer mudança de código; abrir PR; planejar épico                                                   |
-| `architecture`          | camadas, módulos, direção da injeção, ports, config, `AppContext`                 | módulo ou provider novo; mudança entre módulos                                                         |
-| `data-access`           | Kysely, repositórios, escopo por `companyId`, migrações, tipos gerados            | tabela, migração, query, repositório ou transação                                                      |
-| `api-conventions`       | DTOs zod, OpenAPI, controller fino, contrato de erro                              | endpoint, DTO ou erro                                                                                  |
-| `testing`               | níveis unitário e de integração, Testcontainers, factories, gate de cobertura     | escrever ou mudar teste; escolher o nível                                                              |
-| `queues-and-scheduling` | BullMQ, contratos de mensagem, consumidores, idempotência, cron                   | fila, consumidor, job agendado, retry ou fan-out                                                       |
-| `caching`               | cache, chaves, TTLs, o que fica fora do cache                                     | cache ou chave de cache nova                                                                           |
-| `no-polling`            | trabalho disparado por fato ou prazo, nunca por varredura periódica               | job, fila, cron, comando, sincronização de integração ou handler de evento; revisar tick que olha tudo |
-| `observability`         | logs, correlação, tracing, PII, alertas                                           | linha de log; ponto de entrada novo (endpoint, cron, consumidor); incidente                            |
-| `infrastructure`        | CDK, workflows, deploys, segredos, custo                                          | `infra/`, `.github/workflows/`, configuração de ambiente, recurso AWS                                  |
-| `local-dev`             | serviços do compose, geração de env, filas, ticks e e-mail locais                 | rodar local; serviço de compose ou dependência externa nova                                            |
-| `writing-for-agents`    | como escrever skill, `AGENTS.md` e docs lidos por agente                          | criar ou editar skill, `AGENTS.md` ou doc para agente                                                  |
+| Skill                   | Cobre                                                                                                                                 | Consulte quando                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `conventions`           | divisão de idiomas, glossário pt-BR para inglês, dados (dinheiro, tempo, ids externos), git, PR, o que o repositório público não leva | qualquer mudança de código; abrir PR; planejar épico                                                   |
+| `architecture`          | camadas, módulos, direção da injeção, ports, config, `AppContext`                                                                     | módulo, feature ou provider novo; mudança entre módulos                                                |
+| `data-access`           | Kysely, repositórios, escopo por `companyId`, migrações, tipos gerados                                                                | tabela, migração, query, repositório ou transação                                                      |
+| `api-conventions`       | DTOs zod, OpenAPI, controller fino, contrato de erro                                                                                  | endpoint, DTO ou erro                                                                                  |
+| `testing`               | níveis unitário e de integração, Testcontainers, factories, gate de cobertura                                                         | escrever ou mudar teste; escolher o nível; suíte lenta ou instável                                     |
+| `queues-and-scheduling` | BullMQ, contratos de mensagem, consumidores, idempotência, retry, comandos de cron                                                    | mensagem, fila, comando, retry ou fan-out                                                              |
+| `caching`               | se vale cachear, chaves, TTLs, o que fica fora do cache                                                                               | cache ou chave de cache nova; guardar estado no Redis                                                  |
+| `no-polling`            | trabalho disparado por fato ou prazo, nunca por varredura periódica                                                                   | job, fila, cron, comando, sincronização de integração ou handler de evento; revisar tick que olha tudo |
+| `observability`         | logs, correlação, tracing, métricas, busca de log, alertas                                                                            | linha de log; ponto de entrada novo (endpoint, cron, consumidor); incidente; painel ou alerta          |
+| `infrastructure`        | CDK, workflows, deploys, segredos, custo                                                                                              | `infra/`, `.github/workflows/`, configuração de ambiente, recurso AWS                                  |
+| `local-dev`             | serviços e portas do compose, env, ticks, e-mail e modelo de linguagem locais                                                         | rodar ou depurar local; serviço de compose ou dependência externa nova                                 |
+| `verify`                | a prova antes do PR: checagens mecânicas, lint, typecheck, specs da mudança, costura real                                             | a implementação assentou; antes de abrir ou atualizar PR; antes de dizer que terminou                  |
+| `writing-for-agents`    | como escrever skill, `AGENTS.md` e docs lidos por agente                                                                              | criar ou editar skill, `AGENTS.md` ou doc para agente                                                  |
+| `planning`              | plano em issues que um agente sem memória da conversa constrói                                                                        | logo depois do GO; antes de criar milestone ou issues; retomar trabalho sem plano                      |
+| `grilling`              | decisões que são da pessoa, uma pergunta por vez, com a resposta recomendada                                                          | antes de propor épico ou mudança com decisão de produto aberta                                         |
+| `to-questionnaire`      | questionário para quem decide fora da conversa                                                                                        | trabalho que depende da resposta de quem não está na conversa                                          |
+| `product-ux-framing`    | quem precisa avançar, em que situação, que resultado importa                                                                          | ideia ou proposta sem objetivo de produto claro                                                        |
+| `interaction-design`    | ações, retorno e recuperação de erro de quem usa o produto                                                                            | especificar, construir ou revisar como alguém completa uma tarefa                                      |
+| `prototype`             | protótipo descartável para a pessoa reagir antes do build                                                                             | proposta que a pessoa vê; regra ou fluxo difícil de julgar no papel                                    |
+| `diagnosing-bugs`       | ciclo de diagnóstico que reproduz antes de corrigir                                                                                   | Hotfix; bug difícil, intermitente ou regressão de desempenho                                           |
+| `pr-review`             | leitura do PR contra o épico, os cards e as skills                                                                                    | revisar PR                                                                                             |
+| `qa-run`                | rodada de QA da milestone, caso a caso                                                                                                | milestone terminada                                                                                    |
+| `prod-check`            | se o deploy chegou à produção e o que faz lá                                                                                          | depois do merge na `main`; antes de dizer que está publicado                                           |
+| `retro`                 | uma mudança proposta ao contrato, a uma skill ou a uma checagem                                                                       | defeito em produção, terceira leitura, passo pulado, regra que não cabe                                |
+| `wait-what`             | reexplicar a última mensagem                                                                                                          | a pessoa diz que não entendeu                                                                          |
 
-As skills do contrato (`planning`, `grilling`, `diagnosing-bugs`, `pr-review`, `qa-run`, `prod-check`, `retro` e as demais) valem nos passos que o contrato nomeia. `.claude/skills/` é espelho: a fonte é `revtriever-vera/.github`, e a cópia local se muda lá.
+`.claude/skills/` é espelho: a fonte é `revtriever-vera/.github`, e a cópia local se muda lá.
 
 ## Stack
 
@@ -137,7 +150,7 @@ NestJS + TypeScript (Node 22, `.nvmrc`), Kysely + Postgres 16, BullMQ + Redis Cl
 Os scripts estão no `package.json`; o que ele não confessa:
 
 - Subir local: `npm run env:pull`, `docker compose up -d --wait`, `npm run migrate:latest`, `npm run start:dev`. Portas e serviços do compose estão no `README.md`.
-- Antes do PR: `npm run lint`, `npm run format:check`, `npm run typecheck` e os specs ligados à mudança (`npm test -- <arquivo>`). Integração só dos specs afetados: `npm run test:int -- <caminho>` (sobe Postgres e Redis por Testcontainers; é pesado).
+- Antes do PR: a skill `verify` tem a sequência (checagens mecânicas, `npm run lint`, `npm run format:check`, `npm run typecheck`, os specs da mudança com `npm test -- <arquivo>` e `npm run test:int -- <caminho>`, e a costura real).
 - Banco: migração nova por `npm run migrate:make`, nome `AAAAMMDDHHMMSS_nome-em-kebab.ts`, validado por `npm run check:migrations` (prefixo único). Depois de migrar, `npm run codegen` regenera `src/core/database/generated/database.types.ts`, que é versionado.
 - O CI roda `format:check`, `lint`, `typecheck`, `check:migrations`, `test:cov`, `test:int:cov` e `coverage:gate` (85% em linhas, ramos, funções e instruções, unitário somado ao de integração).
 - Hooks (husky): commit-msg com commitlint, pre-commit com lint-staged, pre-push com typecheck e testes unitários.
