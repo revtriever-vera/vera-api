@@ -64,12 +64,12 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'settings-people',
         pt: {
             title: 'Pessoas e papéis',
-            body: 'O Dono convida pessoas por e-mail, e elas entram com Google ou Facebook pelo link. Cada pessoa tem um papel. Dono: pode tudo, inclusive o plano e as pessoas. Editor: mexe em carteira e gastos. Leitura: só vê. O único Dono precisa passar o papel a outra pessoa antes de sair.',
+            body: 'O Dono convida pessoas por e-mail, e elas entram pelo link com Google, Facebook ou um código enviado ao e-mail. Cada pessoa tem um papel. Dono: pode tudo, inclusive o plano e as pessoas. Editor: mexe em carteira e gastos. Leitura: só vê. O único Dono precisa passar o papel a outra pessoa antes de sair.',
             steps: ['Abra Pessoas, em Configurações.', 'Escolha Convidar.', 'Informe o e-mail e o papel.']
         },
         en: {
             title: 'People and roles',
-            body: 'The Owner invites people by email, and they sign in with Google or Facebook through the link. Each person has a role. Owner: can do everything, including the plan and the people. Editor: changes portfolio and spending. Viewer: view only. The only Owner must hand the role to someone else before leaving.',
+            body: 'The Owner invites people by email, and they sign in through the link with Google, Facebook or a code sent to the email. Each person has a role. Owner: can do everything, including the plan and the people. Editor: changes portfolio and spending. Viewer: view only. The only Owner must hand the role to someone else before leaving.',
             steps: ['Open People, in Settings.', 'Choose Invite.', 'Enter the email and the role.']
         },
         screen: { path: '/settings/people', pt: 'Pessoas', en: 'People' },

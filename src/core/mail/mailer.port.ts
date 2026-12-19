@@ -13,6 +13,7 @@ export interface EnqueueMailRequest {
     readonly sender?: MailSender;
     readonly unsubscribeUrl?: string;
     readonly reference?: string;
+    readonly ephemeral?: boolean;
 }
 
 export abstract class MailerPort {
@@ -27,7 +28,8 @@ export class QueueMailer extends MailerPort {
 
     public async enqueue(request: EnqueueMailRequest): Promise<void> {
         await this.publisher.publish(QUEUES.emailSend, MESSAGE_TYPES.emailSendRequested, request, {
-            jobId: this.jobIdOf(request)
+            jobId: this.jobIdOf(request),
+            ...(request.ephemeral === true ? { ephemeral: true } : {})
         });
     }
 

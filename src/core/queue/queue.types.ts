@@ -20,6 +20,7 @@ export interface PublishOptions {
     readonly backoffDelayMs?: number;
     readonly replaceExisting?: boolean;
     readonly retryFailed?: boolean;
+    readonly ephemeral?: boolean;
 }
 
 export abstract class QueuePublisherPort {

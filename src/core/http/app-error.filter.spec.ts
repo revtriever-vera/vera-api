@@ -13,6 +13,12 @@ class ItemNotFoundError extends AppError {
     }
 }
 
+class SlowDownError extends AppError {
+    public constructor() {
+        super({ code: 'sample.slow_down', status: 429, meta: { retryAfterSeconds: 42 }, retryAfterSeconds: 42 });
+    }
+}
+
 class ProductNotFoundError extends AppError {
     public constructor() {
         super({ code: 'billing.product_not_found', status: 500, meta: { product: 'engine' } });
@@ -155,5 +161,19 @@ describe('AppErrorFilter', () => {
         filter.catch(new HttpException('x', code), host);
 
         expect(sentBody(json).type).toBe(type);
+    });
+
+    it('sets Retry-After when the AppError says when to try again', () => {
+        const { filter, status, json }: Setup = setup();
+        const setHeader: ReturnType<typeof vi.fn> = vi.fn();
+        const withHeaders: ArgumentsHost = {
+            switchToHttp: () => ({ getResponse: () => ({ status, setHeader }) })
+        } as unknown as ArgumentsHost;
+
+        filter.catch(new SlowDownError(), withHeaders);
+
+        expect(setHeader).toHaveBeenCalledWith('Retry-After', '42');
+        expect(status).toHaveBeenCalledWith(429);
+        expect(sentBody(json)).toMatchObject({ type: 'sample.slow_down', meta: { retryAfterSeconds: 42 } });
     });
 });

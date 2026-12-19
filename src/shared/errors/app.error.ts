@@ -4,6 +4,7 @@ export interface AppErrorOptions {
     readonly detail?: string;
     readonly meta?: Readonly<Record<string, unknown>>;
     readonly cause?: unknown;
+    readonly retryAfterSeconds?: number;
 }
 
 export abstract class AppError extends Error {
@@ -11,6 +12,7 @@ export abstract class AppError extends Error {
     public readonly status: number;
     public readonly detail: string;
     public readonly meta: Readonly<Record<string, unknown>> | undefined;
+    public readonly retryAfterSeconds: number | undefined;
 
     public constructor(options: AppErrorOptions) {
         super(options.code, { cause: options.cause });
@@ -19,5 +21,6 @@ export abstract class AppError extends Error {
         this.status = options.status;
         this.detail = options.detail ?? options.code;
         this.meta = options.meta;
+        this.retryAfterSeconds = options.retryAfterSeconds;
     }
 }

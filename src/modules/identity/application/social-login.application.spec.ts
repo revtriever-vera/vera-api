@@ -8,6 +8,7 @@ import { SocialIdentityVerifierPort } from '../ports/social-identity-verifier.po
 import { AccountProvisioningService } from '../services/account-provisioning.service';
 import { IdentityLogService } from '../services/identity-log.service';
 import { IdentityMetricsService } from '../services/identity-metrics.service';
+import { LoginCompletionService } from '../services/login-completion.service';
 import { LoginOfferRegistry } from '../services/login-offer.registry';
 import { PlatformAvailabilityService } from '../services/platform-availability.service';
 import { PlatformLoginAuditService } from '../services/platform-login-audit.service';
@@ -60,11 +61,19 @@ function build(
     const findTotp: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(options.totpActive ? { activatedAt: new Date() } : null);
     const metrics: Record<string, ReturnType<typeof vi.fn>> = { login: vi.fn(), providerLatency: vi.fn() };
     const logs: Record<string, ReturnType<typeof vi.fn>> = { providerTokenRejected: vi.fn() };
+    const provisioning: AccountProvisioningService = { resolve, resolvePlatformUser } as unknown as AccountProvisioningService;
+    const context: AppContext = { get: () => ({ requestId: 'r', locale: 'en' }), enrich } as unknown as AppContext;
     const application: SocialLoginApplication = new SocialLoginApplication(
         { for: () => verifier } as unknown as SocialIdentityRegistry,
-        { resolve, resolvePlatformUser } as unknown as AccountProvisioningService,
-        { issueForNewLogin: issue } as unknown as SessionIssuerPort,
-        { get: () => ({ requestId: 'r', locale: 'en' }), enrich } as unknown as AppContext,
+        provisioning,
+        new LoginCompletionService(
+            provisioning,
+            { issueForNewLogin: issue } as unknown as SessionIssuerPort,
+            context,
+            metrics as unknown as IdentityMetricsService,
+            { redeem: redeemOffer } as unknown as LoginOfferRegistry
+        ),
+        context,
         logs as unknown as IdentityLogService,
         metrics as unknown as IdentityMetricsService,
         new PlatformLoginService(
@@ -74,8 +83,7 @@ function build(
             ),
             { findByUserId: findTotp } as unknown as UserTotpDomain,
             { signSecondFactorToken: signToken } as unknown as TokenService
-        ),
-        { redeem: redeemOffer } as unknown as LoginOfferRegistry
+        )
     );
     return { application, metrics, logs, enrich, issue, resolve, resolvePlatformUser, record, redeemOffer, signToken };
 }

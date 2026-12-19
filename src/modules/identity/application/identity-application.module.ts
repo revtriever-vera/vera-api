@@ -65,6 +65,11 @@ import { TotpService } from '../services/totp.service';
 import { AdminSecurityTemplates } from '../templates/admin-security.templates';
 import { AccountDeletedTemplate } from '../templates/account-deleted.template';
 import { MemberTemplates } from '../templates/member.templates';
+import { LoginCodeTemplate } from '../templates/login-code.template';
+import { LoginCodeHasher } from '../services/login-code-hasher.service';
+import { LoginCodeMailer } from '../services/login-code-mailer.service';
+import { LoginCodesAccountEraser } from '../services/login-codes-account.eraser';
+import { LoginCompletionService } from '../services/login-completion.service';
 import { AdminTotpApplication } from './admin-totp.application';
 import { AccountDeletionApplication } from './account-deletion.application';
 import { AccountExportApplication } from './account-export.application';
@@ -75,6 +80,7 @@ import { MembersCleanupApplication } from './members-cleanup.application';
 import { ProfileApplication } from './profile.application';
 import { SessionApplication } from './session.application';
 import { SocialLoginApplication } from './social-login.application';
+import { EmailLoginApplication } from './email-login.application';
 
 @Module({
     imports: [
@@ -92,6 +98,12 @@ import { SocialLoginApplication } from './social-login.application';
         ProfileApplication,
         SessionApplication,
         SocialLoginApplication,
+        EmailLoginApplication,
+        LoginCompletionService,
+        LoginCodeHasher,
+        LoginCodeMailer,
+        LoginCodeTemplate,
+        LoginCodesAccountEraser,
         AdminTotpApplication,
         AccountExportApplication,
         AccountSpreadsheetExportApplication,
@@ -160,6 +172,7 @@ import { SocialLoginApplication } from './social-login.application';
         ProfileApplication,
         SessionApplication,
         SocialLoginApplication,
+        EmailLoginApplication,
         AdminTotpApplication,
         AccountExportApplication,
         AccountSpreadsheetExportApplication,

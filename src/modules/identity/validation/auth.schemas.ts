@@ -70,6 +70,44 @@ export const facebookLoginSchema = z
 
 export class FacebookLoginDto extends createZodDto(facebookLoginSchema) {}
 
+const loginEmailSchema = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(254)
+    .email()
+    .describe('Email that receives the sign-in code; compared in lowercase, without surrounding spaces');
+
+export const loginCodeRequestSchema = z
+    .object({
+        email: loginEmailSchema
+    })
+    .strict();
+
+export class LoginCodeRequestDto extends createZodDto(loginCodeRequestSchema) {}
+
+export const loginCodeSentSchema = z.object({
+    resendAfterSeconds: z.number().int().describe('Seconds before another code can be requested for this email'),
+    expiresInSeconds: z.number().int().describe('Seconds the code stays valid')
+});
+
+export type LoginCodeSent = z.infer<typeof loginCodeSentSchema>;
+
+export const loginCodeVerifySchema = z
+    .object({
+        email: loginEmailSchema,
+        code: z
+            .string()
+            .trim()
+            .regex(/^\d{6}$/)
+            .describe('The 6-digit code sent to the email'),
+        inviteToken: inviteTokenSchema,
+        offerToken: offerTokenSchema
+    })
+    .strict();
+
+export class LoginCodeVerifyDto extends createZodDto(loginCodeVerifySchema) {}
+
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 
 export const accountModulesSchema = z.object({

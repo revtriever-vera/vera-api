@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable } from '@nestjs/common';
-import { Job, Queue } from 'bullmq';
+import { Job, JobsOptions, Queue } from 'bullmq';
 import { QueueName } from '../../shared/constants/queues.constants';
 import { AppContext, AppContextData } from '../context/app-context.port';
 import { DatabaseClient } from '../database/database.client';
@@ -25,6 +25,13 @@ export function retryWindowSeconds(): number {
 
 function backoffOf(options: PublishOptions | undefined): number {
     return options?.backoffDelayMs ?? BACKOFF_DELAY_MS;
+}
+
+function retentionOf(options: PublishOptions | undefined): Pick<JobsOptions, 'removeOnComplete' | 'removeOnFail'> {
+    if (options?.ephemeral === true) {
+        return { removeOnComplete: true, removeOnFail: true };
+    }
+    return { removeOnComplete: KEEP_COMPLETED, removeOnFail: KEEP_FAILED };
 }
 
 @Injectable()
@@ -82,8 +89,7 @@ export class BullQueuePublisher extends QueuePublisherPort implements BeforeAppl
                 delay: options?.delayMs,
                 attempts: options?.attempts ?? DEFAULT_ATTEMPTS,
                 backoff: { type: 'exponential', delay: backoffOf(options) },
-                removeOnComplete: KEEP_COMPLETED,
-                removeOnFail: KEEP_FAILED
+                ...retentionOf(options)
             });
         } catch (error: unknown) {
             this.logs.enqueueFailed(queue, type, error);
