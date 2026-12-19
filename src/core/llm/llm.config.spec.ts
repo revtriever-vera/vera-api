@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { llmConfig } from './config/llm.config';
 
 const PRICED: string = JSON.stringify({
-    'meta/muse-spark-1.3-contributor': { input: 0.1, output: 0.2, cacheRead: 0.002 },
+    'meta/muse-ember-1.1': { input: 0.07, output: 0.35, cacheRead: 0.002 },
     'microsoft/mai-transcribe-2': { perSecond: 0.00002778 }
 });
 
@@ -54,7 +54,7 @@ describe('llm.config', () => {
         const config = load({ IS_LOCAL: 'true', DEPLOY_ENV: 'local' });
 
         expect(config.LLM_DRIVER).toBe('mock');
-        expect(config.LLM_MODEL_ID).toBe('meta/muse-spark-1.3-contributor');
+        expect(config.LLM_MODEL_ID).toBe('meta/muse-ember-1.1');
         expect(config.LLM_TIMEOUT_MS).toBe(30_000);
         expect(config.LLM_MAX_RETRIES).toBe(2);
         expect(config.LLM_REPEAT_LIMIT).toBe(3);
@@ -102,7 +102,7 @@ describe('llm.config', () => {
         });
 
         expect(config.LLM_MODEL).toBeUndefined();
-        expect(config.LLM_MODEL_ID).toBe('meta/muse-spark-1.3-contributor');
+        expect(config.LLM_MODEL_ID).toBe('meta/muse-ember-1.1');
     });
 
     it('LLM_VISION_MODEL é opcional (vazio vale ausente) e, na hospedada com chave, precisa de preço como o principal', () => {
@@ -125,7 +125,7 @@ describe('llm.config', () => {
         expect(load(base).LLM_TRANSCRIPTION_MODEL).toBe('microsoft/mai-transcribe-2');
         expect(load({ ...base, LLM_TRANSCRIPTION_MODEL: '' }).LLM_TRANSCRIPTION_MODEL).toBe('microsoft/mai-transcribe-2');
         expect(load({ ...base, LLM_TRANSCRIPTION_MODEL: 'vendor/ouvido' }).LLM_TRANSCRIPTION_MODEL).toBe('vendor/ouvido');
-        const withoutTranscription: string = JSON.stringify({ 'meta/muse-spark-1.3-contributor': { input: 0.1, output: 0.2 } });
+        const withoutTranscription: string = JSON.stringify({ 'meta/muse-ember-1.1': { input: 0.07, output: 0.35 } });
         expect(() => load({ ...base, LLM_PRICE_TABLE: withoutTranscription })).not.toThrow();
     });
 
@@ -138,7 +138,7 @@ describe('llm.config', () => {
     it('hospedada com chave e preço sobe', () => {
         const config = load({ DEPLOYMENT_MODE: 'hosted', AI_GATEWAY_API_KEY: 'k', LLM_PRICE_TABLE: PRICED });
 
-        expect(config.LLM_PRICE_TABLE['meta/muse-spark-1.3-contributor']?.input).toBe(0.1);
+        expect(config.LLM_PRICE_TABLE['meta/muse-ember-1.1']?.input).toBe(0.07);
     });
 
     it('hospedada sem chave sobe mesmo sem tabela', () => {

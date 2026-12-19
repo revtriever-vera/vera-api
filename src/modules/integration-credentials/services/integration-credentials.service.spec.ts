@@ -42,7 +42,7 @@ describe('IntegrationCredentialsService', () => {
         const config = parseIntegrationCredentialsConfig({ AI_GATEWAY_API_KEY: 'gw-key', LLM_MODEL: '' });
         const withId = parseIntegrationCredentialsConfig({ AI_GATEWAY_API_KEY: 'gw-key', LLM_MODEL_ID: 'vendor/outro' });
 
-        expect(new InstanceCredentialsService(config).of('llm', 'gateway')).toMatchObject({ model: 'meta/muse-spark-1.3-contributor' });
+        expect(new InstanceCredentialsService(config).of('llm', 'gateway')).toMatchObject({ model: 'meta/muse-ember-1.1' });
         expect(new InstanceCredentialsService(withId).of('llm', 'gateway')).toMatchObject({ model: 'vendor/outro' });
         expect(new InstanceCredentialsService(config).of('llm', 'openai_compatible')).toBeNull();
     });

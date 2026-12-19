@@ -14,7 +14,7 @@ import { Answer, ExtractCase, extractCaseSchema, SectionResult, compareAnswers }
 
 const CASES_DIR: string = join(__dirname, '..', 'cases', 'investment_extract', 'avenue');
 const FIXTURES_DIR: string = join(__dirname, '..', '..', 'test', 'fixtures', 'investment-import', 'generated');
-const DEFAULT_MODEL: string = 'meta/muse-spark-1.3-contributor';
+const DEFAULT_MODEL: string = 'meta/muse-ember-1.1';
 
 function casesOf(): ExtractCase[] {
     return readdirSync(CASES_DIR)

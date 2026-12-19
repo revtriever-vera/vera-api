@@ -25,7 +25,7 @@ export class BudgetExceededError extends Error {
     }
 }
 
-const DEFAULT_MODEL_ID: string = 'meta/muse-spark-1.3-contributor';
+const DEFAULT_MODEL_ID: string = 'meta/muse-ember-1.1';
 const DEFAULT_USD_BRL: number = 5.5;
 const DEFAULT_CLAUDE_CODE_MODEL: string = 'sonnet';
 const DEFAULT_CLAUDE_CODE_TIMEOUT_MS: number = 180_000;
