@@ -12,9 +12,10 @@ const ADVICE: readonly RegExp[] = [
     /(?<![\p{L}\p{N}_])v(?:ai|[aã]o) (?:subir|cair|valorizar|disparar|render)(?![\p{L}\p{N}_])/iu,
     /(?:you should|buy now|sell now|worth (?:buying|selling|holding)|i recommend|we recommend|will (?:rise|soar|surge|yield))/iu,
     /(?:buy|sell) (?:it|this|these|shares|the stock)/iu,
-    /(?<![\p{L}\p{N}_])recommend\p{L}*|price target|target price|upside/iu,
-    /(?:buy|sell|hold|outperform|underperform|overweight|underweight) rating|rated (?:a )?(?:buy|sell|hold)/iu,
-    /(?:indica[çc][ãa]o|classifica[çc][ãa]o|rating|vi[eé]s|tese) de (?:compra|venda)|potencial de (?:alta|valoriza[çc][ãa]o)/iu
+    /(?<![\p{L}\p{N}_])(?:price target|target price|upside (?:potential|of \d)|(?:buy|sell|hold) recommendation|recommendation to (?:buy|sell|hold))/iu,
+    /(?<![\p{L}\p{N}_])(?:buy|sell|outperform|underperform|overweight|underweight) rating(?![\p{L}\p{N}_])/iu,
+    /(?<![\p{L}\p{N}_])(?:rated (?:a )?(?:buy|sell|hold)|analysts? recommend\p{L}*)(?![\p{L}\p{N}_])/iu,
+    /(?<![\p{L}\p{N}_])(?:(?:indica[çc][ãa]o|classifica[çc][ãa]o|rating|vi[eé]s|tese) de (?:compra|venda)|potencial de valoriza[çc][ãa]o)(?![\p{L}\p{N}_])/iu
 ];
 const OTHER_FORBIDDEN: readonly RegExp[] = [/!/u, /\p{Extended_Pictographic}/u, /(?<![\p{L}\p{N}_])(?:IA|AI)(?![\p{L}\p{N}_])/u];
 export const NOTICE_TEXT: RegExp = /n[aã]o [eé] (?:uma )?recomenda[çc][ãa]o|not (?:an? )?(?:investment )?(?:advice|recommendation)/iu;
