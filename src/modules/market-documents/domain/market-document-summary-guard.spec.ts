@@ -46,6 +46,10 @@ describe('guardDocumentSummary', () => {
         'O papel vai subir com o resultado.',
         'Recomendamos a compra das ações.',
         'You should buy these shares.',
+        'An analyst kept a buy recommendation on the stock.',
+        'The note keeps a buy rating and a price target for the shares.',
+        'Um analista manteve indicação de compra para o papel.',
+        'O banco vê potencial de valorização nas ações.',
         'Ótimo resultado!',
         'A IA analisou o documento.'
     ])('reprova conselho, previsão, exclamação ou menção a IA: %s', (summary: string) => {

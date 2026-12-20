@@ -24,6 +24,12 @@ describe('summarySystemPromptOf do Raio-X do mês', () => {
         }
     );
 
+    it.each(['pt-BR', 'en'] as const)('em %s proíbe o ano, que não está entre os números da entrada', (locale: AppLocale) => {
+        expect(summarySystemPromptOf('monthly_review', locale)).toContain(
+            locale === 'pt-BR' ? 'nunca escreva o ano' : 'never write the year'
+        );
+    });
+
     it('pede para não falar de rentabilidade quando ela não existe e não repetir o aviso fixo', () => {
         expect(summarySystemPromptOf('monthly_review', 'pt-BR')).toContain('se rentabilidade_pct for nulo, não fale de rentabilidade');
         expect(summarySystemPromptOf('monthly_review', 'pt-BR')).toContain('sem repetir o aviso');
@@ -53,8 +59,31 @@ describe('summarySystemPromptOf', () => {
         expect(parsed.paragraphs.length).toBeLessThanOrEqual(4);
     });
 
-    it('a carteira usa a frase fixa de não vender e só fala de aporte quando ele existe', () => {
-        expect(summarySystemPromptOf('portfolio', 'pt-BR')).toContain('Não precisa vender; basta não aportar nelas por um tempo.');
-        expect(summarySystemPromptOf('portfolio', 'pt-BR')).toContain('só se aporte_planejado existir');
+    it.each(['pt-BR', 'en'] as const)(
+        'a carteira em %s descreve a faixa sem dizer o que fazer e só fala de aporte quando ele existe',
+        (locale: AppLocale) => {
+            const prompt: string = summarySystemPromptOf('portfolio', locale);
+
+            expect(prompt).not.toMatch(/precisa vender|need to sell|basta não aportar|hold off on contributing/);
+            expect(prompt).toContain(locale === 'pt-BR' ? 'em torno da meta' : 'around the target');
+            expect(prompt).toContain(locale === 'pt-BR' ? 'só se aporte_planejado existir' : 'only if aporte_planejado exists');
+        }
+    );
+
+    it.each(['pt-BR', 'en'] as const)('o mês em %s pede uma ideia por frase, com entradas e saídas numa frase só', (locale: AppLocale) => {
+        expect(summarySystemPromptOf('month', locale)).toContain(
+            locale === 'pt-BR' ? 'sem mais nada na frase' : 'with nothing else in the sentence'
+        );
+    });
+
+    it.each(['pt-BR', 'en'] as const)('os cortes em %s pedem um item por parágrafo e um destaque só no primeiro', (locale: AppLocale) => {
+        const prompt: string = summarySystemPromptOf('cuts', locale);
+
+        expect(prompt).toContain(
+            locale === 'pt-BR' ? 'nunca junte dois itens no mesmo parágrafo' : 'never put two items in the same paragraph'
+        );
+        expect(prompt).toContain(
+            locale === 'pt-BR' ? 'só o valor de falta_por_mes vai entre ** **' : 'only falta_por_mes goes between ** **'
+        );
     });
 });

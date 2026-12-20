@@ -22,6 +22,7 @@ describe('forbiddenTermIn', () => {
             'Troque PETR4 por outro',
             'Eu recomendo PETR4',
             'Vale a pena comprar PETR4',
+            'É uma boa hora para comprar PETR4',
             'PETR4 vai render muito',
             'A rentabilidade futura é boa',
             'Mantenha PETR4',
