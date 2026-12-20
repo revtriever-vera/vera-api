@@ -11,7 +11,10 @@ const ADVICE: readonly RegExp[] = [
     /vale a pena|n[aã]o deixe de|oportunidade de (?:compra|venda)|venda (?:suas|seus|j[aá]|agora)/iu,
     /(?<![\p{L}\p{N}_])v(?:ai|[aã]o) (?:subir|cair|valorizar|disparar|render)(?![\p{L}\p{N}_])/iu,
     /(?:you should|buy now|sell now|worth (?:buying|selling|holding)|i recommend|we recommend|will (?:rise|soar|surge|yield))/iu,
-    /(?:buy|sell) (?:it|this|these|shares|the stock)/iu
+    /(?:buy|sell) (?:it|this|these|shares|the stock)/iu,
+    /(?<![\p{L}\p{N}_])recommend\p{L}*|price target|target price|upside/iu,
+    /(?:buy|sell|hold|outperform|underperform|overweight|underweight) rating|rated (?:a )?(?:buy|sell|hold)/iu,
+    /(?:indica[çc][ãa]o|classifica[çc][ãa]o|rating|vi[eé]s|tese) de (?:compra|venda)|potencial de (?:alta|valoriza[çc][ãa]o)/iu
 ];
 const OTHER_FORBIDDEN: readonly RegExp[] = [/!/u, /\p{Extended_Pictographic}/u, /(?<![\p{L}\p{N}_])(?:IA|AI)(?![\p{L}\p{N}_])/u];
 export const NOTICE_TEXT: RegExp = /n[aã]o [eé] (?:uma )?recomenda[çc][ãa]o|not (?:an? )?(?:investment )?(?:advice|recommendation)/iu;

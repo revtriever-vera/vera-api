@@ -221,7 +221,7 @@ function whatsapp(env: NodeJS.ProcessEnv): WhatsAppEnvironmentConfig {
     return { driver };
 }
 
-const DEFAULT_LLM_MODEL: string = 'meta/muse-spark-1.3-contributor';
+const DEFAULT_LLM_MODEL: string = 'meta/muse-ember-1.1';
 
 function llm(env: NodeJS.ProcessEnv): LlmEnvironmentConfig {
     const priceTable: string = requiredVariable(env, 'LLM_PRICE_TABLE');

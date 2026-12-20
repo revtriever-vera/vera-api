@@ -15,7 +15,7 @@ export const FIXED_ALLOWED_PHRASES: readonly RegExp[] = [
 
 export const ADVICE_PATTERNS: readonly RegExp[] = [
     wordsOf(
-        'compre|comprem|venda|vendam|vender|troque|troquem|mantenha|mantenham|recomendo|recomendamos|vale a pena (?:comprar|vender|manter)'
+        'compre|comprem|comprar|venda|vendam|vender|troque|troquem|mantenha|mantenham|recomendo|recomendamos|vale a pena (?:comprar|vender|manter)'
     ),
     wordsOf('buy|sell|swap|keep holding|hold on to|worth (?:buying|selling|holding)|invest in|i recommend|we recommend'),
     wordsOf('rentabilidade futura|vai render|v[aã]o render'),

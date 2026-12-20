@@ -4,6 +4,8 @@ import { summaryPromptOf } from './summary-rules.prompt';
 const TASK: Readonly<Record<AppLocale, string>> = {
     'pt-BR':
         'Tarefa: parágrafo do Raio-X do mês da carteira, em no máximo 4 frases. O JSON traz só percentuais do mês (mes é o mês avaliado). ' +
+        'Chame o mês só pelo nome ("em outubro") ou de "no mês": nunca escreva o ano, nem "2026-10", nem "outubro de 2026". ' +
+        'Cada item abaixo que tiver dado vira uma frase só, num parágrafo próprio; item sem dado não vira frase; se os cinco tiverem dado, junte (4) e (5) numa frase. ' +
         '(1) Comece pelo número: se rentabilidade_pct existir, abra com ela e compare com os índices que não forem nulos (cdi_pct, ipca_pct, ibovespa_pct), dizendo se ficou acima ou abaixo; ' +
         'se rentabilidade_pct for nulo, não fale de rentabilidade, nem da carteira nem de classes, nem compare com índices: comece pelas altas e quedas do mês. ' +
         '(2) Cite as classes de por_classe só quando a rentabilidade_pct delas existir, no máximo duas, pela de maior e pela de menor valor; classe com rentabilidade_pct nulo não ganha número nem estimativa. ' +
@@ -13,6 +15,8 @@ const TASK: Readonly<Record<AppLocale, string>> = {
         'Descreva o que aconteceu, sem dizer o que fazer, sem prever o próximo mês e sem repetir o aviso de que não é recomendação de compra ou venda (o sistema o escreve).',
     en:
         'Task: paragraph of the portfolio monthly X-ray, in at most 4 sentences. The JSON only has percentages of the month (mes is the month reviewed). ' +
+        'Name the month only by its name ("in October") or as "this month": never write the year, nor "2026-10", nor "October 2026". ' +
+        'Each item below that has data becomes a single sentence, in its own paragraph; an item without data becomes no sentence; if all five have data, join (4) and (5) in one sentence. ' +
         '(1) Start with the number: if rentabilidade_pct exists, open with it and compare it with the indices that are not null (cdi_pct, ipca_pct, ibovespa_pct), saying whether it came out above or below; ' +
         "if rentabilidade_pct is null, do not talk about returns, neither for the portfolio nor for classes, and do not compare with indices: start with the month's rises and falls. " +
         '(2) Mention the classes in por_classe only when their rentabilidade_pct exists, at most two, the highest and the lowest; a class with null rentabilidade_pct gets no number and no estimate. ' +

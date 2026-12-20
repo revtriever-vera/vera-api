@@ -70,7 +70,7 @@ describe('MarketDocumentSummarizerService', () => {
         await expect(service.summarizePending()).resolves.toBe(1);
 
         expect(summaries.save).toHaveBeenCalledWith(
-            expect.objectContaining({ documentId: 'doc-1', locale: 'pt-BR', promptVersion: 'v1', llmCallId: 'call-1', kind: 'result' })
+            expect.objectContaining({ documentId: 'doc-1', locale: 'pt-BR', promptVersion: 'v2', llmCallId: 'call-1', kind: 'result' })
         );
         expect(documents.markSummarized).toHaveBeenCalledWith('doc-1');
         expect(metrics.summaryCost).toHaveBeenCalledWith(100);

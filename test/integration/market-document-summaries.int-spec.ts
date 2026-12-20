@@ -98,7 +98,7 @@ describe('market document summaries', () => {
         expect(summaries.rows[0]).toMatchObject({
             documentId: id,
             locale: 'pt-BR',
-            promptVersion: 'v1',
+            promptVersion: 'v2',
             kind: 'result',
             relevance: 2,
             discard: false

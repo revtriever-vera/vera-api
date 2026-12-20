@@ -651,7 +651,7 @@ export function helpToolsOf(locale: AppLocale, role: HelpRole): readonly AskVera
         require: (): Promise<{ role: HelpRole }> => Promise.resolve({ role })
     } as unknown as CurrentUserService;
     const audio: WhatsAppAudioService = { invited: (): Promise<boolean> => Promise.resolve(false) } as unknown as WhatsAppAudioService;
-    return [new HelpSearchTool(context, audio), new WhereIsTool(context, users, audio)];
+    return [new HelpSearchTool(context, users, audio), new WhereIsTool(context, users, audio)];
 }
 
 export function freeToolsOf(locale: AppLocale, role: HelpRole): readonly AskVeraTool[] {

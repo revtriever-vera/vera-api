@@ -23,32 +23,42 @@ function usersOf(role: string): CurrentUserService {
 
 describe('HelpSearchTool', () => {
     it('é de ajuda, sem plano pago, e só lê', () => {
-        const tool: HelpSearchTool = new HelpSearchTool(contextOf('pt-BR'), audioOf(false));
+        const tool: HelpSearchTool = new HelpSearchTool(contextOf('pt-BR'), usersOf('owner'), audioOf(false));
         expect(tool.name).toBe('help_search');
         expect(tool.feature).toBe(ASK_VERA_HELP_FEATURE);
         expect(tool.kind).toBe('read');
     });
 
     it('acha por sinônimo, no idioma da pessoa', async () => {
-        const output = await new HelpSearchTool(contextOf('pt-BR'), audioOf(false)).run({ query: 'reduzir gastos' });
+        const output = await new HelpSearchTool(contextOf('pt-BR'), usersOf('owner'), audioOf(false)).run({ query: 'reduzir gastos' });
         expect(JSON.stringify(output.payload)).toContain('/spending/cuts');
     });
 
     it('com o áudio ligado, a ajuda do WhatsApp diz que dá para mandar áudio; desligado, fica como hoje', async () => {
-        const on = await new HelpSearchTool(contextOf('pt-BR'), audioOf(true)).run({ query: 'vincular whatsapp' });
-        const off = await new HelpSearchTool(contextOf('pt-BR'), audioOf(false)).run({ query: 'vincular whatsapp' });
+        const on = await new HelpSearchTool(contextOf('pt-BR'), usersOf('owner'), audioOf(true)).run({ query: 'vincular whatsapp' });
+        const off = await new HelpSearchTool(contextOf('pt-BR'), usersOf('owner'), audioOf(false)).run({ query: 'vincular whatsapp' });
         expect(JSON.stringify(on.payload)).toContain('gastei 80 no mercado');
         expect(JSON.stringify(off.payload)).not.toContain('áudio');
         expect(JSON.stringify(off.payload)).toContain('Vincule o seu número');
     });
 
+    it('tira o link da tela que o papel não abre e diz o papel que a abre', async () => {
+        const viewer = await new HelpSearchTool(contextOf('pt-BR'), usersOf('viewer'), audioOf(false)).run({ query: 'mudar plano' });
+        const owner = await new HelpSearchTool(contextOf('pt-BR'), usersOf('owner'), audioOf(false)).run({ query: 'mudar plano' });
+        expect(JSON.stringify(viewer.payload)).not.toContain('/settings/plan');
+        expect(viewer.payload).toMatchObject({
+            entradas: expect.arrayContaining([expect.objectContaining({ semAcesso: true, papel: 'Dono' })])
+        });
+        expect(JSON.stringify(owner.payload)).toContain('/settings/plan');
+    });
+
     it('diz que não há resultado', async () => {
-        const output = await new HelpSearchTool(contextOf('en'), audioOf(false)).run({ query: 'cake recipe' });
+        const output = await new HelpSearchTool(contextOf('en'), usersOf('owner'), audioOf(false)).run({ query: 'cake recipe' });
         expect(output.payload).toEqual({ status: 'no_result', entradas: [] });
     });
 
     it('rejeita entrada vazia ou com campo a mais', () => {
-        const tool: HelpSearchTool = new HelpSearchTool(contextOf('pt-BR'), audioOf(false));
+        const tool: HelpSearchTool = new HelpSearchTool(contextOf('pt-BR'), usersOf('owner'), audioOf(false));
         expect(tool.inputSchema.safeParse({ query: '' }).success).toBe(false);
         expect(tool.inputSchema.safeParse({ query: 'x', extra: 1 }).success).toBe(false);
     });

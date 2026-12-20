@@ -16,7 +16,7 @@ import { NoteAssetResolverService } from '../../src/modules/investment-import/se
 import { specOf } from './generate';
 import { noteCasesOf, noteCatalogOf, noteFileOf, NoteCase, problemsOfNoteStatement } from './investment-extract-cases';
 
-const DEFAULT_MODEL_ID: string = 'meta/muse-spark-1.3-contributor';
+const DEFAULT_MODEL_ID: string = 'meta/muse-ember-1.1';
 const SILENT_LOG: Pick<LogService, 'warn' | 'error'> = { warn: (): void => undefined, error: (): void => undefined };
 
 function gatewayKey(): string {

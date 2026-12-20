@@ -3,7 +3,7 @@ import { basename, extname } from 'node:path';
 import { loadEnvFile } from 'node:process';
 import { createGateway, generateText } from 'ai';
 
-const MODEL_ID: string = 'meta/muse-spark-1.3-contributor';
+const MODEL_ID: string = 'meta/muse-ember-1.1';
 const MEDIA_TYPES: Readonly<Record<string, string>> = { '.png': 'image/png', '.pdf': 'application/pdf' };
 const PROMPT: string =
     'Extract every trade from this brokerage note. Answer only with JSON {"date":"YYYY-MM-DD","trades":[{"side":"buy|sell","ticker":"","quantity":0,"unitPrice":0}]}.';

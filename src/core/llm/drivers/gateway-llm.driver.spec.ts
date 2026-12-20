@@ -15,7 +15,7 @@ const generate = vi.mocked(generateText);
 
 function call(overrides: Partial<LlmDriverCall['spec']> = {}, request: Partial<LlmDriverCall['request']> = {}): LlmDriverCall {
     return {
-        credentials: { driver: 'gateway', apiKey: 'secret-key', modelId: 'meta/muse-spark-1.3-contributor' },
+        credentials: { driver: 'gateway', apiKey: 'secret-key', modelId: 'meta/muse-ember-1.1' },
         spec: {
             task: 'summary_month',
             model: 'primary',
@@ -44,7 +44,7 @@ function answer(extra: Record<string, unknown> = {}): never {
             inputTokenDetails: { noCacheTokens: 100, cacheReadTokens: 20 },
             outputTokenDetails: {}
         },
-        finalStep: { providerMetadata: { gateway: { routing: { canonicalSlug: 'meta/muse-spark-1.3-contributor' }, cost: '0.002' } } },
+        finalStep: { providerMetadata: { gateway: { routing: { canonicalSlug: 'meta/muse-ember-1.1' }, cost: '0.002' } } },
         ...extra
     } as never;
 }
@@ -84,7 +84,7 @@ describe('GatewayLlmDriver', () => {
             text: 'resposta',
             stopReason: 'end',
             usage: { inputTokens: 100, outputTokens: 30, cacheReadTokens: 20 },
-            servedModelId: 'meta/muse-spark-1.3-contributor',
+            servedModelId: 'meta/muse-ember-1.1',
             providerCostUsd: 0.002,
             attempts: 1
         });

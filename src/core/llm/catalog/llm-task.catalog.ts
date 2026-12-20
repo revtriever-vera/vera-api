@@ -14,7 +14,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 30_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v3'
+        promptVersion: 'v4'
     },
     {
         task: LLM_TASKS.summaryCuts,
@@ -26,7 +26,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 30_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v4'
+        promptVersion: 'v5'
     },
     {
         task: LLM_TASKS.summaryPortfolio,
@@ -38,7 +38,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 30_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v2'
+        promptVersion: 'v3'
     },
     {
         task: LLM_TASKS.summaryMonthlyReview,
@@ -50,7 +50,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 30_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v2'
+        promptVersion: 'v3'
     },
     {
         task: LLM_TASKS.askVeraStep,
@@ -62,7 +62,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 45_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v11'
+        promptVersion: 'v12'
     },
     {
         task: LLM_TASKS.askVeraAppStep,
@@ -74,7 +74,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 45_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v11'
+        promptVersion: 'v12'
     },
     {
         task: LLM_TASKS.investmentExtract,
@@ -112,7 +112,7 @@ export const LLM_TASK_CATALOG: readonly LlmTaskSpec[] = [
         timeoutMs: 30_000,
         maxRetries: 2,
         evalThreshold: 0.8,
-        promptVersion: 'v1'
+        promptVersion: 'v2'
     },
     {
         task: LLM_TASKS.audioTranscribe,
