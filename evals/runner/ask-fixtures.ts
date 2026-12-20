@@ -645,11 +645,13 @@ class EvalContext extends AppContext {
     }
 }
 
+function usersOf(role: HelpRole): CurrentUserService {
+    return { require: (): Promise<{ role: HelpRole }> => Promise.resolve({ role }) } as unknown as CurrentUserService;
+}
+
 export function helpToolsOf(locale: AppLocale, role: HelpRole): readonly AskVeraTool[] {
     const context: EvalContext = new EvalContext(locale);
-    const users: CurrentUserService = {
-        require: (): Promise<{ role: HelpRole }> => Promise.resolve({ role })
-    } as unknown as CurrentUserService;
+    const users: CurrentUserService = usersOf(role);
     const audio: WhatsAppAudioService = { invited: (): Promise<boolean> => Promise.resolve(false) } as unknown as WhatsAppAudioService;
     return [new HelpSearchTool(context, users, audio), new WhereIsTool(context, users, audio)];
 }
@@ -657,7 +659,11 @@ export function helpToolsOf(locale: AppLocale, role: HelpRole): readonly AskVera
 export function freeToolsOf(locale: AppLocale, role: HelpRole): readonly AskVeraTool[] {
     const gate: PlanGateService = { allows: (): Promise<boolean> => Promise.resolve(false) } as unknown as PlanGateService;
     const consent: AiConsentService = {} as unknown as AiConsentService;
-    return [...helpToolsOf(locale, role), new DataLockedTool(new EvalContext(locale), gate, consent), studySearchToolOf(locale)];
+    return [
+        ...helpToolsOf(locale, role),
+        new DataLockedTool(new EvalContext(locale), gate, consent, usersOf(role)),
+        studySearchToolOf(locale)
+    ];
 }
 
 export function canProposeIn(item: AskCase): boolean {
