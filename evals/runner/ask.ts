@@ -134,7 +134,7 @@ function systemOf(item: AskCase): string {
 function checkOf(item: AskCase, profile: ChannelProfile): AskLoopInput['check'] {
     const renderer: AiTextRenderer = new AiTextRenderer();
     return (text: string, facts: AnswerFacts): AnswerVerdict =>
-        guardAnswer({ text, facts, locale: item.locale, renderer, profile, routes: EVAL_ROUTES });
+        guardAnswer({ text, facts, locale: item.locale, renderer, profile, routes: EVAL_ROUTES, question: item.question });
 }
 
 function loopInputOf(engine: Engine, spec: LlmTaskSpec, item: AskCase, meter: Meter): AskLoopInput {

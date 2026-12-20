@@ -134,15 +134,15 @@ export class AskVeraService {
             messageId: input.messageId,
             maxSteps: ASK_VERA_MAX_STEPS,
             generate: (request: LlmGenerationRequest): Promise<LlmGenerationResponse> => this.llm.generate(request),
-            check: this.checkOf(input.locale, profile),
+            check: this.checkOf(input.locale, profile, question.text),
             ...this.hooks()
         };
     }
 
-    private checkOf(locale: AppLocale, profile: ChannelProfile): AskLoopInput['check'] {
+    private checkOf(locale: AppLocale, profile: ChannelProfile, question: string): AskLoopInput['check'] {
         const routes: ReadonlySet<string> = this.registry.linkRoutes();
         return (answer: string, facts: AnswerFacts): AnswerVerdict =>
-            guardAnswer({ text: answer, facts, locale, renderer: this.renderer, profile, routes });
+            guardAnswer({ text: answer, facts, locale, renderer: this.renderer, profile, routes, question });
     }
 
     private hooks(): Pick<AskLoopInput, 'onToolFailure' | 'onCheckFailure'> {
