@@ -1,5 +1,7 @@
 import { JsonObject } from '../../../core/llm/llm.types';
 import { AppLocale } from '../../../shared/i18n/locale';
+import { HELP_CATALOG } from './help/help-catalog';
+import { RoleCheck, screenAccessOf } from './help/help-answers';
 
 export const DATA_LOCKED_TOOL: string = 'data_locked';
 
@@ -25,6 +27,14 @@ const TEXTS: Readonly<Record<DataLock, Readonly<Record<AppLocale, string>>>> = {
     }
 };
 
-export function dataLockedPayload(lock: DataLock, locale: AppLocale): JsonObject {
-    return { motivo: lock, texto: TEXTS[lock][locale], link: lock === DATA_LOCKS.premium ? PLAN_LINK : PRIVACY_LINK };
+const CLOSED_PLAN_TEXTS: Readonly<Record<AppLocale, string>> = {
+    'pt-BR':
+        'O limite de IA do mês desta conta acabou, ou o plano não libera a IA. Diga que volta quando o mês virar, que o Premium tem um limite maior e que só o papel em papel muda o plano; não dê link.',
+    en: 'This account used up its AI limit for the month, or the plan does not allow the AI. Tell them it comes back when the month turns, that Premium has a higher limit and that only the role in papel changes the plan; give no link.'
+};
+
+export function dataLockedPayload(lock: DataLock, locale: AppLocale, canOpen: RoleCheck): JsonObject {
+    const access: JsonObject = screenAccessOf(HELP_CATALOG, lock === DATA_LOCKS.premium ? PLAN_LINK : PRIVACY_LINK, locale, canOpen);
+    const texto: string = access.semAcesso === true && lock === DATA_LOCKS.premium ? CLOSED_PLAN_TEXTS[locale] : TEXTS[lock][locale];
+    return { motivo: lock, texto, ...access };
 }
