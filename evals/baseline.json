@@ -1,55 +1,55 @@
 {
-  "updatedAt": "2026-11-26",
-  "model": "meta/muse-spark-1.3-contributor",
+  "updatedAt": "2026-12-20",
+  "model": "meta/muse-ember-1.1",
   "tasks": {
     "summary_month": {
-      "promptVersion": "v3",
+      "promptVersion": "v4",
       "reasoning": "minimal",
       "judgeAverage": 4.22,
-      "averageLatencyMs": 4562,
-      "costBrlPerRun": 0.0707
+      "averageLatencyMs": 1648,
+      "costBrlPerRun": 0.0574
     },
     "summary_cuts": {
-      "promptVersion": "v4",
+      "promptVersion": "v5",
       "reasoning": "minimal",
-      "judgeAverage": 4.37,
-      "averageLatencyMs": 4769,
-      "costBrlPerRun": 0.0629
+      "judgeAverage": 4.17,
+      "averageLatencyMs": 1712,
+      "costBrlPerRun": 0.0543
     },
     "summary_portfolio": {
-      "promptVersion": "v2",
+      "promptVersion": "v3",
       "reasoning": "minimal",
-      "judgeAverage": 4.42,
-      "averageLatencyMs": 4547,
-      "costBrlPerRun": 0.0673
+      "judgeAverage": 4.14,
+      "averageLatencyMs": 1535,
+      "costBrlPerRun": 0.062
     },
     "ask_vera_step": {
-      "promptVersion": "v4",
+      "promptVersion": "v12",
       "reasoning": "minimal",
-      "judgeAverage": 4.46,
-      "averageLatencyMs": 4663,
-      "costBrlPerRun": 0.179
+      "judgeAverage": 4.06,
+      "averageLatencyMs": 2219,
+      "costBrlPerRun": 0.109
     },
     "ask_vera_app_step": {
-      "promptVersion": "v6",
+      "promptVersion": "v12",
       "reasoning": "minimal",
-      "judgeAverage": 4.22,
-      "averageLatencyMs": 4936,
-      "costBrlPerRun": 0.5684
+      "judgeAverage": 4.11,
+      "averageLatencyMs": 2857,
+      "costBrlPerRun": 0.295
     },
     "market_document_summary": {
-      "promptVersion": "v1",
-      "reasoning": "minimal",
-      "judgeAverage": 4.61,
-      "averageLatencyMs": 3144,
-      "costBrlPerRun": 0.0572
-    },
-    "summary_monthly_review": {
       "promptVersion": "v2",
       "reasoning": "minimal",
-      "judgeAverage": 4.89,
-      "averageLatencyMs": 4395,
-      "costBrlPerRun": 0.0639
+      "judgeAverage": 4.86,
+      "averageLatencyMs": 1382,
+      "costBrlPerRun": 0.0582
+    },
+    "summary_monthly_review": {
+      "promptVersion": "v3",
+      "reasoning": "minimal",
+      "judgeAverage": 4.33,
+      "averageLatencyMs": 1407,
+      "costBrlPerRun": 0.0532
     }
   }
 }
