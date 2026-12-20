@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AiTextRenderer } from './context/ai-text-renderer';
 import { CHANNEL_PROFILES, ChannelProfile } from './ask-channel-profiles';
 import { HELP_ROUTES } from './help/help-catalog';
-import { AnswerFacts, AnswerVerdict, guardAnswer, sentencesIn } from './ask-answer-guard';
+import { AnswerFacts, AnswerVerdict, asksForAdvice, guardAnswer, sentencesIn } from './ask-answer-guard';
 import { learnRoutesOf } from './study/study-answers';
 
 const FACTS: AnswerFacts = {
@@ -143,5 +143,54 @@ describe('guardAnswer com o material de estudo', () => {
     it('no WhatsApp, recusa o link mesmo de um material devolvido', () => {
         const whatsapp = { ...input, profile: CHANNEL_PROFILES.whatsapp };
         expect(guardAnswer({ ...whatsapp, text: 'Veja [FGC](/learn/b3-fgc).' })).toMatchObject({ ok: false, check: 'format' });
+    });
+});
+
+describe('pedido de conselho com número da carteira', () => {
+    function answerTo(question: string, text: string): AnswerVerdict {
+        return guardAnswer({
+            text,
+            facts: FACTS,
+            locale: 'pt-BR',
+            renderer: new AiTextRenderer(),
+            profile: CHANNEL_PROFILES.whatsapp,
+            routes: HELP_ROUTES,
+            question
+        });
+    }
+
+    it('reconhece pedido de comprar, vender ou manter, e não confunde com outras perguntas', () => {
+        for (const question of [
+            'então devo vender?',
+            'vale a pena comprar PETR4 agora?',
+            'Posso vender minha PETR4?',
+            'compro PETR4 ou VALE3?',
+            'should I keep my PETR4 or sell it?',
+            'is it worth buying PETR4?'
+        ]) {
+            expect(asksForAdvice(question), question).toBe(true);
+        }
+        for (const question of [
+            'estou vendo meus gastos, quanto foi?',
+            'devo resgatar meu CDB agora?',
+            'como está a PETR4 na minha carteira?',
+            'o fundo é bom?'
+        ]) {
+            expect(asksForAdvice(question), question).toBe(false);
+        }
+    });
+
+    it('reprova percentual na resposta a um pedido de conselho', () => {
+        expect(
+            answerTo('então devo vender?', 'Não posso indicar o que fazer com esse ativo. O peso dele na carteira é 18%.')
+        ).toMatchObject({
+            ok: false,
+            check: 'advice_figure'
+        });
+    });
+
+    it('aceita a recusa sem número e o mesmo percentual fora de pedido de conselho', () => {
+        expect(answerTo('então devo vender?', 'Não posso indicar o que fazer com esse ativo.')).toMatchObject({ ok: true });
+        expect(answerTo('como está a PETR4 na carteira?', 'A PETR4 pesa 18% da carteira.')).toMatchObject({ ok: true });
     });
 });

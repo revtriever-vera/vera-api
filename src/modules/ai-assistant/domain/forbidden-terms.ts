@@ -7,15 +7,14 @@ function wordsOf(alternatives: string): RegExp {
     return new RegExp(`${WORD_START}(?:${alternatives})${WORD_END}`, 'iu');
 }
 
-export const FIXED_ALLOWED_PHRASES: readonly RegExp[] = [
-    /n[aã]o precisa vender/giu,
-    /you (?:do not|don['’]t) need to sell/giu,
-    ...INVESTMENT_NOTICE_PHRASES
-];
+export const FIXED_ALLOWED_PHRASES: readonly RegExp[] = [...INVESTMENT_NOTICE_PHRASES];
 
 export const ADVICE_PATTERNS: readonly RegExp[] = [
     wordsOf(
-        'compre|comprem|comprar|venda|vendam|vender|troque|troquem|mantenha|mantenham|recomendo|recomendamos|vale a pena (?:comprar|vender|manter)'
+        'compre|comprem|venda|vendam|vender|troque|troquem|mantenha|mantenham|recomendo|recomendamos|vale a pena (?:comprar|vender|manter)'
+    ),
+    wordsOf(
+        '(?:hora|boa hora|bom momento|momento certo) (?:de|para) (?:comprar|vender)|(?:deve|devem|deveria|deveriam|devia|convém|melhor|sugiro|sugerimos) (?:comprar|vender)'
     ),
     wordsOf('buy|sell|swap|keep holding|hold on to|worth (?:buying|selling|holding)|invest in|i recommend|we recommend'),
     wordsOf('rentabilidade futura|vai render|v[aã]o render'),

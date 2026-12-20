@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guardDocumentSummary, sentencesIn, signatureOf } from './market-document-summary-guard';
+import { adviceIn, guardDocumentSummary, sentencesIn, signatureOf } from './market-document-summary-guard';
 import { MarketDocumentSummaryOutput } from './market-document-summary.schemas';
 
 const SOURCE: string =
@@ -50,10 +50,24 @@ describe('guardDocumentSummary', () => {
         'The note keeps a buy rating and a price target for the shares.',
         'Um analista manteve indicação de compra para o papel.',
         'O banco vê potencial de valorização nas ações.',
+        'Analysts recommend the stock after the results.',
+        'The stock is rated a hold by the broker.',
+        'The broker sees upside of 20% for the shares.',
+        'A casa mantém classificação de venda para o papel.',
         'Ótimo resultado!',
         'A IA analisou o documento.'
     ])('reprova conselho, previsão, exclamação ou menção a IA: %s', (summary: string) => {
         expect(guardDocumentSummary(output(summary), SOURCE)).toMatchObject({ ok: false, check: 'advice' });
+    });
+
+    it.each([
+        'The board recommended a final dividend of US$ 0.50 per share.',
+        'A empresa publicou a classificação de vendas por segmento.',
+        'The company sees upside in the new contracts.',
+        'The agency will hold rating changes until the merger closes.',
+        'A administração vê potencial de alta demanda no semestre.'
+    ])('aceita fato do emissor com palavra parecida com conselho: %s', (summary: string) => {
+        expect(adviceIn(summary)).toBe(false);
     });
 
     it('aceita "venda" como fato do emissor, que o filtro do copiloto reprovaria', () => {

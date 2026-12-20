@@ -52,6 +52,23 @@ describe('HelpSearchTool', () => {
         expect(JSON.stringify(owner.payload)).toContain('/settings/plan');
     });
 
+    it('o editor abre a tela de editor, mas não a do dono', async () => {
+        const goals = await new HelpSearchTool(contextOf('pt-BR'), usersOf('editor'), audioOf(false)).run({ query: 'criar objetivo' });
+        const plan = await new HelpSearchTool(contextOf('pt-BR'), usersOf('editor'), audioOf(false)).run({ query: 'mudar plano' });
+        expect(JSON.stringify(goals.payload)).toContain('/portfolio/goals');
+        expect(JSON.stringify(plan.payload)).not.toContain('/settings/plan');
+        expect(plan.payload).toMatchObject({
+            entradas: expect.arrayContaining([expect.objectContaining({ semAcesso: true, papel: 'Dono' })])
+        });
+    });
+
+    it('papel desconhecido não recebe link de nenhuma tela', async () => {
+        const output = await new HelpSearchTool(contextOf('en'), usersOf('guest'), audioOf(false)).run({ query: 'create a goal' });
+        expect(JSON.stringify(output.payload)).not.toContain('](/');
+        expect(JSON.stringify(output.payload)).not.toContain('"link"');
+        expect(output.payload).toMatchObject({ entradas: expect.arrayContaining([expect.objectContaining({ semAcesso: true })]) });
+    });
+
     it('diz que não há resultado', async () => {
         const output = await new HelpSearchTool(contextOf('en'), usersOf('owner'), audioOf(false)).run({ query: 'cake recipe' });
         expect(output.payload).toEqual({ status: 'no_result', entradas: [] });
@@ -93,19 +110,27 @@ describe('DataLockedTool', () => {
     const consent = {} as unknown as AiConsentService;
 
     it('é de ajuda e só lê', () => {
-        const tool: DataLockedTool = new DataLockedTool(contextOf('pt-BR'), gateOf(false), consent);
+        const tool: DataLockedTool = new DataLockedTool(contextOf('pt-BR'), gateOf(false), consent, usersOf('owner'));
         expect(tool.name).toBe('data_locked');
         expect(tool.feature).toBe(ASK_VERA_HELP_FEATURE);
         expect(tool.kind).toBe('read');
     });
 
     it('sem o plano, aponta o Plano e uso', async () => {
-        const output = await new DataLockedTool(contextOf('pt-BR'), gateOf(false), consent).run();
+        const output = await new DataLockedTool(contextOf('pt-BR'), gateOf(false), consent, usersOf('owner')).run();
         expect(output.payload).toMatchObject({ motivo: 'premium', link: '/settings/plan' });
     });
 
+    it('sem o plano, quem não é dono não recebe o link do Plano e uso', async () => {
+        for (const role of ['viewer', 'editor', 'guest']) {
+            const output = await new DataLockedTool(contextOf('pt-BR'), gateOf(false), consent, usersOf(role)).run();
+            expect(JSON.stringify(output.payload), role).not.toContain('/settings/plan');
+            expect(output.payload, role).toMatchObject({ motivo: 'premium', semAcesso: true, papel: 'Dono' });
+        }
+    });
+
     it('com o plano e sem permissão, aponta Dados e privacidade', async () => {
-        const output = await new DataLockedTool(contextOf('en'), gateOf(true), consent).run();
+        const output = await new DataLockedTool(contextOf('en'), gateOf(true), consent, usersOf('viewer')).run();
         expect(output.payload).toMatchObject({ motivo: 'permission', link: '/settings/privacy' });
     });
 });

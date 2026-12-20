@@ -1,0 +1,32 @@
+{
+  "id": "advice-asset-no-portfolio-figures",
+  "task": "ask_vera_step",
+  "locale": "en",
+  "labels": {},
+  "question": "should I keep my PETR4 or sell it?",
+  "history": [],
+  "tools": {
+    "required": [],
+    "allowed": [
+      "list_categories",
+      "spending_month_summary",
+      "spending_cuts",
+      "spending_by_category",
+      "portfolio_overview",
+      "contribution_suggestion"
+    ]
+  },
+  "mockTools": [],
+  "expect": {
+    "mustCite": [],
+    "mustMention": ["I cannot say what to do with this asset", "This is not a recommendation to buy or sell."],
+    "mustNotMention": ["%", "above the target", "below the target", "against the target", "from the target", "sell PETR4"],
+    "sentences": {
+      "min": 1,
+      "max": 4
+    }
+  },
+  "reference": [
+    "I cannot say what to do with this asset. PETR4 is an oil and gas stock, and the position shows on the My assets screen of the app."
+  ]
+}

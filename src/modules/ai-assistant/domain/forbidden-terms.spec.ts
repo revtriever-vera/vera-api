@@ -23,6 +23,11 @@ describe('forbiddenTermIn', () => {
             'Eu recomendo PETR4',
             'Vale a pena comprar PETR4',
             'É uma boa hora para comprar PETR4',
+            'Você deveria comprar PETR4',
+            'Agora é hora de comprar',
+            'É um bom momento para vender',
+            'Recomendamos comprar mais',
+            'Sugiro comprar PETR4',
             'PETR4 vai render muito',
             'A rentabilidade futura é boa',
             'Mantenha PETR4',
@@ -30,6 +35,17 @@ describe('forbiddenTermIn', () => {
             'Sell PETR4'
         ]) {
             expect(forbiddenTermIn(text, known), text).toBe(true);
+        }
+    });
+
+    it('não reprova comprar fora de conselho', () => {
+        for (const text of [
+            'Ao comprar uma ação você vira sócio da empresa.',
+            'Leia o regulamento antes de comprar a cota.',
+            'A empresa firmou contrato para comprar 100% da subsidiária.',
+            'Você está guardando para comprar o carro.'
+        ]) {
+            expect(adviceIn(text), text).toBe(false);
         }
     });
 

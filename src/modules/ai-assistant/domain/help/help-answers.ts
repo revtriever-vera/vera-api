@@ -24,6 +24,13 @@ function screenLinkOf(entry: HelpEntry, locale: AppLocale, canOpen: RoleCheck): 
     return canOpen(entry.minRole) ? { link: entry.screen.path } : { semAcesso: true, papel: roleOf(entry, locale) };
 }
 
+export function screenAccessOf(catalog: readonly HelpEntry[], path: string, locale: AppLocale, canOpen: RoleCheck): JsonObject {
+    const entries: readonly HelpEntry[] = catalog.filter((entry: HelpEntry): boolean => entry.screen?.path === path);
+    const closed: HelpEntry | undefined = entries.find((entry: HelpEntry): boolean => !canOpen(entry.minRole));
+    const opens: boolean = entries.some((entry: HelpEntry): boolean => canOpen(entry.minRole));
+    return opens || closed === undefined ? { link: path } : { semAcesso: true, papel: roleOf(closed, locale) };
+}
+
 function entryPayload(entry: HelpEntry, locale: AppLocale, canOpen: RoleCheck): JsonObject {
     const text: HelpText = entry.texts[locale];
     return {

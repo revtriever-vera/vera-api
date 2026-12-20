@@ -4,7 +4,7 @@ import { LabelSource } from './context/ai-context.types';
 import { GuardCheck, GuardResult, guardSummary } from './summary-guard';
 import { ChannelProfile } from './ask-channel-profiles';
 
-export type AnswerCheck = GuardCheck | 'sentences' | 'format' | 'unproposed' | 'link';
+export type AnswerCheck = GuardCheck | 'sentences' | 'format' | 'unproposed' | 'link' | 'advice_figure';
 
 export type AnswerVerdict =
     { readonly ok: true; readonly text: string } | { readonly ok: false; readonly check: AnswerCheck; readonly detail: string };
@@ -23,6 +23,7 @@ export interface AnswerGuardInput {
     readonly renderer: AiTextRenderer;
     readonly profile: ChannelProfile;
     readonly routes: ReadonlySet<string>;
+    readonly question?: string;
 }
 
 const SENTENCE_END: RegExp = /[.!?]$/;
@@ -32,6 +33,17 @@ const LINK: RegExp = /\[([^\]\n]{0,120})\]\(([^)\s]{0,200})\)/g;
 const LINK_TARGET_SLOTS: RegExp = /\]\(#\)/g;
 const CODE: RegExp = /`|__/;
 const STRONG: RegExp = /\*\*([^*]+)\*\*/g;
+const ADVICE_QUESTIONS: readonly RegExp[] = [
+    /(?<![\p{L}\p{N}_])(?:devo|deveria|posso|vale a pena|compensa|hora de)\s+(?:\p{L}+\s+)?(?:comprar|vender|manter|trocar)(?![\p{L}\p{N}_])/iu,
+    /^\s*(?:e\s+|ent[aã]o\s+)?(?:compro|mantenho)(?![\p{L}\p{N}_])/iu,
+    /(?<![\p{L}\p{N}_])(?:should|shall|can|do) (?:i|we) (?:\p{L}+ )?(?:buy|sell|keep|hold)(?![\p{L}\p{N}_])/iu,
+    /(?<![\p{L}\p{N}_])(?:worth|time to) (?:buying|selling|keeping|holding|buy|sell|keep|hold)(?![\p{L}\p{N}_])/iu
+];
+const ADVICE_FIGURE: RegExp = /\d\s?%|\d\s?pp(?![\p{L}\p{N}_])/iu;
+
+export function asksForAdvice(question: string): boolean {
+    return ADVICE_QUESTIONS.some((pattern: RegExp): boolean => pattern.test(question));
+}
 
 export function sentencesIn(text: string): number {
     const words: string[] = text.trim().split(WHITESPACE);
@@ -113,6 +125,12 @@ export function guardAnswer(input: AnswerGuardInput): AnswerVerdict {
     const shape: AnswerVerdict | null = text === '' ? failure('length', 'the answer is empty') : shapeFailure(text, input);
     if (shape !== null) {
         return shape;
+    }
+    if (input.question !== undefined && asksForAdvice(input.question) && ADVICE_FIGURE.test(text)) {
+        return failure(
+            'advice_figure',
+            'the person asked whether to buy, sell or keep: refuse without any percentage, weight or distance from the target'
+        );
     }
     const result: GuardResult = guarded(text, input);
     if (!result.ok) {

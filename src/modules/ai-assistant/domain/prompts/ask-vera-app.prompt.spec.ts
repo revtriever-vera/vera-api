@@ -105,3 +105,24 @@ describe('regra do valor desconhecido nos prompts do copiloto', () => {
         expect(askVeraSystemPromptOf('en', '2026-03-20')).toContain('sem_cambio');
     });
 });
+
+describe('pedido de conselho sobre um ativo', () => {
+    it('recusa sem número da carteira nos dois canais e nos dois idiomas', () => {
+        const prompts: Record<'pt-BR' | 'en', string[]> = {
+            'pt-BR': [
+                askVeraSystemPromptOf('pt-BR', '2026-03-20'),
+                askVeraAppSystemPromptOf('pt-BR', '2026-03-20', undefined, false, null)
+            ],
+            en: [askVeraSystemPromptOf('en', '2026-03-20'), askVeraAppSystemPromptOf('en', '2026-03-20', undefined, false, null)]
+        };
+
+        for (const prompt of prompts['pt-BR']) {
+            expect(prompt).toContain('não escreva percentual, peso, meta nem distância da meta do ativo ou da classe dele');
+            expect(prompt).not.toContain('chame portfolio_overview para dizer como a classe dele está frente à meta');
+        }
+        for (const prompt of prompts.en) {
+            expect(prompt).toContain('write no percentage, weight, target or distance from the target for the asset or its class');
+            expect(prompt).not.toContain('call portfolio_overview to say how its class stands against the target');
+        }
+    });
+});
