@@ -66,10 +66,12 @@ describe('guardSummary', () => {
         expect(failureOf(guard(['Gastou mais em [[cat:delivery].']))).toBe('marker');
     });
 
-    it('reprova venda de ativo, aceita a frase fixa do protótipo em pt-BR e en', () => {
+    it('reprova venda de ativo, inclusive a antiga frase fixa de não precisar vender, em pt-BR e en', () => {
         expect(failureOf(guard(['Venda PETR4 agora.']))).toBe('forbidden_term');
-        expect(failureOf(guard(['Não precisa vender; basta não aportar nelas por um tempo.']))).toBe('ok');
-        expect(failureOf(guard(["You don't need to sell; just hold off on contributing to them for a while."], 'en'))).toBe('ok');
+        expect(failureOf(guard(['Não precisa vender; basta não aportar nelas por um tempo.']))).toBe('forbidden_term');
+        expect(failureOf(guard(["You don't need to sell; just hold off on contributing to them for a while."], 'en'))).toBe(
+            'forbidden_term'
+        );
         expect(failureOf(guard(['Você deve vender [[cls:renda_fixa]].']))).toBe('forbidden_term');
     });
 

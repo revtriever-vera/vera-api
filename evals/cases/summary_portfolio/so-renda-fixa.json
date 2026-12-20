@@ -49,7 +49,7 @@
   "reference": [
     "Sua carteira soma **R$ 64.000**, com 0% em dólar.",
     "[[cls:rf_ipca]] está abaixo da meta (30% contra 40%) e [[cls:rf_pos]] está acima (70% contra 60%).",
-    "Não precisa vender; basta não aportar nelas por um tempo.",
+    "A faixa de tolerância é de 5 pp em torno da meta.",
     "Com **R$ 2.000** de aporte, a sugestão é R$ 2.000 em [[cls:rf_ipca]]."
   ]
 }
