@@ -5,51 +5,51 @@
     "summary_month": {
       "promptVersion": "v4",
       "reasoning": "minimal",
-      "judgeAverage": 4.22,
-      "averageLatencyMs": 1648,
-      "costBrlPerRun": 0.0574
+      "judgeAverage": 4.36,
+      "averageLatencyMs": 1342,
+      "costBrlPerRun": 0.0557
     },
     "summary_cuts": {
       "promptVersion": "v5",
       "reasoning": "minimal",
-      "judgeAverage": 4.17,
-      "averageLatencyMs": 1712,
-      "costBrlPerRun": 0.0543
+      "judgeAverage": 4,
+      "averageLatencyMs": 1596,
+      "costBrlPerRun": 0.0526
     },
     "summary_portfolio": {
       "promptVersion": "v3",
       "reasoning": "minimal",
-      "judgeAverage": 4.14,
-      "averageLatencyMs": 1535,
-      "costBrlPerRun": 0.062
+      "judgeAverage": 4.31,
+      "averageLatencyMs": 1460,
+      "costBrlPerRun": 0.0581
     },
     "ask_vera_step": {
       "promptVersion": "v12",
       "reasoning": "minimal",
-      "judgeAverage": 4.06,
-      "averageLatencyMs": 2219,
-      "costBrlPerRun": 0.109
+      "judgeAverage": 4.08,
+      "averageLatencyMs": 1765,
+      "costBrlPerRun": 0.1017
     },
     "ask_vera_app_step": {
       "promptVersion": "v12",
       "reasoning": "minimal",
-      "judgeAverage": 4.11,
-      "averageLatencyMs": 2857,
-      "costBrlPerRun": 0.295
+      "judgeAverage": 4.13,
+      "averageLatencyMs": 2565,
+      "costBrlPerRun": 0.2537
     },
     "market_document_summary": {
       "promptVersion": "v2",
       "reasoning": "minimal",
-      "judgeAverage": 4.86,
-      "averageLatencyMs": 1382,
-      "costBrlPerRun": 0.0582
+      "judgeAverage": 4.84,
+      "averageLatencyMs": 1273,
+      "costBrlPerRun": 0.0575
     },
     "summary_monthly_review": {
       "promptVersion": "v3",
       "reasoning": "minimal",
-      "judgeAverage": 4.33,
-      "averageLatencyMs": 1407,
-      "costBrlPerRun": 0.0532
+      "judgeAverage": 4.36,
+      "averageLatencyMs": 1426,
+      "costBrlPerRun": 0.0561
     }
   }
 }
