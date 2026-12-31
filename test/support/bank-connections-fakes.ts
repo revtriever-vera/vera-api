@@ -851,6 +851,7 @@ function webhookPartsOf(
     const webhookVerifier: MalvoWebhookVerifierService = new MalvoWebhookVerifierService(inputs.config);
     const webhookService: MalvoWebhookService = new MalvoWebhookService(
         inputs.stores.connectionDomain,
+        services.availability,
         services.authenticator,
         inputs.client,
         services.checker,
