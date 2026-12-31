@@ -89,7 +89,7 @@ export class ConnectionCheckService {
     @AsCompany()
     private async checkScheduledAs(_companyId: string, connectionId: string, mode: CheckMode): Promise<AuthorizationCheckDirective> {
         const connection: BankConnection | null = await this.connections.find(connectionId);
-        if (connection === null || connection.status !== CONNECTION_STATUSES.awaitingAuthorization) {
+        if (connection?.status !== CONNECTION_STATUSES.awaitingAuthorization) {
             this.logs.authorizationCheckSkipped(connectionId, 'not_awaiting');
             return NO_DIRECTIVE;
         }

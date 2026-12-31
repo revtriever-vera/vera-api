@@ -35,7 +35,7 @@ export class TaxpayerCpf {
             throw new InvalidCpfError();
         }
         const cleaned: string = trimmed.replaceAll(CPF_PUNCTUATION, '');
-        const digits: number[] = Array.from(cleaned, (char: string): number => Number(char));
+        const digits: number[] = Array.from(cleaned, Number);
         if (!hasValidCheckDigits(digits)) {
             throw new InvalidCpfError();
         }
