@@ -4,6 +4,23 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { down, up } from '../../migrations/20261231080000_allow-bank-connection-source-and-malvo-provider';
 import { createIsolatedDatabase, IsolatedDatabase } from './support/isolated-database';
 
+interface TransactionSnapshot {
+    readonly id: string;
+    readonly source: string;
+    readonly externalId: string;
+    readonly amountMinor: string;
+    readonly description: string;
+    readonly updatedAt: Date;
+}
+
+interface ConnectionSnapshot {
+    readonly id: string;
+    readonly provider: string;
+    readonly externalItemId: string;
+    readonly status: string;
+    readonly updatedAt: Date;
+}
+
 describe('bank connection source and malvo provider migration', () => {
     let isolated: IsolatedDatabase;
     let pg: Client;
@@ -38,7 +55,8 @@ describe('bank connection source and malvo provider migration', () => {
         const id = crypto.randomUUID();
         await pg.query(
             `INSERT INTO "Transactions"
-               ("id", "companyId", "accountId", "source", "externalId", "date", "amountMinor", "currency", "description", "normalizedDescription", "categorySource")
+               ("id", "companyId", "accountId", "source", "externalId", "date", "amountMinor", "currency",
+                "description", "normalizedDescription", "categorySource")
              VALUES ($1, $2, $3, $4, $5, '2026-09-10', -1000, 'BRL', 'Compra', 'COMPRA', 'none')`,
             [id, companyId, accountId, source, externalId]
         );
@@ -55,31 +73,52 @@ describe('bank connection source and malvo provider migration', () => {
         return id;
     }
 
+    async function transactionSnapshot(id: string): Promise<TransactionSnapshot | undefined> {
+        const result = await pg.query<TransactionSnapshot>(
+            `SELECT "id", "source", "externalId", "amountMinor", "description", "updatedAt"
+               FROM "Transactions" WHERE "id" = $1`,
+            [id]
+        );
+        return result.rows[0];
+    }
+
+    async function connectionSnapshot(id: string): Promise<ConnectionSnapshot | undefined> {
+        const result = await pg.query<ConnectionSnapshot>(
+            `SELECT "id", "provider", "externalItemId", "status", "updatedAt"
+               FROM "BankConnections" WHERE "id" = $1`,
+            [id]
+        );
+        return result.rows[0];
+    }
+
     it('aceita bank_connection em Transactions e malvo em BankConnections sem alterar linhas existentes', async () => {
         const legacyTx = await insertTransaction('pluggy', 'pluggy:legacy-1');
         const legacyConn = await insertConnection('pluggy', 'item-legacy-1');
         const newTx = await insertTransaction('bank_connection', 'malvo:new-1');
         const newConn = await insertConnection('malvo', 'item-malvo-1');
 
-        const txRows = await pg.query<{ id: string; source: string }>(
-            'SELECT "id", "source" FROM "Transactions" WHERE "id" IN ($1, $2) ORDER BY "source"',
-            [legacyTx, newTx]
-        );
-        const connRows = await pg.query<{ id: string; provider: string }>(
-            'SELECT "id", "provider" FROM "BankConnections" WHERE "id" IN ($1, $2) ORDER BY "provider"',
-            [legacyConn, newConn]
-        );
+        try {
+            const txRows = await pg.query<{ id: string; source: string }>(
+                'SELECT "id", "source" FROM "Transactions" WHERE "id" IN ($1, $2) ORDER BY "source"',
+                [legacyTx, newTx]
+            );
+            const connRows = await pg.query<{ id: string; provider: string }>(
+                'SELECT "id", "provider" FROM "BankConnections" WHERE "id" IN ($1, $2) ORDER BY "provider"',
+                [legacyConn, newConn]
+            );
 
-        expect(txRows.rows).toEqual([
-            { id: newTx, source: 'bank_connection' },
-            { id: legacyTx, source: 'pluggy' }
-        ]);
-        expect(connRows.rows).toEqual([
-            { id: newConn, provider: 'malvo' },
-            { id: legacyConn, provider: 'pluggy' }
-        ]);
-        await pg.query('DELETE FROM "Transactions" WHERE "id" = $1', [newTx]);
-        await pg.query('DELETE FROM "BankConnections" WHERE "id" = $1', [newConn]);
+            expect(txRows.rows).toEqual([
+                { id: newTx, source: 'bank_connection' },
+                { id: legacyTx, source: 'pluggy' }
+            ]);
+            expect(connRows.rows).toEqual([
+                { id: newConn, provider: 'malvo' },
+                { id: legacyConn, provider: 'pluggy' }
+            ]);
+        } finally {
+            await pg.query('DELETE FROM "Transactions" WHERE "id" IN ($1, $2)', [legacyTx, newTx]);
+            await pg.query('DELETE FROM "BankConnections" WHERE "id" IN ($1, $2)', [legacyConn, newConn]);
+        }
     });
 
     it('aborta o down se existir transacao com source = bank_connection', async () => {
@@ -106,22 +145,35 @@ describe('bank connection source and malvo provider migration', () => {
         }
     });
 
-    it('reverte e reaplica os checks quando so ha linhas antigas, sem alterar nenhuma linha', async () => {
+    it('reverte e reaplica os checks com linhas antigas proprias, preservando os dados antes e depois do up', async () => {
         await down(db);
+        const createdTx: string[] = [];
+        const createdConn: string[] = [];
 
-        await expect(insertTransaction('bank_connection', 'malvo:rejected')).rejects.toThrow();
-        await expect(insertConnection('malvo', 'item-rejected')).rejects.toThrow();
-        const legacy = await pg.query<{ source: string }>(
-            'SELECT "source" FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = $2',
-            [companyId, 'pluggy:legacy-1']
-        );
-        expect(legacy.rows[0]?.source).toBe('pluggy');
+        try {
+            await expect(insertTransaction('bank_connection', 'malvo:rejected')).rejects.toThrow();
+            await expect(insertConnection('malvo', 'item-rejected')).rejects.toThrow();
 
-        await up(db);
+            const legacyTx = await insertTransaction('pluggy', 'pluggy:own-legacy');
+            const legacyConn = await insertConnection('pluggy', 'item-own-legacy');
+            createdTx.push(legacyTx);
+            createdConn.push(legacyConn);
+            const txBefore = await transactionSnapshot(legacyTx);
+            const connBefore = await connectionSnapshot(legacyConn);
 
-        const afterUpTx = await insertTransaction('bank_connection', 'malvo:after-up');
-        const afterUpConn = await insertConnection('malvo', 'item-after-up');
-        expect(afterUpTx).toBeTruthy();
-        expect(afterUpConn).toBeTruthy();
+            await up(db);
+
+            expect(await transactionSnapshot(legacyTx)).toEqual(txBefore);
+            expect(await connectionSnapshot(legacyConn)).toEqual(connBefore);
+            const afterUpTx = await insertTransaction('bank_connection', 'malvo:after-up');
+            const afterUpConn = await insertConnection('malvo', 'item-after-up');
+            createdTx.push(afterUpTx);
+            createdConn.push(afterUpConn);
+            expect((await transactionSnapshot(afterUpTx))?.source).toBe('bank_connection');
+            expect((await connectionSnapshot(afterUpConn))?.provider).toBe('malvo');
+        } finally {
+            await pg.query('DELETE FROM "Transactions" WHERE "id" = ANY($1::uuid[])', [createdTx]);
+            await pg.query('DELETE FROM "BankConnections" WHERE "id" = ANY($1::uuid[])', [createdConn]);
+        }
     });
 });
