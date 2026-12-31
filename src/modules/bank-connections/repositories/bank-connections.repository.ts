@@ -142,7 +142,10 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     }
 
     public async recordSync(id: string, at: Date, succeeded: boolean, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        return this.patchFirst(versionedWhere(id, expectedVersion), succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at });
+        const where: WhereFilter<'BankConnections'> = succeeded
+            ? { ...versionedWhere(id, expectedVersion), status: [...SYNCABLE_CONNECTION_STATUSES] }
+            : versionedWhere(id, expectedVersion);
+        return this.patchFirst(where, succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at });
     }
 
     public async expireStaleAwaitingWithoutItemAcrossTenants(cutoff: Date): Promise<number> {
