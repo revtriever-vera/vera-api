@@ -31,9 +31,9 @@ describe('statusOfItem', () => {
         expect(OWNER_MISMATCH_REVOKED).toEqual({ status: 'revoked', statusReason: 'item_owner_mismatch' });
     });
 
-    it('só permite avançar a data de corte em UPDATED com SUCCESS ou executionStatus ausente', () => {
+    it('só permite avançar a data de corte em UPDATED com executionStatus SUCCESS', () => {
         expect(canAdvanceSyncWatermark('UPDATED', 'SUCCESS')).toBe(true);
-        expect(canAdvanceSyncWatermark('UPDATED', null)).toBe(true);
+        expect(canAdvanceSyncWatermark('UPDATED', null)).toBe(false);
         expect(canAdvanceSyncWatermark('UPDATED', 'PARTIAL_SUCCESS')).toBe(false);
         expect(canAdvanceSyncWatermark('UPDATED', 'ERROR')).toBe(false);
         expect(canAdvanceSyncWatermark('OUTDATED', 'SUCCESS')).toBe(false);

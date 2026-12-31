@@ -67,21 +67,14 @@ describe('malvo transaction mapper', () => {
         expect(mapTransaction(malvo({ amount: -1234567.89 }), CHECKING).amountMinor).toBe(-123456789);
     });
 
-    it('ignora a transação pendente, conta quantas foram ignoradas e devolve a data do pendente mais antigo', () => {
+    it('ignora a transação pendente e conta quantas foram ignoradas', () => {
         const mapped = mapTransactions(
-            [
-                malvo({ id: 'a', date: '2026-10-01' }),
-                malvo({ id: 'b', date: '2026-10-18T03:00:00.000Z', status: 'PENDING' }),
-                malvo({ id: 'c', date: '2026-10-14T12:00:00.000Z', status: 'PENDING' }),
-                malvo({ id: 'd', date: 'invalida', status: 'PENDING' })
-            ],
+            [malvo({ id: 'a' }), malvo({ id: 'b', status: 'PENDING' }), malvo({ id: 'c', status: 'PENDING' })],
             CHECKING
         );
 
         expect(mapped.items.map((item) => item.externalId)).toEqual(['malvo:a']);
-        expect(mapped.skippedPending).toBe(3);
-        expect(mapped.oldestPendingDate).toBe('2026-10-14');
-        expect(mapTransactions([malvo({ id: 'only-posted' })], CHECKING).oldestPendingDate).toBeNull();
+        expect(mapped.skippedPending).toBe(2);
     });
 
     it('usa o recebedor na saída, com o documento só em dígitos', () => {

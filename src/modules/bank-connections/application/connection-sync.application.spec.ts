@@ -124,7 +124,7 @@ describe('ConnectionSyncApplication', () => {
         expect(runsOf(fixture)[0]).toMatchObject({ status: 'succeeded', fetched: total, inserted: total });
     });
 
-    it('na segunda vez volta só 7 dias, não insere nada novo e mantém uma execução por rodada', async () => {
+    it('na segunda vez volta 45 dias, não insere nada novo e mantém uma execução por rodada', async () => {
         const fixture: SyncFixture = seeded();
         await fixture.syncApplication.handle(payloadOf(fixture));
         const listTransactions = vi.spyOn(fixture.client, 'listTransactions');
@@ -133,7 +133,7 @@ describe('ConnectionSyncApplication', () => {
 
         expect(runsOf(fixture)).toHaveLength(2);
         expect(runsOf(fixture)[1]).toMatchObject({ status: 'succeeded', inserted: 0 });
-        expect(listTransactions.mock.calls[0]?.[1]).toMatchObject({ from: addDays(fixture.today.value, -7), to: fixture.today.value });
+        expect(listTransactions.mock.calls[0]?.[1]).toMatchObject({ from: addDays(fixture.today.value, -45), to: fixture.today.value });
     });
 
     it.each([
@@ -439,7 +439,7 @@ describe('ConnectionSyncApplication', () => {
         expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_bank_transactions_fetched_total')).toBe(true);
     });
 
-    it('compra de cartão pendente no ciclo aberto entra quando a fatura fecha semanas depois', async () => {
+    it('compra pendente que some depois de 7 dias e volta efetivada no fechamento da fatura é importada', async () => {
         const fixture: SyncFixture = buildSyncFixture();
         const itemId: string = crypto.randomUUID();
         const connection = fixture.seedConnection({ externalItemId: itemId });
@@ -472,22 +472,25 @@ describe('ConnectionSyncApplication', () => {
             await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
         };
 
-        for (let day = '2026-10-16'; day <= '2026-11-08'; day = addDays(day, 1)) {
+        for (let day = '2026-10-15'; day <= '2026-10-21'; day = addDays(day, 1)) {
             await runDay(day, [tx('drogaria', '2026-10-14', 'PENDING')]);
         }
-        expect(fixture.ingestion.items()).toHaveLength(0);
-        for (let day = '2026-11-09'; day <= '2026-11-20'; day = addDays(day, 1)) {
-            await runDay(day, [tx('drogaria', '2026-10-14', 'POSTED')]);
+        for (let day = '2026-10-22'; day <= '2026-11-08'; day = addDays(day, 1)) {
+            await runDay(day, []);
         }
+        expect(fixture.ingestion.items()).toHaveLength(0);
+        expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-11-08');
+
+        await runDay('2026-11-09', [tx('drogaria', '2026-10-14', 'POSTED')]);
 
         expect(fixture.ingestion.items().map((item) => item.externalId)).toContain('malvo:drogaria');
+        expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-11-09');
     });
 
-    it.each([7, 8, 9])('compra pendente que vira POSTED na leitura de D+%i é importada', async (delta: number) => {
+    it('conexão feita no meio do ciclo importa a compra do começo dele quando a fatura fecha', async () => {
         const fixture: SyncFixture = buildSyncFixture();
         const itemId: string = crypto.randomUUID();
         const connection = fixture.seedConnection({ externalItemId: itemId });
-        const compra: string = '2026-10-14';
         const cardAccount = {
             id: 'card-1',
             type: 'CREDIT',
@@ -497,37 +500,25 @@ describe('ConnectionSyncApplication', () => {
             number: '4321',
             currencyCode: 'BRL'
         };
-
-        for (let dayOffset = 0; dayOffset <= 20; dayOffset += 1) {
-            fixture.today.value = addDays(compra, dayOffset);
+        const runDay = async (day: string, rows: MalvoTransaction[]): Promise<void> => {
+            fixture.today.value = day;
             fixture.mockDriver.registerItem({
                 id: itemId,
                 clientUserId: connection.id,
                 status: 'UPDATED',
                 executionStatus: 'SUCCESS',
                 customAccounts: [cardAccount],
-                customTransactions: {
-                    'card-1': [{ ...pending('x'), accountId: 'card-1', date: compra, status: dayOffset >= delta ? 'POSTED' : 'PENDING' }]
-                }
+                customTransactions: { 'card-1': rows }
             });
             await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+        };
+
+        for (let day = '2026-10-25'; day <= '2026-11-08'; day = addDays(day, 1)) {
+            await runDay(day, []);
         }
+        await runDay('2026-11-09', [{ ...pending('comeco-ciclo'), accountId: 'card-1', date: '2026-10-10', status: 'POSTED' }]);
 
-        expect(fixture.ingestion.items().map((item) => item.externalId)).toContain('malvo:x');
-    });
-
-    it('pendente mais antigo em página posterior segura a data de corte da conta', async () => {
-        const fixture: SyncFixture = seeded();
-        fixture.today.value = '2026-10-25';
-        vi.spyOn(fixture.client, 'listTransactions')
-            .mockResolvedValueOnce({ items: [{ ...pending('p-new'), date: '2026-10-20' }], next: 'page-2' })
-            .mockResolvedValueOnce({ items: [{ ...pending('p-old'), date: '2026-10-05' }], next: null })
-            .mockResolvedValue({ items: [], next: null });
-
-        await fixture.syncApplication.handle(payloadOf(fixture));
-
-        const firstLink = fixture.links.rows[0];
-        expect(firstLink?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-10-05');
+        expect(fixture.ingestion.items().map((item) => item.externalId)).toEqual(['malvo:comeco-ciclo']);
     });
 
     it.each(['OUTDATED', 'LOGIN_ERROR', 'WAITING_USER_INPUT', 'WAITING_USER_ACTION', 'ERROR'])(
@@ -625,12 +616,23 @@ describe('ConnectionSyncApplication', () => {
         await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'initial' });
         expect(fixture.links.rows[0]?.syncedThrough).toBeNull();
 
-        fixture.today.value = '2026-10-11';
         fixture.mockDriver.registerItem({
             id: itemId,
             clientUserId: connection.id,
             status: 'UPDATED',
             executionStatus: null,
+            customAccounts: [cardAccount],
+            customTransactions: { 'card-1': [] }
+        });
+        await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+        expect(fixture.links.rows[0]?.syncedThrough).toBeNull();
+
+        fixture.today.value = '2026-10-11';
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: connection.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
             customAccounts: [cardAccount],
             customTransactions: { 'card-1': [posted('historico', '2026-05-01'), posted('recente', '2026-10-09')] }
         });

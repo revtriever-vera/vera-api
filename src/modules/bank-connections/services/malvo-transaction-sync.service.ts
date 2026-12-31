@@ -5,7 +5,7 @@ import { IngestionResult, TransactionIngestionService } from '../../transactions
 import { bankConnectionsConfig } from '../config/bank-connections.config';
 import { EMPTY_SYNC_COUNTS, MAX_TRANSACTION_PAGES, SyncCounts } from '../domain/bank-connections.types';
 import { ConnectionLinkDomain } from '../domain/connection-link.domain';
-import { MappedTransactions, TransactionMappingContext, earlierDate, mapTransactions } from '../domain/malvo-transaction.mapper';
+import { MappedTransactions, TransactionMappingContext, mapTransactions } from '../domain/malvo-transaction.mapper';
 import { errorNameOf, isFatalSyncError } from '../domain/sync-failure';
 import { SyncWindow, syncWindowOf } from '../domain/sync-window';
 import { MalvoSession } from '../drivers/malvo-session';
@@ -18,11 +18,6 @@ export interface TransactionSyncOutcome {
     readonly counts: SyncCounts;
     readonly succeeded: number;
     readonly failed: number;
-}
-
-interface PulledPages {
-    readonly counts: SyncCounts;
-    readonly oldestPendingDate: string | null;
 }
 
 function dateOnlyOf(value: Date | string | null): string | null {
@@ -122,11 +117,11 @@ export class MalvoTransactionSyncService {
             credit: account.local.kind === 'credit_card',
             shiftInstallmentDates: this.config.MALVO_SHIFT_INSTALLMENT_DATES
         };
-        const pulled: PulledPages = await this.pullPages(session, account, window, context);
+        const counts: SyncCounts = await this.pullPages(session, account, window, context);
         if (advanceWatermark) {
-            await this.links.advance(account.link.id, earlierDate(window.to, pulled.oldestPendingDate) ?? window.to);
+            await this.links.advance(account.link.id, window.to);
         }
-        return { ...pulled.counts, accounts: 1 };
+        return { ...counts, accounts: 1 };
     }
 
     private async pullPages(
@@ -134,21 +129,21 @@ export class MalvoTransactionSyncService {
         account: LinkedMalvoAccount,
         window: SyncWindow,
         context: TransactionMappingContext
-    ): Promise<PulledPages> {
+    ): Promise<SyncCounts> {
         const seen: Set<string> = new Set<string>();
-        let state: PulledPages = { counts: EMPTY_SYNC_COUNTS, oldestPendingDate: null };
+        let counts: SyncCounts = EMPTY_SYNC_COUNTS;
         let cursor: string | null = null;
         let pages: number = 0;
         do {
             const page: MalvoTransactionPage = await this.client.listTransactions(session, this.queryOf(account, window, cursor));
-            state = await this.ingestPage(account, page, context, state);
+            counts = await this.ingestPage(account, page, context, counts);
             cursor = nextCursorOf(page.next, seen);
             pages += 1;
         } while (cursor !== null && pages < MAX_TRANSACTION_PAGES);
         if (cursor !== null) {
             throw new RangeError('transaction_pagination_limit');
         }
-        return state;
+        return counts;
     }
 
     private queryOf(account: LinkedMalvoAccount, window: SyncWindow, cursor: string | null): MalvoTransactionQuery {
@@ -159,16 +154,13 @@ export class MalvoTransactionSyncService {
         account: LinkedMalvoAccount,
         page: MalvoTransactionPage,
         context: TransactionMappingContext,
-        state: PulledPages
-    ): Promise<PulledPages> {
+        counts: SyncCounts
+    ): Promise<SyncCounts> {
         const mapped: MappedTransactions = mapTransactions(page.items, context);
         const result: IngestionResult | null =
             mapped.items.length === 0
                 ? null
                 : await this.ingestion.ingest({ accountId: account.local.id, source: 'bank_connection', items: mapped.items });
-        return {
-            counts: plus(state.counts, page, mapped, result),
-            oldestPendingDate: earlierDate(state.oldestPendingDate, mapped.oldestPendingDate)
-        };
+        return plus(counts, page, mapped, result);
     }
 }

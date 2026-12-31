@@ -22,17 +22,6 @@ export interface TransactionMappingContext {
 export interface MappedTransactions {
     readonly items: IncomingTransaction[];
     readonly skippedPending: number;
-    readonly oldestPendingDate: string | null;
-}
-
-export function earlierDate(left: string | null, right: string | null): string | null {
-    if (left === null) {
-        return right;
-    }
-    if (right === null) {
-        return left;
-    }
-    return left < right ? left : right;
 }
 
 interface Counterparty {
@@ -107,27 +96,12 @@ export function mapTransaction(transaction: MalvoTransaction, context: Transacti
     };
 }
 
-function oldestPendingDateOf(transactions: readonly MalvoTransaction[]): string | null {
-    let oldest: string | null = null;
-    for (const transaction of transactions) {
-        if (transaction.status === MALVO_POSTED_STATUS) {
-            continue;
-        }
-        const date: string = localDateOf(transaction.date);
-        if (isDateOnly(date)) {
-            oldest = earlierDate(oldest, date);
-        }
-    }
-    return oldest;
-}
-
 export function mapTransactions(transactions: readonly MalvoTransaction[], context: TransactionMappingContext): MappedTransactions {
     const posted: MalvoTransaction[] = transactions.filter(
         (transaction: MalvoTransaction): boolean => transaction.status === MALVO_POSTED_STATUS
     );
     return {
         items: posted.map((transaction: MalvoTransaction): IncomingTransaction => mapTransaction(transaction, context)),
-        skippedPending: transactions.length - posted.length,
-        oldestPendingDate: oldestPendingDateOf(transactions)
+        skippedPending: transactions.length - posted.length
     };
 }

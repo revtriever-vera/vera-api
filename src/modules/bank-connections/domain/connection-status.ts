@@ -27,7 +27,7 @@ export function isInProgressItemStatus(itemStatus: string): boolean {
 }
 
 export function canAdvanceSyncWatermark(itemStatus: string, executionStatus: string | null): boolean {
-    return itemStatus === 'UPDATED' && (executionStatus === null || executionStatus === 'SUCCESS');
+    return itemStatus === 'UPDATED' && executionStatus === 'SUCCESS';
 }
 
 export function statusOfItem(itemStatus: string): DerivedStatus {
