@@ -1,10 +1,12 @@
 import type { ScriptedMessage } from '../../assistant-chat/services/scripted-conversation.service';
+import { canonicalPendingLabelOf } from '../domain/script/script-pending';
 import { SCRIPT_ROLES, ScriptModules, ScriptRole, ScriptView } from '../domain/script/script.types';
+import { NormalizedScriptMessage, normalizeStoredScriptMessage } from '../domain/script/spending/legacy-message';
 import {
     ConversationMessageView,
-    OnboardingConversationView,
-    StoredPayload,
-    storedPayloadSchema
+    ConvertedPayload,
+    convertedPayloadSchema,
+    OnboardingConversationView
 } from '../validation/onboarding-conversation.schemas';
 
 export interface ConversationParts {
@@ -21,21 +23,23 @@ function roleOf(role: string): ScriptRole {
     return SCRIPT_ROLES.person;
 }
 
-function payloadOf(raw: unknown, last: boolean): ConversationMessageView['payload'] {
+function payloadOf(raw: Record<string, unknown> | null, last: boolean): ConversationMessageView['payload'] {
     if (raw === null) {
         return undefined;
     }
-    const parsed: StoredPayload = storedPayloadSchema.parse(raw);
+    const parsed: ConvertedPayload = convertedPayloadSchema.parse(raw);
     return { ...parsed, open: last && (parsed.chips !== undefined || parsed.card !== undefined) };
 }
 
 function messageViewOf(message: ScriptedMessage, last: boolean): ConversationMessageView {
+    const role: ScriptRole = roleOf(message.role);
+    const normalized: NormalizedScriptMessage = normalizeStoredScriptMessage(role, message.text, message.payload);
     return {
         id: message.id,
-        role: roleOf(message.role),
-        text: message.text,
+        role,
+        text: normalized.text,
         createdAt: message.createdAt.toISOString(),
-        payload: payloadOf(message.payload, last)
+        payload: payloadOf(normalized.payload, last)
     };
 }
 
@@ -47,7 +51,10 @@ export function conversationViewOf(parts: ConversationParts): OnboardingConversa
         step: parts.script.step,
         remainingSteps: parts.script.remainingSteps,
         modules: { portfolio: parts.modules.portfolio, spending: parts.modules.spending },
-        pending: parts.script.pending.map((item: ScriptView['pending'][number]) => ({ key: item.key, label: item.label })),
+        pending: parts.script.pending.map((item: ScriptView['pending'][number]) => ({
+            key: item.key,
+            label: canonicalPendingLabelOf(item)
+        })),
         messages: parts.messages.map((message: ScriptedMessage, index: number): ConversationMessageView =>
             messageViewOf(message, index === lastIndex)
         )

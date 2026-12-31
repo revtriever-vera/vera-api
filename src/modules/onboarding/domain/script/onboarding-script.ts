@@ -152,9 +152,10 @@ export class OnboardingScript implements ScriptFlow {
     }
 
     public view(state: ScriptState): ScriptView {
+        const activeStep: string = this.steps.get(state.step)?.aliasOf ?? state.step;
         return {
             status: state.status,
-            step: state.status === SCRIPT_STATUSES.done ? DONE_STEP : state.step,
+            step: state.status === SCRIPT_STATUSES.done ? DONE_STEP : activeStep,
             remainingSteps: new Set<string>(state.plan).size + (state.chosen ? 0 : 1),
             pending: state.pending
         };
@@ -215,7 +216,7 @@ export class OnboardingScript implements ScriptFlow {
             case 'SKIP':
                 return this.skip(turn);
             case 'RESUME':
-                return this.resume(turn);
+                return this.resume(turn, action.authorizedConnections ?? 0);
             case 'FINISH_NOW':
                 return this.finishNow(turn);
             case 'GO_DASHBOARD':
@@ -263,7 +264,7 @@ export class OnboardingScript implements ScriptFlow {
         );
     }
 
-    private resume(turn: ScriptTurn): ScriptTurn {
+    private resume(turn: ScriptTurn, authorizedConnections: number): ScriptTurn {
         const state: ScriptState = turn.state;
         const reopened: ScriptTurn = sys(
             turn,
@@ -278,7 +279,7 @@ export class OnboardingScript implements ScriptFlow {
                 'Sua configuração já está concluída. Se quiser ligar outro módulo ou mandar mais arquivos, é só pedir aqui.'
             );
         }
-        return this.continuePlan(reopened);
+        return this.continuePlan(reopened, authorizedConnections);
     }
 
     private reopenChoice(turn: ScriptTurn): ScriptTurn {
@@ -289,11 +290,14 @@ export class OnboardingScript implements ScriptFlow {
         );
     }
 
-    private continuePlan(reopened: ScriptTurn): ScriptTurn {
-        const next: string | undefined = reopened.state.plan[0];
-        const where: string = next === undefined ? 'o próximo passo' : this.labelOf(next);
+    private continuePlan(reopened: ScriptTurn, authorizedConnections: number): ScriptTurn {
+        const [first, ...rest] = reopened.state.plan;
+        const resolved: string | undefined =
+            first === undefined ? undefined : (this.steps.get(first)?.resolveResume?.(authorizedConnections) ?? first);
+        const plan: readonly string[] = resolved === undefined ? [] : [resolved, ...rest];
+        const where: string = resolved === undefined ? 'o próximo passo' : this.labelOf(resolved);
         const said: ScriptTurn = say(
-            withState(reopened, { status: SCRIPT_STATUSES.active }),
+            withState(reopened, { status: SCRIPT_STATUSES.active, plan }),
             `Que bom te ver de volta. Continuo de onde paramos: ${where}.`
         );
         return this.advance(said);

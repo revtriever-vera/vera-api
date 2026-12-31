@@ -115,6 +115,7 @@ describe('fala do sustento no roteiro', () => {
 
         expect(wroteDataIn({ type: 'CONFIRM_STATEMENT' }, plain)).toBe(true);
         expect(wroteDataIn({ type: 'BANK_FIXED', issuer: 'Banco' }, plain)).toBe(true);
+        expect(wroteDataIn({ type: 'BANK_CONNECTED' }, plain)).toBe(true);
         expect(wroteDataIn({ type: 'CONFIRM_IMPORT' }, effect)).toBe(true);
         expect(wroteDataIn({ type: 'EXPLAIN' }, plain)).toBe(false);
     });

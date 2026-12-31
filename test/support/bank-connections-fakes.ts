@@ -170,6 +170,15 @@ export class InMemoryConnectionsRepository {
         );
     }
 
+    public countAuthorized(now: Date = new Date()): Promise<number> {
+        return Promise.resolve(
+            this.activeMalvo().filter(
+                (row: BankConnection): boolean =>
+                    row.status === 'active' && (row.consentExpiresAt === null || row.consentExpiresAt.getTime() > now.getTime())
+            ).length
+        );
+    }
+
     public findAwaitingByConnector(connectorId: number): Promise<BankConnection | null> {
         return Promise.resolve(
             this.activeMalvo().find(

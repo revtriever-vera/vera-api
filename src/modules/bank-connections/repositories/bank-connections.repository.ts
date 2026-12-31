@@ -66,6 +66,16 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return Number(row?.total ?? 0);
     }
 
+    public async countAuthorized(now: Date = new Date()): Promise<number> {
+        const row: CountRow | undefined = await this.selectScoped()
+            .select((builder) => builder.fn.countAll().as('total'))
+            .where('provider', '=', MALVO_PROVIDER)
+            .where('status', '=', CONNECTION_STATUSES.active)
+            .where((eb) => eb.or([eb('consentExpiresAt', 'is', null), eb('consentExpiresAt', '>', now)]))
+            .executeTakeFirst();
+        return Number(row?.total ?? 0);
+    }
+
     public async findAwaitingByConnector(connectorId: number): Promise<BankConnection | null> {
         return this.findOne({ provider: MALVO_PROVIDER, connectorId, status: CONNECTION_STATUSES.awaitingAuthorization });
     }

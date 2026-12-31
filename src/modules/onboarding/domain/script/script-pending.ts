@@ -1,6 +1,6 @@
 import { PORTFOLIO_STEPS } from './portfolio/portfolio.types';
-import { SPENDING_STEPS } from './spending/spending.types';
-import { WELCOME_STEPS } from './script.types';
+import { LEGACY_SPENDING_STEPS, SPENDING_STEPS } from './spending/spending.types';
+import { PendingItem, WELCOME_STEPS } from './script.types';
 
 export const SETUP_PENDING_PREFIX: string = 'setup.';
 
@@ -20,9 +20,10 @@ const STEP_PENDING_LABELS: Readonly<Record<string, string>> = {
     [PORTFOLIO_STEPS.bankFixed]: 'Investimentos: cadastrar a renda fixa do banco',
     [PORTFOLIO_STEPS.target]: 'Investimentos: definir a carteira-alvo',
     [SPENDING_STEPS.spendPath]: 'Gastos: trazer as transações',
-    [SPENDING_STEPS.pluggySecret]: 'Gastos: salvar a credencial do Meu Pluggy',
-    [SPENDING_STEPS.pluggyWidget]: 'Gastos: entrar no Meu Pluggy',
-    [SPENDING_STEPS.pluggyRange]: 'Gastos: escolher o período dos gastos',
+    [SPENDING_STEPS.bankConnect]: 'Gastos: conectar o banco',
+    [LEGACY_SPENDING_STEPS.pluggySecret]: 'Gastos: conectar o banco',
+    [LEGACY_SPENDING_STEPS.pluggyWidget]: 'Gastos: conectar o banco',
+    [LEGACY_SPENDING_STEPS.pluggyRange]: 'Gastos: trazer as transações',
     [SPENDING_STEPS.statementBank]: 'Gastos: escolher o banco do extrato',
     [SPENDING_STEPS.statement]: 'Gastos: mandar o extrato do banco',
     [SPENDING_STEPS.goal]: 'Gastos: definir a meta de economia'
@@ -38,4 +39,9 @@ export function stepPendingLabelOf(step: string): string | undefined {
 
 export function setupStepOf(key: string): string | null {
     return key.startsWith(SETUP_PENDING_PREFIX) ? key.slice(SETUP_PENDING_PREFIX.length) : null;
+}
+
+export function canonicalPendingLabelOf(item: PendingItem): string {
+    const step: string | null = setupStepOf(item.key);
+    return (step === null ? undefined : stepPendingLabelOf(step)) ?? item.label;
 }

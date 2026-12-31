@@ -1,6 +1,7 @@
 import { UsageState } from '../../../core/usage/usage.types';
 import { APP_LOCALES, AppLocale } from '../../../shared/i18n/locale';
 import { AskVeraSent, investmentNoticeText } from '../../ai-assistant/services/ask-vera.service';
+import { NormalizedScriptMessage, normalizeStoredScriptMessage } from '../../onboarding/services/onboarding-script-message';
 import type { UsageView } from '../validation/assistant-chat.schemas';
 import { DATA_LOCKED_TOOL } from '../../ai-assistant/services/tools/data-locked.tool';
 import { ACCESS_STATES, AccessState, AssistantMessage, TURN_MODES, TurnMode } from './assistant-chat.types';
@@ -47,13 +48,16 @@ export function accessOf(message: Pick<AssistantMessage, 'toolsUsed'>, lock: Acc
     return toolsOf(message).includes(DATA_LOCKED_TOOL) ? lock : ACCESS_STATES.ok;
 }
 
-export function payloadOf(message: Pick<AssistantMessage, 'payload'>, last: boolean): Record<string, unknown> | null {
-    const value: unknown = message.payload;
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-        return null;
+export function scriptedMessageOf(message: Pick<AssistantMessage, 'role' | 'text' | 'payload'>, last: boolean): NormalizedScriptMessage {
+    const normalized: NormalizedScriptMessage = normalizeStoredScriptMessage(message.role, message.text, message.payload);
+    if (normalized.payload === null) {
+        return normalized;
     }
-    const stored: Record<string, unknown> = { ...value };
-    return { ...stored, open: last && (stored.chips !== undefined || stored.card !== undefined) };
+    const stored: Record<string, unknown> = normalized.payload;
+    return {
+        text: normalized.text,
+        payload: { ...stored, open: last && (stored.chips !== undefined || stored.card !== undefined) }
+    };
 }
 
 export function lastScriptedIdOf(messages: readonly Pick<AssistantMessage, 'id' | 'payload'>[]): string | null {

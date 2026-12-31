@@ -35,6 +35,7 @@ export const STEP_ACTION_TYPES = [
     'BANK_FIXED',
     'TARGET',
     'SPEND_PATH',
+    'BANK_CONNECTED',
     'CREDENTIALS_SAVED',
     'PLUGGY_CONNECTED',
     'PLUGGY_RANGE',
@@ -55,12 +56,14 @@ export const SCRIPT_CARD_TYPES = [
     'review',
     'consent',
     'fixedIncome',
-    'credentials',
-    'pluggyConnect',
+    'bankConnect',
     'summary',
     'evolutionPreview'
 ] as const;
 export type ScriptCardType = (typeof SCRIPT_CARD_TYPES)[number];
+
+export const LEGACY_SCRIPT_CARD_TYPES = ['credentials', 'pluggyConnect'] as const;
+export type LegacyScriptCardType = (typeof LEGACY_SCRIPT_CARD_TYPES)[number];
 
 export const MAX_SCRIPT_TEXT_CHARS = 1000;
 
@@ -69,16 +72,7 @@ export interface ScriptModules {
     readonly spending: boolean;
 }
 
-export const SIMPLE_ACTION_TYPES = [
-    'EXPLAIN',
-    'SKIP',
-    'RESUME',
-    'FINISH_NOW',
-    'GO_DASHBOARD',
-    'NO_FILE',
-    'FIX_IMPORT',
-    'PLUGGY_RANGE'
-] as const;
+export const SIMPLE_ACTION_TYPES = ['EXPLAIN', 'SKIP', 'FINISH_NOW', 'GO_DASHBOARD', 'NO_FILE', 'FIX_IMPORT'] as const;
 export type SimpleActionType = (typeof SIMPLE_ACTION_TYPES)[number];
 
 export type ModuleAction =
@@ -89,6 +83,7 @@ export type ScriptAction =
     | { readonly type: 'CHOOSE_MODULES'; readonly portfolio: boolean; readonly spending: boolean; readonly typed?: string }
     | { readonly type: 'TEXT'; readonly text: string }
     | { readonly type: 'CONSENT'; readonly allow: boolean }
+    | { readonly type: 'RESUME'; readonly authorizedConnections?: number }
     | ModuleAction
     | PortfolioAction
     | SpendingAction
@@ -162,8 +157,10 @@ export type ScriptActionHandler = (turn: ScriptTurn, action: ScriptAction, flow:
 
 export interface ScriptStepDefinition {
     readonly key: string;
+    readonly aliasOf?: string;
     readonly label: string;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
+    readonly resolveResume?: (authorizedConnections: number) => string;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;
 }
 

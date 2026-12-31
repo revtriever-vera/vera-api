@@ -16,6 +16,10 @@ export class BankConnectionReaderService {
         return this.connections.countConnected();
     }
 
+    public async countAuthorized(now?: Date): Promise<number> {
+        return this.connections.countAuthorized(now);
+    }
+
     public async listActiveAcrossTenants(): Promise<readonly ConnectionIdentity[]> {
         return this.connections.listSyncableAcrossTenants();
     }

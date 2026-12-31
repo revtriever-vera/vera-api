@@ -126,4 +126,29 @@ describe('HELP_CATALOG', () => {
             expect(entry.keywords.length, entry.id).toBeGreaterThan(0);
         }
     });
+
+    it('não cita Pluggy nem Malvo em nenhuma entrada, e connect-bank avisa que é só leitura e cita Celcoin nos dois idiomas', () => {
+        const forbidden: RegExp = /pluggy|malvo/i;
+        const offenders: string[] = HELP_CATALOG.flatMap((entry: HelpEntry): string[] => {
+            const values: string[] = [
+                ...entry.keywords,
+                ...entry.synonyms,
+                ...APP_LOCALES.flatMap((locale: AppLocale): string[] => [
+                    entry.texts[locale].title,
+                    entry.texts[locale].body,
+                    ...(entry.texts[locale].steps ?? []),
+                    entry.screen?.label[locale] ?? ''
+                ])
+            ];
+            return values.filter((value: string): boolean => forbidden.test(value)).map((value: string): string => `${entry.id}: ${value}`);
+        });
+
+        expect(offenders).toEqual([]);
+        const connectBank: HelpEntry | undefined = HELP_CATALOG.find((entry: HelpEntry): boolean => entry.id === 'connect-bank');
+        expect(connectBank?.minRole).toBe('editor');
+        expect(connectBank?.texts['pt-BR'].body).toContain('só leitura');
+        expect(connectBank?.texts['pt-BR'].body).toContain('Celcoin');
+        expect(connectBank?.texts.en.body).toContain('read-only');
+        expect(connectBank?.texts.en.body).toContain('Celcoin');
+    });
 });

@@ -66,4 +66,22 @@ describe('resolvePending', () => {
         expect(resolvePending([TARGET], counts([['targets', null]]))).toEqual([{ ...TARGET, automatic: true }]);
         expect(resolvePending([TARGET], counts([]))).toEqual([{ ...TARGET, automatic: true }]);
     });
+
+    it('conecta bankConnect e passos antigos da Pluggy ao fato transactions e reescreve os rótulos sem Pluggy', () => {
+        const items: PendingItem[] = [
+            { key: 'setup.bankConnect', label: 'Gastos: conectar o banco' },
+            { key: 'setup.pluggySecret', label: 'Gastos: salvar a credencial do Meu Pluggy' },
+            { key: 'setup.pluggyWidget', label: 'Gastos: entrar no Meu Pluggy' },
+            { key: 'setup.pluggyRange', label: 'Gastos: escolher o período dos gastos' }
+        ];
+
+        expect([...factsToMeasure(items)]).toEqual(['transactions']);
+        expect(resolvePending(items, counts([['transactions', 0]]))).toEqual([
+            { key: 'setup.bankConnect', label: 'Gastos: conectar o banco', automatic: true },
+            { key: 'setup.pluggySecret', label: 'Gastos: conectar o banco', automatic: true },
+            { key: 'setup.pluggyWidget', label: 'Gastos: conectar o banco', automatic: true },
+            { key: 'setup.pluggyRange', label: 'Gastos: trazer as transações', automatic: true }
+        ]);
+        expect(resolvePending(items, counts([['transactions', 5]]))).toEqual([]);
+    });
 });
