@@ -105,7 +105,10 @@ const BASE_TEMPLATE: MockTemplate = {
 };
 
 function pick<T>(value: T | undefined, fallback: T): T {
-    return value === undefined ? fallback : value;
+    if (value === undefined) {
+        return fallback;
+    }
+    return value;
 }
 
 function storedItemOf(seed: MockItemRegistration, base: MockTemplate): StoredMockItem {
