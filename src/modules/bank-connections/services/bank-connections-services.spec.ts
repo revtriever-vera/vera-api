@@ -524,10 +524,13 @@ describe('BankConnectionLockService', () => {
         const redis: InMemoryLockRedis = new InMemoryLockRedis();
         const acquireSpy = vi.spyOn(redis, 'acquireLock');
         const releaseSpy = vi.spyOn(redis, 'releaseLock');
+        const warn: ReturnType<typeof vi.fn> = vi.fn();
+        const logs: BankConnectionsLogService = new BankConnectionsLogService({ warn } as unknown as LogService);
         const context: AppContext = { getOrNull: () => ({ companyId: COMPANY_ID }) } as unknown as AppContext;
         const service: BankConnectionLockService = new BankConnectionLockService(
             redis as unknown as RedisConnection,
             context,
+            logs,
             configOf({ MALVO_HTTP_TIMEOUT_MS: 10_000 })
         );
 
@@ -553,10 +556,41 @@ describe('BankConnectionLockService', () => {
         const noTenant: BankConnectionLockService = new BankConnectionLockService(
             redis as unknown as RedisConnection,
             { getOrNull: () => null } as unknown as AppContext,
+            logs,
             configOf()
         );
         await expect(noTenant.runForConnector(612, () => Promise.resolve('x'))).rejects.toMatchObject({
             code: 'core.missing_tenant_context'
         });
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('falha ao soltar a trava no Redis vira warn só com nome do erro e preserva resultado ou erro original do trabalho', async () => {
+        const redis: InMemoryLockRedis = new InMemoryLockRedis();
+        const warn: ReturnType<typeof vi.fn> = vi.fn();
+        const logs: BankConnectionsLogService = new BankConnectionsLogService({ warn } as unknown as LogService);
+        const context: AppContext = { getOrNull: () => ({ companyId: COMPANY_ID }) } as unknown as AppContext;
+        const service: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            context,
+            logs,
+            configOf()
+        );
+        vi.spyOn(redis, 'releaseLock').mockRejectedValue(new TypeError('redis_offline_secret'));
+
+        const outcome = await service.runForConnection('conn-ok', () => Promise.resolve({ authorizationUrl: 'https://bank.example/url' }));
+        expect(outcome).toEqual({ acquired: true, value: { authorizationUrl: 'https://bank.example/url' } });
+
+        await expect(service.runForConnection('conn-err', () => Promise.reject(new RangeError('erro_original')))).rejects.toThrow(
+            'erro_original'
+        );
+
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn.mock.calls[0]?.[0]).toEqual({
+            message: 'bank connection lock could not be released',
+            identifier: 'bank-connections-item',
+            meta: { reason: 'lock_release_failed', errorName: 'TypeError' }
+        });
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('redis_offline_secret');
     });
 });

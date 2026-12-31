@@ -899,89 +899,134 @@ describe('bank connections authorization', () => {
         expect(renewedRow.rows[0]?.status).toBe('awaiting_authorization');
     });
 
-    it('renovação vencida com histórico devolve 409 sem duplicar gastos e libera outra conta depois; importação no meio do PATCH mantém URL', async () => {
-        const ownerE: Account = await harness.signUp('vencida-historico-pg');
-        mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
-            status: 'LOGIN_IN_PROGRESS',
-            executionStatus: 'USER_AUTHORIZATION_PENDING'
-        });
-        const startedE = await harness.call<AuthorizationBody>(ownerE.token, 'POST', CONNECTIONS, {
-            connectorId: MOCK_CONNECTOR_NUBANK,
-            cpf: VALID_CPF
-        });
-        const connE: string = startedE.body.connection.id;
-        const itemE: string =
-            (await harness.pg.query<{ externalItemId: string }>('SELECT "externalItemId" FROM "BankConnections" WHERE "id" = $1', [connE]))
-                .rows[0]?.externalItemId ?? '';
-        const accountE: MalvoAccount = {
-            id: 'conta-e1',
-            type: 'BANK',
-            subtype: 'CHECKING_ACCOUNT',
-            name: 'Conta Corrente',
-            marketingName: null,
-            number: '1234',
-            currencyCode: 'BRL'
-        };
-        const txE: MalvoTransaction = {
-            id: 'tx-e1',
-            accountId: 'conta-e1',
-            date: DateUtil.todayInBrazil(),
-            description: 'MERCADO E',
-            descriptionRaw: null,
-            amount: -100,
-            currencyCode: 'BRL',
-            amountInAccountCurrency: null,
-            status: 'POSTED',
-            categoryId: null,
-            paymentData: null,
-            merchant: null,
-            installmentNumber: null,
-            installmentTotal: null
-        };
-        mockDriver.registerItem({
-            id: itemE,
-            clientUserId: connE,
-            status: 'UPDATED',
-            executionStatus: 'SUCCESS',
-            customAccounts: [accountE],
-            customTransactions: { 'conta-e1': [txE] }
-        });
-        await harness.call(ownerE.token, 'POST', `${CONNECTIONS}/${connE}/check`);
-        await runAsWorker(async () => syncApplication.handle({ connectionId: connE, companyId: ownerE.company.id, trigger: 'initial' }));
+    it('renovação vencida com histórico devolve 409 sem excluir Item nem duplicar gastos (expired e outdated) e libera outra conta depois', async () => {
+        const scenarios: readonly {
+            readonly label: string;
+            readonly resetToOutdated: boolean;
+            readonly expectedStatus: string;
+            readonly expectedReason: string;
+        }[] = [
+            {
+                label: 'vencida-historico-expired',
+                resetToOutdated: false,
+                expectedStatus: 'expired',
+                expectedReason: 'authorization_expired'
+            },
+            {
+                label: 'vencida-historico-outdated',
+                resetToOutdated: true,
+                expectedStatus: 'needs_attention',
+                expectedReason: 'outdated'
+            }
+        ];
 
-        mockDriver.registerItem({
-            id: itemE,
-            clientUserId: connE,
-            status: 'OUTDATED',
-            customAccounts: [accountE],
-            reauthorizeStatus: 'LOGIN_IN_PROGRESS',
-            reauthorizeUrl: 'https://bank.example/reauth-e'
-        });
-        await harness.pg.query(`UPDATE "BankConnections" SET "status" = 'needs_attention' WHERE "id" = $1`, [connE]);
-        expect((await harness.call<AuthorizationBody>(ownerE.token, 'POST', `${CONNECTIONS}/${connE}/reauthorize`)).status).toBe(200);
-        await harness.pg.query(`UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`, [
-            connE
-        ]);
+        for (const scenario of scenarios) {
+            const ownerE: Account = await harness.signUp(scenario.label);
+            mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+                status: 'LOGIN_IN_PROGRESS',
+                executionStatus: 'USER_AUTHORIZATION_PENDING'
+            });
+            const startedE = await harness.call<AuthorizationBody>(ownerE.token, 'POST', CONNECTIONS, {
+                connectorId: MOCK_CONNECTOR_NUBANK,
+                cpf: VALID_CPF
+            });
+            const connE: string = startedE.body.connection.id;
+            const itemE: string =
+                (
+                    await harness.pg.query<{ externalItemId: string }>('SELECT "externalItemId" FROM "BankConnections" WHERE "id" = $1', [
+                        connE
+                    ])
+                ).rows[0]?.externalItemId ?? '';
+            const accountE: MalvoAccount = {
+                id: `conta-${scenario.label}`,
+                type: 'BANK',
+                subtype: 'CHECKING_ACCOUNT',
+                name: 'Conta Corrente',
+                marketingName: null,
+                number: '1234',
+                currencyCode: 'BRL'
+            };
+            const txE: MalvoTransaction = {
+                id: `tx-${scenario.label}`,
+                accountId: accountE.id,
+                date: DateUtil.todayInBrazil(),
+                description: 'MERCADO E',
+                descriptionRaw: null,
+                amount: -100,
+                currencyCode: 'BRL',
+                amountInAccountCurrency: null,
+                status: 'POSTED',
+                categoryId: null,
+                paymentData: null,
+                merchant: null,
+                installmentNumber: null,
+                installmentTotal: null
+            };
+            mockDriver.registerItem({
+                id: itemE,
+                clientUserId: connE,
+                status: 'UPDATED',
+                executionStatus: 'SUCCESS',
+                customAccounts: [accountE],
+                customTransactions: { [accountE.id]: [txE] }
+            });
+            await harness.call(ownerE.token, 'POST', `${CONNECTIONS}/${connE}/check`);
+            await runAsWorker(async () =>
+                syncApplication.handle({ connectionId: connE, companyId: ownerE.company.id, trigger: 'initial' })
+            );
 
-        const blocked = await harness.call<ProblemBody>(ownerE.token, 'POST', CONNECTIONS, {
-            connectorId: MOCK_CONNECTOR_NUBANK,
-            cpf: VALID_CPF
-        });
-        expect(blocked).toMatchObject({ status: 409, body: { type: 'connections.creation_in_progress' } });
-        expect(mockDriver.deletedItemIds()).not.toContain(itemE.toLowerCase());
-        const settledE = await harness.pg.query<{ status: string; statusReason: string | null }>(
-            'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
-            [connE]
-        );
-        expect(settledE.rows[0]).toEqual({ status: 'needs_attention', statusReason: 'outdated' });
+            mockDriver.registerItem({
+                id: itemE,
+                clientUserId: connE,
+                status: 'OUTDATED',
+                customAccounts: [accountE],
+                reauthorizeStatus: 'LOGIN_IN_PROGRESS',
+                reauthorizeUrl: 'https://bank.example/reauth-e'
+            });
+            await harness.pg.query(`UPDATE "BankConnections" SET "status" = 'needs_attention' WHERE "id" = $1`, [connE]);
+            expect((await harness.call<AuthorizationBody>(ownerE.token, 'POST', `${CONNECTIONS}/${connE}/reauthorize`)).status).toBe(200);
+            if (scenario.resetToOutdated) {
+                mockDriver.registerItem({
+                    id: itemE,
+                    clientUserId: connE,
+                    status: 'OUTDATED',
+                    executionStatus: 'LOGIN_ERROR',
+                    customAccounts: [accountE]
+                });
+            }
+            await harness.pg.query(
+                `UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`,
+                [connE]
+            );
 
-        const another = await harness.call<AuthorizationBody>(ownerE.token, 'POST', CONNECTIONS, {
-            connectorId: MOCK_CONNECTOR_NUBANK,
-            cpf: VALID_CPF
-        });
-        expect(another.status).toBe(201);
-        expect(another.body.connection.id).not.toBe(connE);
+            const blocked = await harness.call<ProblemBody>(ownerE.token, 'POST', CONNECTIONS, {
+                connectorId: MOCK_CONNECTOR_NUBANK,
+                cpf: VALID_CPF
+            });
+            expect(blocked).toMatchObject({ status: 409, body: { type: 'connections.creation_in_progress' } });
+            expect(mockDriver.deletedItemIds()).not.toContain(itemE.toLowerCase());
+            const settledE = await harness.pg.query<{ status: string; statusReason: string | null }>(
+                'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
+                [connE]
+            );
+            expect(settledE.rows[0]).toEqual({ status: scenario.expectedStatus, statusReason: scenario.expectedReason });
+            const txTotals = await harness.pg.query<{ count: number; total: number }>(
+                `SELECT count(*)::int AS count, sum("amountMinor")::int AS total FROM "Transactions"
+                 WHERE "companyId" = $1 AND "deletedAt" IS NULL`,
+                [ownerE.company.id]
+            );
+            expect(txTotals.rows[0]).toEqual({ count: 1, total: -10000 });
 
+            const another = await harness.call<AuthorizationBody>(ownerE.token, 'POST', CONNECTIONS, {
+                connectorId: MOCK_CONNECTOR_NUBANK,
+                cpf: VALID_CPF
+            });
+            expect(another.status).toBe(201);
+            expect(another.body.connection.id).not.toBe(connE);
+        }
+    });
+
+    it('importação que muda estado para active no meio do PATCH da renovação mantém URL e awaiting_authorization', async () => {
         const ownerF: Account = await harness.signUp('patch-importacao-pg');
         const startedF = await harness.call<AuthorizationBody>(ownerF.token, 'POST', CONNECTIONS, {
             connectorId: MOCK_CONNECTOR_ITAU,

@@ -775,6 +775,7 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
     const locks: BankConnectionLockService = new BankConnectionLockService(
         inputs.lockRedis as unknown as RedisConnection,
         inputs.context,
+        inputs.observability.logs,
         inputs.config
     );
     const checker: ConnectionCheckService = checkerOf(inputs, authenticator, locks);
