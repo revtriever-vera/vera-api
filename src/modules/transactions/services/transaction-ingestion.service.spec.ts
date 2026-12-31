@@ -410,7 +410,7 @@ describe('TransactionIngestionService', () => {
         });
         const built: Built = build(account, { providerRows: [bankCafe, bankMercado] });
         const fillers: IncomingTransaction[] = Array.from({ length: 499 }, (_, index: number) =>
-            incoming(`ofx:f${String(index).padStart(4, '0')}`, { date: '2026-09-01', amountMinor: -(index + 1) })
+            incoming(`ofx:f${String(index).padStart(4, '0')}`, { date: '2026-09-01', amountMinor: -(6000 + index) })
         );
         const items: IncomingTransaction[] = [
             ...fillers,

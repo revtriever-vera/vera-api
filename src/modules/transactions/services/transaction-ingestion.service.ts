@@ -1,19 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { HmacPort } from '../../../core/crypto/hmac.port';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
-import { CandidatePool } from '../domain/cross-source-matcher';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { chunkForIngestion } from '../domain/ingestion-chunks';
-import {
-    Decision,
-    PlannedItem,
-    PlanContext,
-    RowCandidate,
-    isBankConnectionSource,
-    isFileSource,
-    plan,
-    toCandidate
-} from '../domain/ingestion-planner';
+import { Decision, PlannedItem, PlanContext, isBankConnectionSource, isFileSource, plan, toCandidate } from '../domain/ingestion-planner';
 import { TransactionDomain } from '../domain/transaction.domain';
 import { compareByDateAndExternalId, isIngestible, prepare, PreparationTools } from '../domain/transaction-preparer';
 import {
@@ -228,7 +218,7 @@ export class TransactionIngestionService {
             absorbedIds: new Set<string>(
                 absorbing.flatMap((row: Transaction): string[] => (row.absorbedExternalId === null ? [] : [row.absorbedExternalId]))
             ),
-            pool: new CandidatePool<RowCandidate>(candidates.map(toCandidate)),
+            candidates: candidates.map(toCandidate),
             newId: (): string => this.transactions.newId()
         };
     }

@@ -19,20 +19,18 @@ function prepared(externalId: string, date: string, amountMinor: number): Prepar
 }
 
 describe('chunkForIngestion', () => {
-    it('mantém no mesmo pedaço itens do mesmo valor em datas que podem interagir no pareamento', () => {
+    it('mantém no mesmo pedaço itens do mesmo valor em datas que podem interagir no pareamento e ordena cada pedaço por data', () => {
         const items: PreparedTransaction[] = [
-            prepared('a', '2026-09-01', -1000),
-            prepared('b', '2026-09-02', -2000),
+            prepared('a', '2026-09-01', -9000),
+            prepared('b', '2026-09-02', -8000),
             prepared('cafe', '2026-09-11', -5000),
-            prepared('mercado', '2026-09-12', -5000)
+            prepared('mercado', '2026-09-12', -5000),
+            prepared('c', '2026-09-05', -1000)
         ];
 
         const chunks: PreparedTransaction[][] = chunkForIngestion(items, 3);
 
-        expect(chunks.map((chunk) => chunk.map((item) => item.externalId))).toEqual([
-            ['a', 'b'],
-            ['cafe', 'mercado']
-        ]);
+        expect(chunks.map((chunk) => chunk.map((item) => item.externalId))).toEqual([['a', 'b', 'cafe', 'mercado'], ['c']]);
     });
 
     it('divide em pedaços de tamanho fixo quando o mesmo valor tem só um dia, e separa valores distantes em data', () => {

@@ -1,4 +1,4 @@
-import { CandidatePool, MatchCandidate } from './cross-source-matcher';
+import { MatchCandidate, matchCrossSource } from './cross-source-matcher';
 import { toDateString } from './transaction.mapper';
 import { BANK_CONNECTION_SOURCES, FILE_SOURCES, PreparedTransaction, Transaction, TransactionSource } from './transactions.types';
 
@@ -23,7 +23,7 @@ export interface PlanContext {
     readonly source: TransactionSource;
     readonly existing: ReadonlyMap<string, Transaction>;
     readonly absorbedIds: ReadonlySet<string>;
-    readonly pool: CandidatePool<RowCandidate>;
+    readonly candidates: readonly RowCandidate[];
     readonly newId: () => string;
 }
 
@@ -58,12 +58,7 @@ function decideExisting(row: Transaction, item: PreparedTransaction): Decision {
     return hasChanged(row, item) ? { kind: 'update', row, recategorize: needsRecategorization(row, item) } : { kind: 'unchanged' };
 }
 
-interface PendingSlot {
-    readonly index: number;
-    readonly item: PreparedTransaction;
-}
-
-function resolveWithoutPool(item: PreparedTransaction, context: PlanContext): Decision | null {
+function resolveDirect(item: PreparedTransaction, context: PlanContext): Decision | null {
     const row: Transaction | undefined = context.existing.get(item.externalId);
     if (row !== undefined) {
         return decideExisting(row, item);
@@ -74,8 +69,8 @@ function resolveWithoutPool(item: PreparedTransaction, context: PlanContext): De
     return null;
 }
 
-function crossSourceDecision(match: RowCandidate | null, context: PlanContext): Decision {
-    if (match === null) {
+function crossSourceDecision(match: RowCandidate | undefined, context: PlanContext): Decision {
+    if (match === undefined) {
         return { kind: 'insert', id: context.newId() };
     }
     return isBankConnectionSource(context.source)
@@ -83,33 +78,24 @@ function crossSourceDecision(match: RowCandidate | null, context: PlanContext): 
         : { kind: 'absorb', target: match.row };
 }
 
-function collectPending(items: readonly PreparedTransaction[], decisions: readonly (Decision | null)[]): PendingSlot[] {
-    const pending: PendingSlot[] = [];
-    for (let index: number = 0; index < items.length; index += 1) {
-        const item: PreparedTransaction | undefined = items[index];
-        if (decisions[index] === null && item !== undefined) {
-            pending.push({ index, item });
+function matchPending(pending: readonly PreparedTransaction[], candidates: readonly RowCandidate[]): Map<string, RowCandidate> {
+    const matches: (RowCandidate | null)[] = matchCrossSource(pending, candidates);
+    const byExternalId: Map<string, RowCandidate> = new Map<string, RowCandidate>();
+    for (let index: number = 0; index < pending.length; index += 1) {
+        const item: PreparedTransaction | undefined = pending[index];
+        const match: RowCandidate | null | undefined = matches[index];
+        if (item !== undefined && match !== null && match !== undefined) {
+            byExternalId.set(item.externalId, match);
         }
     }
-    return pending;
-}
-
-export function decide(item: PreparedTransaction, context: PlanContext): Decision {
-    return resolveWithoutPool(item, context) ?? crossSourceDecision(context.pool.take(item), context);
+    return byExternalId;
 }
 
 export function plan(items: readonly PreparedTransaction[], context: PlanContext): PlannedItem[] {
-    const decisions: (Decision | null)[] = items.map((item: PreparedTransaction): Decision | null => resolveWithoutPool(item, context));
-    const pending: PendingSlot[] = collectPending(items, decisions);
-    const matches: (RowCandidate | null)[] = context.pool.matchAll(pending.map((slot: PendingSlot): PreparedTransaction => slot.item));
-    for (let index: number = 0; index < pending.length; index += 1) {
-        const slot: PendingSlot | undefined = pending[index];
-        if (slot !== undefined) {
-            decisions[slot.index] = crossSourceDecision(matches[index] ?? null, context);
-        }
-    }
-    return items.map((item: PreparedTransaction, index: number): PlannedItem => ({
+    const pending: PreparedTransaction[] = items.filter((item: PreparedTransaction): boolean => resolveDirect(item, context) === null);
+    const matched: Map<string, RowCandidate> = matchPending(pending, context.candidates);
+    return items.map((item: PreparedTransaction): PlannedItem => ({
         item,
-        decision: decisions[index] ?? { kind: 'insert', id: context.newId() }
+        decision: resolveDirect(item, context) ?? crossSourceDecision(matched.get(item.externalId), context)
     }));
 }
