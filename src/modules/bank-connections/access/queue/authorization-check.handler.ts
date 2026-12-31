@@ -28,7 +28,8 @@ export class AuthorizationCheckHandler extends QueueHandlerPort {
 
     @JobMutex({ lockKey: 'bank-auth-check', identify: connectionOf })
     public async handle(envelope: QueueEnvelope, job?: RunningJob): Promise<void> {
-        const directive: AuthorizationCheckDirective = await this.application.handleScheduledCheck(envelope.payload);
+        const lastAttempt: boolean = job === undefined || job.attemptsStarted >= job.maxAttempts;
+        const directive: AuthorizationCheckDirective = await this.application.handleScheduledCheck(envelope.payload, lastAttempt);
         if (directive.retryAfterSeconds !== null && job !== undefined) {
             await this.delayOrExhaust(directive.retryAfterSeconds, directive.failure, job);
             return;

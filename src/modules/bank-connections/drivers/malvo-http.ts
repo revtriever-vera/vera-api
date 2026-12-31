@@ -31,7 +31,7 @@ function readFailureOf(status: number): Error | null {
 }
 
 function writeFailureOf(status: number): Error | null {
-    if (status === HTTP_UNAUTHORIZED) {
+    if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) {
         return new MalvoAuthRejectedError();
     }
     if (status === HTTP_NOT_FOUND) {
@@ -80,8 +80,9 @@ async function execute(url: string, init: RequestInit, kind: MalvoRequestKind, t
     const response: Response = await send(url, init, kind, timeoutMs);
     try {
         return await response.json();
-    } catch {
-        throw new MalvoUnavailableError('format_invalid', response.status, null);
+    } catch (error: unknown) {
+        const timedOut: boolean = error instanceof Error && error.name === 'TimeoutError';
+        throw new MalvoUnavailableError(timedOut ? 'timeout' : 'format_invalid', response.status, null);
     }
 }
 

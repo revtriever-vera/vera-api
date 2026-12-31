@@ -253,7 +253,8 @@ export class ConnectionsController {
         summary: 'Renew authorization on an existing bank connection',
         description:
             'Renews consent on the exact same external authorization without creating another one, moves the connection back to ' +
-            '`awaiting_authorization`, schedules delayed checks and returns the single-use `authorizationUrl` when a redirect is required.'
+            '`awaiting_authorization`, schedules delayed checks and returns the single-use `authorizationUrl` when a redirect is ' +
+            'required. Returns an active connection with valid consent unchanged and `authorizationUrl: null` without calling the provider.'
     })
     @ApiParam(CONNECTION_ID_PARAM)
     @ApiZodResponse({

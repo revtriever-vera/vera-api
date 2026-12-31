@@ -70,19 +70,20 @@ export class ConnectionsApplication {
     }
 
     public async disconnect(id: string, purgeTransactions: boolean): Promise<void> {
-        await this.erase(id, purgeTransactions);
-        await this.checker.cancelChecks(id);
+        const requestedAt: Date | null = await this.erase(id, purgeTransactions);
+        await this.checker.cancelChecks(id, requestedAt);
     }
 
-    public async handleScheduledCheck(payload: unknown): Promise<AuthorizationCheckDirective> {
-        return this.checker.handleScheduled(payload);
+    public async handleScheduledCheck(payload: unknown, lastAttempt: boolean = false): Promise<AuthorizationCheckDirective> {
+        return this.checker.handleScheduled(payload, lastAttempt);
     }
 
     @UsingTransaction()
-    private async erase(id: string, purgeTransactions: boolean): Promise<void> {
+    private async erase(id: string, purgeTransactions: boolean): Promise<Date | null> {
         const disconnection: Disconnection = await this.connections.disconnect(id);
         if (purgeTransactions) {
             await this.accounts.removeProviderAccounts(disconnection.accountIds);
         }
+        return disconnection.connections[0]?.authorizationRequestedAt ?? null;
     }
 }

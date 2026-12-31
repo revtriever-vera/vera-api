@@ -124,11 +124,11 @@ export class BankConnectionsLogService {
         });
     }
 
-    public connectionStartTimedOut(connectionId: string, connectorId: number): void {
+    public connectionStartUncertain(connectionId: string, connectorId: number, outcome: string): void {
         this.logService.warn({
-            message: 'bank connection creation timed out; kept awaiting webhook adoption',
+            message: 'bank connection creation outcome uncertain; kept awaiting confirmation',
             identifier: ITEM,
-            meta: { connectionId, connectorId, outcome: 'timeout' }
+            meta: { connectionId, connectorId, outcome }
         });
     }
 
