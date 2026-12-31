@@ -15,9 +15,11 @@ import {
     ScriptAction,
     ScriptActionHandler,
     ScriptActionType,
+    ScriptCard,
     ScriptFlow,
     ScriptGlobalActions,
     ScriptModules,
+    ScriptPayload,
     ScriptState,
     ScriptStepDefinition,
     ScriptTurn,
@@ -343,15 +345,32 @@ export class OnboardingScript implements ScriptFlow {
         return this.offScript(me(turn, text));
     }
 
+    private offScriptCardOf(state: ScriptState): ScriptCard | undefined {
+        if (!isRunningStep(state) || state.moduleOffer !== null) {
+            return undefined;
+        }
+        const activeStep: string = this.steps.get(state.step)?.aliasOf ?? state.step;
+        return this.steps.get(activeStep)?.offScriptCard;
+    }
+
+    private offScriptPayloadOf(state: ScriptState): ScriptPayload {
+        const offered: ScriptState['offered'] = state.offered;
+        if (offered === null) {
+            return {};
+        }
+        const card: ScriptCard | undefined = this.offScriptCardOf(state);
+        return card === undefined ? { chips: offered } : { card, chips: offered };
+    }
+
     private offScript(turn: ScriptTurn): ScriptTurn {
-        const offered: ScriptTurn['state']['offered'] = turn.state.offered;
+        const offered: ScriptState['offered'] = turn.state.offered;
         const said: ScriptTurn = say(
             turn,
             [
                 'Aqui eu sigo um roteiro curto para montar a conta, então ainda não respondo perguntas soltas.',
                 'Escolhe uma das opções acima ou manda o arquivo. Sua pergunta eu respondo no Perguntar à Vera, depois da configuração.'
             ],
-            offered === null ? {} : { chips: offered }
+            this.offScriptPayloadOf(turn.state)
         );
         return offered === null && isRunningStep(turn.state) ? this.enter(said, turn.state.step) : said;
     }

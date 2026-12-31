@@ -159,6 +159,7 @@ export interface ScriptStepDefinition {
     readonly key: string;
     readonly aliasOf?: string;
     readonly label: string;
+    readonly offScriptCard?: ScriptCard;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
     readonly resolveResume?: (authorizedConnections: number) => string;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;
