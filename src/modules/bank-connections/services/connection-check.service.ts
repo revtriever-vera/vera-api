@@ -2,21 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
-import { ProviderDisabledError, ProviderUnavailableError, SyncQueueUnavailableError } from '../domain/bank-connections.errors';
+import { ProviderUnavailableError, SyncQueueUnavailableError } from '../domain/bank-connections.errors';
 import { BankConnection, CONNECTION_STATUSES, ConnectionIdentity, MALVO_PROVIDER, SYNC_TRIGGERS } from '../domain/bank-connections.types';
-import {
-    AuthorizationOutcome,
-    authorizationOutcomeOf,
-    isAuthorizationExpired,
-    sameTimestamp,
-    statusOfItem
-} from '../domain/connection-status';
+import { AuthorizationOutcome, authorizationOutcomeOf, isAuthorizationExpired, sameTimestamp } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { AuthorizationCheckBody, authorizationCheckPayloadSchema } from '../validation/bank-connections.schemas';
 import { AuthorizationCheckPublisherService } from './authorization-check-publisher.service';
-import { BankConnectionReaderService } from './bank-connection-reader.service';
+import { BankConnectionLockService, LockOutcome } from './bank-connection-lock.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankSyncPublisherService } from './bank-sync-publisher.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
@@ -34,24 +28,33 @@ interface OutcomeResult {
 }
 
 const NO_DIRECTIVE: AuthorizationCheckDirective = { retryAfterSeconds: null, failure: null };
+const LOCK_BUSY_RETRY_SECONDS: number = 10;
 
 @Injectable()
 export class ConnectionCheckService {
     public constructor(
-        private readonly reader: BankConnectionReaderService,
         private readonly connections: BankConnectionDomain,
         private readonly authenticator: MalvoAuthenticatorService,
         private readonly client: MalvoClientPort,
         private readonly syncPublisher: BankSyncPublisherService,
         private readonly checkPublisher: AuthorizationCheckPublisherService,
+        private readonly locks: BankConnectionLockService,
         private readonly logs: BankConnectionsLogService
     ) {}
 
     public async checkOne(connectionId: string): Promise<BankConnection> {
-        if (!this.authenticator.enabled) {
-            throw new ProviderDisabledError();
+        this.authenticator.assertEnabled();
+        const locked: LockOutcome<BankConnection> = await this.locks.runForConnection(connectionId, async (): Promise<BankConnection> =>
+            this.checkLocked(await this.connections.require(connectionId))
+        );
+        return locked.acquired ? locked.value : this.connections.require(connectionId);
+    }
+
+    public async checkLocked(connection: BankConnection): Promise<BankConnection> {
+        if (connection.status === CONNECTION_STATUSES.active) {
+            await this.ensureInitialSync(connection, connection.authorizationRequestedAt);
+            return connection;
         }
-        const connection: BankConnection = await this.connections.require(connectionId);
         if (connection.status !== CONNECTION_STATUSES.awaitingAuthorization) {
             return connection;
         }
@@ -60,8 +63,23 @@ export class ConnectionCheckService {
             return overdue ? this.expireAwaiting(connection) : connection;
         }
         const item: MalvoItem | null = await this.fetchItemForHttp(connection.id, connection.externalItemId);
-        const result: OutcomeResult = await this.applyOutcome(connection, item, overdue ? 'expire' : 'inspect');
-        return result.connection;
+        return (await this.applyOutcome(connection, item, overdue ? 'expire' : 'inspect')).connection;
+    }
+
+    public async ensureInitialSync(connection: BankConnection, requestedAt: Date | null): Promise<boolean> {
+        if (requestedAt === null) {
+            return true;
+        }
+        const concluded: boolean = connection.lastSuccessAt !== null && connection.lastSuccessAt.getTime() >= requestedAt.getTime();
+        if (concluded || (await this.connections.hasRunningSync(connection.id))) {
+            await this.checkPublisher.cancel(connection.id, requestedAt);
+            return true;
+        }
+        const queued: boolean = await this.queueInitialSync(connection, requestedAt);
+        if (queued) {
+            this.logs.authorizationChecked(connection.id, 'initial_sync_queued', connection.providerStatus);
+        }
+        return queued;
     }
 
     public async scheduleChecks(connectionId: string, companyId: string, requestedAt: Date): Promise<void> {
@@ -82,15 +100,23 @@ export class ConnectionCheckService {
             this.logs.authorizationCheckSkipped(parsed.data.connectionId, 'provider_disabled');
             return NO_DIRECTIVE;
         }
-        const identity: ConnectionIdentity | null = await this.resolveIdentity(parsed.data);
+        const locked: LockOutcome<AuthorizationCheckDirective> = await this.locks.runForConnection(
+            parsed.data.connectionId,
+            async (): Promise<AuthorizationCheckDirective> => this.runScheduledLocked(parsed.data, lastAttempt)
+        );
+        return locked.acquired ? locked.value : { retryAfterSeconds: LOCK_BUSY_RETRY_SECONDS, failure: null };
+    }
+
+    private async runScheduledLocked(request: AuthorizationCheckBody, lastAttempt: boolean): Promise<AuthorizationCheckDirective> {
+        const identity: ConnectionIdentity | null = await this.resolveIdentity(request);
         if (identity === null) {
             return NO_DIRECTIVE;
         }
-        return this.checkScheduledAs(identity.companyId, parsed.data, lastAttempt);
+        return this.checkScheduledAs(identity.companyId, request, lastAttempt);
     }
 
     private async resolveIdentity(request: AuthorizationCheckBody): Promise<ConnectionIdentity | null> {
-        const identity: ConnectionIdentity | null = await this.reader.findByIdAcrossTenants(request.connectionId);
+        const identity: ConnectionIdentity | null = await this.connections.findIdentityAcrossTenants(request.connectionId);
         if (identity === null) {
             this.logs.authorizationCheckSkipped(request.connectionId, 'connection_not_found');
             return null;
@@ -132,51 +158,42 @@ export class ConnectionCheckService {
         lastAttempt: boolean
     ): Promise<AuthorizationCheckDirective> {
         if (connection.status === CONNECTION_STATUSES.active) {
-            return this.retryInitialSyncIfPending(connection, requestedAt);
+            const queued: boolean = await this.ensureInitialSync(connection, requestedAt);
+            return queued ? NO_DIRECTIVE : { retryAfterSeconds: null, failure: new SyncQueueUnavailableError() };
         }
         if (connection.status !== CONNECTION_STATUSES.awaitingAuthorization) {
             this.logs.authorizationCheckSkipped(connection.id, 'not_awaiting');
             return NO_DIRECTIVE;
         }
         if (connection.externalItemId === null) {
-            await this.settleMissingItem(connection, mode);
+            if (mode === 'expire') {
+                await this.expireAwaiting(connection);
+                return NO_DIRECTIVE;
+            }
+            this.logs.authorizationChecked(connection.id, 'awaiting_item', null);
             return NO_DIRECTIVE;
         }
         return this.pollScheduledItem(connection, connection.externalItemId, mode, lastAttempt);
     }
 
-    private async retryInitialSyncIfPending(connection: BankConnection, requestedAt: Date): Promise<AuthorizationCheckDirective> {
-        if (connection.lastSuccessAt !== null && connection.lastSuccessAt.getTime() >= requestedAt.getTime()) {
-            await this.checkPublisher.cancel(connection.id, requestedAt);
-            return NO_DIRECTIVE;
-        }
-        const published: number = await this.syncPublisher.publishAll([connection.id], SYNC_TRIGGERS.initial, requestedAt);
-        if (published === 0) {
-            return { retryAfterSeconds: null, failure: new SyncQueueUnavailableError() };
-        }
-        await this.checkPublisher.cancel(connection.id, requestedAt);
-        this.logs.authorizationChecked(connection.id, 'initial_sync_queued', connection.providerStatus);
-        return NO_DIRECTIVE;
-    }
-
-    private async expireAwaiting(connection: BankConnection): Promise<BankConnection> {
+    private async expireAwaiting(
+        connection: BankConnection,
+        providerStatus: string | null = connection.providerStatus
+    ): Promise<BankConnection> {
         const expired: BankConnection | null = await this.connections.expireIfAwaiting(
             connection.id,
-            connection.providerStatus,
+            providerStatus,
             connection.authorizationRequestedAt
         );
         await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
-        this.logs.authorizationChecked(connection.id, 'expired', connection.providerStatus);
+        this.logs.authorizationChecked(connection.id, 'expired', providerStatus);
         return expired ?? (await this.connections.find(connection.id)) ?? connection;
     }
 
-    private async settleMissingItem(connection: BankConnection, mode: CheckMode): Promise<void> {
-        if (mode !== 'expire') {
-            this.logs.authorizationChecked(connection.id, 'awaiting_item', null);
-            return;
-        }
-        await this.connections.expireIfAwaiting(connection.id, connection.providerStatus, connection.authorizationRequestedAt);
-        this.logs.authorizationChecked(connection.id, 'expired', connection.providerStatus);
+    private async fetchItem(externalItemId: string): Promise<MalvoItem | null> {
+        return this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItem | null> =>
+            this.client.getItem(session, externalItemId)
+        );
     }
 
     private async pollScheduledItem(
@@ -187,13 +204,10 @@ export class ConnectionCheckService {
     ): Promise<AuthorizationCheckDirective> {
         let item: MalvoItem | null;
         try {
-            item = await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItem | null> =>
-                this.client.getItem(session, externalItemId)
-            );
+            item = await this.fetchItem(externalItemId);
         } catch (error: unknown) {
             if (mode === 'expire' && lastAttempt) {
-                await this.connections.expireIfAwaiting(connection.id, connection.providerStatus, connection.authorizationRequestedAt);
-                this.logs.authorizationChecked(connection.id, 'expired', connection.providerStatus);
+                await this.expireAwaiting(connection);
             }
             return this.scheduledFailureOf(error, connection.id);
         }
@@ -206,17 +220,12 @@ export class ConnectionCheckService {
             this.logs.providerAuthFailed(connectionId);
             return { retryAfterSeconds: null, failure: error };
         }
-        if (error instanceof MalvoUnavailableError) {
-            return { retryAfterSeconds: error.retryAfterSeconds, failure: error };
-        }
-        return { retryAfterSeconds: null, failure: error };
+        return { retryAfterSeconds: error instanceof MalvoUnavailableError ? error.retryAfterSeconds : null, failure: error };
     }
 
     private async fetchItemForHttp(connectionId: string, externalItemId: string): Promise<MalvoItem | null> {
         try {
-            return await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItem | null> =>
-                this.client.getItem(session, externalItemId)
-            );
+            return await this.fetchItem(externalItemId);
         } catch (error: unknown) {
             if (error instanceof MalvoAuthRejectedError) {
                 this.logs.providerAuthFailed(connectionId);
@@ -230,95 +239,58 @@ export class ConnectionCheckService {
     }
 
     private async applyOutcome(connection: BankConnection, item: MalvoItem | null, mode: CheckMode): Promise<OutcomeResult> {
-        if (item === null) {
-            return { connection: await this.revokeMissing(connection), syncQueueFailed: false };
-        }
-        if (item.clientUserId === null || item.clientUserId !== connection.id) {
-            return { connection: await this.revokeOwnerMismatch(connection), syncQueueFailed: false };
+        if (item === null || item.clientUserId !== connection.id) {
+            return { connection: await this.finishRevoke(connection, item !== null), syncQueueFailed: false };
         }
         const outcome: AuthorizationOutcome = authorizationOutcomeOf(item.status, item.executionStatus, mode === 'expire');
-        if (outcome === 'authorized') {
-            return this.completeAuthorized(connection, item);
+        if (outcome === 'authorized' || outcome === 'failed') {
+            return this.settleOutcome(connection, item, outcome === 'authorized');
         }
-        if (outcome === 'failed') {
-            return { connection: await this.completeFailed(connection, item), syncQueueFailed: false };
-        }
-        return { connection: await this.settleStillAwaiting(connection, item, mode), syncQueueFailed: false };
-    }
-
-    private async revokeMissing(connection: BankConnection): Promise<BankConnection> {
-        const updated: BankConnection | null = await this.connections.revokeIfAwaiting(connection.id, connection.authorizationRequestedAt);
-        await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
-        this.logs.authorizationChecked(connection.id, 'revoked', null);
-        return updated ?? (await this.connections.find(connection.id)) ?? connection;
-    }
-
-    private async revokeOwnerMismatch(connection: BankConnection): Promise<BankConnection> {
-        const updated: BankConnection | null = await this.connections.revokeOwnerMismatchIfAwaiting(
-            connection.id,
-            connection.authorizationRequestedAt
-        );
-        await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
-        this.logs.syncItemOwnerMismatch(connection.id);
-        return updated ?? (await this.connections.find(connection.id)) ?? connection;
-    }
-
-    private async completeAuthorized(connection: BankConnection, item: MalvoItem): Promise<OutcomeResult> {
-        const updated: BankConnection | null = await this.connections.applyAwaitingItem(
-            connection.id,
-            item,
-            connection,
-            statusOfItem(item.status)
-        );
-        if (updated === null) {
-            return { connection: (await this.connections.find(connection.id)) ?? connection, syncQueueFailed: false };
-        }
-        const queued: boolean = await this.queueInitialSync(connection);
-        this.logs.authorizationChecked(connection.id, 'authorized', item.status);
-        return { connection: updated, syncQueueFailed: !queued };
-    }
-
-    private async queueInitialSync(connection: BankConnection): Promise<boolean> {
-        const published: number = await this.syncPublisher.publishAll(
-            [connection.id],
-            SYNC_TRIGGERS.initial,
-            connection.authorizationRequestedAt
-        );
-        if (published > 0) {
-            await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
-            return true;
-        }
-        return false;
-    }
-
-    private async completeFailed(connection: BankConnection, item: MalvoItem): Promise<BankConnection> {
-        const updated: BankConnection | null = await this.connections.applyAwaitingItem(
-            connection.id,
-            item,
-            connection,
-            statusOfItem(item.status)
-        );
-        if (updated === null) {
-            return (await this.connections.find(connection.id)) ?? connection;
-        }
-        await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
-        this.logs.authorizationChecked(connection.id, 'failed', item.status);
-        return updated;
-    }
-
-    private async settleStillAwaiting(connection: BankConnection, item: MalvoItem, mode: CheckMode): Promise<BankConnection> {
         if (mode === 'expire') {
-            const expired: BankConnection | null = await this.connections.expireIfAwaiting(
-                connection.id,
-                item.status,
-                connection.authorizationRequestedAt
-            );
-            await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
-            this.logs.authorizationChecked(connection.id, 'expired', item.status);
-            return expired ?? (await this.connections.find(connection.id)) ?? connection;
+            return { connection: await this.expireAwaiting(connection, item.status), syncQueueFailed: false };
         }
         const refreshed: BankConnection | null = await this.connections.bindItem(connection.id, item, connection);
         this.logs.authorizationChecked(connection.id, 'awaiting', item.status);
-        return refreshed ?? connection;
+        return { connection: refreshed ?? connection, syncQueueFailed: false };
+    }
+
+    private async finishRevoke(connection: BankConnection, ownerMismatch: boolean): Promise<BankConnection> {
+        const updated: BankConnection | null = await this.connections.revokeIfAwaiting(
+            connection.id,
+            connection.authorizationRequestedAt,
+            ownerMismatch
+        );
+        await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
+        if (ownerMismatch) {
+            this.logs.syncItemOwnerMismatch(connection.id);
+        }
+        if (!ownerMismatch) {
+            this.logs.authorizationChecked(connection.id, 'revoked', null);
+        }
+        return updated ?? (await this.connections.find(connection.id)) ?? connection;
+    }
+
+    private async settleOutcome(connection: BankConnection, item: MalvoItem, authorized: boolean): Promise<OutcomeResult> {
+        const updated: BankConnection | null = await this.connections.applyAwaitingItem(connection.id, item, connection);
+        if (updated === null) {
+            return { connection: (await this.connections.find(connection.id)) ?? connection, syncQueueFailed: false };
+        }
+        if (authorized) {
+            const queued: boolean = await this.queueInitialSync(connection, connection.authorizationRequestedAt);
+            this.logs.authorizationChecked(connection.id, 'authorized', item.status);
+            return { connection: updated, syncQueueFailed: !queued };
+        }
+        await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
+        this.logs.authorizationChecked(connection.id, 'failed', item.status);
+        return { connection: updated, syncQueueFailed: false };
+    }
+
+    private async queueInitialSync(connection: BankConnection, requestedAt: Date | null): Promise<boolean> {
+        const published: number = await this.syncPublisher.publishAll([connection.id], SYNC_TRIGGERS.initial, requestedAt);
+        if (published > 0) {
+            await this.checkPublisher.cancel(connection.id, requestedAt);
+            return true;
+        }
+        return false;
     }
 }

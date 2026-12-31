@@ -34,6 +34,14 @@ export class MalvoAuthenticatorService {
         return this.availability.enabled;
     }
 
+    public assertEnabled(): void {
+        this.availability.assertEnabled();
+    }
+
+    public oauthRedirectUriFor(connectionId: string): string | null {
+        return this.availability.oauthRedirectUriFor(connectionId);
+    }
+
     public async withSession<T>(work: (session: MalvoSession) => Promise<T>): Promise<T> {
         this.availability.assertEnabled();
         const acquired: AcquiredSession = await this.acquire();
