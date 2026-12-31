@@ -460,14 +460,16 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         expect(fixture.pendingDeletions.rows).toHaveLength(1);
         deleteSpy.mockClear();
         fixture.publisher.published.length = 0;
+        fixture.publisher.removed.length = 0;
 
         expect(fixture.connectionsEraser.area).toBe(BANK_CONNECTIONS_ERASE_AREA);
-        expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(1);
-        expect(fixture.publisher.removed.some((entry) => entry.jobId.includes(awaitingNoItem.id))).toBe(true);
+        expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(3);
+        expect(fixture.publisher.removed).toHaveLength(0);
         expect(fixture.pendingDeletions.rows).toHaveLength(1);
         expect(deleteSpy).not.toHaveBeenCalled();
 
         await fixture.connectionsEraser.captureBeforeRemoval(COMPANY_ID);
+        expect(fixture.publisher.removed.some((entry) => entry.jobId.includes(awaitingNoItem.id))).toBe(true);
         expect(deleteSpy).not.toHaveBeenCalled();
         expect(fixture.pendingDeletions.rows).toHaveLength(2);
         expect(fixture.pendingDeletions.rows.every((row) => row.reason === 'account_deleted')).toBe(true);

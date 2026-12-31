@@ -166,10 +166,6 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(this.activeMalvo());
     }
 
-    public listAllWithAuthorizationRequest(): Promise<BankConnection[]> {
-        return Promise.resolve(this.activeMalvo().filter((row: BankConnection): boolean => row.authorizationRequestedAt !== null));
-    }
-
     public lockAllIncludingDeleted(): Promise<BankConnection[]> {
         return Promise.resolve(this.rows.filter((row: BankConnection): boolean => row.provider === MALVO_PROVIDER));
     }

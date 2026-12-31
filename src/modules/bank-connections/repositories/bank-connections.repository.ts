@@ -54,14 +54,6 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         );
     }
 
-    public async listAllWithAuthorizationRequest(): Promise<BankConnection[]> {
-        return this.selectScoped()
-            .selectAll()
-            .where('provider', '=', MALVO_PROVIDER)
-            .where('authorizationRequestedAt', 'is not', null)
-            .execute();
-    }
-
     public async lockAllIncludingDeleted(): Promise<BankConnection[]> {
         return this.applyWhere(this.selectSkipConstraint().selectAll(), this.scopedWithDeleted({ provider: MALVO_PROVIDER }))
             .forUpdate()

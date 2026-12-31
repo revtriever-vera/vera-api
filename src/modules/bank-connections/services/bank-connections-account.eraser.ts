@@ -26,21 +26,19 @@ export class BankConnectionsAccountEraser extends AccountDataEraserPort {
 
     @AsCompany()
     public async eraseAll(_companyId: string): Promise<number> {
-        const rows: BankConnection[] = await this.connections.listAllWithAuthorizationRequest();
-        for (const row of rows) {
-            await this.checker.cancelChecks(row.id, row.authorizationRequestedAt);
-        }
-        return rows.length;
+        return this.connections.countAll();
     }
 
     @AsCompany()
     public override async captureBeforeRemoval(_companyId: string): Promise<void> {
         const rows: BankConnection[] = await this.connections.lockAllIncludingDeleted();
         for (const row of rows) {
-            if (!hasOwnedExternalItem(row)) {
-                continue;
+            if (row.deletedAt === null) {
+                await this.checker.cancelChecks(row.id, row.authorizationRequestedAt);
             }
-            await this.itemDeletion.recordAndEnqueueForAccountDeletion(row.id, row.externalItemId);
+            if (hasOwnedExternalItem(row)) {
+                await this.itemDeletion.recordAndEnqueueForAccountDeletion(row.id, row.externalItemId);
+            }
         }
     }
 }
