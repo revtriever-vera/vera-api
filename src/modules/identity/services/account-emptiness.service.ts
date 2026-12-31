@@ -45,6 +45,9 @@ export class AccountEmptinessService {
 
     @UsingTransaction()
     private async removeEmptyCompany(companyId: string, requestedAt: Date, areas: readonly ErasedArea[]): Promise<void> {
+        if ((await this.companies.lockForRemoval(companyId)) === null) {
+            return;
+        }
         await this.deletionLog.record({ companyId, requestedAt, completedAt: new Date(), areas });
         await this.registry.captureBeforeRemoval(companyId);
         await this.companies.eraseCompany(companyId);

@@ -37,12 +37,13 @@ class ScriptedSummary extends OnboardingAreaSummaryPort {
 interface Rig {
     readonly service: AccountEmptinessService;
     readonly eraseAll: ReturnType<typeof vi.fn>;
+    readonly lockForRemoval: ReturnType<typeof vi.fn>;
     readonly captureBeforeRemoval: ReturnType<typeof vi.fn>;
     readonly eraseCompany: ReturnType<typeof vi.fn>;
     readonly order: string[];
 }
 
-function build(summaries: readonly ScriptedSummary[], members: number = 1): Rig {
+function build(summaries: readonly ScriptedSummary[], members: number = 1, lockedCompany: unknown = { id: 'c' }): Rig {
     const order: string[] = [];
     TransactionalContext.set({
         withTransaction: async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -56,6 +57,10 @@ function build(summaries: readonly ScriptedSummary[], members: number = 1): Rig 
         order.push('erasers');
         return Promise.resolve([{ area: 'assets', erased: 0 }]);
     });
+    const lockForRemoval: ReturnType<typeof vi.fn> = vi.fn().mockImplementation(() => {
+        order.push('lock');
+        return Promise.resolve(lockedCompany);
+    });
     const captureBeforeRemoval: ReturnType<typeof vi.fn> = vi.fn().mockImplementation(() => {
         order.push('capture');
         return Promise.resolve();
@@ -67,7 +72,7 @@ function build(summaries: readonly ScriptedSummary[], members: number = 1): Rig 
     const service: AccountEmptinessService = new AccountEmptinessService(
         { getProviders: () => summaries.map((instance: ScriptedSummary) => ({ instance })) } as unknown as DiscoveryService,
         { listMembers: vi.fn().mockResolvedValue(Array.from({ length: members }, (): User => ({}) as User)) } as unknown as UserDomain,
-        { eraseCompany } as unknown as CompanyDomain,
+        { lockForRemoval, eraseCompany } as unknown as CompanyDomain,
         {
             record: vi.fn().mockImplementation(() => {
                 order.push('log');
@@ -76,7 +81,7 @@ function build(summaries: readonly ScriptedSummary[], members: number = 1): Rig 
         } as unknown as AccountDeletionLogDomain,
         { eraseAll, captureBeforeRemoval } as unknown as AccountDataRegistry
     );
-    return { service, eraseAll, captureBeforeRemoval, eraseCompany, order };
+    return { service, eraseAll, lockForRemoval, captureBeforeRemoval, eraseCompany, order };
 }
 
 describe('AccountEmptinessService', () => {
@@ -101,16 +106,24 @@ describe('AccountEmptinessService', () => {
         expect(await inContext(async () => build([new ScriptedSummary('target', 5)]).service.isEmpty('c'))).toBe(true);
     });
 
-    it('só apaga a company quando está vazia', async () => {
+    it('só apaga a company quando está vazia e bloqueia a company antes da captura', async () => {
         const empty: Rig = build([new ScriptedSummary('assets', 0)]);
         expect(await inContext(async () => empty.service.eraseIfEmpty('c'))).toBe(true);
+        expect(empty.lockForRemoval).toHaveBeenCalledWith('c');
         expect(empty.eraseCompany).toHaveBeenCalledWith('c');
         expect(empty.captureBeforeRemoval).toHaveBeenCalledWith('c');
-        expect(empty.order).toEqual(['erasers', 'tx:start', 'log', 'capture', 'delete', 'tx:end']);
+        expect(empty.order).toEqual(['erasers', 'tx:start', 'lock', 'log', 'capture', 'delete', 'tx:end']);
+
+        const gone: Rig = build([new ScriptedSummary('assets', 0)], 1, null);
+        expect(await inContext(async () => gone.service.eraseIfEmpty('c'))).toBe(true);
+        expect(gone.order).toEqual(['erasers', 'tx:start', 'lock', 'tx:end']);
+        expect(gone.captureBeforeRemoval).not.toHaveBeenCalled();
+        expect(gone.eraseCompany).not.toHaveBeenCalled();
 
         const full: Rig = build([new ScriptedSummary('assets', 1)]);
         expect(await inContext(async () => full.service.eraseIfEmpty('c'))).toBe(false);
         expect(full.eraseAll).not.toHaveBeenCalled();
+        expect(full.lockForRemoval).not.toHaveBeenCalled();
         expect(full.captureBeforeRemoval).not.toHaveBeenCalled();
         expect(full.eraseCompany).not.toHaveBeenCalled();
     });

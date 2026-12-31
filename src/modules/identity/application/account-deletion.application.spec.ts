@@ -48,6 +48,7 @@ const COMPANY: Company = {
 interface Options {
     readonly user?: User;
     readonly company?: Company | null;
+    readonly lockForRemoval?: Company | null;
     readonly eraseAll?: () => Promise<{ area: string; erased: number }[]>;
     readonly eraseCompany?: boolean;
     readonly throttle?: Error;
@@ -80,6 +81,10 @@ function build(options: Options = {}): Doubles {
         { require: vi.fn().mockResolvedValue(options.user ?? USER) } as unknown as CurrentUserService,
         {
             findById: vi.fn().mockResolvedValue(options.company === undefined ? COMPANY : options.company),
+            lockForRemoval: vi.fn().mockImplementation(() => {
+                order.push('lock');
+                return Promise.resolve(options.lockForRemoval === undefined ? COMPANY : options.lockForRemoval);
+            }),
             eraseCompany: vi.fn().mockImplementation(() => {
                 order.push('delete');
                 return Promise.resolve(options.eraseCompany ?? true);
@@ -104,12 +109,12 @@ function build(options: Options = {}): Doubles {
 }
 
 describe('AccountDeletionApplication', () => {
-    it('apaga na ordem apagadores, trilha, captura, company e e-mail, e-mail capturado antes do delete', async () => {
+    it('apaga na ordem apagadores, bloqueio da company, trilha, captura, company e e-mail, e-mail capturado antes do delete', async () => {
         const doubles: Doubles = build();
 
         await doubles.application.delete('pessoa.teste@example.test');
 
-        expect(doubles.order).toEqual(['erasers', 'log', 'capture', 'delete', 'mail']);
+        expect(doubles.order).toEqual(['erasers', 'lock', 'log', 'capture', 'delete', 'mail']);
         expect(doubles.record).toHaveBeenCalledWith({
             companyId: 'company-1',
             requestedAt: expect.any(Date),
@@ -174,7 +179,13 @@ describe('AccountDeletionApplication', () => {
         expect(doubles.order).toEqual([]);
     });
 
-    it('company que sumiu durante a exclusão desfaz a transação sem enviar e-mail', async () => {
+    it('company que sumiu antes do bloqueio ou durante a exclusão desfaz a transação sem enviar e-mail', async () => {
+        const missingAtLock: Doubles = build({ lockForRemoval: null });
+
+        await expect(missingAtLock.application.delete('pessoa.teste@example.test')).rejects.toBeInstanceOf(AccountClosedError);
+        expect(missingAtLock.order).toEqual(['erasers', 'lock']);
+        expect(missingAtLock.enqueue).not.toHaveBeenCalled();
+
         const doubles: Doubles = build({ eraseCompany: false });
 
         await expect(doubles.application.delete('pessoa.teste@example.test')).rejects.toBeInstanceOf(AccountClosedError);

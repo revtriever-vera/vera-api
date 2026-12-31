@@ -95,6 +95,9 @@ export class AccountDeletionApplication {
 
     @UsingTransaction()
     private async removeAccount(departing: Departing, requestedAt: Date, areas: readonly ErasedArea[]): Promise<void> {
+        if ((await this.companies.lockForRemoval(departing.companyId)) === null) {
+            throw new AccountClosedError(departing.companyId);
+        }
         const record: { readonly companyHash: string } = await this.deletionLog.record({
             companyId: departing.companyId,
             requestedAt,
