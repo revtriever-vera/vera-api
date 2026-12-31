@@ -39,6 +39,14 @@ function inProgressPull(providerStatus: string): DataPull {
     return { outcome: 'in_progress', providerStatus, counts: EMPTY_SYNC_COUNTS, succeededAccounts: 0, failedAccounts: 0 };
 }
 
+function projectedConnection(connection: BankConnection, item: MalvoItem): BankConnection {
+    return {
+        ...connection,
+        connectorName: item.connectorName ?? connection.connectorName,
+        institutionLogoUrl: item.institutionLogoUrl ?? connection.institutionLogoUrl
+    };
+}
+
 @Injectable()
 export class ConnectionDataSyncService {
     public constructor(
@@ -61,15 +69,15 @@ export class ConnectionDataSyncService {
             this.logs.syncItemOwnerMismatch(connection.id);
             return OWNER_MISMATCH_PULL;
         }
-        const current: BankConnection = (await this.connections.applyItem(connection.id, item, connection)) ?? connection;
         if (isInProgressItemStatus(item.status)) {
+            await this.connections.applyItem(connection.id, item, connection);
             return inProgressPull(item.status);
         }
-        return this.syncAccountsAndTransactions(current, item, session);
+        return this.syncAccountsAndTransactions(connection, item, session);
     }
 
     private async syncAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
-        const linked: LinkedAccounts = await this.accountSync.sync(connection, session);
+        const linked: LinkedAccounts = await this.accountSync.sync(projectedConnection(connection, item), session);
         const data: TransactionSyncOutcome = await this.transactionSync.syncAccounts(
             session,
             linked.linked,
@@ -77,6 +85,7 @@ export class ConnectionDataSyncService {
             connection.id,
             canAdvanceSyncWatermark(item.status, item.executionStatus)
         );
+        await this.connections.applyItem(connection.id, item, connection);
         return {
             outcome: 'completed',
             providerStatus: item.status,

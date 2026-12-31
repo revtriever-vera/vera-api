@@ -361,26 +361,47 @@ describe('bank connections sync', () => {
         expect((await overview(account))[0]?.lastRun?.status).toBe('succeeded');
     });
 
-    it('falha de autenticação na Malvo é da instalação: não altera conexões, registra erro e tenta de novo', async () => {
+    it('falha de autenticação na Malvo é da instalação: não altera conexões nem lastSyncAt, registra erro e tenta de novo', async () => {
         const account: Account = await harness.signUp('auth-inst');
         const first: SeededConnection = await seedMalvo(account, 'nubank');
         await seedMalvo(account, 'itau');
+        const beforeRows = await harness.pg.query(
+            `SELECT "id", "status", "statusReason", "providerStatus", "connectorName", "lastSyncAt", "lastSuccessAt", "updatedAt"
+               FROM "BankConnections" WHERE "companyId" = $1 ORDER BY "id"`,
+            [account.company.id]
+        );
         authenticator.invalidate();
         const errorLog = vi.spyOn(harness.app.get(LogService, { strict: false }), 'error');
         const authSpy = vi.spyOn(client, 'authenticate').mockRejectedValueOnce(new MalvoAuthRejectedError());
 
-        const directive: SyncDirective = await syncConnection(account, first.id, 'daily');
+        const authDirective: SyncDirective = await syncConnection(account, first.id, 'daily');
+        authSpy.mockRestore();
 
-        expect(directive.failure).toBeInstanceOf(MalvoAuthRejectedError);
-        expect((await overview(account)).map((connection) => [connection.status, connection.statusReason])).toEqual([
-            ['active', null],
-            ['active', null]
-        ]);
+        mockDriver.registerItem({
+            ...PRESETS.nubank,
+            id: first.externalItemId,
+            clientUserId: first.id,
+            status: 'LOGIN_ERROR',
+            connectorName: 'Alterado'
+        });
+        authenticator.invalidate();
+        const accountsSpy = vi.spyOn(client, 'listAccounts').mockRejectedValueOnce(new MalvoAuthRejectedError());
+        const accountsDirective: SyncDirective = await syncConnection(account, first.id, 'daily');
+        accountsSpy.mockRestore();
+
+        const afterRows = await harness.pg.query(
+            `SELECT "id", "status", "statusReason", "providerStatus", "connectorName", "lastSyncAt", "lastSuccessAt", "updatedAt"
+               FROM "BankConnections" WHERE "companyId" = $1 ORDER BY "id"`,
+            [account.company.id]
+        );
+        expect(authDirective.failure).toBeInstanceOf(MalvoAuthRejectedError);
+        expect(accountsDirective.failure).toBeInstanceOf(MalvoAuthRejectedError);
+        expect(afterRows.rows).toEqual(beforeRows.rows);
         expect((await overview(account))[0]?.lastRun).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
         expect(JSON.stringify(errorLog.mock.calls)).toContain('provider_auth_failed');
 
-        authSpy.mockRestore();
         errorLog.mockRestore();
+        mockDriver.registerItem({ ...PRESETS.nubank, id: first.externalItemId, clientUserId: first.id, status: 'UPDATED' });
         expect(await syncConnection(account, first.id, 'daily')).toEqual({ retryAfterSeconds: null, failure: null });
         expect((await overview(account))[0]?.lastRun?.status).toBe('succeeded');
     });

@@ -191,32 +191,44 @@ describe('ConnectionSyncApplication', () => {
         }
     );
 
-    it('falha de autenticação na Malvo é da instalação: não altera conexões, tenta de novo e registra erro', async () => {
+    it('falha de autenticação na Malvo é da instalação: não altera conexões nem lastSyncAt, tenta de novo e registra erro', async () => {
         const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
+        const before = structuredClone(fixture.connections.rows);
         const authError: MalvoAuthRejectedError = new MalvoAuthRejectedError();
         vi.spyOn(fixture.client, 'authenticate').mockRejectedValue(authError);
 
         const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
         expect(directive).toEqual({ retryAfterSeconds: null, failure: authError });
-        expect(fixture.connections.rows.map((row) => [row.status, row.statusReason])).toEqual([
-            ['active', null],
-            ['active', null]
-        ]);
+        expect(fixture.connections.rows).toEqual(before);
         expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
         expect(JSON.stringify(fixture.logEntries)).toContain('provider_auth_failed');
     });
 
-    it('401 nas leituras com sessão fresca também não altera conexões, registra erro e tenta de novo', async () => {
+    it('401/403 em getItem, listAccounts ou listTransactions não altera estado nem lastSyncAt da conexão', async () => {
         const calls: ('getItem' | 'listAccounts' | 'listTransactions')[] = ['getItem', 'listAccounts', 'listTransactions'];
         for (const call of calls) {
             const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
+            const connection = connectionOf(fixture);
+            if (call !== 'getItem') {
+                vi.spyOn(fixture.client, 'getItem').mockResolvedValue({
+                    id: ITEM_NUBANK,
+                    clientUserId: connection.id,
+                    status: 'LOGIN_ERROR',
+                    executionStatus: 'LOGIN_ERROR',
+                    connectorName: 'Banco Alterado',
+                    institutionLogoUrl: 'https://logos.example/connectors/alterado.png',
+                    lastUpdatedAt: new Date(),
+                    consentExpiresAt: null
+                });
+            }
+            const before = structuredClone(fixture.connections.rows);
             vi.spyOn(fixture.client, call).mockRejectedValue(new MalvoAuthRejectedError());
 
             const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
             expect(directive.failure).toBeInstanceOf(MalvoAuthRejectedError);
-            expect(fixture.connections.rows.map((row) => row.status)).toEqual(['active', 'active']);
+            expect(fixture.connections.rows).toEqual(before);
             expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
         }
     });

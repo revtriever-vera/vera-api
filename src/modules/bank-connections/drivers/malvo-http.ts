@@ -22,10 +22,10 @@ function authFailureOf(status: number): Error | null {
 }
 
 function readFailureOf(status: number): Error | null {
-    if (status === HTTP_UNAUTHORIZED) {
+    if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) {
         return new MalvoAuthRejectedError();
     }
-    return status === HTTP_NOT_FOUND || status === HTTP_FORBIDDEN ? new MalvoNotFoundError() : null;
+    return status === HTTP_NOT_FOUND ? new MalvoNotFoundError() : null;
 }
 
 const CLASSIFIERS: Readonly<Record<MalvoRequestKind, (status: number) => Error | null>> = {

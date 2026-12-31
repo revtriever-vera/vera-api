@@ -138,16 +138,18 @@ describe('LiveMalvoClientDriver', () => {
         });
     });
 
-    it('devolve nulo no 404 e repassa 429 com o Retry-After', async () => {
+    it('devolve nulo só no 404, trata 403 como falha de autenticação e repassa 429 com o Retry-After', async () => {
         vi.stubGlobal(
             'fetch',
             vi
                 .fn()
                 .mockResolvedValueOnce(json(404, {}))
+                .mockResolvedValueOnce(json(403, {}))
                 .mockResolvedValueOnce(json(429, {}, { 'retry-after': '60' }))
         );
 
         expect(await driver.getItem(new MalvoSession('k'), 'i')).toBeNull();
+        await expect(driver.getItem(new MalvoSession('k'), 'i')).rejects.toMatchObject({ name: 'MalvoAuthRejectedError' });
         await expect(driver.getItem(new MalvoSession('k'), 'i')).rejects.toMatchObject({
             name: 'MalvoUnavailableError',
             retryAfterSeconds: 60

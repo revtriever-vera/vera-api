@@ -184,7 +184,9 @@ export class ConnectionSyncApplication {
         durationMs: number
     ): Promise<void> {
         await this.runs.conclude(run.id, outcome.status, outcome.counts, outcome.failureCode);
-        await this.connections.recordSync(connection.id, outcome.status !== SYNC_RUN_STATUSES.failed);
+        if (outcome.failureCode !== SYNC_FAILURE_CODES.providerAuthFailed) {
+            await this.connections.recordSync(connection.id, outcome.status !== SYNC_RUN_STATUSES.failed);
+        }
         await this.runs.prune(connection.id);
         this.metrics.syncFinished(trigger, outcome.status, durationMs / MILLISECONDS);
         this.metrics.transactionsFetched(outcome.counts.fetched);
