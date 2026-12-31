@@ -55,4 +55,11 @@ describe('CandidatePool', () => {
 
         expect(pool.take({ amountMinor: -5000, date: '2026-09-10' })).toBeNull();
     });
+
+    it('gasto igual todo dia com períodos que só se sobrepõem em parte mantém as pontas', () => {
+        const pool: CandidatePool = new CandidatePool([candidate('d10', '2026-09-10', -500), candidate('d11', '2026-09-11', -500)]);
+
+        expect(pool.take({ amountMinor: -500, date: '2026-09-11' })?.id).toBe('d11');
+        expect(pool.take({ amountMinor: -500, date: '2026-09-12' })).toBeNull();
+    });
 });
