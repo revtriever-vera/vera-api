@@ -10,7 +10,7 @@ import { BankConnectionsLogService } from './bank-connections-log.service';
 import { LinkedAccounts, MalvoAccountSyncService } from './malvo-account-sync.service';
 import { MalvoTransactionSyncService, TransactionSyncOutcome } from './malvo-transaction-sync.service';
 
-export type DataPullOutcome = 'completed' | 'revoked' | 'owner_mismatch' | 'in_progress';
+export type DataPullOutcome = 'completed' | 'revoked' | 'owner_mismatch' | 'in_progress' | 'interrupted';
 
 export interface DataPull {
     readonly outcome: DataPullOutcome;
@@ -24,29 +24,9 @@ export interface DataPull {
 
 export type ItemInspection = { readonly kind: 'done'; readonly pull: DataPull } | { readonly kind: 'ready'; readonly item: MalvoItem };
 
-const REVOKED_PULL: DataPull = {
-    outcome: 'revoked',
-    providerStatus: null,
-    counts: EMPTY_SYNC_COUNTS,
-    succeededAccounts: 0,
-    failedAccounts: 0,
-    failure: null,
-    retryAfterSeconds: null
-};
-
-const OWNER_MISMATCH_PULL: DataPull = {
-    outcome: 'owner_mismatch',
-    providerStatus: null,
-    counts: EMPTY_SYNC_COUNTS,
-    succeededAccounts: 0,
-    failedAccounts: 0,
-    failure: null,
-    retryAfterSeconds: null
-};
-
-function inProgressPull(providerStatus: string): DataPull {
+function emptyPull(outcome: DataPullOutcome, providerStatus: string | null = null): DataPull {
     return {
-        outcome: 'in_progress',
+        outcome,
         providerStatus,
         counts: EMPTY_SYNC_COUNTS,
         succeededAccounts: 0,
@@ -85,16 +65,19 @@ export class ConnectionDataSyncService {
             connection.externalItemId === null ? null : await this.client.getItem(session, connection.externalItemId);
         if (item === null) {
             await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
-            return { kind: 'done', pull: REVOKED_PULL };
+            return { kind: 'done', pull: emptyPull('revoked') };
         }
         if (item.clientUserId === null || item.clientUserId !== connection.id) {
             await this.connections.revokeOwnerMismatch(connection.id, connection.authorizationRequestedAt);
             this.logs.syncItemOwnerMismatch(connection.id);
-            return { kind: 'done', pull: OWNER_MISMATCH_PULL };
+            return { kind: 'done', pull: emptyPull('owner_mismatch') };
         }
-        await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
+        const saved: BankConnection | null = await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
+        if (saved === null) {
+            return { kind: 'done', pull: emptyPull('interrupted') };
+        }
         if (isInProgressItemStatus(item.status)) {
-            return { kind: 'done', pull: inProgressPull(item.status) };
+            return { kind: 'done', pull: emptyPull('in_progress', item.status) };
         }
         return { kind: 'ready', item };
     }
