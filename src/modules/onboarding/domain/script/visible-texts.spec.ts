@@ -288,6 +288,8 @@ function collectSpendingMessages(opened: ScriptState): ScriptMessage[] {
         { type: 'REVIEW_UNCATEGORIZED', now: false },
         { type: 'GOAL', goalBps: null }
     ]);
+    const stale = runSequence(review.state, [{ type: 'CONFIRM_STATEMENT', stale: true }]);
+    const fixed = runSequence(review.state, [{ type: 'FIX_IMPORT' }]);
     const denied = runSequence(askedConsent.state, [{ type: 'CONSENT', allow: false }]);
     const later = runSequence(start.state, [
         { type: 'SPEND_PATH', path: 'later' },
@@ -315,6 +317,8 @@ function collectSpendingMessages(opened: ScriptState): ScriptMessage[] {
         ...askedConsent.messages,
         ...review.messages,
         ...confirmed.messages,
+        ...stale.messages,
+        ...fixed.messages,
         ...denied.messages,
         ...later.messages,
         ...legacy

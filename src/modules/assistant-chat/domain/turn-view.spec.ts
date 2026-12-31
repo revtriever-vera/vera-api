@@ -1,17 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UsageState } from '../../../core/usage/usage.types';
 import { investmentNoticeText } from '../../ai-assistant/services/ask-vera.service';
-import {
-    accessOf,
-    payloadOf,
-    retentionCutoffOf,
-    scriptedMessageOf,
-    sentAvailableOf,
-    sentOf,
-    splitNotice,
-    toolsOf,
-    usageViewOf
-} from './turn-view';
+import { accessOf, retentionCutoffOf, scriptedMessageOf, sentAvailableOf, sentOf, splitNotice, toolsOf, usageViewOf } from './turn-view';
 
 const STATE: UsageState = {
     period: '2026-11',
@@ -63,7 +53,7 @@ describe('turn-view', () => {
         expect(accessOf({ toolsUsed: [] }, 'permission_required')).toBe('ok');
     });
 
-    it('converte cartão e texto antigos da Pluggy no payloadOf e scriptedMessageOf sem alterar mensagem livre', () => {
+    it('converte cartão e texto antigos da Pluggy no scriptedMessageOf sem sobrescrever fala de sustento nem mensagem livre', () => {
         const legacyCard = {
             type: 'credentials',
             provider: 'pluggy',
@@ -77,8 +67,6 @@ describe('turn-view', () => {
             check: 'POST /spending/connections/:id/check'
         };
 
-        expect(payloadOf({ payload: { card: legacyCard } }, true)).toEqual({ card: expectedCard, open: true });
-
         const converted = scriptedMessageOf(
             {
                 role: 'vera',
@@ -91,6 +79,10 @@ describe('turn-view', () => {
         expect(converted.text).toContain('só leitura');
         expect(converted.text).toContain('Celcoin');
         expect(converted.text.toLowerCase()).not.toContain('pluggy');
+
+        const sustainText: string = 'Seus investimentos já sustentam 17% dos seus gastos: R$ 1.240 por mês de R$ 6.900.';
+        const withSustain = scriptedMessageOf({ role: 'vera', text: sustainText, payload: { card: legacyCard } }, true);
+        expect(withSustain).toEqual({ text: sustainText, payload: { card: expectedCard, open: true } });
 
         const freeUser = scriptedMessageOf({ role: 'person', text: 'posso usar pluggy?', payload: null }, false);
         expect(freeUser).toEqual({ text: 'posso usar pluggy?', payload: null });

@@ -124,10 +124,73 @@ describe('conversationViewOf', () => {
         expect(view.messages[0]?.payload?.open).toBe(false);
         expect(view.messages[1]?.text).toBe('Conexão com o banco iniciada');
         expect(view.messages[2]?.text).toBe('o que é pluggy?');
-        expect(view.messages[3]?.text).toBe('Banco conectado pelo Open Finance.');
+        expect(view.messages[3]?.text).toBe('Etapa anterior de conexão bancária registrada.');
         expect(view.messages[4]?.payload?.card).toEqual(expectedCard);
         expect(view.messages[4]?.text).toContain('Celcoin');
         expect(view.messages[4]?.payload?.open).toBe(true);
         expect(view.pending).toEqual([{ key: 'setup.pluggySecret', label: 'Gastos: conectar o banco' }]);
+    });
+
+    it('mensagens antigas de pluggyRange e sistema viram texto neutro sem afirmar que o banco está conectado', () => {
+        const view: OnboardingConversationView = conversationViewOf({
+            conversationId: '01970000-0000-7000-8000-000000000020',
+            script: { status: 'active', step: 'pluggyRange', remainingSteps: 1, pending: [] },
+            modules: { portfolio: false, spending: true },
+            messages: [
+                {
+                    id: '01970000-0000-7000-8000-000000000021',
+                    role: 'system',
+                    text: 'A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu 1 conexão.',
+                    payload: {},
+                    createdAt: AT
+                },
+                {
+                    id: '01970000-0000-7000-8000-000000000022',
+                    role: 'vera',
+                    text: 'Recebi 1 conexão do Meu Pluggy.\n\nNa primeira sincronização eu trago o histórico que o banco liberar; depois, atualizo sozinha.',
+                    payload: { chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }] },
+                    createdAt: AT
+                }
+            ]
+        });
+
+        expect(view.messages[0]?.text).toBe('Etapa anterior de conexão bancária registrada.');
+        expect(view.messages[0]?.text).not.toContain('Banco conectado');
+        expect(view.messages[1]?.text).toBe(
+            'Quando o banco estiver conectado pelo Open Finance, os gastos aparecem aqui assim que chegarem.'
+        );
+        expect(view.messages[1]?.text).not.toContain('Banco conectado');
+    });
+
+    it('mensagem com cartão antigo e fala de sustento preserva o texto e converte o cartão', () => {
+        const sustainText: string = 'Seus investimentos já sustentam 17% dos seus gastos: R$ 1.240 por mês de R$ 6.900.';
+        const view: OnboardingConversationView = conversationViewOf({
+            conversationId: '01970000-0000-7000-8000-000000000030',
+            script: { status: 'active', step: 'bankConnect', remainingSteps: 1, pending: [] },
+            modules: { portfolio: true, spending: true },
+            messages: [
+                {
+                    id: '01970000-0000-7000-8000-000000000031',
+                    role: 'vera',
+                    text: sustainText,
+                    payload: {
+                        card: {
+                            type: 'credentials',
+                            provider: 'pluggy',
+                            submit: 'PUT /spending/connections/credentials'
+                        }
+                    },
+                    createdAt: AT
+                }
+            ]
+        });
+
+        expect(view.messages[0]?.text).toBe(sustainText);
+        expect(view.messages[0]?.payload?.card).toEqual({
+            type: 'bankConnect',
+            institutions: 'GET /spending/connections/institutions',
+            start: 'POST /spending/connections',
+            check: 'POST /spending/connections/:id/check'
+        });
     });
 });
