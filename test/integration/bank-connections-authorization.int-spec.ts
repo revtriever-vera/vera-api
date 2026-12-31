@@ -95,23 +95,25 @@ describe('bank connections authorization', () => {
     it('lista instituições PF do Brasil sem citar o fornecedor, oculta sandbox por padrão e usa cache', async () => {
         const account: Account = await harness.signUp('instituicoes');
         const listSpy = vi.spyOn(client, 'listConnectors');
+        try {
+            const first = await harness.call<InstitutionsBody>(account.token, 'GET', `${CONNECTIONS}/institutions`);
+            const second = await harness.call<InstitutionsBody>(account.token, 'GET', `${CONNECTIONS}/institutions`);
 
-        const first = await harness.call<InstitutionsBody>(account.token, 'GET', `${CONNECTIONS}/institutions`);
-        const second = await harness.call<InstitutionsBody>(account.token, 'GET', `${CONNECTIONS}/institutions`);
-        listSpy.mockRestore();
-
-        expect(first.status).toBe(200);
-        expect(second.body).toEqual(first.body);
-        expect(listSpy).toHaveBeenCalledTimes(1);
-        const ids: number[] = first.body.institutions.map((entry) => entry.id);
-        expect(ids).toEqual([MOCK_CONNECTOR_OFFLINE, MOCK_CONNECTOR_ITAU, MOCK_CONNECTOR_NUBANK]);
-        expect(ids).not.toContain(MOCK_CONNECTOR_SANDBOX);
-        expect(ids).not.toContain(MOCK_CONNECTOR_SANDBOX_BANK);
-        expect(ids).not.toContain(MOCK_CONNECTOR_PJ);
-        expect(ids).not.toContain(MOCK_CONNECTOR_FOREIGN);
-        expect(ids).not.toContain(MOCK_CONNECTOR_PASSWORD);
-        expect(JSON.stringify(first.body).toLowerCase()).not.toContain('malvo');
-        expect(JSON.stringify(first.body).toLowerCase()).not.toContain('pluggy');
+            expect(first.status).toBe(200);
+            expect(second.body).toEqual(first.body);
+            expect(listSpy).toHaveBeenCalledTimes(1);
+            const ids: number[] = first.body.institutions.map((entry) => entry.id);
+            expect(ids).toEqual([MOCK_CONNECTOR_OFFLINE, MOCK_CONNECTOR_ITAU, MOCK_CONNECTOR_NUBANK]);
+            expect(ids).not.toContain(MOCK_CONNECTOR_SANDBOX);
+            expect(ids).not.toContain(MOCK_CONNECTOR_SANDBOX_BANK);
+            expect(ids).not.toContain(MOCK_CONNECTOR_PJ);
+            expect(ids).not.toContain(MOCK_CONNECTOR_FOREIGN);
+            expect(ids).not.toContain(MOCK_CONNECTOR_PASSWORD);
+            expect(JSON.stringify(first.body).toLowerCase()).not.toContain('malvo');
+            expect(JSON.stringify(first.body).toLowerCase()).not.toContain('pluggy');
+        } finally {
+            listSpy.mockRestore();
+        }
     });
 
     it('inicia conexão em awaiting_authorization, nunca persiste ou loga CPF/URL, e sai só ao reler o Item', async () => {
@@ -274,13 +276,16 @@ describe('bank connections authorization', () => {
             reauthorizeStatus: 'LOGIN_IN_PROGRESS'
         });
         const createSpy = vi.spyOn(client, 'createItem');
-        const renewed = await harness.call<AuthorizationBody>(owner.token, 'POST', `${CONNECTIONS}/${connectionId}/reauthorize`);
-        createSpy.mockRestore();
+        try {
+            const renewed = await harness.call<AuthorizationBody>(owner.token, 'POST', `${CONNECTIONS}/${connectionId}/reauthorize`);
 
-        expect(renewed.status).toBe(200);
-        expect(renewed.body.authorizationUrl).toBe('https://bank.example/reauth?once=1');
-        expect(renewed.body.connection.status).toBe('awaiting_authorization');
-        expect(createSpy).not.toHaveBeenCalled();
+            expect(renewed.status).toBe(200);
+            expect(renewed.body.authorizationUrl).toBe('https://bank.example/reauth?once=1');
+            expect(renewed.body.connection.status).toBe('awaiting_authorization');
+            expect(createSpy).not.toHaveBeenCalled();
+        } finally {
+            createSpy.mockRestore();
+        }
         const afterReauth = await harness.pg.query<{ externalItemId: string }>(
             'SELECT "externalItemId" FROM "BankConnections" WHERE "id" = $1',
             [connectionId]

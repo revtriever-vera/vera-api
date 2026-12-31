@@ -245,8 +245,10 @@ describe('ConnectionsApplication', () => {
         expect(fixture.publisher.published).toHaveLength(4);
 
         const other: Fixture = buildFixture();
-        vi.spyOn(other.client, 'createItem')
+        const createSpy = vi
+            .spyOn(other.client, 'createItem')
             .mockRejectedValueOnce(new MalvoRequestRejectedError(400))
+            .mockRejectedValueOnce(new MalvoAuthRejectedError())
             .mockRejectedValueOnce(new MalvoAuthRejectedError())
             .mockRejectedValueOnce(new MalvoNotFoundError());
         await expect(other.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
@@ -261,6 +263,7 @@ describe('ConnectionsApplication', () => {
             code: 'connections.institution_not_found',
             status: 404
         });
+        expect(createSpy).toHaveBeenCalledTimes(4);
         expect(other.connections.rows.every((row) => row.status === 'disconnected' && row.deletedAt !== null)).toBe(true);
     });
 

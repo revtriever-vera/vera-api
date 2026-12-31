@@ -144,6 +144,7 @@ describe('MalvoInstitutionsService', () => {
         const spy = vi
             .spyOn(fixture.client, 'listConnectors')
             .mockRejectedValueOnce(new MalvoUnavailableError('rate_limited', 429, 30))
+            .mockRejectedValueOnce(new MalvoAuthRejectedError())
             .mockRejectedValueOnce(new MalvoAuthRejectedError());
 
         await expect(fixture.institutions.list()).rejects.toMatchObject({
@@ -152,6 +153,7 @@ describe('MalvoInstitutionsService', () => {
             retryAfterSeconds: 30
         });
         await expect(fixture.institutions.list()).rejects.toMatchObject({ code: 'connections.provider_unavailable', status: 503 });
+        expect(spy).toHaveBeenCalledTimes(3);
         spy.mockRestore();
 
         const loaded = await fixture.institutions.list();
