@@ -4,10 +4,10 @@ import { QueueModule } from '../../../../core/queue/queue.module';
 import { BankConnectionsApplicationModule } from '../../application/bank-connections-application.module';
 import { bankConnectionsConfig } from '../../config/bank-connections.config';
 import { ConnectionSyncHandler } from './connection-sync.handler';
-import { NotifiedItemRegistrationHandler } from './notified-item-registration.handler';
+import { LegacyPluggyItemHandler } from './legacy-pluggy-item.handler';
 
 @Module({
     imports: [BankConnectionsApplicationModule, QueueModule, ConfigModule.forFeature(bankConnectionsConfig)],
-    providers: [ConnectionSyncHandler, NotifiedItemRegistrationHandler]
+    providers: [ConnectionSyncHandler, LegacyPluggyItemHandler]
 })
 export class BankConnectionsQueueModule {}

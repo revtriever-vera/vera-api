@@ -2,12 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
-import { CredentialsMissingError, InvalidPluggyCredentialsError } from '../domain/bank-connections.errors';
 import {
     BankConnection,
     BankSyncRun,
     ConnectionIdentity,
     EMPTY_SYNC_COUNTS,
+    ITEM_IN_PROGRESS_RETRY_SECONDS,
+    LEGACY_SYNC_TRIGGERS,
+    MALVO_PROVIDER,
     SYNC_FAILURE_CODES,
     SYNC_RUN_STATUSES,
     SYNCABLE_CONNECTION_STATUSES,
@@ -17,14 +19,13 @@ import {
     SyncTrigger
 } from '../domain/bank-connections.types';
 import { SyncRunDomain } from '../domain/sync-run.domain';
-import { PluggySession } from '../drivers/pluggy-session';
-import { PluggyAuthRejectedError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
+import { MalvoSession } from '../drivers/malvo-session';
+import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
-import { CredentialsVaultService } from '../services/credentials-vault.service';
 import { ConnectionDataSyncService, DataPull } from '../services/connection-data-sync.service';
-import { PluggyAuthenticatorService } from '../services/pluggy-authenticator.service';
+import { MalvoAuthenticatorService } from '../services/malvo-authenticator.service';
 import { SyncRequestedBody, syncRequestedPayloadSchema } from '../validation/bank-connections.schemas';
 
 export interface SyncDirective {
@@ -57,17 +58,38 @@ function statusOf(pull: DataPull): SyncRunStatus {
     return pull.succeededAccounts > 0 ? SYNC_RUN_STATUSES.partial : SYNC_RUN_STATUSES.failed;
 }
 
+function outcomeOfPull(pull: DataPull): SyncOutcome {
+    if (pull.outcome === 'revoked') {
+        return failed(SYNC_FAILURE_CODES.itemNotFound);
+    }
+    if (pull.outcome === 'owner_mismatch') {
+        return failed(SYNC_FAILURE_CODES.itemOwnerMismatch);
+    }
+    if (pull.outcome === 'in_progress') {
+        return failed(SYNC_FAILURE_CODES.itemInProgress, {
+            retryAfterSeconds: ITEM_IN_PROGRESS_RETRY_SECONDS,
+            failure: new MalvoItemInProgressError(pull.providerStatus ?? 'UPDATING')
+        });
+    }
+    const status: SyncRunStatus = statusOf(pull);
+    return {
+        status,
+        counts: pull.counts,
+        failureCode: status === SYNC_RUN_STATUSES.succeeded ? null : SYNC_FAILURE_CODES.accountFailed,
+        directive: NO_DIRECTIVE
+    };
+}
+
 @Injectable()
 export class ConnectionSyncApplication {
     public constructor(
         private readonly reader: BankConnectionReaderService,
         private readonly connections: BankConnectionDomain,
         private readonly runs: SyncRunDomain,
-        private readonly authenticator: PluggyAuthenticatorService,
+        private readonly authenticator: MalvoAuthenticatorService,
         private readonly data: ConnectionDataSyncService,
         private readonly logs: BankConnectionsLogService,
-        private readonly metrics: BankConnectionsMetricsService,
-        private readonly vault: CredentialsVaultService
+        private readonly metrics: BankConnectionsMetricsService
     ) {}
 
     public async handle(payload: unknown): Promise<SyncDirective> {
@@ -76,17 +98,44 @@ export class ConnectionSyncApplication {
             this.logs.syncInvalidPayload();
             return NO_DIRECTIVE;
         }
-        const request: SyncRequestedBody = parsed.data;
-        const identity: ConnectionIdentity | null = await this.reader.findByIdAcrossTenants(request.connectionId);
-        if (identity === null) {
-            this.logs.syncSkipped(request.connectionId, 'connection_not_found');
+        return this.dispatch(parsed.data);
+    }
+
+    public ignoreLegacyJob(type: string): void {
+        this.logs.legacyJobIgnored(type);
+    }
+
+    private async dispatch(request: SyncRequestedBody): Promise<SyncDirective> {
+        if (!this.authenticator.enabled) {
+            this.logs.syncSkipped(request.connectionId, 'provider_disabled');
             return NO_DIRECTIVE;
         }
-        if (identity.companyId !== request.companyId) {
-            this.logs.syncCompanyMismatch(request.connectionId);
+        if (request.trigger === LEGACY_SYNC_TRIGGERS.credentialsRotated) {
+            this.logs.syncSkipped(request.connectionId, 'legacy_trigger');
+            return NO_DIRECTIVE;
+        }
+        const identity: ConnectionIdentity | null = await this.resolveIdentity(request);
+        if (identity === null) {
             return NO_DIRECTIVE;
         }
         return this.runAs(identity.companyId, identity.id, request.trigger);
+    }
+
+    private async resolveIdentity(request: SyncRequestedBody): Promise<ConnectionIdentity | null> {
+        const identity: ConnectionIdentity | null = await this.reader.findByIdAcrossTenants(request.connectionId);
+        if (identity === null) {
+            this.logs.syncSkipped(request.connectionId, 'connection_not_found');
+            return null;
+        }
+        if (identity.companyId !== request.companyId) {
+            this.logs.syncCompanyMismatch(request.connectionId);
+            return null;
+        }
+        if (identity.provider !== MALVO_PROVIDER) {
+            this.logs.syncSkipped(request.connectionId, 'legacy_provider');
+            return null;
+        }
+        return identity;
     }
 
     @AsCompany()
@@ -105,38 +154,21 @@ export class ConnectionSyncApplication {
 
     private async attempt(connection: BankConnection): Promise<SyncOutcome> {
         try {
-            return await this.perform(connection);
+            const pull: DataPull = await this.authenticator.withSession(
+                async (session: MalvoSession): Promise<DataPull> => this.data.pull(connection, session)
+            );
+            return outcomeOfPull(pull);
         } catch (error: unknown) {
             return this.failureOf(error, connection);
         }
     }
 
-    private async perform(connection: BankConnection): Promise<SyncOutcome> {
-        const session: PluggySession = await this.authenticator.openSession();
-        const pull: DataPull = await this.data.pull(connection, session);
-        if (pull.revoked) {
-            return failed(SYNC_FAILURE_CODES.itemNotFound);
+    private failureOf(error: unknown, connection: BankConnection): SyncOutcome {
+        if (error instanceof MalvoAuthRejectedError) {
+            this.logs.syncAuthFailed(connection.id);
+            return failed(SYNC_FAILURE_CODES.providerAuthFailed, { retryAfterSeconds: null, failure: error });
         }
-        const status: SyncRunStatus = statusOf(pull);
-        return {
-            status,
-            counts: pull.counts,
-            failureCode: status === SYNC_RUN_STATUSES.succeeded ? null : SYNC_FAILURE_CODES.accountFailed,
-            directive: NO_DIRECTIVE
-        };
-    }
-
-    private async failureOf(error: unknown, connection: BankConnection): Promise<SyncOutcome> {
-        if (error instanceof CredentialsMissingError) {
-            await this.connections.pause(connection.id, 'credentials_missing');
-            return failed(SYNC_FAILURE_CODES.credentialsMissing);
-        }
-        if (error instanceof InvalidPluggyCredentialsError || error instanceof PluggyAuthRejectedError) {
-            await this.vault.markInvalid(SYNC_FAILURE_CODES.invalidCredentials);
-            await this.connections.pauseSyncable();
-            return failed(SYNC_FAILURE_CODES.invalidCredentials);
-        }
-        if (error instanceof PluggyUnavailableError) {
+        if (error instanceof MalvoUnavailableError) {
             const code: SyncFailureCode =
                 error.reason === 'rate_limited' ? SYNC_FAILURE_CODES.rateLimited : SYNC_FAILURE_CODES.providerUnavailable;
             return failed(code, { retryAfterSeconds: error.retryAfterSeconds, failure: error });

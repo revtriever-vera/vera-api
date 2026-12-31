@@ -17,7 +17,11 @@ const CONNECTION_ID_PARAM: ApiParamOptions = { name: 'id', format: 'uuid', descr
 
 const UNAUTHORIZED_EXAMPLE: Record<string, unknown> = { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 };
 const TOO_MANY_EXAMPLE: Record<string, unknown> = { type: 'core.too_many_attempts', title: 'TooManyAttemptsError', status: 429 };
-const MISSING_EXAMPLE: Record<string, unknown> = { type: 'connections.credentials_missing', title: 'CredentialsMissingError', status: 422 };
+const DISABLED_EXAMPLE: Record<string, unknown> = {
+    type: 'connections.provider_disabled',
+    title: 'ProviderDisabledError',
+    status: 503
+};
 
 function perCompany(subject: RateLimitSubject): string | null {
     return subject.companyId ?? null;
@@ -38,7 +42,7 @@ export class SyncController {
     @RequiresRole('editor')
     @HttpCode(HttpStatus.ACCEPTED)
     @Header('Cache-Control', NO_STORE)
-    @RateLimit({ key: 'pluggy-sync-all', limit: SYNC_ALL_ATTEMPTS, windowSeconds: TEN_MINUTES_SECONDS, identify: perCompany })
+    @RateLimit({ key: 'bank-sync-all', limit: SYNC_ALL_ATTEMPTS, windowSeconds: TEN_MINUTES_SECONDS, identify: perCompany })
     @ApiOperation({
         summary: 'Synchronize every bank connection now',
         description:
@@ -52,15 +56,10 @@ export class SyncController {
         example: UNAUTHORIZED_EXAMPLE
     })
     @ApiProblemResponse({
-        status: 422,
-        description:
-            'No usable credentials: none saved (connections.credentials_missing) or Pluggy rejected them (connections.invalid_credentials)',
-        example: MISSING_EXAMPLE
-    })
-    @ApiProblemResponse({
         status: 503,
-        description: 'No synchronization could be queued (connections.sync_unavailable)',
-        example: { type: 'connections.sync_unavailable', title: 'SyncQueueUnavailableError', status: 503 }
+        description:
+            'Bank synchronization is disabled in this environment (connections.provider_disabled) or could not be queued (connections.sync_unavailable)',
+        example: DISABLED_EXAMPLE
     })
     @ApiProblemResponse({ status: 429, description: 'More than 2 requests in 10 minutes for the company', example: TOO_MANY_EXAMPLE })
     public async syncAll(): Promise<{ queued: number }> {
@@ -71,7 +70,7 @@ export class SyncController {
     @RequiresRole('editor')
     @HttpCode(HttpStatus.ACCEPTED)
     @Header('Cache-Control', NO_STORE)
-    @RateLimit({ key: 'pluggy-sync-one', limit: SYNC_ONE_ATTEMPTS, windowSeconds: TEN_MINUTES_SECONDS, identify: perCompanyAndConnection })
+    @RateLimit({ key: 'bank-sync-one', limit: SYNC_ONE_ATTEMPTS, windowSeconds: TEN_MINUTES_SECONDS, identify: perCompanyAndConnection })
     @ApiOperation({
         summary: 'Synchronize one bank connection now',
         description:
@@ -98,14 +97,14 @@ export class SyncController {
     })
     @ApiProblemResponse({
         status: 422,
-        description:
-            'The item was revoked at Pluggy (connections.item_not_found) or there are no usable credentials (connections.credentials_missing, connections.invalid_credentials)',
+        description: 'The bank authorization is no longer active and needs to be reconnected (connections.item_not_found)',
         example: { type: 'connections.item_not_found', title: 'ItemNotFoundError', status: 422 }
     })
     @ApiProblemResponse({
         status: 503,
-        description: 'The synchronization could not be queued (connections.sync_unavailable)',
-        example: { type: 'connections.sync_unavailable', title: 'SyncQueueUnavailableError', status: 503 }
+        description:
+            'Bank synchronization is disabled in this environment (connections.provider_disabled) or could not be queued (connections.sync_unavailable)',
+        example: DISABLED_EXAMPLE
     })
     @ApiProblemResponse({ status: 429, description: 'More than 3 requests in 10 minutes for the connection', example: TOO_MANY_EXAMPLE })
     public async syncOne(@Param() params: ConnectionIdParamsDto): Promise<{ queued: true }> {

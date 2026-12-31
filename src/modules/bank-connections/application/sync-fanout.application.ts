@@ -6,6 +6,7 @@ import { BankConnectionReaderService } from '../services/bank-connection-reader.
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
 import { BankSyncPublisherService } from '../services/bank-sync-publisher.service';
+import { MalvoAvailabilityService } from '../services/malvo-availability.service';
 
 const GAUGED_STATUSES: readonly string[] = [
     CONNECTION_STATUSES.active,
@@ -19,14 +20,19 @@ export class SyncFanoutApplication {
     public constructor(
         private readonly reader: BankConnectionReaderService,
         private readonly publisher: BankSyncPublisherService,
+        private readonly availability: MalvoAvailabilityService,
         private readonly logs: BankConnectionsLogService,
         private readonly metrics: BankConnectionsMetricsService,
         @Inject(bankConnectionsConfig.KEY) private readonly config: ConfigType<typeof bankConnectionsConfig>
     ) {}
 
     public async handleTick(): Promise<number> {
+        if (!this.availability.enabled) {
+            await this.refreshGauge();
+            return 0;
+        }
         const connections: readonly ConnectionIdentity[] = await this.reader.listActiveAcrossTenants();
-        await this.publisher.publishDaily(connections, this.config.PLUGGY_SYNC_SPACING_MS);
+        await this.publisher.publishDaily(connections, this.config.MALVO_SYNC_SPACING_MS);
         await this.refreshGauge();
         this.logs.syncFanout(connections.length);
         return connections.length;

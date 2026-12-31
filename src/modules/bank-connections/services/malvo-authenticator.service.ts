@@ -30,6 +30,10 @@ export class MalvoAuthenticatorService {
         @Inject(bankConnectionsConfig.KEY) private readonly config: ConfigType<typeof bankConnectionsConfig>
     ) {}
 
+    public get enabled(): boolean {
+        return this.availability.enabled;
+    }
+
     public async withSession<T>(work: (session: MalvoSession) => Promise<T>): Promise<T> {
         this.availability.assertEnabled();
         const acquired: AcquiredSession = await this.acquire();
