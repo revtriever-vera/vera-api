@@ -98,33 +98,62 @@ describe('BankConnectionDomain', () => {
         expect((await fixture.connectionDomain.listSyncable()).map((entry) => entry.id)).toEqual([active.id, attention.id]);
     });
 
-    it('prepareAwaiting impede duplicata durante a criação (409) e substitui awaiting já com Item', async () => {
+    it('prepareAwaiting exige replacingId válido, bloqueia histórico e substitui tentativa sem histórico', async () => {
         const fixture: Fixture = buildFixture();
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
         const first = await fixture.connectionDomain.prepareAwaiting({
             id: crypto.randomUUID(),
             connectorId: 612,
             connectorName: 'Nubank',
-            institutionLogoUrl: null
+            institutionLogoUrl: null,
+            authorizationRequestedAt: t1
         });
 
         expect(first.replaced).toBeNull();
-        expect(first.connection).toMatchObject({ status: 'awaiting_authorization', externalItemId: null, connectorId: 612 });
+        expect(first.connection).toMatchObject({
+            status: 'awaiting_authorization',
+            externalItemId: null,
+            connectorId: 612,
+            authorizationRequestedAt: t1
+        });
         await expect(
             fixture.connectionDomain.prepareAwaiting({
                 id: crypto.randomUUID(),
                 connectorId: 612,
                 connectorName: 'Nubank',
-                institutionLogoUrl: null
+                institutionLogoUrl: null,
+                authorizationRequestedAt: new Date('2026-12-31T10:01:00.000Z')
             })
         ).rejects.toMatchObject({ code: 'connections.creation_in_progress', status: 409 });
 
         await fixture.connectionDomain.bindItem(first.connection.id, itemOf({ id: ITEM_NUBANK }), first.connection);
-        const second = await fixture.connectionDomain.prepareAwaiting({
-            id: crypto.randomUUID(),
-            connectorId: 612,
-            connectorName: 'Nubank',
-            institutionLogoUrl: null
-        });
+        fixture.links.link(first.connection.id, 'account-1');
+        expect(await fixture.connectionDomain.hasHistory(first.connection)).toBe(true);
+        await expect(
+            fixture.connectionDomain.prepareAwaiting(
+                {
+                    id: crypto.randomUUID(),
+                    connectorId: 612,
+                    connectorName: 'Nubank',
+                    institutionLogoUrl: null,
+                    authorizationRequestedAt: new Date('2026-12-31T10:02:00.000Z')
+                },
+                first.connection.id
+            )
+        ).rejects.toMatchObject({ code: 'connections.creation_in_progress', status: 409 });
+
+        await fixture.links.unlinkConnections([first.connection.id]);
+        expect(await fixture.connectionDomain.hasHistory(first.connection)).toBe(false);
+        const second = await fixture.connectionDomain.prepareAwaiting(
+            {
+                id: crypto.randomUUID(),
+                connectorId: 612,
+                connectorName: 'Nubank',
+                institutionLogoUrl: null,
+                authorizationRequestedAt: new Date('2026-12-31T10:03:00.000Z')
+            },
+            first.connection.id
+        );
 
         expect(second.replaced?.id).toBe(first.connection.id);
         expect(second.replaced?.externalItemId).toBe(ITEM_NUBANK);
@@ -132,20 +161,36 @@ describe('BankConnectionDomain', () => {
         expect(await fixture.connectionDomain.find(first.connection.id)).toBeNull();
     });
 
-    it('expireIfAwaiting e markReauthorizing aplicam transições e respeitam o índice único', async () => {
+    it('expireIfAwaiting, markReauthorizing e applyItem respeitam versão da autorização e o índice único', async () => {
         const fixture: Fixture = buildFixture();
-        const awaiting = fixture.seedConnection({ externalItemId: ITEM_NUBANK, connectorId: 612, status: 'awaiting_authorization' });
-        const expired = await fixture.connectionDomain.expireIfAwaiting(awaiting.id, 'LOGIN_IN_PROGRESS');
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const t2: Date = new Date('2026-12-31T10:05:00.000Z');
+        const awaiting = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+        const expired = await fixture.connectionDomain.expireIfAwaiting(awaiting.id, 'LOGIN_IN_PROGRESS', t1);
 
         expect(expired).toMatchObject({ status: 'expired', statusReason: 'authorization_expired', providerStatus: 'LOGIN_IN_PROGRESS' });
         expect(await fixture.connectionDomain.countConnected()).toBe(0);
         expect(await fixture.connectionDomain.listSyncable()).toEqual([]);
 
-        const renewed = await fixture.connectionDomain.markReauthorizing(awaiting.id, itemOf({ status: 'LOGIN_IN_PROGRESS' }), expired!);
-        expect(renewed).toMatchObject({ status: 'awaiting_authorization', statusReason: null, providerStatus: 'LOGIN_IN_PROGRESS' });
+        const renewed = await fixture.connectionDomain.markReauthorizing(awaiting.id, itemOf({ status: 'LOGIN_IN_PROGRESS' }), expired!, t2);
+        expect(renewed).toMatchObject({
+            status: 'awaiting_authorization',
+            statusReason: null,
+            providerStatus: 'LOGIN_IN_PROGRESS',
+            authorizationRequestedAt: t2
+        });
+
+        const staleApply = await fixture.connectionDomain.applyItem(awaiting.id, itemOf({ status: 'LOGIN_ERROR' }), expired!);
+        expect(staleApply).toBeNull();
+        expect((await fixture.connectionDomain.find(awaiting.id))?.status).toBe('awaiting_authorization');
 
         const other = fixture.seedConnection({ externalItemId: ITEM_ITAU, connectorId: 612, status: 'needs_attention' });
-        await expect(fixture.connectionDomain.markReauthorizing(other.id, itemOf(), other)).rejects.toMatchObject({
+        await expect(fixture.connectionDomain.markReauthorizing(other.id, itemOf(), other, t2)).rejects.toMatchObject({
             code: 'connections.creation_in_progress',
             status: 409
         });

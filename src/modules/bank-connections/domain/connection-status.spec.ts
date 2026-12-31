@@ -3,9 +3,14 @@ import {
     authorizationOutcomeOf,
     canAdvanceSyncWatermark,
     EXPIRED,
+    isAuthorizationExpired,
+    isConsentExpired,
     isInProgressItemStatus,
+    needsReauthorization,
+    nextAuthorizationRequestedAt,
     OWNER_MISMATCH_REVOKED,
     REVOKED,
+    sameTimestamp,
     statusOfItem
 } from './connection-status';
 
@@ -41,16 +46,53 @@ describe('statusOfItem', () => {
     });
 
     it.each([
-        ['UPDATED', 'authorized'],
-        ['UPDATING', 'awaiting'],
-        ['CREATING', 'awaiting'],
-        ['LOGIN_IN_PROGRESS', 'awaiting'],
-        ['WAITING_USER_INPUT', 'awaiting'],
-        ['WAITING_USER_ACTION', 'awaiting'],
-        ['LOGIN_ERROR', 'failed'],
-        ['OUTDATED', 'failed']
-    ])('classifica o desfecho da autorização para %s como %s', (itemStatus, expected) => {
-        expect(authorizationOutcomeOf(itemStatus)).toBe(expected);
+        ['UPDATED', 'SUCCESS', false, 'authorized'],
+        ['UPDATING', 'ACCOUNTS_IN_PROGRESS', false, 'awaiting'],
+        ['UPDATING', 'TRANSACTIONS_IN_PROGRESS', false, 'awaiting'],
+        ['UPDATING', 'ACCOUNTS_IN_PROGRESS', true, 'authorized'],
+        ['UPDATING', 'TRANSACTIONS_IN_PROGRESS', true, 'authorized'],
+        ['UPDATING', 'MERGING', true, 'authorized'],
+        ['UPDATING', 'LOGIN_IN_PROGRESS', true, 'awaiting'],
+        ['UPDATING', null, true, 'awaiting'],
+        ['CREATING', 'CREATED', true, 'awaiting'],
+        ['LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING', false, 'awaiting'],
+        ['WAITING_USER_INPUT', 'WAITING_USER_INPUT', false, 'awaiting'],
+        ['WAITING_USER_ACTION', null, false, 'awaiting'],
+        ['LOGIN_ERROR', 'INVALID_CREDENTIALS', false, 'failed'],
+        ['OUTDATED', 'USER_AUTHORIZATION_REVOKED', false, 'failed']
+    ])('classifica o desfecho da autorização para %s / %s (final=%s) como %s', (itemStatus, executionStatus, finalCheck, expected) => {
+        expect(authorizationOutcomeOf(itemStatus, executionStatus, finalCheck)).toBe(expected);
+    });
+
+    it('controla versão, prazo de 60 minutos e elegibilidade para renovação', () => {
+        const now: Date = new Date('2026-12-31T12:00:00.000Z');
+        const withinLimit: Date = new Date('2026-12-31T11:00:00.000Z');
+        const overdue: Date = new Date('2026-12-31T10:59:59.000Z');
+
+        expect(sameTimestamp(null, null)).toBe(true);
+        expect(sameTimestamp(now, null)).toBe(false);
+        expect(sameTimestamp(now, new Date(now.getTime()))).toBe(true);
+        expect(sameTimestamp(now, overdue)).toBe(false);
+
+        expect(nextAuthorizationRequestedAt(null, now).getTime()).toBe(now.getTime());
+        expect(nextAuthorizationRequestedAt(now, now).getTime()).toBe(now.getTime() + 1);
+        expect(nextAuthorizationRequestedAt(overdue, now).getTime()).toBe(now.getTime());
+
+        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: withinLimit, createdAt: withinLimit }, now)).toBe(false);
+        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: overdue, createdAt: now }, now)).toBe(true);
+        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: null, createdAt: overdue }, now)).toBe(true);
+        expect(isAuthorizationExpired({ status: 'active', authorizationRequestedAt: overdue, createdAt: overdue }, now)).toBe(false);
+
+        expect(isConsentExpired(null, now)).toBe(false);
+        expect(isConsentExpired(new Date('2027-01-01T00:00:00.000Z'), now)).toBe(false);
+        expect(isConsentExpired(now, now)).toBe(true);
+
+        expect(needsReauthorization({ status: 'active', consentExpiresAt: new Date('2027-01-01T00:00:00.000Z') }, now)).toBe(false);
+        expect(needsReauthorization({ status: 'active', consentExpiresAt: null }, now)).toBe(false);
+        expect(needsReauthorization({ status: 'active', consentExpiresAt: overdue }, now)).toBe(true);
+        expect(needsReauthorization({ status: 'needs_attention', consentExpiresAt: new Date('2027-01-01T00:00:00.000Z') }, now)).toBe(true);
+        expect(needsReauthorization({ status: 'expired', consentExpiresAt: null }, now)).toBe(true);
+        expect(needsReauthorization({ status: 'awaiting_authorization', consentExpiresAt: null }, now)).toBe(true);
     });
 
     it('só permite avançar a data de corte em UPDATED com executionStatus SUCCESS', () => {

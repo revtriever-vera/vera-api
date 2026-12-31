@@ -28,6 +28,7 @@ describe('MalvoHttp', () => {
             .mockResolvedValueOnce(respond(400, { secret: 'corpo-que-nao-pode-vazar' }))
             .mockResolvedValueOnce(respond(422, { secret: 'corpo-que-nao-pode-vazar' }))
             .mockResolvedValueOnce(respond(401))
+            .mockResolvedValueOnce(respond(403))
             .mockResolvedValueOnce(respond(404));
         vi.stubGlobal('fetch', fetchMock);
 
@@ -40,6 +41,7 @@ describe('MalvoHttp', () => {
         expect(badRequest).toMatchObject({ httpStatus: 400 });
         expect(JSON.stringify(badRequest)).not.toContain('corpo-que-nao-pode-vazar');
         await expect(http.patch('/items/i1', 'key-1', {})).rejects.toMatchObject({ name: 'MalvoRequestRejectedError', httpStatus: 422 });
+        await expect(http.post('/items', 'key-1', {})).rejects.toBeInstanceOf(MalvoAuthRejectedError);
         await expect(http.post('/items', 'key-1', {})).rejects.toBeInstanceOf(MalvoAuthRejectedError);
         await expect(http.delete('/items/i1', 'key-1')).rejects.toBeInstanceOf(MalvoNotFoundError);
 
@@ -134,10 +136,16 @@ describe('MalvoHttp', () => {
         expect((unreachable as Error).message).not.toContain('token');
     });
 
-    it('trata resposta que não é JSON como formato inválido', async () => {
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 200 })));
+    it('trata resposta que não é JSON como formato inválido e TimeoutError na leitura do corpo como timeout', async () => {
+        const stalledResponse: Response = {
+            ok: true,
+            status: 201,
+            json: () => Promise.reject(Object.assign(new Error('body timeout'), { name: 'TimeoutError' }))
+        } as unknown as Response;
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<html>', { status: 200 })).mockResolvedValueOnce(stalledResponse));
 
         await expect(http.get('/x', 'k')).rejects.toMatchObject({ reason: 'format_invalid', httpStatus: 200 });
+        await expect(http.post('/items', 'k', {})).rejects.toMatchObject({ reason: 'timeout', httpStatus: 201 });
     });
 
     it('aplica o timeout configurado ao fetch', async () => {

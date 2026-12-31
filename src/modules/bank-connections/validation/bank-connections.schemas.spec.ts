@@ -107,11 +107,33 @@ describe('novos schemas de instituições, autorização e verificação', () =>
         });
         expect(list.institutions).toHaveLength(1);
 
+        const requestedAt: string = '2026-12-31T10:00:00.000Z';
         expect(
-            authorizationCheckPayloadSchema.parse({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true })
-        ).toEqual({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true });
+            authorizationCheckPayloadSchema.parse({
+                connectionId: UUID_ONE,
+                companyId: UUID_TWO,
+                authorizationRequestedAt: requestedAt,
+                stepMinutes: 60,
+                final: true
+            })
+        ).toEqual({
+            connectionId: UUID_ONE,
+            companyId: UUID_TWO,
+            authorizationRequestedAt: requestedAt,
+            stepMinutes: 60,
+            final: true
+        });
         expect(
-            authorizationCheckPayloadSchema.safeParse({ connectionId: 'bad', companyId: UUID_TWO, stepMinutes: 2, final: false }).success
+            authorizationCheckPayloadSchema.safeParse({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true }).success
+        ).toBe(false);
+        expect(
+            authorizationCheckPayloadSchema.safeParse({
+                connectionId: 'bad',
+                companyId: UUID_TWO,
+                authorizationRequestedAt: requestedAt,
+                stepMinutes: 2,
+                final: false
+            }).success
         ).toBe(false);
 
         const response = connectionAuthorizationResponseSchema.parse({

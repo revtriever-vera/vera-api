@@ -91,4 +91,38 @@ describe('SyncFanoutApplication', () => {
             expect.objectContaining({ identifier: 'bank-connections-sync-fanout', meta: { connections: 3 } })
         );
     });
+
+    it('vence conexões aguardando autorização há mais de 60 minutos antes de atualizar o gauge', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const staleAt: Date = new Date(Date.now() - 61 * 60_000);
+        const freshAt: Date = new Date(Date.now() - 10 * 60_000);
+        const stale = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: staleAt
+        });
+        const fresh = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: freshAt
+        });
+
+        await fixture.fanoutApplication.handleTick();
+
+        expect(fixture.connections.rows.find((row) => row.id === stale.id)).toMatchObject({
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+        expect(fixture.connections.rows.find((row) => row.id === fresh.id)?.status).toBe('awaiting_authorization');
+        const gauges = new Map(
+            fixture.metricEntries
+                .map((entry) => entry as [string, number, { status: string }])
+                .filter((entry) => entry[0] === 'vera_bank_connections')
+                .map((entry) => [entry[2].status, entry[1]])
+        );
+        expect(gauges.get('expired')).toBe(1);
+        expect(gauges.get('awaiting_authorization')).toBe(1);
+    });
 });

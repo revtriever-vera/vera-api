@@ -66,12 +66,17 @@ describe('BankConnectionReaderService', () => {
 });
 
 describe('BankSyncPublisherService', () => {
-    it('monta o job id neutro e determinístico para cada gatilho', () => {
+    it('monta o job id neutro e determinístico para cada gatilho e muda initial por tentativa de autorização', () => {
         const at: Date = new Date('2026-10-11T09:45:12.345Z');
+        const attemptOne: Date = new Date('2026-10-11T09:10:00.000Z');
+        const attemptTwo: Date = new Date('2026-10-11T09:20:00.000Z');
 
         expect(hourStampOf(at)).toBe('2026101109');
         expect(manualStampOf(at)).toBe('202610110940');
         expect(syncJobId('c1', 'initial', at)).toBe('bank-sync-c1-initial-2026101109');
+        expect(syncJobId('c1', 'initial', at, attemptOne)).toBe(`bank-sync-c1-initial-${String(attemptOne.getTime())}`);
+        expect(syncJobId('c1', 'initial', at, attemptTwo)).toBe(`bank-sync-c1-initial-${String(attemptTwo.getTime())}`);
+        expect(syncJobId('c1', 'initial', at, attemptOne)).not.toBe(syncJobId('c1', 'initial', at, attemptTwo));
         expect(syncJobId('c1', 'daily', at)).toBe('bank-sync-c1-daily-20261011');
         expect(syncJobId('c1', 'manual', at)).toBe('bank-sync-c1-manual-202610110940');
     });
@@ -392,41 +397,51 @@ describe('MalvoAvailabilityService e MalvoAuthenticatorService', () => {
 });
 
 describe('AuthorizationCheckPublisherService', () => {
-    it('agenda verificações aos 2, 10, 30 e 60 minutos com jobId sem dois-pontos e cancela todas', async () => {
+    it('agenda verificações aos 2, 10, 30 e 60 minutos levando authorizationRequestedAt no payload e no jobId sem dois-pontos', async () => {
         const queue: RecordingPublisher = new RecordingPublisher();
         const warn: ReturnType<typeof vi.fn> = vi.fn();
         const service: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
             queue,
             new BankConnectionsLogService({ warn } as unknown as LogService)
         );
+        const requestedAt: Date = new Date('2026-12-31T10:00:00.000Z');
+        const version: string = String(requestedAt.getTime());
 
-        await service.schedule('c1', COMPANY_ID);
-        await service.cancel('c1');
+        await service.schedule('c1', COMPANY_ID, requestedAt);
+        await service.cancel('c1', null);
+        expect(queue.removed).toHaveLength(0);
+        await service.cancel('c1', requestedAt);
 
+        expect(queue.published.map((entry) => entry.payload)).toEqual([
+            { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 2, final: false },
+            { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 10, final: false },
+            { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 30, final: false },
+            { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 60, final: true }
+        ]);
         expect(queue.published.map((entry) => entry.options)).toEqual([
             {
-                jobId: authorizationCheckJobId('c1', 2),
+                jobId: authorizationCheckJobId('c1', requestedAt, 2),
                 delayMs: 120_000,
                 attempts: AUTHORIZATION_CHECK_ATTEMPTS,
                 backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
                 replaceExisting: true
             },
             {
-                jobId: authorizationCheckJobId('c1', 10),
+                jobId: authorizationCheckJobId('c1', requestedAt, 10),
                 delayMs: 600_000,
                 attempts: AUTHORIZATION_CHECK_ATTEMPTS,
                 backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
                 replaceExisting: true
             },
             {
-                jobId: authorizationCheckJobId('c1', 30),
+                jobId: authorizationCheckJobId('c1', requestedAt, 30),
                 delayMs: 1_800_000,
                 attempts: AUTHORIZATION_CHECK_ATTEMPTS,
                 backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
                 replaceExisting: true
             },
             {
-                jobId: authorizationCheckJobId('c1', 60),
+                jobId: authorizationCheckJobId('c1', requestedAt, 60),
                 delayMs: 3_600_000,
                 attempts: AUTHORIZATION_CHECK_ATTEMPTS,
                 backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
@@ -435,17 +450,17 @@ describe('AuthorizationCheckPublisherService', () => {
         ]);
         expect(queue.published.every((entry) => !(entry.options?.jobId ?? '').includes(':'))).toBe(true);
         expect(queue.removed.map((entry) => entry.jobId)).toEqual([
-            'bank-auth-check-c1-2m',
-            'bank-auth-check-c1-10m',
-            'bank-auth-check-c1-30m',
-            'bank-auth-check-c1-60m'
+            `bank-auth-check-c1-${version}-2m`,
+            `bank-auth-check-c1-${version}-10m`,
+            `bank-auth-check-c1-${version}-30m`,
+            `bank-auth-check-c1-${version}-60m`
         ]);
 
         const failing: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
             { publish: vi.fn().mockRejectedValue(new Error('redis fora')), remove: vi.fn() },
             new BankConnectionsLogService({ warn } as unknown as LogService)
         );
-        await expect(failing.schedule('c2', COMPANY_ID)).resolves.toBeUndefined();
+        await expect(failing.schedule('c2', COMPANY_ID, requestedAt)).resolves.toBeUndefined();
         expect(warn).toHaveBeenCalledTimes(4);
     });
 });

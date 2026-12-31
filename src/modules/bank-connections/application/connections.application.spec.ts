@@ -8,9 +8,26 @@ import {
     MOCK_CONNECTOR_PJ,
     MOCK_CONNECTOR_SANDBOX
 } from '../drivers/mock-malvo-client.driver';
+import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 
 const VALID_CPF: string = '529.982.247-25';
+
+function checkPayloadOf(
+    connectionId: string,
+    requestedAt: Date | null,
+    stepMinutes: number,
+    final: boolean,
+    companyId: string = COMPANY_ID
+): Record<string, unknown> {
+    return {
+        connectionId,
+        companyId,
+        authorizationRequestedAt: (requestedAt ?? new Date()).toISOString(),
+        stepMinutes,
+        final
+    };
+}
 
 describe('ConnectionsApplication', () => {
     it('lista conexões da Malvo com credentials.configured=false e sem chamar o fornecedor', async () => {
@@ -79,9 +96,15 @@ describe('ConnectionsApplication', () => {
         expect(overview.connections.map((entry) => entry.id)).toEqual([malvo.id]);
     });
 
-    it('desconecta uma conexão sem apagar o histórico, cancela verificações agendadas e funciona em off', async () => {
+    it('desconecta uma conexão sem apagar o histórico, cancela verificações agendadas da versão atual e funciona em off', async () => {
         const fixture: Fixture = buildFixture({ config: { MALVO_DRIVER: 'off' } });
-        const first = fixture.seedConnection({ externalItemId: ITEM_NUBANK, connectorName: 'Nubank' });
+        const requestedAt: Date = new Date('2026-12-31T10:00:00.000Z');
+        const version: string = String(requestedAt.getTime());
+        const first = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorName: 'Nubank',
+            authorizationRequestedAt: requestedAt
+        });
         const second = fixture.seedConnection({ externalItemId: ITEM_ITAU, connectorName: 'Itaú' });
         fixture.links.link(first.id, 'account-1');
 
@@ -91,10 +114,10 @@ describe('ConnectionsApplication', () => {
         expect(fixture.connections.rows[1]).toMatchObject({ status: 'active' });
         expect(fixture.accountService.removeProviderAccounts).not.toHaveBeenCalled();
         expect(fixture.publisher.removed.map((entry) => entry.jobId)).toEqual([
-            `bank-auth-check-${first.id}-2m`,
-            `bank-auth-check-${first.id}-10m`,
-            `bank-auth-check-${first.id}-30m`,
-            `bank-auth-check-${first.id}-60m`
+            `bank-auth-check-${first.id}-${version}-2m`,
+            `bank-auth-check-${first.id}-${version}-10m`,
+            `bank-auth-check-${first.id}-${version}-30m`,
+            `bank-auth-check-${first.id}-${version}-60m`
         ]);
         expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([second.id]);
     });
@@ -123,19 +146,28 @@ describe('ConnectionsApplication', () => {
         });
     });
 
-    it('inicia conexão em awaiting_authorization, passa clientUserId e oauthRedirectUri https e agenda 2, 10, 30 e 60 min', async () => {
+    it('inicia conexão em awaiting_authorization, agenda verificações antes de chamar a Malvo e grava authorizationRequestedAt', async () => {
         const fixture: Fixture = buildFixture({ config: { APP_URL: 'https://app.vera.example' } });
         fixture.mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
             status: 'LOGIN_IN_PROGRESS',
             executionStatus: 'USER_AUTHORIZATION_PENDING',
             authorizationUrl: 'https://bank.example/oauth/start?token=1'
         });
-        const createSpy = vi.spyOn(fixture.client, 'createItem');
+        const originalCreate = fixture.client.createItem.bind(fixture.client);
+        let scheduledBeforeCreate: number = 0;
+        const createSpy = vi.spyOn(fixture.client, 'createItem').mockImplementation(async (session, input) => {
+            scheduledBeforeCreate = fixture.publisher.published.filter(
+                (entry) => entry.type === MESSAGE_TYPES.bankConnectionsAuthorizationCheckRequested
+            ).length;
+            return originalCreate(session, input);
+        });
 
         const started = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
 
+        expect(scheduledBeforeCreate).toBe(4);
         expect(started.authorizationUrl).toBe('https://bank.example/oauth/start?token=1');
         expect(started.connection.status).toBe('awaiting_authorization');
+        expect(fixture.connections.rows[0]?.authorizationRequestedAt).toBeInstanceOf(Date);
         expect(createSpy).toHaveBeenCalledWith(
             expect.anything(),
             expect.objectContaining({
@@ -151,6 +183,28 @@ describe('ConnectionsApplication', () => {
         expect(scheduled.map((entry) => (entry.payload as { final: boolean }).final)).toEqual([false, false, false, true]);
     });
 
+    it('se bindItem falhar depois de gravar a conexão, as verificações já foram agendadas e novo início desbloqueia após 60 min', async () => {
+        const fixture: Fixture = buildFixture();
+        const bindSpy = vi.spyOn(fixture.connections, 'applyStateIfAwaiting').mockRejectedValueOnce(new Error('pool closed'));
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toThrow('pool closed');
+        bindSpy.mockRestore();
+
+        expect(fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsAuthorizationCheckRequested)).toHaveLength(4);
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.creation_in_progress',
+            status: 409
+        });
+
+        fixture.connections.rows[0] = {
+            ...fixture.connections.rows[0]!,
+            authorizationRequestedAt: new Date(Date.now() - 61 * 60_000)
+        };
+        const restarted = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        expect(restarted.connection.status).toBe('awaiting_authorization');
+        expect(fixture.connections.rows[0]).toMatchObject({ status: 'expired', statusReason: 'authorization_expired' });
+    });
+
     it('omite oauthRedirectUri quando APP_URL não é https e aceita authorizationUrl nula', async () => {
         const fixture: Fixture = buildFixture({ config: { APP_URL: 'http://localhost:5173' } });
         const createSpy = vi.spyOn(fixture.client, 'createItem');
@@ -161,7 +215,7 @@ describe('ConnectionsApplication', () => {
         expect(createSpy.mock.calls[0]?.[1].oauthRedirectUri).toBeNull();
     });
 
-    it('rejeita CPF inválido, banco offline, banco desconhecido e resposta com clientUserId diferente', async () => {
+    it('rejeita CPF inválido, banco offline, banco não suportado e resposta com clientUserId diferente', async () => {
         const fixture: Fixture = buildFixture();
 
         await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '111.111.111-11')).rejects.toMatchObject({
@@ -202,55 +256,92 @@ describe('ConnectionsApplication', () => {
             statusReason: 'item_owner_mismatch',
             externalItemId: null
         });
+        expect(fixture.publisher.removed).toHaveLength(4);
     });
 
-    it('pedido durante a criação dá 409 e pedido depois recomeça encerrando o Item anterior', async () => {
+    it('recomeço sem histórico exclui Item anterior antes de criar, aceita 404, devolve 503 sem mudar nada se exclusão falhar e bloqueia histórico com 409', async () => {
         const fixture: Fixture = buildFixture();
         const first = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
         const firstItemId: string = fixture.connections.rows[0]?.externalItemId ?? '';
 
+        const failDelete = vi
+            .spyOn(fixture.client, 'deleteItem')
+            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null));
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.provider_unavailable',
+            status: 503
+        });
+        expect(fixture.connections.rows).toHaveLength(1);
+        expect(fixture.connections.rows[0]).toMatchObject({ id: first.connection.id, status: 'awaiting_authorization', deletedAt: null });
+        failDelete.mockRestore();
+
+        const notFoundDelete = vi.spyOn(fixture.client, 'deleteItem').mockRejectedValueOnce(new MalvoNotFoundError());
         const second = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        notFoundDelete.mockRestore();
         const secondItemId: string = fixture.connections.rows[1]?.externalItemId ?? '';
 
         expect(second.connection.id).not.toBe(first.connection.id);
         expect(secondItemId).not.toBe(firstItemId);
-        expect(fixture.mockDriver.deletedItemIds()).toContain(firstItemId.toLowerCase());
         expect(fixture.connections.rows[0]).toMatchObject({ status: 'disconnected' });
 
-        fixture.connections.seed({
-            externalItemId: null,
+        fixture.links.link(second.connection.id, 'account-1');
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.creation_in_progress',
+            status: 409
+        });
+        expect(fixture.connections.rows[1]).toMatchObject({ status: 'awaiting_authorization', deletedAt: null });
+        expect(fixture.mockDriver.deletedItemIds()).not.toContain(secondItemId.toLowerCase());
+
+        const withSuccess = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
             connectorId: 201,
             connectorName: 'Itaú',
-            status: 'awaiting_authorization'
+            status: 'awaiting_authorization',
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
         });
         await expect(fixture.connectionsApplication.start(201, VALID_CPF)).rejects.toMatchObject({
             code: 'connections.creation_in_progress',
             status: 409
         });
+        expect(fixture.connections.rows.find((row) => row.id === withSuccess.id)?.deletedAt).toBeNull();
     });
 
-    it('tempo esgotado na criação deixa a conexão aguardando com verificações agendadas; outros erros descartam', async () => {
-        const fixture: Fixture = buildFixture();
-        vi.spyOn(fixture.client, 'createItem').mockRejectedValueOnce(new MalvoUnavailableError('timeout', null, null));
-
-        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
-            code: 'connections.provider_unavailable',
-            status: 503
-        });
-        expect(fixture.connections.rows[0]).toMatchObject({
-            status: 'awaiting_authorization',
-            externalItemId: null,
-            deletedAt: null
-        });
-        expect(fixture.publisher.published).toHaveLength(4);
+    it('mantém aguardando só em resultado incerto da criação; descarta e cancela verificações em recusa certa e erro antes do POST /items', async () => {
+        for (const uncertain of [
+            new MalvoUnavailableError('timeout', null, null),
+            new MalvoUnavailableError('timeout', 201, null),
+            new MalvoUnavailableError('server_error', 504, null),
+            new MalvoUnavailableError('format_invalid', 201, null),
+            new MalvoUnavailableError('unreachable', null, null)
+        ]) {
+            const fixture: Fixture = buildFixture();
+            vi.spyOn(fixture.client, 'createItem').mockRejectedValueOnce(uncertain);
+            await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+                code: 'connections.provider_unavailable',
+                status: 503
+            });
+            expect(fixture.connections.rows[0]).toMatchObject({
+                status: 'awaiting_authorization',
+                externalItemId: null,
+                deletedAt: null
+            });
+            expect(fixture.publisher.published).toHaveLength(4);
+            expect(fixture.publisher.removed).toHaveLength(0);
+        }
 
         const other: Fixture = buildFixture();
         const createSpy = vi
             .spyOn(other.client, 'createItem')
             .mockRejectedValueOnce(new MalvoRequestRejectedError(400))
+            .mockRejectedValueOnce(new MalvoRequestRejectedError(422))
             .mockRejectedValueOnce(new MalvoAuthRejectedError())
             .mockRejectedValueOnce(new MalvoAuthRejectedError())
-            .mockRejectedValueOnce(new MalvoNotFoundError());
+            .mockRejectedValueOnce(new MalvoNotFoundError())
+            .mockRejectedValueOnce(new MalvoUnavailableError('rate_limited', 429, 30));
+        await expect(other.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.institution_unavailable',
+            status: 503
+        });
         await expect(other.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
             code: 'connections.institution_unavailable',
             status: 503
@@ -263,11 +354,90 @@ describe('ConnectionsApplication', () => {
             code: 'connections.institution_not_found',
             status: 404
         });
-        expect(createSpy).toHaveBeenCalledTimes(4);
+        await expect(other.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.provider_unavailable',
+            status: 503,
+            retryAfterSeconds: 30
+        });
+        expect(createSpy).toHaveBeenCalledTimes(6);
         expect(other.connections.rows.every((row) => row.status === 'disconnected' && row.deletedAt !== null)).toBe(true);
+        expect(other.publisher.removed).toHaveLength(20);
+
+        const authFail: Fixture = buildFixture();
+        const now: number = Date.now();
+        vi.useFakeTimers({ now });
+        try {
+            const authSpy = vi.spyOn(authFail.client, 'authenticate').mockResolvedValueOnce(new MalvoSession('k1'));
+            await authFail.connectionsApplication.listInstitutions();
+            vi.setSystemTime(now + 109 * 60_000);
+            await authFail.connectionsApplication.listInstitutions();
+            vi.setSystemTime(now + 111 * 60_000);
+            authSpy.mockRejectedValueOnce(new MalvoUnavailableError('timeout', null, null));
+            const createOnAuthFail = vi.spyOn(authFail.client, 'createItem');
+            await expect(authFail.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+                code: 'connections.provider_unavailable',
+                status: 503
+            });
+            expect(createOnAuthFail).not.toHaveBeenCalled();
+            expect(authFail.connections.rows[0]).toMatchObject({ status: 'disconnected' });
+            expect(authFail.connections.rows[0]?.deletedAt).not.toBeNull();
+            expect(authFail.publisher.removed).toHaveLength(4);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
-    it('check sai de awaiting_authorization para active, enfileira sync inicial uma única vez e cancela verificações', async () => {
+    it('se a conexão for removida durante createItem exclui o Item órfão e devolve 404; em markReauthorizing nulo devolve 404 sem excluir Item', async () => {
+        const fixture: Fixture = buildFixture();
+        fixture.mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_IN_PROGRESS',
+            authorizationUrl: 'https://bank.example/never-return'
+        });
+        const originalCreate = fixture.client.createItem.bind(fixture.client);
+        let createdItemId: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
+            const result = await originalCreate(session, input);
+            createdItemId = result.item.id;
+            await fixture.connectionsApplication.disconnect(input.clientUserId, false);
+            return result;
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.connection_not_found',
+            status: 404
+        });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(createdItemId.toLowerCase());
+
+        const reauthFixture: Fixture = buildFixture();
+        const expired = reauthFixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+        reauthFixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: expired.id,
+            status: 'OUTDATED',
+            reauthorizeUrl: 'https://bank.example/never-reauth',
+            reauthorizeStatus: 'LOGIN_IN_PROGRESS'
+        });
+        const originalReauth = reauthFixture.client.reauthorizeItem.bind(reauthFixture.client);
+        vi.spyOn(reauthFixture.client, 'reauthorizeItem').mockImplementationOnce(async (session, itemId, redirect) => {
+            const result = await originalReauth(session, itemId, redirect);
+            await reauthFixture.connectionsApplication.disconnect(expired.id, false);
+            return result;
+        });
+
+        await expect(reauthFixture.connectionsApplication.reauthorize(expired.id)).rejects.toMatchObject({
+            code: 'connections.connection_not_found',
+            status: 404
+        });
+        expect(reauthFixture.mockDriver.deletedItemIds()).not.toContain(ITEM_NUBANK.toLowerCase());
+        expect(reauthFixture.publisher.published).toHaveLength(0);
+    });
+
+    it('check espera UPDATED antes da última, mas conclui UPDATING em coleta na última verificação e vence se aguardando há mais de 60 min', async () => {
         const fixture: Fixture = buildFixture();
         fixture.mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
             status: 'LOGIN_IN_PROGRESS',
@@ -275,10 +445,7 @@ describe('ConnectionsApplication', () => {
         });
         const started = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
         const itemId: string = fixture.connections.rows[0]?.externalItemId ?? '';
-
-        const stillWaiting = await fixture.connectionsApplication.check(started.connection.id);
-        expect(stillWaiting.connection.status).toBe('awaiting_authorization');
-        expect(fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)).toHaveLength(0);
+        const requestedAt: Date | null = fixture.connections.rows[0]?.authorizationRequestedAt ?? null;
 
         fixture.mockDriver.registerItem({
             id: itemId,
@@ -290,27 +457,79 @@ describe('ConnectionsApplication', () => {
         expect(stillSyncing.connection.status).toBe('awaiting_authorization');
         expect(fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)).toHaveLength(0);
 
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(started.connection.id, requestedAt, 60, true));
+        expect(fixture.connections.rows[0]?.status).toBe('active');
+        expect(fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)).toHaveLength(1);
+        expect(fixture.publisher.removed).toHaveLength(4);
+
+        const overdueAt: Date = new Date(Date.now() - 61 * 60_000);
+        const overdueOrphan = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt
+        });
+        const checkedOverdue = await fixture.connectionsApplication.check(overdueOrphan.id);
+        expect(checkedOverdue.connection).toMatchObject({ status: 'expired', statusReason: 'authorization_expired' });
+        await expect(fixture.connectionsApplication.reauthorize(overdueOrphan.id)).rejects.toMatchObject({
+            code: 'connections.item_not_found',
+            status: 422
+        });
+    });
+
+    it('se publishAll devolver 0 não cancela verificações, próxima republica e renovar na mesma hora usa jobId distinto', async () => {
+        const fixture: Fixture = buildFixture();
+        const started = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        const itemId: string = fixture.connections.rows[0]?.externalItemId ?? '';
+        const firstRequestedAt: Date | null = fixture.connections.rows[0]?.authorizationRequestedAt ?? null;
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: started.connection.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
+            reauthorizeStatus: 'LOGIN_IN_PROGRESS',
+            reauthorizeUrl: 'https://bank.example/reauth-same-hour'
+        });
+        vi.spyOn(fixture.publisher, 'publish').mockRejectedValueOnce(new Error('redis down'));
+
+        const active = await fixture.connectionsApplication.check(started.connection.id);
+        expect(active.connection.status).toBe('active');
+        expect(fixture.publisher.removed).toHaveLength(0);
+
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(started.connection.id, firstRequestedAt, 2, false));
+        const syncJobs = fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested);
+        expect(syncJobs).toHaveLength(1);
+        expect(fixture.publisher.removed).toHaveLength(4);
+
+        fixture.connections.setStatus(started.connection.id, 'needs_attention', 'outdated');
+        await fixture.connectionsApplication.reauthorize(started.connection.id);
+        const secondRequestedAt: Date | null = fixture.connections.rows[0]?.authorizationRequestedAt ?? null;
         fixture.mockDriver.registerItem({
             id: itemId,
             clientUserId: started.connection.id,
             status: 'UPDATED',
             executionStatus: 'SUCCESS'
         });
-        const active = await fixture.connectionsApplication.check(started.connection.id);
-        const reloaded = await fixture.connectionsApplication.check(started.connection.id);
+        await fixture.connectionsApplication.check(started.connection.id);
 
-        expect(active.connection.status).toBe('active');
-        expect(reloaded.connection.status).toBe('active');
-        expect(fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)).toHaveLength(1);
-        expect(fixture.publisher.removed).toHaveLength(4);
+        const allInitialJobIds: (string | undefined)[] = fixture.publisher.published
+            .filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)
+            .map((entry) => entry.options?.jobId);
+        expect(allInitialJobIds).toHaveLength(2);
+        expect(allInitialJobIds[0]).toBe(`bank-sync-${started.connection.id}-initial-${String(firstRequestedAt?.getTime())}`);
+        expect(allInitialJobIds[1]).toBe(`bank-sync-${started.connection.id}-initial-${String(secondRequestedAt?.getTime())}`);
+        expect(allInitialJobIds[0]).not.toBe(allInitialJobIds[1]);
     });
 
-    it('verificação agendada trata falha, revogação, divergência de dono e expira após a última rodada (60 min)', async () => {
+    it('verificação agendada ignora tentativa antiga (versão diferente), vence na última tentativa com falha e trata expiração/falha', async () => {
         const fixture: Fixture = buildFixture();
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const t2: Date = new Date('2026-12-31T10:05:00.000Z');
         const awaiting = fixture.seedConnection({
             externalItemId: ITEM_NUBANK,
             connectorId: MOCK_CONNECTOR_NUBANK,
-            status: 'awaiting_authorization'
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t2
         });
         fixture.mockDriver.registerItem({
             id: ITEM_NUBANK,
@@ -319,26 +538,21 @@ describe('ConnectionsApplication', () => {
             executionStatus: 'USER_AUTHORIZATION_PENDING'
         });
 
-        await fixture.connectionsApplication.handleScheduledCheck({
-            connectionId: awaiting.id,
-            companyId: COMPANY_ID,
-            stepMinutes: 30,
-            final: false
-        });
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(awaiting.id, t1, 60, true), true);
         expect(fixture.connections.rows[0]?.status).toBe('awaiting_authorization');
 
-        await fixture.connectionsApplication.handleScheduledCheck({
-            connectionId: awaiting.id,
-            companyId: COMPANY_ID,
-            stepMinutes: 60,
-            final: true
-        });
+        const unavailable: MalvoUnavailableError = new MalvoUnavailableError('server_error', 503, null);
+        vi.spyOn(fixture.client, 'getItem').mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(awaiting.id, t2, 60, true), false);
+        expect(fixture.connections.rows[0]?.status).toBe('awaiting_authorization');
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(awaiting.id, t2, 60, true), true);
         expect(fixture.connections.rows[0]).toMatchObject({ status: 'expired', statusReason: 'authorization_expired' });
 
         const loginErr = fixture.seedConnection({
             externalItemId: ITEM_ITAU,
             connectorId: 201,
-            status: 'awaiting_authorization'
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t2
         });
         fixture.mockDriver.registerItem({
             id: ITEM_ITAU,
@@ -346,62 +560,85 @@ describe('ConnectionsApplication', () => {
             status: 'LOGIN_ERROR',
             executionStatus: 'LOGIN_ERROR'
         });
-        await fixture.connectionsApplication.handleScheduledCheck({
-            connectionId: loginErr.id,
-            companyId: COMPANY_ID,
-            stepMinutes: 2,
-            final: false
-        });
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(loginErr.id, t2, 2, false));
         expect(fixture.connections.rows[1]).toMatchObject({ status: 'needs_attention', statusReason: 'login_error' });
 
-        const orphan = fixture.seedConnection({ externalItemId: null, connectorId: 202, status: 'awaiting_authorization' });
-        await fixture.connectionsApplication.handleScheduledCheck({
-            connectionId: orphan.id,
-            companyId: COMPANY_ID,
-            stepMinutes: 10,
-            final: false
+        const orphan = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 202,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t2
         });
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(orphan.id, t2, 10, false));
         expect(fixture.connections.rows[2]?.status).toBe('awaiting_authorization');
-        await fixture.connectionsApplication.handleScheduledCheck({
-            connectionId: orphan.id,
-            companyId: COMPANY_ID,
-            stepMinutes: 60,
-            final: true
-        });
+        await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(orphan.id, t2, 60, true));
         expect(fixture.connections.rows[2]).toMatchObject({ status: 'expired', statusReason: 'authorization_expired' });
     });
 
-    it('reauthorize renova sempre o mesmo Item sem chamar createItem e respeita dono e estado', async () => {
+    it('reauthorize não renova ativa com consentimento válido, renova expired/needs_attention/awaiting/consentimento vencido e libera vencida > 60 min', async () => {
         const fixture: Fixture = buildFixture({ config: { APP_URL: 'https://app.vera.example' } });
-        const expired = fixture.seedConnection({
+        const activeValid = fixture.seedConnection({
             externalItemId: ITEM_NUBANK,
             connectorId: MOCK_CONNECTOR_NUBANK,
-            status: 'expired',
-            statusReason: 'authorization_expired'
+            status: 'active',
+            consentExpiresAt: new Date(Date.now() + 86_400_000)
+        });
+        const reauthSpy = vi.spyOn(fixture.client, 'reauthorizeItem');
+        const getSpy = vi.spyOn(fixture.client, 'getItem');
+
+        const unchanged = await fixture.connectionsApplication.reauthorize(activeValid.id);
+        expect(unchanged.authorizationUrl).toBeNull();
+        expect(unchanged.connection.status).toBe('active');
+        expect(reauthSpy).not.toHaveBeenCalled();
+        expect(getSpy).not.toHaveBeenCalled();
+
+        const activeExpiredConsent = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 201,
+            status: 'active',
+            consentExpiresAt: new Date(Date.now() - 60_000)
         });
         fixture.mockDriver.registerItem({
-            id: ITEM_NUBANK,
-            clientUserId: expired.id,
-            status: 'OUTDATED',
-            reauthorizeUrl: 'https://bank.example/reauth?step=1',
+            id: ITEM_ITAU,
+            clientUserId: activeExpiredConsent.id,
+            status: 'UPDATED',
+            reauthorizeUrl: 'https://bank.example/reauth-consent',
             reauthorizeStatus: 'LOGIN_IN_PROGRESS'
         });
         const createSpy = vi.spyOn(fixture.client, 'createItem');
-        const reauthSpy = vi.spyOn(fixture.client, 'reauthorizeItem');
 
-        const renewed = await fixture.connectionsApplication.reauthorize(expired.id);
-
+        const renewedConsent = await fixture.connectionsApplication.reauthorize(activeExpiredConsent.id);
         expect(createSpy).not.toHaveBeenCalled();
         expect(reauthSpy).toHaveBeenCalledWith(
             expect.anything(),
-            ITEM_NUBANK,
-            `https://app.vera.example/bank-return?connection=${expired.id}`
+            ITEM_ITAU,
+            `https://app.vera.example/bank-return?connection=${activeExpiredConsent.id}`
         );
-        expect(renewed.authorizationUrl).toBe('https://bank.example/reauth?step=1');
-        expect(renewed.connection.status).toBe('awaiting_authorization');
-        expect(fixture.connections.rows[0]?.externalItemId).toBe(ITEM_NUBANK);
+        expect(renewedConsent.authorizationUrl).toBe('https://bank.example/reauth-consent');
+        expect(renewedConsent.connection.status).toBe('awaiting_authorization');
 
-        const revoked = fixture.seedConnection({ externalItemId: ITEM_ITAU, status: 'revoked' });
+        const awaitingRenewed = await fixture.connectionsApplication.reauthorize(activeExpiredConsent.id);
+        expect(awaitingRenewed.connection.status).toBe('awaiting_authorization');
+
+        const overdueBlocker = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date(Date.now() - 61 * 60_000)
+        });
+        fixture.connections.setStatus(activeValid.id, 'expired', 'authorization_expired');
+        fixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: activeValid.id,
+            status: 'OUTDATED',
+            reauthorizeUrl: 'https://bank.example/reauth-after-overdue',
+            reauthorizeStatus: 'LOGIN_IN_PROGRESS'
+        });
+        const renewedAfterOverdue = await fixture.connectionsApplication.reauthorize(activeValid.id);
+        expect(renewedAfterOverdue.connection.status).toBe('awaiting_authorization');
+        expect(fixture.connections.rows.find((row) => row.id === overdueBlocker.id)?.status).toBe('expired');
+
+        const revoked = fixture.seedConnection({ externalItemId: '00000000-0000-4000-8000-00000000a099', status: 'revoked' });
         await expect(fixture.connectionsApplication.reauthorize(revoked.id)).rejects.toMatchObject({
             code: 'connections.item_not_found',
             status: 422
@@ -414,42 +651,38 @@ describe('ConnectionsApplication', () => {
 
     it('verificação agendada ignora payload inválido, company diferente, driver off e devolve diretiva em falha transitória', async () => {
         const fixture: Fixture = buildFixture();
-        const awaiting = fixture.seedConnection({ externalItemId: ITEM_NUBANK, status: 'awaiting_authorization' });
+        const requestedAt: Date = new Date('2026-12-31T10:00:00.000Z');
+        const awaiting = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: requestedAt
+        });
 
         expect(await fixture.connectionsApplication.handleScheduledCheck({ connectionId: 'bad' })).toEqual({
             retryAfterSeconds: null,
             failure: null
         });
         expect(
-            await fixture.connectionsApplication.handleScheduledCheck({
-                connectionId: awaiting.id,
-                companyId: crypto.randomUUID(),
-                stepMinutes: 2,
-                final: false
-            })
+            await fixture.connectionsApplication.handleScheduledCheck(
+                checkPayloadOf(awaiting.id, requestedAt, 2, false, crypto.randomUUID())
+            )
         ).toEqual({ retryAfterSeconds: null, failure: null });
 
         const limited: MalvoUnavailableError = new MalvoUnavailableError('rate_limited', 429, 30);
         vi.spyOn(fixture.client, 'getItem').mockRejectedValueOnce(limited);
         expect(
-            await fixture.connectionsApplication.handleScheduledCheck({
-                connectionId: awaiting.id,
-                companyId: COMPANY_ID,
-                stepMinutes: 60,
-                final: true
-            })
+            await fixture.connectionsApplication.handleScheduledCheck(checkPayloadOf(awaiting.id, requestedAt, 60, true), false)
         ).toEqual({ retryAfterSeconds: 30, failure: limited });
         expect(fixture.connections.rows[0]?.status).toBe('awaiting_authorization');
 
         const off: Fixture = buildFixture({ config: { MALVO_DRIVER: 'off' } });
-        const offConn = off.seedConnection({ externalItemId: ITEM_NUBANK, status: 'awaiting_authorization' });
+        const offConn = off.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: requestedAt
+        });
         expect(
-            await off.connectionsApplication.handleScheduledCheck({
-                connectionId: offConn.id,
-                companyId: COMPANY_ID,
-                stepMinutes: 2,
-                final: false
-            })
+            await off.connectionsApplication.handleScheduledCheck(checkPayloadOf(offConn.id, requestedAt, 2, false))
         ).toEqual({ retryAfterSeconds: null, failure: null });
         await expect(off.connectionsApplication.check(offConn.id)).rejects.toMatchObject({
             code: 'connections.provider_disabled',

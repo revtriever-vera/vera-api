@@ -84,6 +84,33 @@ export interface ConnectionSeed {
     readonly statusReason?: string | null;
     readonly providerStatus?: string | null;
     readonly consentExpiresAt?: Date | null;
+    readonly authorizationRequestedAt?: Date | null;
+    readonly lastSuccessAt?: Date | null;
+    readonly createdAt?: Date;
+}
+
+function matchesVersion(row: BankConnection, expectedVersion?: Date | null): boolean {
+    if (expectedVersion === undefined) {
+        return true;
+    }
+    if (row.authorizationRequestedAt === null || expectedVersion === null) {
+        return row.authorizationRequestedAt === expectedVersion;
+    }
+    return row.authorizationRequestedAt.getTime() === expectedVersion.getTime();
+}
+
+function defaultRequestedAt(input: ConnectionSeed, status: string, createdAt: Date): Date | null {
+    if (input.authorizationRequestedAt !== undefined) {
+        return input.authorizationRequestedAt;
+    }
+    return status === 'awaiting_authorization' ? createdAt : null;
+}
+
+function isStaleAwaitingRow(row: BankConnection, cutoff: Date): boolean {
+    if (row.provider !== MALVO_PROVIDER || row.status !== 'awaiting_authorization') {
+        return false;
+    }
+    return (row.authorizationRequestedAt ?? row.createdAt).getTime() < cutoff.getTime();
 }
 
 export class InMemoryConnectionsRepository {
@@ -139,22 +166,35 @@ export class InMemoryConnectionsRepository {
                 institutionLogoUrl: input.institutionLogoUrl,
                 status: 'awaiting_authorization',
                 statusReason: null,
-                providerStatus: null
+                providerStatus: null,
+                authorizationRequestedAt: input.authorizationRequestedAt
             })
         );
     }
 
-    public disconnectIfAwaiting(id: string): Promise<BankConnection | null> {
+    public disconnectIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const changed: BankConnection[] = this.mutate(
-            (row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER && row.status === 'awaiting_authorization',
+            (row: BankConnection): boolean =>
+                row.id === id &&
+                row.provider === MALVO_PROVIDER &&
+                row.status === 'awaiting_authorization' &&
+                matchesVersion(row, expectedVersion),
             { status: 'disconnected', statusReason: null, deletedAt: new Date() }
         );
         return Promise.resolve(changed[0] ?? null);
     }
 
-    public applyStateIfAwaiting(id: string, state: Partial<BankConnection>): Promise<BankConnection | null> {
+    public applyStateIfAwaiting(
+        id: string,
+        state: Partial<BankConnection>,
+        expectedVersion?: Date | null
+    ): Promise<BankConnection | null> {
         const changed: BankConnection[] = this.mutate(
-            (row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER && row.status === 'awaiting_authorization',
+            (row: BankConnection): boolean =>
+                row.id === id &&
+                row.provider === MALVO_PROVIDER &&
+                row.status === 'awaiting_authorization' &&
+                matchesVersion(row, expectedVersion),
             state
         );
         return Promise.resolve(changed[0] ?? null);
@@ -190,7 +230,7 @@ export class InMemoryConnectionsRepository {
         );
     }
 
-    public applyState(id: string, state: Partial<BankConnection>): Promise<BankConnection | null> {
+    public applyState(id: string, state: Partial<BankConnection>, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const target: BankConnection | undefined = this.activeMalvo().find((row: BankConnection): boolean => row.id === id);
         if (target !== undefined && state.status === 'awaiting_authorization' && target.connectorId !== null) {
             const conflict: boolean = this.activeMalvo().some(
@@ -204,15 +244,29 @@ export class InMemoryConnectionsRepository {
             }
         }
         return Promise.resolve(
-            this.mutate((row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER, state)[0] ?? null
+            this.mutate(
+                (row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER && matchesVersion(row, expectedVersion),
+                state
+            )[0] ?? null
         );
     }
 
-    public recordSync(id: string, at: Date, succeeded: boolean): Promise<BankConnection | null> {
+    public recordSync(id: string, at: Date, succeeded: boolean, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const patch: Partial<BankConnection> = succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at };
         return Promise.resolve(
-            this.mutate((row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER, patch)[0] ?? null
+            this.mutate(
+                (row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER && matchesVersion(row, expectedVersion),
+                patch
+            )[0] ?? null
         );
+    }
+
+    public expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
+        const changed: BankConnection[] = this.mutate(
+            (row: BankConnection): boolean => isStaleAwaitingRow(row, cutoff),
+            { status: 'expired', statusReason: 'authorization_expired' }
+        );
+        return Promise.resolve(changed.length);
     }
 
     public countByStatusAcrossTenants(): Promise<{ status: string; total: number }[]> {
@@ -245,6 +299,8 @@ export class InMemoryConnectionsRepository {
     }
 
     private buildRow(input: ConnectionSeed): BankConnection {
+        const status: string = input.status ?? 'active';
+        const createdAt: Date = input.createdAt ?? new Date();
         return {
             id: input.id ?? nextId(),
             companyId: input.companyId ?? COMPANY_ID,
@@ -254,13 +310,14 @@ export class InMemoryConnectionsRepository {
             connectorName: input.connectorName ?? 'Nubank',
             institutionLogoUrl:
                 input.institutionLogoUrl === undefined ? 'https://logos.example/connectors/nubank.png' : input.institutionLogoUrl,
-            status: input.status ?? 'active',
+            status,
             statusReason: input.statusReason ?? null,
             providerStatus: input.providerStatus === undefined ? 'UPDATED' : input.providerStatus,
             consentExpiresAt: input.consentExpiresAt ?? null,
+            authorizationRequestedAt: defaultRequestedAt(input, status, createdAt),
             lastSyncAt: null,
-            lastSuccessAt: null,
-            createdAt: new Date(),
+            lastSuccessAt: input.lastSuccessAt ?? null,
+            createdAt,
             updatedAt: new Date(),
             deletedAt: null
         };

@@ -674,4 +674,36 @@ describe('ConnectionSyncApplication', () => {
             expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: expectedCode });
         }
     );
+
+    it('importação antiga que termina depois de uma renovação não sobrescreve awaiting_authorization nem lastSuccessAt', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const conn = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 612,
+            status: 'needs_attention',
+            statusReason: 'login_error'
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: conn.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
+            reauthorizeStatus: 'LOGIN_IN_PROGRESS',
+            reauthorizeUrl: 'https://bank.example/reauth'
+        });
+        const originalGetItem = fixture.client.getItem.bind(fixture.client);
+        vi.spyOn(fixture.client, 'getItem').mockImplementationOnce(async (session: MalvoSession, itemId: string) => {
+            const item = await originalGetItem(session, itemId);
+            await fixture.connectionsApplication.reauthorize(conn.id);
+            return item;
+        });
+
+        await fixture.syncApplication.handle({ connectionId: conn.id, companyId: COMPANY_ID, trigger: 'manual' });
+
+        expect(connectionOf(fixture)).toMatchObject({
+            status: 'awaiting_authorization',
+            statusReason: null,
+            lastSuccessAt: null
+        });
+    });
 });
