@@ -51,6 +51,10 @@ describe('bank connection source and malvo provider migration', () => {
         await isolated.drop();
     });
 
+    async function apply(): Promise<void> {
+        await db.transaction().execute((trx) => up(trx));
+    }
+
     async function revert(): Promise<void> {
         await db.transaction().execute((trx) => down(trx));
     }
@@ -165,7 +169,7 @@ describe('bank connection source and malvo provider migration', () => {
             const txBefore = await transactionSnapshot(legacyTx);
             const connBefore = await connectionSnapshot(legacyConn);
 
-            await up(db);
+            await apply();
 
             expect(await transactionSnapshot(legacyTx)).toEqual(txBefore);
             expect(await connectionSnapshot(legacyConn)).toEqual(connBefore);
@@ -178,6 +182,54 @@ describe('bank connection source and malvo provider migration', () => {
         } finally {
             await pg.query('DELETE FROM "Transactions" WHERE "id" = ANY($1::uuid[])', [createdTx]);
             await pg.query('DELETE FROM "BankConnections" WHERE "id" = ANY($1::uuid[])', [createdConn]);
+        }
+    });
+
+    async function untilMigrationWaits(): Promise<void> {
+        await expect
+            .poll(
+                async () =>
+                    (
+                        await pg.query(
+                            `SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+                             WHERE NOT l.granted AND d.datname = current_database()`
+                        )
+                    ).rowCount,
+                { timeout: 5_000, interval: 25 }
+            )
+            .toBeGreaterThan(0);
+    }
+
+    it('a ida espera a desconexão que apaga o histórico, sem espera cruzada', async () => {
+        const app = new Client({ connectionString: isolated.url });
+        await app.connect();
+        try {
+            await app.query('BEGIN');
+            await app.query('UPDATE "BankConnections" SET "status" = "status" WHERE false');
+            const settled = Promise.allSettled([apply()]);
+            await untilMigrationWaits();
+            await app.query('UPDATE "Transactions" SET "description" = "description" WHERE false');
+            await app.query('COMMIT');
+            expect((await settled)[0].status).toBe('fulfilled');
+        } finally {
+            await app.end();
+        }
+    });
+
+    it('a volta espera a importação que lê e depois grava, sem espera cruzada', async () => {
+        const app = new Client({ connectionString: isolated.url });
+        await app.connect();
+        try {
+            await app.query('BEGIN');
+            await app.query('SELECT 1 FROM "Transactions" LIMIT 1');
+            const settled = Promise.allSettled([revert()]);
+            await untilMigrationWaits();
+            await app.query('UPDATE "Transactions" SET "description" = "description" WHERE false');
+            await app.query('COMMIT');
+            expect((await settled)[0].status).toBe('fulfilled');
+            await apply();
+        } finally {
+            await app.end();
         }
     });
 });
