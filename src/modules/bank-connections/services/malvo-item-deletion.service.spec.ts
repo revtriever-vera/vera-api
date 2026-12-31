@@ -9,7 +9,7 @@ import {
     WEBHOOK_SENTINEL
 } from '../../../../test/support/bank-connections-fakes';
 import { MESSAGE_TYPES, QUEUES } from '../../../shared/constants/queues.constants';
-import { PENDING_DELETION_BATCH } from '../domain/bank-connections.types';
+import { ACCOUNT_DELETION_ENQUEUE_DELAY_MS, PENDING_DELETION_BATCH } from '../domain/bank-connections.types';
 import { MOCK_CONNECTOR_NUBANK } from '../drivers/mock-malvo-client.driver';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { BANK_CONNECTIONS_ERASE_AREA } from './bank-connections-account.eraser';
@@ -104,7 +104,8 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
                 attempts: 5,
                 backoffDelayMs: 60_000,
                 replaceExisting: false,
-                retryFailed: true
+                retryFailed: true,
+                ephemeral: true
             }
         });
         expect(fixture.publisher.published[0]?.options?.jobId).not.toContain(':');
@@ -438,7 +439,7 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         expect(fixture.mockDriver.deletedItemIds()).toContain(lateWebhookItem);
     });
 
-    it('apagador da conta encerra conexões ativas e já desconectadas mesmo com a Malvo fora do ar e retomada após a exclusão da empresa', async () => {
+    it('apagador da conta cancela checks em eraseAll e grava/enfileira pendências em captureBeforeRemoval sem chamar a Malvo', async () => {
         const fixture: Fixture = liveFixture();
         const active = fixture.seedConnection({ externalItemId: ITEM_NUBANK, status: 'active' });
         const failedDisconnect = fixture.seedConnection({ externalItemId: ITEM_ITAU, status: 'active' });
@@ -457,17 +458,42 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         const deleteSpy = vi.spyOn(fixture.client, 'deleteItem').mockRejectedValue(new MalvoUnavailableError('server_error', 503, null));
         await fixture.connectionsApplication.disconnect(failedDisconnect.id, false);
         expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        deleteSpy.mockClear();
+        fixture.publisher.published.length = 0;
 
         expect(fixture.connectionsEraser.area).toBe(BANK_CONNECTIONS_ERASE_AREA);
-        expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(2);
+        expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(1);
+        expect(fixture.publisher.removed.some((entry) => entry.jobId.includes(awaitingNoItem.id))).toBe(true);
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        expect(deleteSpy).not.toHaveBeenCalled();
+
+        await fixture.connectionsEraser.captureBeforeRemoval(COMPANY_ID);
+        expect(deleteSpy).not.toHaveBeenCalled();
         expect(fixture.pendingDeletions.rows).toHaveLength(2);
         expect(fixture.pendingDeletions.rows.every((row) => row.reason === 'account_deleted')).toBe(true);
-        expect(fixture.publisher.removed.some((entry) => entry.jobId.includes(awaitingNoItem.id))).toBe(true);
+        expect(fixture.publisher.published).toHaveLength(2);
+        expect(
+            fixture.publisher.published.map((entry) => ({
+                type: entry.type,
+                delayMs: entry.options?.delayMs,
+                ephemeral: entry.options?.ephemeral
+            }))
+        ).toEqual([
+            {
+                type: MESSAGE_TYPES.bankConnectionsItemDeletionRequested,
+                delayMs: ACCOUNT_DELETION_ENQUEUE_DELAY_MS,
+                ephemeral: true
+            },
+            {
+                type: MESSAGE_TYPES.bankConnectionsItemDeletionRequested,
+                delayMs: ACCOUNT_DELETION_ENQUEUE_DELAY_MS,
+                ephemeral: true
+            }
+        ]);
 
         fixture.connections.rows = [];
         deleteSpy.mockRestore();
 
-        expect(await fixture.connectionsApplication.resumePendingDeletions()).toBe(2);
         for (const pending of [...fixture.pendingDeletions.rows]) {
             await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id });
         }
@@ -496,9 +522,11 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         });
         expect(await offFixture.connectionsApplication.resumePendingDeletions()).toBe(0);
         expect(offFixture.pendingDeletions.rows).toHaveLength(1);
-        expect(await offFixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(1);
+        expect(await offFixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(0);
+        await offFixture.connectionsEraser.captureBeforeRemoval(COMPANY_ID);
         expect(offFixture.pendingDeletions.rows).toHaveLength(1);
         expect(offFixture.pendingDeletions.rows[0]?.reason).toBe('account_deleted');
+        expect(offFixture.publisher.published).toHaveLength(0);
         expect(getOff).not.toHaveBeenCalled();
         expect(deleteOff).not.toHaveBeenCalled();
 
@@ -517,7 +545,9 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
             const created = await originalCreate(session, input);
             deletedImmediatelyItem = created.item.id;
-            expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(0);
+            await fixture.connectionsEraser.eraseAll(COMPANY_ID);
+            await fixture.connectionsEraser.captureBeforeRemoval(COMPANY_ID);
+            expect(fixture.pendingDeletions.rows).toHaveLength(0);
             fixture.connections.rows = [];
             return created;
         });
@@ -533,7 +563,8 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
             const created = await originalCreate(session, input);
             deferredOrphanItem = created.item.id;
-            expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(0);
+            await fixture.connectionsEraser.eraseAll(COMPANY_ID);
+            await fixture.connectionsEraser.captureBeforeRemoval(COMPANY_ID);
             fixture.connections.rows = [];
             return created;
         });
@@ -564,7 +595,9 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
             code: 'connections.provider_unavailable',
             status: 503
         });
-        expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(0);
+        await fixture.connectionsEraser.eraseAll(COMPANY_ID);
+        await fixture.connectionsEraser.captureBeforeRemoval(COMPANY_ID);
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
         fixture.connections.rows = [];
 
         const webhookOnlyItem: string = '00000000-0000-4000-8000-00000000e099';
@@ -655,5 +688,42 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         await fixture.pendingDeletionDomain.recordFailure(neverSecond.id, 1, 'provider_unavailable', t5);
         const rotated = await fixture.pendingDeletionDomain.listForRetry(3);
         expect(rotated.map((row) => row.id)).toEqual([olderAttempt.id, stuckIds[0], stuckIds[1]]);
+    });
+
+    it('falha ao gravar pendência no vencimento interrompe antes da Malvo e descarte condicional preserva promoção', async () => {
+        const fixture: Fixture = liveFixture();
+        const overdueAt: Date = new Date(Date.now() - 61 * 60_000);
+        const conn = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: conn.id,
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING'
+        });
+        const deleteSpy = vi.spyOn(fixture.client, 'deleteItem');
+        const recordSpy = vi.spyOn(fixture.pendingDeletionDomain, 'record').mockRejectedValueOnce(new Error('db down'));
+
+        await expect(fixture.connectionsApplication.check(conn.id)).rejects.toThrow('db down');
+        expect(deleteSpy).not.toHaveBeenCalled();
+        recordSpy.mockRestore();
+
+        const row = await fixture.pendingDeletionDomain.record({
+            connectionId: conn.id,
+            externalItemId: ITEM_NUBANK,
+            reason: 'expired',
+            expectedAuthorizationRequestedAt: overdueAt
+        });
+        await fixture.pendingDeletionDomain.record({
+            connectionId: conn.id,
+            externalItemId: ITEM_NUBANK,
+            reason: 'disconnected',
+            expectedAuthorizationRequestedAt: null
+        });
+        await fixture.pendingDeletionDomain.resolveIfExpiredVersion(row.id, overdueAt);
+        expect(fixture.pendingDeletions.rows).toEqual([expect.objectContaining({ id: row.id, reason: 'disconnected' })]);
     });
 });
