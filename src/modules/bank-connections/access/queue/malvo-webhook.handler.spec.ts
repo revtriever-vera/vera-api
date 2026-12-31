@@ -2,6 +2,7 @@ import { DelayedError, UnrecoverableError } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
 import { QueueEnvelope, RunningJob } from '../../../../core/queue/queue.types';
 import { RedisConnection } from '../../../../core/queue/redis.connection';
+import { HashUtil } from '../../../../shared/utils/hash.util';
 import { MalvoWebhookApplication, WebhookDirective } from '../../application/malvo-webhook.application';
 import { MalvoWebhookHandler } from './malvo-webhook.handler';
 
@@ -55,9 +56,37 @@ describe('MalvoWebhookHandler', () => {
         await expect(busy.handler.handle(ENVELOPE, running)).rejects.toBeInstanceOf(DelayedError);
 
         expect(free.process).toHaveBeenCalledWith(ENVELOPE.payload);
-        expect(free.acquireLock.mock.calls[0]?.[0]).toBe('bank-webhook:item-1');
+        expect(free.acquireLock.mock.calls[0]?.[0]).toBe(`bank-webhook:${HashUtil.sha256('item-1').slice(0, 32)}`);
         expect(busy.process).not.toHaveBeenCalled();
         expect(moveToDelayed).toHaveBeenCalledOnce();
+    });
+
+    it('usa hash do itemId na chave do mutex sem vazar o id no lock nem no DelayedError', async () => {
+        const itemId: string = '00000000-0000-4000-8000-00000000a001';
+        const lower = build({ retryAfterSeconds: null, failure: null });
+        const upper = build({ retryAfterSeconds: null, failure: null });
+        const busy = build({ retryAfterSeconds: null, failure: null }, false);
+
+        await lower.handler.handle({ ...ENVELOPE, payload: { event: 'item/updated', eventId: 'e1', itemId } }, job(1).job);
+        await upper.handler.handle(
+            { ...ENVELOPE, payload: { event: 'item/updated', eventId: 'e2', itemId: itemId.toUpperCase() } },
+            job(1).job
+        );
+        const delayedError: unknown = await busy.handler
+            .handle({ ...ENVELOPE, payload: { event: 'item/updated', eventId: 'e3', itemId } }, job(1).job)
+            .catch((caught: unknown) => caught);
+
+        const expectedKey: string = `bank-webhook:${HashUtil.sha256(itemId).slice(0, 32)}`;
+        expect(lower.acquireLock.mock.calls[0]?.[0]).toBe(expectedKey);
+        expect(upper.acquireLock.mock.calls[0]?.[0]).toBe(expectedKey);
+        expect(expectedKey).not.toContain(itemId);
+        expect(delayedError).toBeInstanceOf(DelayedError);
+        expect((delayedError as Error).message).not.toContain(itemId);
+        expect((delayedError as Error).message).not.toContain(itemId.toUpperCase());
+
+        const blank = build({ retryAfterSeconds: null, failure: null });
+        await blank.handler.handle({ ...ENVELOPE, payload: { event: 'item/updated', eventId: 'e4', itemId: '   ' } }, job(1).job);
+        expect(blank.acquireLock.mock.calls[0]?.[0]).toBe('bank-webhook:unknown');
     });
 
     it('usa chave neutra sem itemId, reagenda com espera, encerra ao esgotar tentativas e propaga falha comum', async () => {

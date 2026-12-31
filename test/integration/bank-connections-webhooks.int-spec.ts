@@ -8,7 +8,13 @@ import { ConnectionSyncApplication } from '../../src/modules/bank-connections/ap
 import { MalvoWebhookApplication } from '../../src/modules/bank-connections/application/malvo-webhook.application';
 import { BankConnectionDomain } from '../../src/modules/bank-connections/domain/bank-connection.domain';
 import { MalvoSession } from '../../src/modules/bank-connections/drivers/malvo-session';
-import { MalvoAccount, MalvoClientPort, MalvoItem, MalvoTransaction } from '../../src/modules/bank-connections/ports/malvo-client.port';
+import {
+    MalvoAccount,
+    MalvoClientPort,
+    MalvoConnector,
+    MalvoItem,
+    MalvoTransaction
+} from '../../src/modules/bank-connections/ports/malvo-client.port';
 import { MalvoWebhookVerifierService } from '../../src/modules/bank-connections/services/malvo-webhook-verifier.service';
 import { MESSAGE_TYPES, QUEUES } from '../../src/shared/constants/queues.constants';
 import { DateUtil } from '../../src/shared/utils/date.util';
@@ -17,6 +23,17 @@ import { createIsolatedDatabase, IsolatedDatabase } from './support/isolated-dat
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
 const WEBHOOK_PATH: string = '/webhooks/malvo';
+const CONNECTIONS_PATH: string = '/spending/connections';
+const NUBANK_CONNECTOR: MalvoConnector = {
+    id: 612,
+    name: 'Nubank',
+    institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+    country: 'BR',
+    type: 'PERSONAL_BANK',
+    credentialNames: ['cpf'],
+    isSandbox: false,
+    healthStatus: 'ONLINE'
+};
 const WEBHOOK_SECRET: string = 'whsec_testsecret';
 const DOC_TIMESTAMP: number = 1_700_000_000;
 const DOC_BODY: string = '{"event":"item/created","eventId":"evt_1","link":"https://a.test/?x=1&y=2"}';
@@ -93,6 +110,7 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
         connectionDomain = harness.app.get(BankConnectionDomain, { strict: false });
 
         vi.spyOn(client, 'authenticate').mockResolvedValue(new MalvoSession('live-jwt'));
+        vi.spyOn(client, 'listConnectors').mockResolvedValue([NUBANK_CONNECTOR]);
         getItemSpy = vi.spyOn(client, 'getItem').mockImplementation((_session, itemId) => Promise.resolve(liveItems.get(itemId) ?? null));
         vi.spyOn(client, 'deleteItem').mockImplementation((_session, itemId) => {
             deletedItems.push(itemId);
@@ -355,6 +373,65 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
         expect(deletedItems).not.toContain(unknownItemId);
         expect(deletedItems).not.toContain(otherItemId);
     });
+
+    it.each([
+        ['item/updated', 'UPDATED', 'SUCCESS', 'active', null, 1],
+        ['item/error', 'LOGIN_ERROR', 'USER_AUTHORIZATION_NOT_GRANTED', 'needs_attention', 'login_error', 0]
+    ] as const)(
+        'devolve conexão concluída e não exclui Item na Malvo quando %s (%s) chega antes da resposta de POST /spending/connections',
+        async (event, itemStatus, executionStatus, expectedStatus, expectedReason, expectedSyncCount) => {
+            const owner: Account = await harness.signUp(`webhook-early-${itemStatus.toLowerCase()}`);
+            const authUrl: string = `https://bank.example/oauth/early-${itemStatus.toLowerCase()}`;
+            let createdItemId: string = '';
+            let deliveredStatus: number = 0;
+            const createSpy = vi.spyOn(client, 'createItem').mockImplementationOnce(async (_session, input) => {
+                createdItemId = crypto.randomUUID();
+                const item: MalvoItem = itemOf(createdItemId, input.clientUserId, itemStatus, executionStatus);
+                liveItems.set(createdItemId, item);
+                const raw: string = JSON.stringify({ event, eventId: `evt-early-${createdItemId}`, itemId: createdItemId });
+                const delivered = await postWebhook(raw, signBody(raw));
+                deliveredStatus = delivered.status;
+                const queued: PublishedMessage | undefined = publisher.published
+                    .filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsWebhookReceived)
+                    .at(-1);
+                await runAsWorker(async () => webhookApp.process(queued?.payload));
+                return { item, authorizationUrl: authUrl };
+            });
+            try {
+                const response = await harness.call<{
+                    connection: { id: string; status: string; statusReason: string | null };
+                    authorizationUrl: string | null;
+                }>(owner.token, 'POST', CONNECTIONS_PATH, { connectorId: NUBANK_CONNECTOR.id, cpf: '529.982.247-25' });
+
+                expect(deliveredStatus).toBe(200);
+                expect(response.status).toBe(201);
+                expect(response.body.authorizationUrl).toBe(authUrl);
+                expect(response.body.connection).toMatchObject({ status: expectedStatus, statusReason: expectedReason });
+                expect(deletedItems).toHaveLength(0);
+
+                const stored = await harness.pg.query<{
+                    externalItemId: string | null;
+                    status: string;
+                    statusReason: string | null;
+                    deletedAt: Date | null;
+                }>('SELECT "externalItemId", "status", "statusReason", "deletedAt" FROM "BankConnections" WHERE "id" = $1', [
+                    response.body.connection.id
+                ]);
+                expect(stored.rows[0]).toEqual({
+                    externalItemId: createdItemId,
+                    status: expectedStatus,
+                    statusReason: expectedReason,
+                    deletedAt: null
+                });
+                const syncJobs: PublishedMessage[] = publisher.published.filter(
+                    (entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested
+                );
+                expect(syncJobs).toHaveLength(expectedSyncCount);
+            } finally {
+                createSpy.mockRestore();
+            }
+        }
+    );
 });
 
 describe('bank sync runs webhook trigger migration', () => {
