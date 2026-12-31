@@ -6,9 +6,10 @@ import { bankConnectionsConfig } from '../../config/bank-connections.config';
 import { AuthorizationCheckHandler } from './authorization-check.handler';
 import { ConnectionSyncHandler } from './connection-sync.handler';
 import { LegacyPluggyItemHandler } from './legacy-pluggy-item.handler';
+import { MalvoWebhookHandler } from './malvo-webhook.handler';
 
 @Module({
     imports: [BankConnectionsApplicationModule, QueueModule, ConfigModule.forFeature(bankConnectionsConfig)],
-    providers: [ConnectionSyncHandler, AuthorizationCheckHandler, LegacyPluggyItemHandler]
+    providers: [ConnectionSyncHandler, AuthorizationCheckHandler, MalvoWebhookHandler, LegacyPluggyItemHandler]
 })
 export class BankConnectionsQueueModule {}
