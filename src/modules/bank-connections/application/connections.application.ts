@@ -9,8 +9,7 @@ import {
     ConnectionView,
     CredentialsView,
     InstitutionsList,
-    PENDING_DELETION_REASONS,
-    STATUS_REASONS
+    PENDING_DELETION_REASONS
 } from '../domain/bank-connections.types';
 import { UNCONFIGURED_CREDENTIALS } from '../domain/connection.mapper';
 import { ConnectionAuthorizationService, StartedAuthorization } from '../services/connection-authorization.service';
@@ -111,7 +110,7 @@ export class ConnectionsApplication {
     }
 
     private async recordDisconnectionPending(removed: BankConnection | undefined): Promise<BankPendingItemDeletion | null> {
-        if (removed === undefined || removed.externalItemId === null || removed.statusReason === STATUS_REASONS.itemOwnerMismatch) {
+        if (removed === undefined || removed.externalItemId === null) {
             return null;
         }
         return this.itemDeletion.recordPending({
