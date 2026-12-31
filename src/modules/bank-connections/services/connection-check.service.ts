@@ -239,8 +239,11 @@ export class ConnectionCheckService {
     }
 
     private async applyOutcome(connection: BankConnection, item: MalvoItem | null, mode: CheckMode): Promise<OutcomeResult> {
-        if (item === null || item.clientUserId !== connection.id) {
-            return { connection: await this.finishRevoke(connection, item !== null), syncQueueFailed: false };
+        if (item === null) {
+            return { connection: await this.finishRevoke(connection, false), syncQueueFailed: false };
+        }
+        if (item.clientUserId !== connection.id) {
+            return { connection: await this.finishRevoke(connection, true), syncQueueFailed: false };
         }
         const outcome: AuthorizationOutcome = authorizationOutcomeOf(item.status, item.executionStatus, mode === 'expire');
         if (outcome === 'authorized' || outcome === 'failed') {

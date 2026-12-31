@@ -197,4 +197,12 @@ export class BankConnectionsLogService {
             meta: { connectionId, reason: 'provider_auth_failed' }
         });
     }
+
+    public lockReleaseFailed(errorName: string): void {
+        this.logService.warn({
+            message: 'bank connection lock could not be released',
+            identifier: ITEM,
+            meta: { reason: 'lock_release_failed', errorName }
+        });
+    }
 }

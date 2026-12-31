@@ -5,6 +5,8 @@ import { MissingTenantContextError } from '../../../core/database/database.error
 import { RedisConnection } from '../../../core/queue/redis.connection';
 import { IdUtil } from '../../../shared/utils/id.util';
 import { bankConnectionsConfig } from '../config/bank-connections.config';
+import { errorNameOf } from '../domain/sync-failure';
+import { BankConnectionsLogService } from './bank-connections-log.service';
 
 export type LockOutcome<T> = { readonly acquired: true; readonly value: T } | { readonly acquired: false };
 
@@ -18,6 +20,7 @@ export class BankConnectionLockService {
     public constructor(
         private readonly redis: RedisConnection,
         private readonly context: AppContext,
+        private readonly logs: BankConnectionsLogService,
         @Inject(bankConnectionsConfig.KEY) private readonly config: ConfigType<typeof bankConnectionsConfig>
     ) {}
 
@@ -45,7 +48,15 @@ export class BankConnectionLockService {
         try {
             return { acquired: true, value: await work() };
         } finally {
+            await this.releaseSafely(key, token);
+        }
+    }
+
+    private async releaseSafely(key: string, token: string): Promise<void> {
+        try {
             await this.redis.releaseLock(key, token);
+        } catch (error: unknown) {
+            this.logs.lockReleaseFailed(errorNameOf(error));
         }
     }
 }
