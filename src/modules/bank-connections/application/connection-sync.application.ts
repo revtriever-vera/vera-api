@@ -58,6 +58,13 @@ function statusOf(pull: DataPull): SyncRunStatus {
     return pull.succeededAccounts > 0 ? SYNC_RUN_STATUSES.partial : SYNC_RUN_STATUSES.failed;
 }
 
+function accountFailureDirective(pull: DataPull): SyncDirective {
+    return {
+        retryAfterSeconds: pull.retryAfterSeconds,
+        failure: pull.failure ?? new Error(SYNC_FAILURE_CODES.accountFailed)
+    };
+}
+
 function outcomeOfPull(pull: DataPull): SyncOutcome {
     if (pull.outcome === 'revoked') {
         return failed(SYNC_FAILURE_CODES.itemNotFound);
@@ -76,7 +83,7 @@ function outcomeOfPull(pull: DataPull): SyncOutcome {
         status,
         counts: pull.counts,
         failureCode: status === SYNC_RUN_STATUSES.succeeded ? null : SYNC_FAILURE_CODES.accountFailed,
-        directive: NO_DIRECTIVE
+        directive: status === SYNC_RUN_STATUSES.failed ? accountFailureDirective(pull) : NO_DIRECTIVE
     };
 }
 

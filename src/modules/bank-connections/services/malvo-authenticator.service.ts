@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import { bankConnectionsConfig } from '../config/bank-connections.config';
+import { bankConnectionsConfig, MalvoDriver } from '../config/bank-connections.config';
 import { MalvoCredentialsPlain, MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError } from '../ports/malvo-client.errors';
 import { MalvoClientPort } from '../ports/malvo-client.port';
@@ -32,6 +32,22 @@ export class MalvoAuthenticatorService {
 
     public get enabled(): boolean {
         return this.availability.enabled;
+    }
+
+    public get driver(): MalvoDriver {
+        return this.availability.driver;
+    }
+
+    public assertEnabled(): void {
+        this.availability.assertEnabled();
+    }
+
+    public oauthRedirectUriFor(connectionId: string): string | null {
+        return this.availability.oauthRedirectUriFor(connectionId);
+    }
+
+    public webhookUrl(): string | null {
+        return this.availability.webhookUrl();
     }
 
     public async withSession<T>(work: (session: MalvoSession) => Promise<T>): Promise<T> {

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { isUniqueViolationError } from '../../../core/database/database.errors';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
+import { DateUtil } from '../../../shared/utils/date.util';
 import { MalvoItem } from '../ports/malvo-client.port';
 import { BankConnectionAccountsRepository } from '../repositories/bank-connection-accounts.repository';
 import { BankConnectionsRepository } from '../repositories/bank-connections.repository';
@@ -14,11 +15,13 @@ import {
     CONNECTION_STATUSES,
     ConnectionDetails,
     ConnectionIdentity,
+    ConnectionStatePatch,
     NewAwaitingConnection,
-    ReplacingAwaiting,
+    RECENT_RUN_MINUTES,
+    StaleAwaitingConnection,
     StatusCount
 } from './bank-connections.types';
-import { DerivedStatus, EXPIRED, OWNER_MISMATCH_REVOKED, REVOKED, sameTimestamp, statusOfItem } from './connection-status';
+import { EXPIRED, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
 
 export interface Disconnection {
     readonly connections: readonly BankConnection[];
@@ -30,13 +33,13 @@ export interface PreparedAwaitingConnection {
     readonly replaced: BankConnection | null;
 }
 
-function matchesReservedAwaiting(current: BankConnection | null, replacing: ReplacingAwaiting): current is BankConnection {
-    if (current === null) {
-        return false;
-    }
-    return (
-        current.id === replacing.id && current.externalItemId !== null && sameTimestamp(current.authorizationRequestedAt, replacing.version)
-    );
+function metadataPatchOf(item: MalvoItem, current: BankConnection): ConnectionStatePatch {
+    return {
+        providerStatus: item.status,
+        connectorName: item.connectorName ?? current.connectorName,
+        institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
+        consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
+    };
 }
 
 function groupByConnection(links: readonly BankConnectionAccount[]): Map<string, BankConnectionAccount[]> {
@@ -112,44 +115,34 @@ export class BankConnectionDomain {
         return links.length > 0;
     }
 
-    public async reserveAwaiting(id: string, expectedVersion: Date | null, nextVersion: Date): Promise<BankConnection | null> {
-        return this.connections.applyStateIfAwaiting(id, { authorizationRequestedAt: nextVersion }, expectedVersion);
+    public async hasRunningSync(id: string, since: Date, now: Date = new Date()): Promise<boolean> {
+        const floor: Date = DateUtil.addMinutes(now, -RECENT_RUN_MINUTES);
+        const effectiveSince: Date = since.getTime() > floor.getTime() ? since : floor;
+        const running: BankSyncRun[] = await this.runs.findRunningSince([id], effectiveSince);
+        return running.length > 0;
     }
 
     @UsingTransaction()
     public async prepareAwaiting(
         input: NewAwaitingConnection,
-        replacing: ReplacingAwaiting | null = null
+        replacing: BankConnection | null = null
     ): Promise<PreparedAwaitingConnection> {
-        const replaced: BankConnection | null = await this.replaceExpectedAwaiting(replacing, input.connectorId);
+        const replaced: BankConnection | null = await this.replaceExpected(replacing, input.connectorId);
         const connection: BankConnection = await this.insertAwaiting(input);
         return { connection, replaced };
     }
 
     public async bindItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
-        return this.connections.applyStateIfAwaiting(
-            id,
-            {
-                externalItemId: item.id,
-                providerStatus: item.status,
-                connectorName: item.connectorName ?? current.connectorName,
-                institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
-                consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
-            },
-            current.authorizationRequestedAt
-        );
+        return this.connections.applyStateIfMatches(id, CONNECTION_STATUSES.awaitingAuthorization, current.authorizationRequestedAt, {
+            externalItemId: item.id,
+            ...metadataPatchOf(item, current)
+        });
     }
 
     public async adoptItemIfAwaiting(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
         return this.connections.adoptItemIfAwaiting(
             id,
-            {
-                externalItemId: item.id,
-                providerStatus: item.status,
-                connectorName: item.connectorName ?? current.connectorName,
-                institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
-                consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
-            },
+            { externalItemId: item.id, ...metadataPatchOf(item, current) },
             current.authorizationRequestedAt
         );
     }
@@ -158,35 +151,23 @@ export class BankConnectionDomain {
         return this.connections.expireIfAwaitingWithoutItem(id, expectedVersion);
     }
 
-    public async applyAwaitingItem(
+    public async applyAwaitingItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
+        return this.connections.applyStateIfMatches(id, CONNECTION_STATUSES.awaitingAuthorization, current.authorizationRequestedAt, {
+            ...statusOfItem(item.status),
+            ...metadataPatchOf(item, current)
+        });
+    }
+
+    public async revokeIfAwaiting(
         id: string,
-        item: MalvoItem,
-        current: BankConnection,
-        derived: DerivedStatus
+        expectedVersion?: Date | null,
+        ownerMismatch: boolean = false
     ): Promise<BankConnection | null> {
-        return this.connections.applyStateIfAwaiting(
+        return this.connections.applyStateIfMatches(
             id,
-            {
-                status: derived.status,
-                statusReason: derived.statusReason,
-                providerStatus: item.status,
-                connectorName: item.connectorName ?? current.connectorName,
-                institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
-                consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
-            },
-            current.authorizationRequestedAt
-        );
-    }
-
-    public async revokeIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        return this.connections.applyStateIfAwaiting(id, { status: REVOKED.status, statusReason: REVOKED.statusReason }, expectedVersion);
-    }
-
-    public async revokeOwnerMismatchIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        return this.connections.applyStateIfAwaiting(
-            id,
-            { status: OWNER_MISMATCH_REVOKED.status, statusReason: OWNER_MISMATCH_REVOKED.statusReason },
-            expectedVersion
+            CONNECTION_STATUSES.awaitingAuthorization,
+            expectedVersion,
+            ownerMismatch ? OWNER_MISMATCH_REVOKED : REVOKED
         );
     }
 
@@ -195,15 +176,14 @@ export class BankConnectionDomain {
         providerStatus: string | null,
         expectedVersion?: Date | null
     ): Promise<BankConnection | null> {
-        return this.connections.applyStateIfAwaiting(
-            id,
-            { status: EXPIRED.status, statusReason: EXPIRED.statusReason, providerStatus },
-            expectedVersion
-        );
+        return this.connections.applyStateIfMatches(id, CONNECTION_STATUSES.awaitingAuthorization, expectedVersion, {
+            ...EXPIRED,
+            providerStatus
+        });
     }
 
     public async discardAwaiting(id: string, expectedVersion?: Date | null): Promise<void> {
-        await this.connections.disconnectIfAwaiting(id, expectedVersion);
+        await this.connections.disconnectIfMatches(id, CONNECTION_STATUSES.awaitingAuthorization, expectedVersion);
     }
 
     public async markReauthorizing(
@@ -213,13 +193,10 @@ export class BankConnectionDomain {
         authorizationRequestedAt: Date
     ): Promise<BankConnection | null> {
         try {
-            return await this.connections.applyStateIfMatches(id, current.status, current.authorizationRequestedAt, {
+            return await this.connections.applyReauthorizing(id, current.authorizationRequestedAt, {
                 status: CONNECTION_STATUSES.awaitingAuthorization,
                 statusReason: null,
-                providerStatus: item.status,
-                connectorName: item.connectorName ?? current.connectorName,
-                institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
-                consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt,
+                ...metadataPatchOf(item, current),
                 authorizationRequestedAt
             });
         } catch (error: unknown) {
@@ -230,52 +207,31 @@ export class BankConnectionDomain {
         }
     }
 
-    public async applyItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
-        const derived: DerivedStatus = statusOfItem(item.status);
-        return this.connections.applyStateIfSyncable(
-            id,
-            {
-                status: derived.status,
-                statusReason: derived.statusReason,
-                providerStatus: item.status,
-                connectorName: item.connectorName ?? current.connectorName,
-                institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
-                consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
-            },
-            current.authorizationRequestedAt
-        );
-    }
-
     public async applyItemIfStatusMatches(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
-        const derived: DerivedStatus = statusOfItem(item.status);
         return this.connections.applyStateIfMatches(id, current.status, current.authorizationRequestedAt, {
-            status: derived.status,
-            statusReason: derived.statusReason,
-            providerStatus: item.status,
-            connectorName: item.connectorName ?? current.connectorName,
-            institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
-            consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
+            ...statusOfItem(item.status),
+            ...metadataPatchOf(item, current)
         });
     }
 
     public async revoke(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        return this.connections.applyState(id, { status: REVOKED.status, statusReason: REVOKED.statusReason }, expectedVersion);
+        return this.connections.applyState(id, REVOKED, expectedVersion);
     }
 
     public async revokeOwnerMismatch(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        return this.connections.applyState(
-            id,
-            { status: OWNER_MISMATCH_REVOKED.status, statusReason: OWNER_MISMATCH_REVOKED.statusReason },
-            expectedVersion
-        );
+        return this.connections.applyState(id, OWNER_MISMATCH_REVOKED, expectedVersion);
     }
 
     public async recordSync(id: string, succeeded: boolean, expectedVersion?: Date | null): Promise<void> {
         await this.connections.recordSync(id, new Date(), succeeded, expectedVersion);
     }
 
-    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
-        return this.connections.expireStaleAwaitingAcrossTenants(cutoff);
+    public async expireStaleAwaitingWithoutItemAcrossTenants(cutoff: Date): Promise<number> {
+        return this.connections.expireStaleAwaitingWithoutItemAcrossTenants(cutoff);
+    }
+
+    public async listStaleAwaitingWithItemAcrossTenants(cutoff: Date): Promise<StaleAwaitingConnection[]> {
+        return this.connections.listStaleAwaitingWithItemAcrossTenants(cutoff);
     }
 
     public async countByStatusAcrossTenants(): Promise<StatusCount[]> {
@@ -306,15 +262,18 @@ export class BankConnectionDomain {
         return this.connections.countConnected();
     }
 
-    private async replaceExpectedAwaiting(replacing: ReplacingAwaiting | null, connectorId: number): Promise<BankConnection | null> {
+    private async replaceExpected(replacing: BankConnection | null, connectorId: number): Promise<BankConnection | null> {
         if (replacing === null) {
             return null;
         }
-        const current: BankConnection | null = await this.connections.findAwaitingByConnector(connectorId);
-        if (!matchesReservedAwaiting(current, replacing) || (await this.hasHistory(current))) {
+        if (replacing.externalItemId === null || (await this.hasHistory(replacing))) {
             throw new ConnectionCreationInProgressError(connectorId);
         }
-        const replaced: BankConnection | null = await this.connections.disconnectIfAwaiting(replacing.id, replacing.version);
+        const replaced: BankConnection | null = await this.connections.disconnectIfMatches(
+            replacing.id,
+            replacing.status,
+            replacing.authorizationRequestedAt
+        );
         if (replaced === null) {
             throw new ConnectionCreationInProgressError(connectorId);
         }

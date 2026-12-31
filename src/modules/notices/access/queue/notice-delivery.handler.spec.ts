@@ -15,7 +15,7 @@ function envelope(payload: unknown): QueueEnvelope {
 }
 
 function job(moveToDelayed: (at: number) => Promise<void> = vi.fn().mockResolvedValue(undefined)): RunningJob {
-    return { id: 'j', attemptsStarted: 1, maxAttempts: 5, moveToDelayed };
+    return { id: 'j', attemptsStarted: 1, maxAttempts: 5, moveToDelayed, yieldToDelayed: vi.fn().mockResolvedValue(undefined) };
 }
 
 describe('NoticeDeliveryHandler', () => {
