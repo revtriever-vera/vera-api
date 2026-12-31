@@ -113,6 +113,33 @@ function isStaleAwaitingRow(row: BankConnection, cutoff: Date): boolean {
     return (row.authorizationRequestedAt ?? row.createdAt).getTime() < cutoff.getTime();
 }
 
+function awaitingSeedOf(input: NewAwaitingConnection): ConnectionSeed {
+    return {
+        id: input.id,
+        externalItemId: null,
+        connectorId: input.connectorId,
+        connectorName: input.connectorName,
+        institutionLogoUrl: input.institutionLogoUrl,
+        status: 'awaiting_authorization',
+        statusReason: null,
+        providerStatus: null,
+        authorizationRequestedAt: input.authorizationRequestedAt
+    };
+}
+
+function metadataOf(
+    input: ConnectionSeed
+): Pick<BankConnection, 'connectorId' | 'connectorName' | 'institutionLogoUrl' | 'providerStatus' | 'consentExpiresAt'> {
+    return {
+        connectorId: input.connectorId === undefined ? null : input.connectorId,
+        connectorName: input.connectorName ?? 'Nubank',
+        institutionLogoUrl:
+            input.institutionLogoUrl === undefined ? 'https://logos.example/connectors/nubank.png' : input.institutionLogoUrl,
+        providerStatus: input.providerStatus === undefined ? 'UPDATED' : input.providerStatus,
+        consentExpiresAt: input.consentExpiresAt ?? null
+    };
+}
+
 export class InMemoryConnectionsRepository {
     public rows: BankConnection[] = [];
 
@@ -157,19 +184,7 @@ export class InMemoryConnectionsRepository {
                 Object.assign(new Error('unique violation'), { code: '23505', constraint: AWAITING_CONNECTION_UNIQUE_CONSTRAINT })
             );
         }
-        return Promise.resolve(
-            this.seed({
-                id: input.id,
-                externalItemId: null,
-                connectorId: input.connectorId,
-                connectorName: input.connectorName,
-                institutionLogoUrl: input.institutionLogoUrl,
-                status: 'awaiting_authorization',
-                statusReason: null,
-                providerStatus: null,
-                authorizationRequestedAt: input.authorizationRequestedAt
-            })
-        );
+        return Promise.resolve(this.seed(awaitingSeedOf(input)));
     }
 
     public disconnectIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
@@ -302,14 +317,9 @@ export class InMemoryConnectionsRepository {
             companyId: input.companyId ?? COMPANY_ID,
             provider: input.provider ?? MALVO_PROVIDER,
             externalItemId: input.externalItemId,
-            connectorId: input.connectorId === undefined ? null : input.connectorId,
-            connectorName: input.connectorName ?? 'Nubank',
-            institutionLogoUrl:
-                input.institutionLogoUrl === undefined ? 'https://logos.example/connectors/nubank.png' : input.institutionLogoUrl,
+            ...metadataOf(input),
             status,
             statusReason: input.statusReason ?? null,
-            providerStatus: input.providerStatus === undefined ? 'UPDATED' : input.providerStatus,
-            consentExpiresAt: input.consentExpiresAt ?? null,
             authorizationRequestedAt: defaultRequestedAt(input, status, createdAt),
             lastSyncAt: null,
             lastSuccessAt: input.lastSuccessAt ?? null,
