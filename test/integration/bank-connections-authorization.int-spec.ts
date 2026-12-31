@@ -1441,7 +1441,12 @@ describe('bank connections authorization — fila real (BullMQ)', () => {
             [owner.company.id]
         );
         expect(txCount.rows[0]?.total).toBe(2);
-        const completedJob = await queue.getJob(syncId);
-        expect(await completedJob?.getState()).toBe('completed');
+        await vi.waitFor(
+            async () => {
+                const completedJob = await queue.getJob(syncId);
+                expect(await completedJob?.getState()).toBe('completed');
+            },
+            { timeout: 10_000, interval: 50 }
+        );
     });
 });

@@ -103,6 +103,10 @@ export class ConnectionDataSyncService {
             }
             throw error;
         }
+        if (pull.failedAccounts > 0 && pull.succeededAccounts === 0) {
+            await this.saveItemAfterError(connection, item);
+            return pull;
+        }
         await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
         return pull;
     }

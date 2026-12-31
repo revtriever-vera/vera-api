@@ -115,4 +115,22 @@ describe('ConnectionSyncHandler', () => {
         );
         await expect(build({ retryAfterSeconds: 10, failure: new Error('x') }).handler.handle(ENVELOPE)).rejects.toThrow('x');
     });
+
+    it('encerra com UnrecoverableError na última tentativa efetiva mesmo quando a falha vem sem Retry-After', async () => {
+        const failure: Error = new Error('down');
+        const { job: lastJob, moveToDelayed } = job(5, 5);
+
+        const caught: unknown = await build({ retryAfterSeconds: null, failure })
+            .handler.handle(ENVELOPE, lastJob)
+            .catch((error: unknown) => error);
+        const caughtNonError: unknown = await build({ retryAfterSeconds: null, failure: 'texto' })
+            .handler.handle(ENVELOPE, job(5, 5).job)
+            .catch((error: unknown) => error);
+
+        expect(caught).toBeInstanceOf(UnrecoverableError);
+        expect((caught as Error).message).toBe('down');
+        expect(caughtNonError).toBeInstanceOf(UnrecoverableError);
+        expect((caughtNonError as Error).message).toBe('bank_sync_failed');
+        expect(moveToDelayed).not.toHaveBeenCalled();
+    });
 });

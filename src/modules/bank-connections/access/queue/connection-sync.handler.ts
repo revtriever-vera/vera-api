@@ -44,7 +44,7 @@ export class ConnectionSyncHandler extends QueueHandlerPort {
             return;
         }
         if (directive.failure !== null) {
-            throw directive.failure instanceof Error ? directive.failure : new Error('bank_sync_failed');
+            throw this.failureToThrow(directive.failure, job);
         }
     }
 
@@ -54,5 +54,13 @@ export class ConnectionSyncHandler extends QueueHandlerPort {
             throw new DelayedError('bank sync delayed for retry');
         }
         throw new UnrecoverableError(failure instanceof Error ? failure.message : 'bank_sync_failed');
+    }
+
+    private failureToThrow(failure: unknown, job: RunningJob | undefined): Error {
+        const error: Error = failure instanceof Error ? failure : new Error('bank_sync_failed');
+        if (job !== undefined && job.attemptsStarted >= job.maxAttempts) {
+            return new UnrecoverableError(error.message);
+        }
+        return error;
     }
 }

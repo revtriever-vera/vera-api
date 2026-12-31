@@ -792,4 +792,73 @@ describe('ConnectionSyncApplication', () => {
 
         expect(connectionOf(changed)).toMatchObject({ status: 'revoked', statusReason: 'item_not_found' });
     });
+
+    it('preserva a maior espera acumulada quando uma conta posterior falha com 429 fatal, sem afetar recusa de autenticação', async () => {
+        const rateFixture: SyncFixture = seeded();
+        let rateCall: number = 0;
+        vi.spyOn(rateFixture.client, 'listTransactions').mockImplementation(() => {
+            rateCall += 1;
+            if (rateCall === 1) {
+                return Promise.reject(new MalvoUnavailableError('server_error', 503, 120));
+            }
+            return Promise.reject(new MalvoUnavailableError('rate_limited', 429, 10));
+        });
+
+        const rateDirective = await rateFixture.syncApplication.handle(payloadOf(rateFixture));
+
+        expect(rateDirective.retryAfterSeconds).toBe(120);
+        expect(rateDirective.failure).toBeInstanceOf(MalvoUnavailableError);
+        expect(rateDirective.failure).toMatchObject({ reason: 'rate_limited', httpStatus: 429, retryAfterSeconds: 120 });
+        expect(runsOf(rateFixture)[0]).toMatchObject({ status: 'failed', failureCode: 'rate_limited' });
+
+        const authFixture: SyncFixture = seeded();
+        let authCall: number = 0;
+        vi.spyOn(authFixture.client, 'listTransactions').mockImplementation(() => {
+            authCall += 1;
+            if (authCall === 1) {
+                return Promise.reject(new MalvoUnavailableError('server_error', 503, 120));
+            }
+            return Promise.reject(new MalvoAuthRejectedError());
+        });
+
+        const authDirective = await authFixture.syncApplication.handle(payloadOf(authFixture));
+
+        expect(authDirective.retryAfterSeconds).toBeNull();
+        expect(authDirective.failure).toBeInstanceOf(MalvoAuthRejectedError);
+        expect(runsOf(authFixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
+    });
+
+    it('preserva a falha e o Retry-After das contas quando todas falham e a gravação do Item falha; com alguma conta importada propaga o erro da gravação', async () => {
+        const allFailed: SyncFixture = seeded();
+        const error503: MalvoUnavailableError = new MalvoUnavailableError('server_error', 503, 45);
+        vi.spyOn(allFailed.client, 'listTransactions').mockRejectedValue(error503);
+        vi.spyOn(allFailed.connectionDomain, 'applyItemIfStatusMatches').mockRejectedValueOnce(new Error('db_down'));
+
+        const allFailedDirective = await allFailed.syncApplication.handle(payloadOf(allFailed));
+
+        expect(allFailedDirective).toEqual({ retryAfterSeconds: 45, failure: error503 });
+        expect(runsOf(allFailed)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
+        expect(allFailed.logEntries).toContainEqual(
+            expect.objectContaining({
+                identifier: 'bank-connections-sync',
+                meta: expect.objectContaining({ reason: 'item_state_save_failed', errorName: 'Error' })
+            })
+        );
+
+        const partialSaveFail: SyncFixture = seeded();
+        const originalPartialTx = partialSaveFail.client.listTransactions.bind(partialSaveFail.client);
+        vi.spyOn(partialSaveFail.client, 'listTransactions').mockImplementation(async (session, query) => {
+            if (query.accountId === 'nubank-card') {
+                throw new MalvoUnavailableError('server_error', 503, 45);
+            }
+            return originalPartialTx(session, query);
+        });
+        const saveError: Error = new Error('db_down');
+        vi.spyOn(partialSaveFail.connectionDomain, 'applyItemIfStatusMatches').mockRejectedValueOnce(saveError);
+
+        const partialDirective = await partialSaveFail.syncApplication.handle(payloadOf(partialSaveFail));
+
+        expect(partialDirective).toEqual({ retryAfterSeconds: null, failure: saveError });
+        expect(runsOf(partialSaveFail)[0]).toMatchObject({ status: 'failed', failureCode: 'unexpected' });
+    });
 });
