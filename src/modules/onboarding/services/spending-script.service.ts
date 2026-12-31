@@ -37,16 +37,13 @@ export class SpendingScriptService {
     }
 
     public async prepared(state: ScriptState, action: ScriptAction): Promise<ScriptAction> {
-        switch (action.type) {
-            case 'CREDENTIALS_SAVED':
-                return { type: action.type, saved: false };
-            case 'PLUGGY_CONNECTED':
-                return { type: action.type, connections: await this.connections.countActive() };
-            case 'CONFIRM_STATEMENT':
-                return this.confirmed(state, action);
-            default:
-                return action;
+        if (action.type === 'BANK_CONNECTED' || action.type === 'PLUGGY_CONNECTED' || action.type === 'CREDENTIALS_SAVED') {
+            return { type: action.type, connections: await this.connections.countConnected() };
         }
+        if (action.type === 'CONFIRM_STATEMENT') {
+            return this.confirmed(state, action);
+        }
+        return action;
     }
 
     public async saveGoal(goalBps: GoalBps): Promise<void> {

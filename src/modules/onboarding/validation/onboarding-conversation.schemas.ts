@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import {
+    LEGACY_SCRIPT_CARD_TYPES,
     MAX_SCRIPT_TEXT_CHARS,
     SCRIPT_ACTION_TYPES,
     SCRIPT_CARD_TYPES,
@@ -16,6 +17,7 @@ import { PORTFOLIO_REQUIRED_FIELDS, portfolioActionFields, portfolioActionSchema
 import { SPENDING_REQUIRED_FIELDS, spendingActionFields, spendingActionSchemas, spendingStateSchema } from './spending-script.schemas';
 
 const EVOLUTION_PREVIEW_CARD = 'evolutionPreview' as const;
+const BANK_CONNECT_CARD_TYPE = 'bankConnect' as const;
 
 const moduleFlagsSchema = z.object({
     portfolio: z.boolean().describe('Investments module on'),
@@ -52,10 +54,24 @@ const chipSchema = z.object({
 
 const genericCardSchema = z
     .object({
-        type: z.enum(SCRIPT_CARD_TYPES).exclude([EVOLUTION_PREVIEW_CARD]).describe('Which card the front draws under the message')
+        type: z
+            .enum(SCRIPT_CARD_TYPES)
+            .exclude([EVOLUTION_PREVIEW_CARD, BANK_CONNECT_CARD_TYPE])
+            .describe('Which card the front draws under the message')
     })
     .passthrough()
     .describe('Card drawn under the message; the fields besides `type` depend on the card');
+
+const bankConnectCardSchema = z
+    .object({
+        type: z.literal(BANK_CONNECT_CARD_TYPE).describe('Bank connection card for Open Finance authorization'),
+        institutions: z.literal('GET /spending/connections/institutions').describe('Endpoint that lists available banks'),
+        start: z.literal('POST /spending/connections').describe('Endpoint that starts bank authorization with connectorId and CPF'),
+        check: z
+            .literal('POST /spending/connections/:id/check')
+            .describe('Endpoint that checks authorization status on return from the bank')
+    })
+    .describe('Card that lets the user choose a bank, enter CPF, authorize in the bank app and return to Vera');
 
 const evolutionPreviewCardSchema = z
     .object({
@@ -78,12 +94,16 @@ const evolutionPreviewCardSchema = z
     .describe('Evolution preview card: only sent with ONBOARDING_EVOLUTION_CARD_ENABLED on');
 
 const cardSchema = z
-    .union([evolutionPreviewCardSchema, genericCardSchema])
+    .union([evolutionPreviewCardSchema, bankConnectCardSchema, genericCardSchema])
     .describe('Card drawn under the message; the fields besides `type` depend on the card');
+
+const legacyCardSchema = z.object({ type: z.enum(LEGACY_SCRIPT_CARD_TYPES) }).passthrough();
+
+const storedCardSchema = z.union([cardSchema, legacyCardSchema]);
 
 export const storedPayloadSchema = z.object({
     chips: z.array(chipSchema).optional(),
-    card: cardSchema.optional()
+    card: storedCardSchema.optional()
 });
 
 const pendingSchema = z.object({
@@ -219,4 +239,5 @@ export const onboardingConversationSchema = z.object({
 
 export type OnboardingConversationView = z.infer<typeof onboardingConversationSchema>;
 export type ConversationMessageView = z.infer<typeof messageSchema>;
+export type ConversationCardView = z.infer<typeof cardSchema>;
 export type StoredPayload = z.infer<typeof storedPayloadSchema>;

@@ -1,6 +1,9 @@
 import type { ScriptedMessage } from '../../assistant-chat/services/scripted-conversation.service';
+import { canonicalPendingLabelOf } from '../domain/script/script-pending';
 import { SCRIPT_ROLES, ScriptModules, ScriptRole, ScriptView } from '../domain/script/script.types';
+import { BANK_CONNECT_CARD } from '../domain/script/spending/spending-steps';
 import {
+    ConversationCardView,
     ConversationMessageView,
     OnboardingConversationView,
     StoredPayload,
@@ -21,12 +24,27 @@ function roleOf(role: string): ScriptRole {
     return SCRIPT_ROLES.person;
 }
 
+function cardOf(card: StoredPayload['card']): ConversationCardView | undefined {
+    if (card === undefined) {
+        return undefined;
+    }
+    if (card.type === 'credentials' || card.type === 'pluggyConnect') {
+        return BANK_CONNECT_CARD;
+    }
+    return card;
+}
+
 function payloadOf(raw: unknown, last: boolean): ConversationMessageView['payload'] {
     if (raw === null) {
         return undefined;
     }
     const parsed: StoredPayload = storedPayloadSchema.parse(raw);
-    return { ...parsed, open: last && (parsed.chips !== undefined || parsed.card !== undefined) };
+    const card: ConversationCardView | undefined = cardOf(parsed.card);
+    return {
+        ...(parsed.chips === undefined ? {} : { chips: parsed.chips }),
+        ...(card === undefined ? {} : { card }),
+        open: last && (parsed.chips !== undefined || card !== undefined)
+    };
 }
 
 function messageViewOf(message: ScriptedMessage, last: boolean): ConversationMessageView {
@@ -47,7 +65,10 @@ export function conversationViewOf(parts: ConversationParts): OnboardingConversa
         step: parts.script.step,
         remainingSteps: parts.script.remainingSteps,
         modules: { portfolio: parts.modules.portfolio, spending: parts.modules.spending },
-        pending: parts.script.pending.map((item: ScriptView['pending'][number]) => ({ key: item.key, label: item.label })),
+        pending: parts.script.pending.map((item: ScriptView['pending'][number]) => ({
+            key: item.key,
+            label: canonicalPendingLabelOf(item)
+        })),
         messages: parts.messages.map((message: ScriptedMessage, index: number): ConversationMessageView =>
             messageViewOf(message, index === lastIndex)
         )

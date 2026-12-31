@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { BANK_IDS, GOAL_CHOICES_BPS, INITIAL_SPENDING_STATE, SPEND_PATHS } from '../domain/script/spending/spending.types';
+import { ACCEPTED_SPEND_PATHS, BANK_IDS, GOAL_CHOICES_BPS, INITIAL_SPENDING_STATE } from '../domain/script/spending/spending.types';
 
 const goalBpsSchema = z.union([z.literal(GOAL_CHOICES_BPS[0]), z.literal(GOAL_CHOICES_BPS[1]), z.literal(GOAL_CHOICES_BPS[2])]);
 
 export const spendingActionSchemas = [
-    z.object({ type: z.literal('SPEND_PATH'), path: z.enum(SPEND_PATHS) }),
+    z.object({ type: z.literal('SPEND_PATH'), path: z.enum(ACCEPTED_SPEND_PATHS) }),
     z.object({ type: z.literal('PICK_BANK'), bank: z.enum(BANK_IDS) }),
+    z.object({ type: z.literal('BANK_CONNECTED') }),
     z.object({ type: z.literal('CREDENTIALS_SAVED') }),
     z.object({ type: z.literal('PLUGGY_CONNECTED') }),
     z.object({ type: z.literal('CONFIRM_STATEMENT') }),
@@ -15,9 +16,9 @@ export const spendingActionSchemas = [
 
 export const spendingActionFields = {
     path: z
-        .enum(SPEND_PATHS)
+        .enum(ACCEPTED_SPEND_PATHS)
         .optional()
-        .describe('SPEND_PATH only: `pluggy` (Sincronização automática), `statement` (Mandar o extrato) or `later`'),
+        .describe('SPEND_PATH only: `bank` (Sincronização automática), `statement` (Mandar o extrato) or `later`'),
     bank: z.enum(BANK_IDS).optional().describe('PICK_BANK only: the bank of the statement, or `otherbank`'),
     goalBps: goalBpsSchema
         .nullable()
