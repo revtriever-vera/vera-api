@@ -134,15 +134,17 @@ describe('BankSyncPublisherService', () => {
             replaceExisting: true,
             retryFailed: false
         });
+        expect(queue.published[0]?.options?.delayMs).toBeUndefined();
         expect(queue.published[1]?.options).toMatchObject({
             attempts: SYNC_ATTEMPTS,
             backoffDelayMs: SYNC_BACKOFF_MS,
+            delayMs: 1000,
             replaceExisting: false,
             retryFailed: true
         });
         expect(queue.published[2]).toMatchObject({
             payload: { connectionId: 'c1', companyId: COMPANY_ID, trigger: 'webhook' },
-            options: { jobId: 'bank-sync-c1-webhook-evt-a', replaceExisting: false }
+            options: { jobId: 'bank-sync-c1-webhook-evt-a', delayMs: 1000, replaceExisting: false }
         });
         expect(queue.published[3]?.options?.jobId).toBe('bank-sync-c1-webhook-evt-b');
         expect(queue.published[4]?.options?.delayMs).toBe(0);

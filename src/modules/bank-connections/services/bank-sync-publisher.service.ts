@@ -21,6 +21,7 @@ const MANUAL_BUCKET_MINUTES: number = 10;
 const MINUTE_MS: number = 60_000;
 const SAFE_JOB_ID_SEGMENT: RegExp = /^[A-Za-z0-9_-]{1,120}$/;
 const HASH_PREFIX_LENGTH: number = 32;
+const LOCK_RELEASE_DELAY_MS: number = 1000;
 
 export function safeEventJobSegment(eventId: string): string {
     if (SAFE_JOB_ID_SEGMENT.test(eventId)) {
@@ -89,6 +90,7 @@ export class BankSyncPublisherService {
             const payload: SyncRequestedPayload = { connectionId, companyId, trigger };
             const sent: boolean = await this.publishOne(payload, {
                 jobId: syncJobId(connectionId, trigger, now, attemptAt),
+                ...(trigger === SYNC_TRIGGERS.initial ? { delayMs: LOCK_RELEASE_DELAY_MS } : {}),
                 replaceExisting: trigger === SYNC_TRIGGERS.manual,
                 retryFailed: trigger === SYNC_TRIGGERS.initial
             });
@@ -116,6 +118,7 @@ export class BankSyncPublisherService {
         const payload: SyncRequestedPayload = { connectionId, companyId, trigger: SYNC_TRIGGERS.webhook };
         return this.publishOne(payload, {
             jobId: syncJobId(connectionId, SYNC_TRIGGERS.webhook, new Date(), null, eventId),
+            delayMs: LOCK_RELEASE_DELAY_MS,
             replaceExisting: false
         });
     }
