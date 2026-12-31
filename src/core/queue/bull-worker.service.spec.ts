@@ -6,7 +6,7 @@ import { AppContext } from '../context/app-context.port';
 import { TracingService } from '../observability/tracing.service';
 import { QueueLogService } from './queue-log.service';
 import { RedisConnection } from './redis.connection';
-import { QueueHandlerPort } from './queue.types';
+import { QueueEnvelope, QueueHandlerPort, RunningJob } from './queue.types';
 
 const SAMPLE_QUEUE: QueueName = 'sample-queue' as unknown as QueueName;
 
@@ -19,6 +19,7 @@ interface FakeJob {
     opts: { attempts?: number };
     repeatJobKey?: string;
     moveToDelayed: ReturnType<typeof vi.fn>;
+    updateData: ReturnType<typeof vi.fn>;
 }
 
 type Processor = (job: FakeJob) => Promise<void>;
@@ -96,6 +97,7 @@ function fakeJob(overrides: Partial<FakeJob> = {}): FakeJob {
         attemptsStarted: 1,
         opts: { attempts: 5 },
         moveToDelayed: vi.fn(async (): Promise<void> => Promise.resolve()),
+        updateData: vi.fn(async (): Promise<void> => Promise.resolve()),
         ...overrides
     };
 }
@@ -324,5 +326,50 @@ describe('BullWorkerService', () => {
 
         expect(state.options).toHaveLength(1);
         expect(state.options[0]).toMatchObject({ concurrency: 2, limiter: { max: 30, duration: 60_000 } });
+    });
+
+    it('discounts busyYields from attemptsStarted and persists incremented busyYields in yieldToDelayed', async () => {
+        const { BullWorkerService } = await import('./bull-worker.service');
+        const context: AppContext = new AlsAppContext();
+        const seenAttempts: number[] = [];
+
+        class YieldingHandler extends QueueHandlerPort {
+            public readonly queue: QueueName = SAMPLE_QUEUE;
+            public readonly type: string = 'sample.type';
+
+            public async handle(_envelope: QueueEnvelope, running?: RunningJob): Promise<void> {
+                seenAttempts.push(running?.attemptsStarted ?? 0);
+                if (running?.yieldToDelayed) {
+                    await running.yieldToDelayed(12345);
+                }
+            }
+        }
+
+        const worker = new BullWorkerService(
+            discoveryWith([new YieldingHandler()]),
+            { connection: {} } as unknown as RedisConnection,
+            context,
+            new TracingService(),
+            logsStub().logs
+        );
+
+        worker.onApplicationBootstrap();
+        const job: FakeJob = fakeJob({
+            attemptsStarted: 3,
+            opts: { attempts: 3 },
+            data: {
+                type: 'sample.type',
+                requestId: 'req-1',
+                companyId: 'company-1',
+                occurredAt: new Date().toISOString(),
+                trace: {},
+                busyYields: 2
+            }
+        });
+        await state.processors[0]?.(job);
+
+        expect(seenAttempts).toEqual([1]);
+        expect(job.updateData).toHaveBeenCalledWith(expect.objectContaining({ busyYields: 3 }));
+        expect(job.moveToDelayed).toHaveBeenCalledWith(12345);
     });
 });

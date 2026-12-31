@@ -30,9 +30,13 @@ function build(directive: AuthorizationCheckDirective): {
     return { handler, handleScheduledCheck };
 }
 
-function job(attemptsStarted: number, maxAttempts: number = 3): { job: RunningJob; moveToDelayed: ReturnType<typeof vi.fn> } {
+function job(
+    attemptsStarted: number,
+    maxAttempts: number = 3
+): { job: RunningJob; moveToDelayed: ReturnType<typeof vi.fn>; yieldToDelayed: ReturnType<typeof vi.fn> } {
     const moveToDelayed: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
-    return { job: { id: 'job-1', attemptsStarted, maxAttempts, moveToDelayed }, moveToDelayed };
+    const yieldToDelayed: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
+    return { job: { id: 'job-1', attemptsStarted, maxAttempts, moveToDelayed, yieldToDelayed }, moveToDelayed, yieldToDelayed };
 }
 
 describe('AuthorizationCheckHandler', () => {
@@ -43,7 +47,7 @@ describe('AuthorizationCheckHandler', () => {
         expect(handler.type).toBe('bank-connections.authorization-check.requested');
     });
 
-    it('entrega o payload à application e cede sem gastar tentativa quando trava está ocupada', async () => {
+    it('entrega o payload à application e cede via yieldToDelayed sem gastar tentativa quando trava está ocupada', async () => {
         const free = build({ retryAfterSeconds: null, failure: null });
         const busy = build({ retryAfterSeconds: 10, failure: null });
         const running = job(1, 3);
@@ -53,7 +57,8 @@ describe('AuthorizationCheckHandler', () => {
         await expect(busy.handler.handle(ENVELOPE, lastPickup.job)).rejects.toBeInstanceOf(DelayedError);
 
         expect(free.handleScheduledCheck).toHaveBeenCalledWith(ENVELOPE.payload, false);
-        expect(lastPickup.moveToDelayed).toHaveBeenCalledOnce();
+        expect(lastPickup.yieldToDelayed).toHaveBeenCalledOnce();
+        expect(lastPickup.moveToDelayed).not.toHaveBeenCalled();
     });
 
     it('sinaliza última tentativa quando job atinge maxAttempts ou falta job, reagenda ou encerra', async () => {
@@ -65,6 +70,7 @@ describe('AuthorizationCheckHandler', () => {
         const retryJob = job(1, 3);
         await expect(delayed.handler.handle(ENVELOPE, retryJob.job)).rejects.toBeInstanceOf(DelayedError);
         expect(retryJob.moveToDelayed).toHaveBeenCalledOnce();
+        expect(retryJob.yieldToDelayed).not.toHaveBeenCalled();
 
         const exhausted = build({ retryAfterSeconds: 45, failure: new Error('rate_limited') });
         await expect(exhausted.handler.handle(ENVELOPE, job(3, 3).job)).rejects.toBeInstanceOf(UnrecoverableError);

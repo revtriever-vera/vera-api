@@ -28,8 +28,13 @@ export class AuthorizationCheckHandler extends QueueHandlerPort {
     }
 
     private async delayOrExhaust(retryAfterSeconds: number, failure: unknown, job: RunningJob): Promise<void> {
-        if (failure === null || job.attemptsStarted < job.maxAttempts) {
-            await job.moveToDelayed(Date.now() + retryAfterSeconds * MILLISECONDS);
+        const delayUntil: number = Date.now() + retryAfterSeconds * MILLISECONDS;
+        if (failure === null) {
+            await (job.yieldToDelayed ? job.yieldToDelayed(delayUntil) : job.moveToDelayed(delayUntil));
+            throw new DelayedError('bank authorization check delayed for retry');
+        }
+        if (job.attemptsStarted < job.maxAttempts) {
+            await job.moveToDelayed(delayUntil);
             throw new DelayedError('bank authorization check delayed for retry');
         }
         throw new UnrecoverableError(failure instanceof Error ? failure.message : 'bank_authorization_check_failed');
