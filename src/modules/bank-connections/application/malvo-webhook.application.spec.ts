@@ -1047,4 +1047,83 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
         ]);
         expect(webhookLogs.some((meta) => meta?.outcome === 'authorization_settled' || meta?.outcome === 'revoked')).toBe(false);
     });
+
+    it('enfileira pendência quando a conexão some por exclusão da conta antes da adoção, expiração ou leitura sob trava, e segue ignorando desconhecida', async () => {
+        const fixture: Fixture = liveFixture();
+
+        const adoptedGone = fixture.seedConnection({
+            externalItemId: null,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date()
+        });
+        const adoptedGoneItem: string = '00000000-0000-4000-8000-00000000e101';
+        fixture.mockDriver.registerItem({ id: adoptedGoneItem, clientUserId: adoptedGone.id, status: 'UPDATED' });
+        const originalAdopt = fixture.connectionDomain.adoptItemIfAwaiting.bind(fixture.connectionDomain);
+        vi.spyOn(fixture.connectionDomain, 'adoptItemIfAwaiting').mockImplementationOnce(async (id, item, current) => {
+            fixture.connections.rows = fixture.connections.rows.filter((row) => row.id !== id);
+            return originalAdopt(id, item, current);
+        });
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-gone-adopt', itemId: adoptedGoneItem })
+        ).toEqual({ retryAfterSeconds: null, failure: null });
+
+        const expiredGone = fixture.seedConnection({
+            externalItemId: null,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date(Date.now() - 61 * 60_000)
+        });
+        const expiredGoneItem: string = '00000000-0000-4000-8000-00000000e102';
+        fixture.mockDriver.registerItem({ id: expiredGoneItem, clientUserId: expiredGone.id, status: 'UPDATED' });
+        const originalExpire = fixture.connectionDomain.expireIfAwaitingWithoutItem.bind(fixture.connectionDomain);
+        vi.spyOn(fixture.connectionDomain, 'expireIfAwaitingWithoutItem').mockImplementationOnce(async (id, expectedVersion) => {
+            fixture.connections.rows = fixture.connections.rows.filter((row) => row.id !== id);
+            return originalExpire(id, expectedVersion);
+        });
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-gone-expire', itemId: expiredGoneItem })
+        ).toEqual({ retryAfterSeconds: null, failure: null });
+
+        const lockGone = fixture.seedConnection({
+            externalItemId: null,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date()
+        });
+        const lockGoneItem: string = '00000000-0000-4000-8000-00000000e103';
+        fixture.mockDriver.registerItem({ id: lockGoneItem, clientUserId: lockGone.id, status: 'UPDATED' });
+        const originalFind = fixture.connectionDomain.findIncludingDeleted.bind(fixture.connectionDomain);
+        vi.spyOn(fixture.connectionDomain, 'findIncludingDeleted').mockImplementationOnce(async (id) => {
+            fixture.connections.rows = fixture.connections.rows.filter((row) => row.id !== id);
+            return originalFind(id);
+        });
+        expect(await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-gone-lock', itemId: lockGoneItem })).toEqual(
+            { retryAfterSeconds: null, failure: null }
+        );
+
+        const unknownItem: string = '00000000-0000-4000-8000-00000000e104';
+        fixture.mockDriver.registerItem({
+            id: unknownItem,
+            clientUserId: '00000000-0000-4000-8000-000000009997',
+            status: 'UPDATED'
+        });
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-unknown-other', itemId: unknownItem })
+        ).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
+
+        expect(fixture.pendingDeletions.rows.map((row) => ({ externalItemId: row.externalItemId, reason: row.reason }))).toEqual([
+            { externalItemId: adoptedGoneItem, reason: 'account_deleted' },
+            { externalItemId: expiredGoneItem, reason: 'account_deleted' },
+            { externalItemId: lockGoneItem, reason: 'account_deleted' }
+        ]);
+        const queued = fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsItemDeletionRequested);
+        expect(queued).toHaveLength(3);
+        for (const job of queued) {
+            await fixture.connectionsApplication.handlePendingDeletion(job.payload);
+        }
+        expect(fixture.mockDriver.deletedItemIds()).toEqual([adoptedGoneItem, expiredGoneItem, lockGoneItem]);
+        expect(fixture.mockDriver.deletedItemIds()).not.toContain(unknownItem);
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+    });
 });

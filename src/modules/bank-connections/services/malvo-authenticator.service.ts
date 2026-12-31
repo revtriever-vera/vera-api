@@ -26,16 +26,16 @@ export class MalvoAuthenticatorService {
 
     public constructor(
         private readonly client: MalvoClientPort,
-        private readonly availability: MalvoAvailabilityService,
+        public readonly availability: MalvoAvailabilityService,
         @Inject(bankConnectionsConfig.KEY) private readonly config: ConfigType<typeof bankConnectionsConfig>
     ) {}
 
-    public get enabled(): boolean {
-        return this.availability.enabled;
-    }
-
     public get driver(): MalvoDriver {
         return this.availability.driver;
+    }
+
+    public get enabled(): boolean {
+        return this.availability.enabled;
     }
 
     public assertEnabled(): void {
@@ -50,11 +50,11 @@ export class MalvoAuthenticatorService {
         return this.availability.webhookUrl();
     }
 
-    public async withSession<T>(work: (session: MalvoSession) => Promise<T>): Promise<T> {
+    public async withSession<T>(work: (session: MalvoSession, client: MalvoClientPort) => Promise<T>): Promise<T> {
         this.availability.assertEnabled();
         const acquired: AcquiredSession = await this.acquire();
         try {
-            return await work(acquired.session);
+            return await work(acquired.session, this.client);
         } catch (error: unknown) {
             if (!(error instanceof MalvoAuthRejectedError)) {
                 throw error;
@@ -63,7 +63,7 @@ export class MalvoAuthenticatorService {
             if (!acquired.fromCache) {
                 throw error;
             }
-            return work(await this.authenticateFresh());
+            return work(await this.authenticateFresh(), this.client);
         }
     }
 

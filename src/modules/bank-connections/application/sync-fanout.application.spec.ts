@@ -148,4 +148,41 @@ describe('SyncFanoutApplication', () => {
         expect(gauges.get('expired')).toBe(1);
         expect(gauges.get('awaiting_authorization')).toBe(2);
     });
+
+    it('na rotina diária retoma pendências de exclusão gravadas com retryFailed e não retoma em modo off', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const firstPending = await fixture.pendingDeletionDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: '00000000-0000-4000-8000-00000000e555',
+            reason: 'account_deleted',
+            expectedAuthorizationRequestedAt: null
+        });
+        const secondPending = await fixture.pendingDeletionDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: '00000000-0000-4000-8000-00000000e556',
+            reason: 'disconnected',
+            expectedAuthorizationRequestedAt: null
+        });
+
+        await fixture.fanoutApplication.handleTick();
+
+        const deletionJobs = fixture.publisher.published.filter((entry) => entry.type === 'bank-connections.item-deletion.requested');
+        expect(deletionJobs.map((entry) => entry.payload)).toEqual([{ pendingId: firstPending.id }, { pendingId: secondPending.id }]);
+        expect(deletionJobs.map((entry) => ({ retryFailed: entry.options?.retryFailed, delayMs: entry.options?.delayMs }))).toEqual([
+            { retryFailed: true, delayMs: undefined },
+            { retryFailed: true, delayMs: undefined }
+        ]);
+
+        const offFixture: SyncFixture = buildSyncFixture({}, { MALVO_DRIVER: 'off' });
+        await offFixture.pendingDeletionDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: '00000000-0000-4000-8000-00000000e557',
+            reason: 'account_deleted',
+            expectedAuthorizationRequestedAt: null
+        });
+
+        expect(await offFixture.fanoutApplication.handleTick()).toBe(0);
+        expect(offFixture.publisher.published).toHaveLength(0);
+        expect(offFixture.pendingDeletions.rows).toHaveLength(1);
+    });
 });

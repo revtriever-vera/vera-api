@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { ArgumentsHost } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AppContext } from '../../core/context/app-context.port';
 import { AppErrorFilter } from '../../core/http/app-error.filter';
 import { LogService } from '../../core/observability/log.service';
@@ -231,5 +231,30 @@ describe('sigilo das credenciais da Malvo', () => {
         expect(JSON.stringify(fixture.publisher.published)).not.toContain(cpf);
         expect(JSON.stringify(fixture.publisher.published)).not.toContain(signature);
         expect(JSON.stringify(fixture.publisher.published)).not.toContain(WEBHOOK_SENTINEL);
+    });
+
+    it('exclusão pendente, retentativa esgotada e dono divergente nunca vazam Item ID, dono alheio ou segredo em log ou fila', async () => {
+        const foreignOwner: string = '00000000-0000-4000-8000-00000000f099';
+        const fixture: Fixture = buildFixture({ config: { MALVO_DRIVER: 'live', MALVO_WEBHOOK_SECRET: WEBHOOK_SENTINEL } });
+        const failing = fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        const foreign = fixture.seedConnection({ externalItemId: ITEM_ITAU }, foreignOwner);
+
+        vi.spyOn(fixture.client, 'deleteItem').mockRejectedValue(new MalvoUnavailableError('server_error', 503, null));
+        await fixture.connectionsApplication.disconnect(failing.id, false);
+        const pendingId: string = fixture.pendingDeletions.rows[0]?.id ?? '';
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId }, true);
+        await fixture.connectionsApplication.disconnect(foreign.id, false);
+
+        const observed: string = JSON.stringify({
+            logs: fixture.logCalls,
+            metrics: fixture.metricCalls,
+            published: fixture.publisher.published
+        });
+        expect(observed).not.toContain(ITEM_NUBANK);
+        expect(observed).not.toContain(ITEM_ITAU);
+        expect(observed).not.toContain(foreignOwner);
+        expect(observed).not.toContain(SENTINEL);
+        expect(observed).not.toContain(WEBHOOK_SENTINEL);
+        expect(observed).not.toContain(CLIENT_ID);
     });
 });

@@ -314,8 +314,9 @@ export class ConnectionsController {
     @ApiOperation({
         summary: 'Disconnect a bank',
         description:
-            'Marks the connection as disconnected and soft deletes it. The imported accounts and transactions stay unless ' +
-            '`purgeTransactions=true`, which also soft deletes the accounts of the connection and their transactions.'
+            'Marks the connection as disconnected, soft deletes it and revokes the external bank authorization (retrying asynchronously ' +
+            'if the provider is unavailable). The imported accounts and transactions stay unless `purgeTransactions=true`, which also ' +
+            'soft deletes the accounts of the connection and their transactions.'
     })
     @ApiParam(CONNECTION_ID_PARAM)
     @ApiZodQuery(purgeQuerySchema)

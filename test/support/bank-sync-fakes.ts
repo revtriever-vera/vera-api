@@ -227,17 +227,16 @@ function fanoutAppOf(
     reader: BankConnectionReaderService,
     publisher: BankSyncPublisherService,
     availability: MalvoAvailabilityService,
-    observability: SyncObservability,
-    config: ConfigType<typeof bankConnectionsConfig>
+    observability: SyncObservability
 ): SyncFanoutApplication {
     return new SyncFanoutApplication(
         reader,
         publisher,
         new AuthorizationCheckPublisherService(fixture.publisher, observability.logs),
         availability,
+        fixture.itemDeletion,
         observability.logs,
-        observability.metrics,
-        config
+        observability.metrics
     );
 }
 
@@ -256,7 +255,7 @@ function applicationsOf(
         reader,
         authenticator,
         syncApplication: syncAppOf(fixture, parts, observability, config, reader, authenticator),
-        fanoutApplication: fanoutAppOf(fixture, reader, publisher, availability, observability, config),
+        fanoutApplication: fanoutAppOf(fixture, reader, publisher, availability, observability),
         manualApplication: new ManualSyncApplication(availability, fixture.connectionDomain, parts.runDomain, publisher)
     };
 }

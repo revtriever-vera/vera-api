@@ -54,6 +54,12 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         );
     }
 
+    public async lockAllIncludingDeleted(): Promise<BankConnection[]> {
+        return this.applyWhere(this.selectSkipConstraint().selectAll(), this.scopedWithDeleted({ provider: MALVO_PROVIDER }))
+            .forUpdate()
+            .execute();
+    }
+
     public async countAll(): Promise<number> {
         const row: CountRow | undefined = await this.selectScoped()
             .select((builder) => builder.fn.countAll().as('total'))
@@ -215,6 +221,15 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     public async findIdentityAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         const row: BankConnection | null = await this.findOneSkipConstraint({ id });
         return row === null ? null : { id: row.id, companyId: row.companyId, provider: row.provider };
+    }
+
+    public async findByIdIncludingDeletedAcrossTenants(id: string): Promise<BankConnection | null> {
+        const row: BankConnection | undefined = await this.selectSkipConstraint()
+            .selectAll()
+            .where('id', '=', id)
+            .where('provider', '=', MALVO_PROVIDER)
+            .executeTakeFirst();
+        return row ?? null;
     }
 
     public async findIdentityWithDeletedAcrossTenants(id: string): Promise<ConnectionIdentity | null> {

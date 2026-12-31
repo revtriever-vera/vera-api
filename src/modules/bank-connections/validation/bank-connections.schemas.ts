@@ -139,6 +139,12 @@ export const authorizationCheckPayloadSchema = z.object({
 
 export type AuthorizationCheckBody = z.infer<typeof authorizationCheckPayloadSchema>;
 
+export const itemDeletionPayloadSchema = z.object({
+    pendingId: z.string().uuid()
+});
+
+export type ItemDeletionJobBody = z.infer<typeof itemDeletionPayloadSchema>;
+
 const syncPayloadTriggerSchema = z.enum([
     SYNC_TRIGGERS.initial,
     SYNC_TRIGGERS.daily,

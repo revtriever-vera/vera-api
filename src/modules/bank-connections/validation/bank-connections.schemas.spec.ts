@@ -5,6 +5,7 @@ import {
     connectionIdParamsSchema,
     connectionsOverviewSchema,
     institutionsListSchema,
+    itemDeletionPayloadSchema,
     malvoWebhookBodySchema,
     malvoWebhookJobPayloadSchema,
     purgeQuerySchema,
@@ -188,5 +189,7 @@ describe('novos schemas de instituições, autorização e verificação', () =>
             false
         );
         expect(malvoWebhookJobPayloadSchema.safeParse({ event: 'item/created', eventId: 'evt-1' }).success).toBe(false);
+        expect(itemDeletionPayloadSchema.parse({ pendingId: UUID_ONE })).toEqual({ pendingId: UUID_ONE });
+        expect(itemDeletionPayloadSchema.safeParse({ pendingId: 'bad' }).success).toBe(false);
     });
 });
