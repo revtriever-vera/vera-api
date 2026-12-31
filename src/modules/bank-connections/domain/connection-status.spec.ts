@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     authorizationOutcomeOf,
+    canAdvanceSyncWatermark,
     EXPIRED,
     isInProgressItemStatus,
     OWNER_MISMATCH_REVOKED,
@@ -55,5 +56,17 @@ describe('statusOfItem', () => {
         ['OUTDATED', 'USER_AUTHORIZATION_REVOKED', 'failed']
     ])('classifica o desfecho da autorização para %s / %s como %s', (itemStatus, executionStatus, expected) => {
         expect(authorizationOutcomeOf(itemStatus, executionStatus)).toBe(expected);
+    });
+
+    it('só permite avançar a data de corte em UPDATED com executionStatus SUCCESS', () => {
+        expect(canAdvanceSyncWatermark('UPDATED', 'SUCCESS')).toBe(true);
+        expect(canAdvanceSyncWatermark('UPDATED', null)).toBe(false);
+        expect(canAdvanceSyncWatermark('UPDATED', 'PARTIAL_SUCCESS')).toBe(false);
+        expect(canAdvanceSyncWatermark('UPDATED', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('OUTDATED', 'SUCCESS')).toBe(false);
+        expect(canAdvanceSyncWatermark('LOGIN_ERROR', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('WAITING_USER_INPUT', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('WAITING_USER_ACTION', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('ERROR', null)).toBe(false);
     });
 });

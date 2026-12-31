@@ -76,14 +76,14 @@ describe('MalvoHttp', () => {
         await expect(http.postAuth({ clientId: 'id', clientSecret: 's' })).rejects.toBeInstanceOf(MalvoAuthRejectedError);
     });
 
-    it('trata 401 numa leitura como chave recusada e 404 e 403 como não encontrado', async () => {
+    it('trata 401 e 403 numa leitura como falha de autenticação da instalação e só 404 como não encontrado', async () => {
         vi.stubGlobal(
             'fetch',
-            vi.fn().mockResolvedValueOnce(respond(401)).mockResolvedValueOnce(respond(404)).mockResolvedValueOnce(respond(403))
+            vi.fn().mockResolvedValueOnce(respond(401)).mockResolvedValueOnce(respond(403)).mockResolvedValueOnce(respond(404))
         );
 
         await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(MalvoAuthRejectedError);
-        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(MalvoNotFoundError);
+        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(MalvoAuthRejectedError);
         await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(MalvoNotFoundError);
     });
 

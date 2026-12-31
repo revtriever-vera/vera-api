@@ -21,16 +21,19 @@ describe('provider-category-map.json', () => {
         expect(ids).toEqual([...ids].sort());
     });
 
-    it('deixa de fora empréstimos, transferências para terceiros e o código 23000000 ausente na Malvo', () => {
+    it('deixa de fora empréstimos e transferências para terceiros, mantendo 23000000 para lançamentos legados', () => {
         const topLevel: Set<string> = new Set(ENTRIES.map((entry: ProviderCategoryEntry) => entry.providerId.slice(0, 2)));
 
         expect(topLevel.has('02')).toBe(false);
         expect(topLevel.has('05')).toBe(false);
         expect(topLevel.has('06')).toBe(false);
-        expect(topLevel.has('23')).toBe(false);
+        expect(ENTRIES.find((entry: ProviderCategoryEntry) => entry.providerId === '23000000')).toEqual({
+            providerId: '23000000',
+            category: 'leisure'
+        });
     });
 
-    it('mapeia os 19 ids de nível 1 presentes na Malvo', () => {
-        expect(ENTRIES).toHaveLength(19);
+    it('mapeia os 20 ids de nível 1 suportados pelo mapa', () => {
+        expect(ENTRIES).toHaveLength(20);
     });
 });

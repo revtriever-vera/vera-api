@@ -89,13 +89,15 @@ describe('ConnectionSyncHandler', () => {
         expect(target).toBeLessThan(before + 65_000);
     });
 
-    it('encerra com UnrecoverableError quando o limite de tentativas com espera se esgota', async () => {
+    it('encerra com UnrecoverableError mantendo o motivo quando o limite de tentativas com espera se esgota', async () => {
         const failure: Error = new Error('malvo_item_in_progress');
-        const { handler } = build({ retryAfterSeconds: 60, failure });
+        const { handler } = build({ retryAfterSeconds: 180, failure });
         const { job: running, moveToDelayed } = job(5, 5);
 
-        await expect(handler.handle(ENVELOPE, running)).rejects.toBeInstanceOf(UnrecoverableError);
+        const caught: unknown = await handler.handle(ENVELOPE, running).catch((error: unknown) => error);
 
+        expect(caught).toBeInstanceOf(UnrecoverableError);
+        expect((caught as Error).message).toBe('malvo_item_in_progress');
         expect(moveToDelayed).not.toHaveBeenCalled();
     });
 

@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { ITEM_ITAU, ITEM_LOGIN_ERROR, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
 import { buildSyncFixture, COMPANY_ID, connectionOf, SyncFixture } from '../../../../test/support/bank-sync-fakes';
 import { SpendingDatasetService } from '../../transactions/services/spending-dataset.service';
-import { BankSyncRun, ITEM_IN_PROGRESS_RETRY_SECONDS } from '../domain/bank-connections.types';
+import { BankSyncRun, ITEM_IN_PROGRESS_RETRY_SECONDS, SYNC_ATTEMPTS, SYNC_BACKOFF_MS } from '../domain/bank-connections.types';
 import { addDays } from '../domain/date-math';
 import { MalvoSession } from '../drivers/malvo-session';
-import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoTransaction } from '../ports/malvo-client.port';
 
 function seeded(items: string[] = [ITEM_NUBANK], overrides: Parameters<typeof buildSyncFixture>[1] = {}): SyncFixture {
@@ -124,7 +124,7 @@ describe('ConnectionSyncApplication', () => {
         expect(runsOf(fixture)[0]).toMatchObject({ status: 'succeeded', fetched: total, inserted: total });
     });
 
-    it('na segunda vez volta só 7 dias, não insere nada novo e mantém uma execução por rodada', async () => {
+    it('na segunda vez volta 45 dias, não insere nada novo e mantém uma execução por rodada', async () => {
         const fixture: SyncFixture = seeded();
         await fixture.syncApplication.handle(payloadOf(fixture));
         const listTransactions = vi.spyOn(fixture.client, 'listTransactions');
@@ -133,7 +133,7 @@ describe('ConnectionSyncApplication', () => {
 
         expect(runsOf(fixture)).toHaveLength(2);
         expect(runsOf(fixture)[1]).toMatchObject({ status: 'succeeded', inserted: 0 });
-        expect(listTransactions.mock.calls[0]?.[1]).toMatchObject({ from: addDays(fixture.today.value, -7), to: fixture.today.value });
+        expect(listTransactions.mock.calls[0]?.[1]).toMatchObject({ from: addDays(fixture.today.value, -45), to: fixture.today.value });
     });
 
     it.each([
@@ -185,38 +185,52 @@ describe('ConnectionSyncApplication', () => {
             expect(listAccounts).not.toHaveBeenCalled();
             expect(fixture.ingestion.batches).toHaveLength(0);
             expect(directive.retryAfterSeconds).toBe(ITEM_IN_PROGRESS_RETRY_SECONDS);
+            expect((SYNC_ATTEMPTS - 1) * ITEM_IN_PROGRESS_RETRY_SECONDS).toBeGreaterThanOrEqual(600);
+            expect(SYNC_BACKOFF_MS).toBe(60_000);
             expect(directive.failure).toBeInstanceOf(MalvoItemInProgressError);
             expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'item_in_progress' });
             expect(connectionOf(fixture)).toMatchObject({ status: 'active', providerStatus, lastSuccessAt: null });
         }
     );
 
-    it('falha de autenticação na Malvo é da instalação: não altera conexões, tenta de novo e registra erro', async () => {
+    it('falha de autenticação na Malvo é da instalação: não altera conexões nem lastSyncAt, tenta de novo e registra erro', async () => {
         const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
+        const before = structuredClone(fixture.connections.rows);
         const authError: MalvoAuthRejectedError = new MalvoAuthRejectedError();
         vi.spyOn(fixture.client, 'authenticate').mockRejectedValue(authError);
 
         const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
         expect(directive).toEqual({ retryAfterSeconds: null, failure: authError });
-        expect(fixture.connections.rows.map((row) => [row.status, row.statusReason])).toEqual([
-            ['active', null],
-            ['active', null]
-        ]);
+        expect(fixture.connections.rows).toEqual(before);
         expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
         expect(JSON.stringify(fixture.logEntries)).toContain('provider_auth_failed');
     });
 
-    it('401 nas leituras com sessão fresca também não altera conexões, registra erro e tenta de novo', async () => {
+    it('401/403 em getItem, listAccounts ou listTransactions não altera estado nem lastSyncAt da conexão', async () => {
         const calls: ('getItem' | 'listAccounts' | 'listTransactions')[] = ['getItem', 'listAccounts', 'listTransactions'];
         for (const call of calls) {
             const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
+            const connection = connectionOf(fixture);
+            if (call !== 'getItem') {
+                vi.spyOn(fixture.client, 'getItem').mockResolvedValue({
+                    id: ITEM_NUBANK,
+                    clientUserId: connection.id,
+                    status: 'LOGIN_ERROR',
+                    executionStatus: 'LOGIN_ERROR',
+                    connectorName: 'Banco Alterado',
+                    institutionLogoUrl: 'https://logos.example/connectors/alterado.png',
+                    lastUpdatedAt: new Date(),
+                    consentExpiresAt: null
+                });
+            }
+            const before = structuredClone(fixture.connections.rows);
             vi.spyOn(fixture.client, call).mockRejectedValue(new MalvoAuthRejectedError());
 
             const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
             expect(directive.failure).toBeInstanceOf(MalvoAuthRejectedError);
-            expect(fixture.connections.rows.map((row) => row.status)).toEqual(['active', 'active']);
+            expect(fixture.connections.rows).toEqual(before);
             expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
         }
     });
@@ -424,4 +438,240 @@ describe('ConnectionSyncApplication', () => {
         expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_bank_sync_duration_seconds')).toBe(true);
         expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_bank_transactions_fetched_total')).toBe(true);
     });
+
+    it('compra pendente que some depois de 7 dias e volta efetivada no fechamento da fatura é importada', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const itemId: string = crypto.randomUUID();
+        const connection = fixture.seedConnection({ externalItemId: itemId });
+        const cardAccount = {
+            id: 'card-1',
+            type: 'CREDIT',
+            subtype: 'CREDIT_CARD',
+            name: 'Cartão',
+            marketingName: null,
+            number: '4321',
+            currencyCode: 'BRL'
+        };
+        const tx = (id: string, date: string, status: string): MalvoTransaction => ({
+            ...pending(id),
+            accountId: 'card-1',
+            date,
+            amount: 173.9,
+            status
+        });
+        const runDay = async (day: string, rows: MalvoTransaction[]): Promise<void> => {
+            fixture.today.value = day;
+            fixture.mockDriver.registerItem({
+                id: itemId,
+                clientUserId: connection.id,
+                status: 'UPDATED',
+                executionStatus: 'SUCCESS',
+                customAccounts: [cardAccount],
+                customTransactions: { 'card-1': rows }
+            });
+            await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+        };
+
+        for (let day = '2026-10-15'; day <= '2026-10-21'; day = addDays(day, 1)) {
+            await runDay(day, [tx('drogaria', '2026-10-14', 'PENDING')]);
+        }
+        for (let day = '2026-10-22'; day <= '2026-11-08'; day = addDays(day, 1)) {
+            await runDay(day, []);
+        }
+        expect(fixture.ingestion.items()).toHaveLength(0);
+        expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-11-08');
+
+        await runDay('2026-11-09', [tx('drogaria', '2026-10-14', 'POSTED')]);
+
+        expect(fixture.ingestion.items().map((item) => item.externalId)).toContain('malvo:drogaria');
+        expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-11-09');
+    });
+
+    it('conexão feita no meio do ciclo importa a compra do começo dele quando a fatura fecha', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const itemId: string = crypto.randomUUID();
+        const connection = fixture.seedConnection({ externalItemId: itemId });
+        const cardAccount = {
+            id: 'card-1',
+            type: 'CREDIT',
+            subtype: 'CREDIT_CARD',
+            name: 'Cartão',
+            marketingName: null,
+            number: '4321',
+            currencyCode: 'BRL'
+        };
+        const runDay = async (day: string, rows: MalvoTransaction[]): Promise<void> => {
+            fixture.today.value = day;
+            fixture.mockDriver.registerItem({
+                id: itemId,
+                clientUserId: connection.id,
+                status: 'UPDATED',
+                executionStatus: 'SUCCESS',
+                customAccounts: [cardAccount],
+                customTransactions: { 'card-1': rows }
+            });
+            await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+        };
+
+        for (let day = '2026-10-25'; day <= '2026-11-08'; day = addDays(day, 1)) {
+            await runDay(day, []);
+        }
+        await runDay('2026-11-09', [{ ...pending('comeco-ciclo'), accountId: 'card-1', date: '2026-10-10', status: 'POSTED' }]);
+
+        expect(fixture.ingestion.items().map((item) => item.externalId)).toEqual(['malvo:comeco-ciclo']);
+    });
+
+    it.each(['OUTDATED', 'LOGIN_ERROR', 'WAITING_USER_INPUT', 'WAITING_USER_ACTION', 'ERROR'])(
+        'item em %s por 15 dias importa o que vier sem avançar a data de corte e recupera ao voltar para UPDATED',
+        async (degradedStatus: string) => {
+            const fixture: SyncFixture = buildSyncFixture();
+            const itemId: string = crypto.randomUUID();
+            const connection = fixture.seedConnection({ externalItemId: itemId });
+            const cardAccount = {
+                id: 'card-1',
+                type: 'CREDIT',
+                subtype: 'CREDIT_CARD',
+                name: 'Cartão',
+                marketingName: null,
+                number: '4321',
+                currencyCode: 'BRL'
+            };
+            const posted = (id: string, date: string): MalvoTransaction => ({
+                ...pending(id),
+                accountId: 'card-1',
+                date,
+                status: 'POSTED'
+            });
+            const syncDay = async (
+                day: string,
+                rows: MalvoTransaction[],
+                status: string,
+                executionStatus: string | null
+            ): Promise<void> => {
+                fixture.today.value = day;
+                fixture.mockDriver.registerItem({
+                    id: itemId,
+                    clientUserId: connection.id,
+                    status,
+                    executionStatus,
+                    customAccounts: [cardAccount],
+                    customTransactions: { 'card-1': rows }
+                });
+                await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+            };
+
+            await syncDay('2026-10-01', [posted('antes', '2026-10-01')], 'UPDATED', 'SUCCESS');
+            for (let dayOffset = 1; dayOffset <= 15; dayOffset += 1) {
+                await syncDay(
+                    addDays('2026-10-01', dayOffset),
+                    [posted('antes', '2026-10-01'), posted('parcial', '2026-10-02')],
+                    degradedStatus,
+                    'ERROR'
+                );
+            }
+            expect(fixture.ingestion.items().map((item) => item.externalId)).toContain('malvo:parcial');
+            expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-10-01');
+
+            await syncDay(
+                '2026-10-17',
+                [posted('antes', '2026-10-01'), posted('durante', '2026-10-03'), posted('recente', '2026-10-15')],
+                'UPDATED',
+                'SUCCESS'
+            );
+
+            expect(fixture.ingestion.items().map((item) => item.externalId)).toContain('malvo:durante');
+            expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-10-17');
+        }
+    );
+
+    it('primeira importação com PARTIAL_SUCCESS sem lançamentos não avança a data de corte e completa no dia seguinte', async () => {
+        const fixture: SyncFixture = buildSyncFixture({}, { MALVO_INITIAL_HISTORY_DAYS: 200 });
+        const itemId: string = crypto.randomUUID();
+        const connection = fixture.seedConnection({ externalItemId: itemId });
+        const cardAccount = {
+            id: 'card-1',
+            type: 'CREDIT',
+            subtype: 'CREDIT_CARD',
+            name: 'Cartão',
+            marketingName: null,
+            number: '4321',
+            currencyCode: 'BRL'
+        };
+        const posted = (id: string, date: string): MalvoTransaction => ({
+            ...pending(id),
+            accountId: 'card-1',
+            date,
+            status: 'POSTED'
+        });
+
+        fixture.today.value = '2026-10-10';
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: connection.id,
+            status: 'UPDATED',
+            executionStatus: 'PARTIAL_SUCCESS',
+            customAccounts: [cardAccount],
+            customTransactions: { 'card-1': [] }
+        });
+        await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'initial' });
+        expect(fixture.links.rows[0]?.syncedThrough).toBeNull();
+
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: connection.id,
+            status: 'UPDATED',
+            executionStatus: null,
+            customAccounts: [cardAccount],
+            customTransactions: { 'card-1': [] }
+        });
+        await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+        expect(fixture.links.rows[0]?.syncedThrough).toBeNull();
+
+        fixture.today.value = '2026-10-11';
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: connection.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
+            customAccounts: [cardAccount],
+            customTransactions: { 'card-1': [posted('historico', '2026-05-01'), posted('recente', '2026-10-09')] }
+        });
+        await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+
+        expect(fixture.ingestion.items().map((item) => item.externalId)).toEqual(['malvo:historico', 'malvo:recente']);
+        expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-10-11');
+    });
+
+    it.each([
+        ['503 em contas', 'listAccounts' as const, new MalvoUnavailableError('server_error', 503, null), 'provider_unavailable'],
+        ['404 em contas', 'listAccounts' as const, new MalvoNotFoundError(), 'unexpected'],
+        ['429 em lançamentos', 'listTransactions' as const, new MalvoUnavailableError('rate_limited', 429, 30), 'rate_limited']
+    ])(
+        'grava o estado do Item antes de propagar erro que não seja de autenticação (%s)',
+        async (_label, failingCall, error, expectedCode) => {
+            const fixture: SyncFixture = seeded();
+            const connection = connectionOf(fixture);
+            vi.spyOn(fixture.client, 'getItem').mockResolvedValue({
+                id: ITEM_NUBANK,
+                clientUserId: connection.id,
+                status: 'LOGIN_ERROR',
+                executionStatus: 'LOGIN_ERROR',
+                connectorName: 'Nubank',
+                institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+                lastUpdatedAt: new Date(),
+                consentExpiresAt: null
+            });
+            vi.spyOn(fixture.client, failingCall).mockRejectedValueOnce(error);
+
+            const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+            expect(directive.failure).toBe(error);
+            expect(connectionOf(fixture)).toMatchObject({
+                status: 'needs_attention',
+                statusReason: 'login_error',
+                providerStatus: 'LOGIN_ERROR'
+            });
+            expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: expectedCode });
+        }
+    );
 });

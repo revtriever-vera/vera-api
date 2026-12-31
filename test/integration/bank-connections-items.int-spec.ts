@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MalvoAvailabilityService } from '../../src/modules/bank-connections/services/malvo-availability.service';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { Account, AllocationHarness } from './support/allocation-harness';
@@ -63,13 +64,24 @@ async function seedConnection(
 describe('bank connections items', () => {
     const publisher: CapturingPublisher = new CapturingPublisher();
     let harness: AllocationHarness;
+    let previousDriver: string | undefined;
 
     beforeAll(async () => {
+        previousDriver = process.env['MALVO_DRIVER'];
+        process.env['MALVO_DRIVER'] = 'live';
         harness = await AllocationHarness.start('bank_items', publisher);
     });
 
     afterAll(async () => {
-        await harness.stop();
+        try {
+            await harness.stop();
+        } finally {
+            restoreDriver(previousDriver);
+        }
+    });
+
+    it('AllocationHarness força MALVO_DRIVER=mock mesmo quando o ambiente traz live', () => {
+        expect(harness.app.get(MalvoAvailabilityService, { strict: false }).driver).toBe('mock');
     });
 
     it('exige sessão e não expõe mais as rotas legadas de credenciais, colagem, connect-token nem webhook da Pluggy', async () => {
@@ -210,8 +222,7 @@ describe('bank connections com MALVO_DRIVER=off', () => {
 
     beforeAll(async () => {
         previousDriver = process.env['MALVO_DRIVER'];
-        process.env['MALVO_DRIVER'] = 'off';
-        harness = await AllocationHarness.start('bank_items_off', publisher);
+        harness = await AllocationHarness.start('bank_items_off', publisher, [], { MALVO_DRIVER: 'off' });
     });
 
     afterAll(async () => {

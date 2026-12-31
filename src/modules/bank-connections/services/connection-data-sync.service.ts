@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { BankConnection, EMPTY_SYNC_COUNTS, SyncCounts } from '../domain/bank-connections.types';
-import { isInProgressItemStatus } from '../domain/connection-status';
+import { canAdvanceSyncWatermark, isInProgressItemStatus } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
+import { MalvoAuthRejectedError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { LinkedAccounts, MalvoAccountSyncService } from './malvo-account-sync.service';
@@ -39,6 +40,14 @@ function inProgressPull(providerStatus: string): DataPull {
     return { outcome: 'in_progress', providerStatus, counts: EMPTY_SYNC_COUNTS, succeededAccounts: 0, failedAccounts: 0 };
 }
 
+function projectedConnection(connection: BankConnection, item: MalvoItem): BankConnection {
+    return {
+        ...connection,
+        connectorName: item.connectorName ?? connection.connectorName,
+        institutionLogoUrl: item.institutionLogoUrl ?? connection.institutionLogoUrl
+    };
+}
+
 @Injectable()
 export class ConnectionDataSyncService {
     public constructor(
@@ -62,28 +71,38 @@ export class ConnectionDataSyncService {
             this.logs.syncItemOwnerMismatch(connection.id);
             return OWNER_MISMATCH_PULL;
         }
-        const current: BankConnection = (await this.connections.applyItem(connection.id, item, connection)) ?? connection;
         if (isInProgressItemStatus(item.status)) {
+            await this.connections.applyItem(connection.id, item, connection);
             return inProgressPull(item.status);
         }
-        return this.syncAccountsAndTransactions(current, item.status, session);
+        return this.syncAccountsAndTransactions(connection, item, session);
     }
 
-    private async syncAccountsAndTransactions(
-        connection: BankConnection,
-        providerStatus: string,
-        session: MalvoSession
-    ): Promise<DataPull> {
-        const linked: LinkedAccounts = await this.accountSync.sync(connection, session);
+    private async syncAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
+        try {
+            const pull: DataPull = await this.pullAccountsAndTransactions(connection, item, session);
+            await this.connections.applyItem(connection.id, item, connection);
+            return pull;
+        } catch (error: unknown) {
+            if (!(error instanceof MalvoAuthRejectedError)) {
+                await this.connections.applyItem(connection.id, item, connection);
+            }
+            throw error;
+        }
+    }
+
+    private async pullAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
+        const linked: LinkedAccounts = await this.accountSync.sync(projectedConnection(connection, item), session);
         const data: TransactionSyncOutcome = await this.transactionSync.syncAccounts(
             session,
             linked.linked,
             await this.timezone.todayInCompany(),
-            connection.id
+            connection.id,
+            canAdvanceSyncWatermark(item.status, item.executionStatus)
         );
         return {
             outcome: 'completed',
-            providerStatus,
+            providerStatus: item.status,
             counts: { ...data.counts, accounts: linked.linked.length },
             succeededAccounts: data.succeeded,
             failedAccounts: linked.failed + data.failed

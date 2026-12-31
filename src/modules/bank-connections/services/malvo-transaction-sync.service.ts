@@ -74,12 +74,13 @@ export class MalvoTransactionSyncService {
         session: MalvoSession,
         accounts: readonly LinkedMalvoAccount[],
         today: string,
-        connectionId: string
+        connectionId: string,
+        advanceWatermark: boolean
     ): Promise<TransactionSyncOutcome> {
         let counts: SyncCounts = EMPTY_SYNC_COUNTS;
         let succeeded: number = 0;
         for (const account of accounts) {
-            const synced: SyncCounts | null = await this.syncSafely(session, account, today, connectionId);
+            const synced: SyncCounts | null = await this.syncSafely(session, account, today, connectionId, advanceWatermark);
             counts = synced === null ? counts : merged(counts, synced);
             succeeded += synced === null ? 0 : 1;
         }
@@ -90,10 +91,11 @@ export class MalvoTransactionSyncService {
         session: MalvoSession,
         account: LinkedMalvoAccount,
         today: string,
-        connectionId: string
+        connectionId: string,
+        advanceWatermark: boolean
     ): Promise<SyncCounts | null> {
         try {
-            return await this.syncAccount(session, account, today);
+            return await this.syncAccount(session, account, today, advanceWatermark);
         } catch (error: unknown) {
             if (isFatalSyncError(error)) {
                 throw error;
@@ -103,7 +105,12 @@ export class MalvoTransactionSyncService {
         }
     }
 
-    private async syncAccount(session: MalvoSession, account: LinkedMalvoAccount, today: string): Promise<SyncCounts> {
+    private async syncAccount(
+        session: MalvoSession,
+        account: LinkedMalvoAccount,
+        today: string,
+        advanceWatermark: boolean
+    ): Promise<SyncCounts> {
         const window: SyncWindow = syncWindowOf(dateOnlyOf(account.link.syncedThrough), today, this.config.MALVO_INITIAL_HISTORY_DAYS);
         const context: TransactionMappingContext = {
             currency: account.local.currency,
@@ -111,7 +118,9 @@ export class MalvoTransactionSyncService {
             shiftInstallmentDates: this.config.MALVO_SHIFT_INSTALLMENT_DATES
         };
         const counts: SyncCounts = await this.pullPages(session, account, window, context);
-        await this.links.advance(account.link.id, window.to);
+        if (advanceWatermark) {
+            await this.links.advance(account.link.id, window.to);
+        }
         return { ...counts, accounts: 1 };
     }
 
