@@ -4,14 +4,19 @@ import { JobMutex } from '../../../../core/queue/job-mutex.decorator';
 import { QueueEnvelope, QueueHandlerPort, RunningJob } from '../../../../core/queue/queue.types';
 import { RedisConnection } from '../../../../core/queue/redis.connection';
 import { MESSAGE_TYPES, QUEUES, QueueName } from '../../../../shared/constants/queues.constants';
+import { HashUtil } from '../../../../shared/utils/hash.util';
 import { MalvoWebhookApplication, WebhookDirective } from '../../application/malvo-webhook.application';
 
 const MILLISECONDS: number = 1000;
+const LOCK_HASH_LENGTH: number = 32;
 const UNKNOWN_ITEM: string = 'unknown';
 
 function itemOf(envelope: unknown): string {
     const itemId: unknown = (envelope as { payload?: { itemId?: unknown } } | null)?.payload?.itemId;
-    return typeof itemId === 'string' ? itemId : UNKNOWN_ITEM;
+    if (typeof itemId !== 'string' || itemId.trim().length === 0) {
+        return UNKNOWN_ITEM;
+    }
+    return HashUtil.sha256(itemId.toLowerCase()).slice(0, LOCK_HASH_LENGTH);
 }
 
 @Injectable()

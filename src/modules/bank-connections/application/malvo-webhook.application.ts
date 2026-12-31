@@ -104,7 +104,8 @@ export class MalvoWebhookApplication {
                 jobId: webhookEventJobId(payload.eventId),
                 attempts: WEBHOOK_EVENT_ATTEMPTS,
                 backoffDelayMs: WEBHOOK_EVENT_BACKOFF_MS,
-                replaceExisting: false
+                replaceExisting: false,
+                retryFailed: true
             });
             this.logs.webhookAccepted(payload.event, payload.eventId);
         } catch (error: unknown) {
