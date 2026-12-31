@@ -94,15 +94,18 @@ export class ConnectionAuthorizationService {
 
     public async reauthorize(connectionId: string): Promise<StartedAuthorization> {
         this.authenticator.assertEnabled();
-        const locked: LockOutcome<StartedAuthorization> = await this.locks.runForConnection(
-            connectionId,
-            async (): Promise<StartedAuthorization> => this.reauthorizeLocked(connectionId)
-        );
-        if (!locked.acquired) {
-            const existing: BankConnection = await this.connections.require(connectionId);
-            throw new ConnectionCreationInProgressError(existing.connectorId ?? 0);
+        const initial: BankConnection = await this.connections.require(connectionId);
+        const run: () => Promise<StartedAuthorization> = async (): Promise<StartedAuthorization> =>
+            unwrapLock(
+                await this.locks.runForConnection(connectionId, async (): Promise<StartedAuthorization> =>
+                    this.reauthorizeLocked(connectionId)
+                ),
+                initial.connectorId ?? 0
+            );
+        if (initial.connectorId === null) {
+            return run();
         }
-        return locked.value;
+        return unwrapLock(await this.locks.runForConnector(initial.connectorId, run), initial.connectorId);
     }
 
     private async replaceLockedExisting(existingId: string, connector: MalvoConnector): Promise<BankConnection> {

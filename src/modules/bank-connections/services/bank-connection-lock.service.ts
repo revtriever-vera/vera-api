@@ -12,7 +12,7 @@ export type LockOutcome<T> = { readonly acquired: true; readonly value: T } | { 
 
 const CONNECTION_LOCK_PREFIX: string = 'bank-auth:connection:';
 const CONNECTOR_LOCK_PREFIX: string = 'bank-auth:connector:';
-const LOCK_CALL_BUDGET: number = 6;
+const LOCK_CALL_BUDGET: number = 16;
 const LOCK_BUFFER_MS: number = 15_000;
 
 @Injectable()
@@ -25,7 +25,7 @@ export class BankConnectionLockService {
     ) {}
 
     public async runForConnection<T>(connectionId: string, work: () => Promise<T>): Promise<LockOutcome<T>> {
-        return this.runWithKey(`${CONNECTION_LOCK_PREFIX}${connectionId}`, work);
+        return this.runWithKey(`${CONNECTION_LOCK_PREFIX}${connectionId.trim().toLowerCase()}`, work);
     }
 
     public async runForConnector<T>(connectorId: number, work: () => Promise<T>): Promise<LockOutcome<T>> {
@@ -33,7 +33,7 @@ export class BankConnectionLockService {
         if (companyId === undefined) {
             throw new MissingTenantContextError('BankConnections');
         }
-        return this.runWithKey(`${CONNECTOR_LOCK_PREFIX}${companyId}:${String(connectorId)}`, work);
+        return this.runWithKey(`${CONNECTOR_LOCK_PREFIX}${companyId.trim().toLowerCase()}:${String(connectorId)}`, work);
     }
 
     private ttlMs(): number {

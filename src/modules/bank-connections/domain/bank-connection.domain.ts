@@ -111,8 +111,10 @@ export class BankConnectionDomain {
         return links.length > 0;
     }
 
-    public async hasRunningSync(id: string, now: Date = new Date()): Promise<boolean> {
-        const running: BankSyncRun[] = await this.runs.findRunningSince([id], DateUtil.addMinutes(now, -RECENT_RUN_MINUTES));
+    public async hasRunningSync(id: string, since: Date, now: Date = new Date()): Promise<boolean> {
+        const floor: Date = DateUtil.addMinutes(now, -RECENT_RUN_MINUTES);
+        const effectiveSince: Date = since.getTime() > floor.getTime() ? since : floor;
+        const running: BankSyncRun[] = await this.runs.findRunningSince([id], effectiveSince);
         return running.length > 0;
     }
 

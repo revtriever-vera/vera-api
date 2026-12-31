@@ -70,9 +70,11 @@ export class ConnectionCheckService {
         if (requestedAt === null) {
             return true;
         }
-        const concluded: boolean = connection.lastSuccessAt !== null && connection.lastSuccessAt.getTime() >= requestedAt.getTime();
-        if (concluded || (await this.connections.hasRunningSync(connection.id))) {
+        if (connection.lastSuccessAt !== null && connection.lastSuccessAt.getTime() >= requestedAt.getTime()) {
             await this.checkPublisher.cancel(connection.id, requestedAt);
+            return true;
+        }
+        if (await this.connections.hasRunningSync(connection.id, requestedAt)) {
             return true;
         }
         const queued: boolean = await this.queueInitialSync(connection, requestedAt);
