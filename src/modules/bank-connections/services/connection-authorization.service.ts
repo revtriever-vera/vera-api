@@ -229,8 +229,15 @@ export class ConnectionAuthorizationService {
         cpf: TaxpayerCpf
     ): Promise<MalvoItemWithAuthorization> {
         const redirectUri: string | null = this.availability.oauthRedirectUriFor(connection.id);
+        const webhookUrl: string | null = this.availability.webhookUrl();
         const state: { uncertain: boolean } = { uncertain: false };
-        const input: MalvoCreateItemInput = { connectorId, cpf, clientUserId: connection.id, oauthRedirectUri: redirectUri };
+        const input: MalvoCreateItemInput = {
+            connectorId,
+            cpf,
+            clientUserId: connection.id,
+            oauthRedirectUri: redirectUri,
+            webhookUrl
+        };
         try {
             return await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItemWithAuthorization> =>
                 this.attemptCreateItem(session, input, state)

@@ -2,7 +2,7 @@
 
 Checklist executado antes de ligar `MALVO_DRIVER=live` em produção. Ele é executado no QA do épico de Gastos (revtriever-vera/vera#81, seção F), e o resultado de cada item é anotado no PR de cada card que toca credencial (#13, #71, #15, #19). Os cards #13, #71, #15, #19 e #81 citam este arquivo.
 
-Na integração com a Malvo, as credenciais da instalação (`MALVO_CLIENT_ID`, `MALVO_CLIENT_SECRET`, `MALVO_WEBHOOK_SECRET`) vêm do ambiente/SSM e nunca são gravadas no banco por empresa. A tabela legada `PluggyCredentials` permanece apenas para limpeza na exclusão de conta até a remoção definitiva, e o cofre por envelope (`SecretSealerPort` em `src/core/crypto`) segue documentado abaixo para os segredos selados da plataforma.
+Na integração com a Malvo, as credenciais da instalação (`MALVO_CLIENT_ID`, `MALVO_CLIENT_SECRET`, `MALVO_WEBHOOK_SECRET`) vêm do ambiente/SSM e nunca são gravadas no banco por empresa; `MALVO_WEBHOOK_BASE_URL` (opcional, em `https` sem `localhost`) define a URL enviada em `webhookUrl` na criação do Item, e `POST /webhooks/malvo` só fica ativa em `live` exigindo HMAC-SHA256 válido no cabeçalho `Malvo-Signature`. A tabela legada `PluggyCredentials` permanece apenas para limpeza na exclusão de conta até a remoção definitiva, e o cofre por envelope (`SecretSealerPort` em `src/core/crypto`) segue documentado abaixo para os segredos selados da plataforma.
 
 ## Como o cofre protege o segredo
 
