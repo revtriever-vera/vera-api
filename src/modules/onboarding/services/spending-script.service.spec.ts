@@ -6,8 +6,9 @@ import { ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
 import { ScriptState } from '../domain/script/script.types';
 import { SpendingScriptService } from './spending-script.service';
 
-function makeService(connected: number) {
-    const countConnected = vi.fn().mockResolvedValue(connected);
+function makeService(authorized: number) {
+    const countAuthorized = vi.fn().mockResolvedValue(authorized);
+    const countConnected = vi.fn().mockResolvedValue(99);
     const countActive = vi.fn().mockResolvedValue(99);
     const isOpen = vi.fn().mockResolvedValue(true);
     const commitReading = vi.fn().mockResolvedValue({
@@ -24,9 +25,9 @@ function makeService(connected: number) {
     const service = new SpendingScriptService(
         { formatOf: vi.fn(), read: vi.fn(), isOpen, commitReading } as unknown as StatementFileIntakeService,
         { update } as unknown as SpendingSettingsWriterService,
-        { countConnected, countActive } as unknown as BankConnectionReaderService
+        { countAuthorized, countConnected, countActive } as unknown as BankConnectionReaderService
     );
-    return { service, countConnected, countActive, isOpen, commitReading, update };
+    return { service, countAuthorized, countConnected, countActive, isOpen, commitReading, update };
 }
 
 function baseState(): ScriptState {
@@ -34,18 +35,30 @@ function baseState(): ScriptState {
 }
 
 describe('SpendingScriptService', () => {
-    it.each(['BANK_CONNECTED', 'PLUGGY_CONNECTED', 'CREDENTIALS_SAVED'] as const)(
-        'prepara %s consultando somente conexões autorizadas via countConnected',
+    it.each(['BANK_CONNECTED', 'PLUGGY_CONNECTED', 'CREDENTIALS_SAVED', 'PLUGGY_RANGE'] as const)(
+        'prepara %s consultando somente conexões ativas com consentimento válido via countAuthorized',
         async (type) => {
-            const { service, countConnected, countActive } = makeService(2);
+            const { service, countAuthorized, countConnected, countActive } = makeService(2);
 
             const prepared = await service.prepared(baseState(), { type });
 
             expect(prepared).toEqual({ type, connections: 2 });
-            expect(countConnected).toHaveBeenCalledTimes(1);
+            expect(countAuthorized).toHaveBeenCalledTimes(1);
+            expect(countConnected).not.toHaveBeenCalled();
             expect(countActive).not.toHaveBeenCalled();
         }
     );
+
+    it('prepara RESUME pausado em pluggyRange consultando countAuthorized, mas não em outros passos', async () => {
+        const { service, countAuthorized } = makeService(1);
+        const pausedRange: ScriptState = { ...baseState(), status: 'paused', plan: ['pluggyRange'] };
+        const pausedOther: ScriptState = { ...baseState(), status: 'paused', plan: ['spendPath'] };
+
+        expect(await service.prepared(pausedRange, { type: 'RESUME' })).toEqual({ type: 'RESUME', authorizedConnections: 1 });
+        expect(countAuthorized).toHaveBeenCalledTimes(1);
+        expect(await service.prepared(pausedOther, { type: 'RESUME' })).toEqual({ type: 'RESUME' });
+        expect(countAuthorized).toHaveBeenCalledTimes(1);
+    });
 
     it('repassa ações que não precisam de preparo', async () => {
         const { service } = makeService(1);

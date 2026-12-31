@@ -518,8 +518,8 @@ describe('sincronização automática', () => {
         expect(texts(run.log).slice(-8)).toEqual([
             'person: Sincronização automática',
             'vera: Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance. É só leitura: nada sai da sua conta.',
-            'system: Conexão bancária autorizada. A Vera recebeu 2 conexões.',
-            'vera: Conectei 2 bancos. As transações aparecem aqui em alguns minutos e atualizam todo dia.',
+            'system: Banco conectado pelo Open Finance.',
+            'vera: Banco conectado. Os gastos aparecem aqui assim que chegarem.',
             'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
             'person: 30% da renda',
             'vera: Meta de guardar 30% da renda por mês. Eu acompanho no resumo do mês.',
@@ -569,7 +569,7 @@ describe('sincronização automática', () => {
         ]);
     });
 
-    it('conversa salva em qualquer passo antigo da Pluggy continua dali sem erro', () => {
+    it('conversa salva em qualquer passo antigo da Pluggy continua dali sem erro e só avança com conexão válida', () => {
         const base: ScriptState = play([{ action: ONLY_SPENDING }]).state;
 
         const fromOldPath: ScriptTurn = ONBOARDING_SCRIPT.reduce(base, { type: 'SPEND_PATH', path: 'pluggy' });
@@ -591,8 +591,12 @@ describe('sincronização automática', () => {
         expect(widgetDone.state.step).toBe('goal');
 
         const atRange: ScriptState = { ...base, step: 'pluggyRange', plan: [], spending: { ...base.spending, connections: 1 } };
-        const rangeDone: ScriptTurn = ONBOARDING_SCRIPT.reduce(atRange, { type: 'PLUGGY_RANGE' });
-        expect(rangeDone.state.step).toBe('goal');
+        const rangeWithoutValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(atRange, { type: 'PLUGGY_RANGE', connections: 0 });
+        expect(rangeWithoutValid.state.step).toBe('bankConnect');
+        expect(cardOf(rangeWithoutValid.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
+        const rangeWithValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(atRange, { type: 'PLUGGY_RANGE', connections: 1 });
+        expect(rangeWithValid.state.step).toBe('goal');
+        expect(rangeWithValid.messages[1]?.text).toBe('Banco conectado. Os gastos aparecem aqui assim que chegarem.');
 
         const resumedSecret: ScriptTurn = ONBOARDING_SCRIPT.reduce(
             { ...base, status: 'paused', step: 'pluggySecret', plan: ['pluggySecret'] },
@@ -601,11 +605,18 @@ describe('sincronização automática', () => {
         expect(resumedSecret.state.step).toBe('bankConnect');
         expect(cardOf(resumedSecret.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
 
-        const resumedRange: ScriptTurn = ONBOARDING_SCRIPT.reduce(
-            { ...base, status: 'paused', step: 'pluggyRange', plan: ['pluggyRange'] },
-            { type: 'RESUME' }
+        const resumedRangeWithoutValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(
+            { ...base, status: 'paused', step: 'pluggyRange', plan: ['pluggyRange'], spending: { ...base.spending, connections: 1 } },
+            { type: 'RESUME', authorizedConnections: 0 }
         );
-        expect(resumedRange.state.step).toBe('goal');
+        expect(resumedRangeWithoutValid.state.step).toBe('bankConnect');
+        expect(cardOf(resumedRangeWithoutValid.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
+
+        const resumedRangeWithValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(
+            { ...base, status: 'paused', step: 'pluggyRange', plan: ['pluggyRange'], spending: { ...base.spending, connections: 1 } },
+            { type: 'RESUME', authorizedConnections: 1 }
+        );
+        expect(resumedRangeWithValid.state.step).toBe('goal');
     });
 });
 

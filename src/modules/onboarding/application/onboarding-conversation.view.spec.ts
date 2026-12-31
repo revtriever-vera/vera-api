@@ -45,7 +45,7 @@ describe('conversationViewOf', () => {
         expect(view.messages[2]?.role).toBe('system');
     });
 
-    it('converte cartões antigos credentials e pluggyConnect na leitura para bankConnect e normaliza pendências antigas', () => {
+    it('converte cartões e textos antigos da Pluggy na leitura sem alterar texto livre da pessoa', () => {
         const view: OnboardingConversationView = conversationViewOf({
             conversationId: '01970000-0000-7000-8000-000000000010',
             script: {
@@ -59,7 +59,7 @@ describe('conversationViewOf', () => {
                 {
                     id: '01970000-0000-7000-8000-000000000011',
                     role: 'vera',
-                    text: 'Passo salvo',
+                    text: 'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
                     payload: {
                         card: {
                             type: 'credentials',
@@ -75,8 +75,29 @@ describe('conversationViewOf', () => {
                 },
                 {
                     id: '01970000-0000-7000-8000-000000000012',
+                    role: 'person',
+                    text: 'Credencial do Meu Pluggy salva',
+                    payload: {},
+                    createdAt: AT
+                },
+                {
+                    id: '01970000-0000-7000-8000-000000000013',
+                    role: 'person',
+                    text: 'o que é pluggy?',
+                    payload: {},
+                    createdAt: AT
+                },
+                {
+                    id: '01970000-0000-7000-8000-000000000014',
+                    role: 'system',
+                    text: 'A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu 2 conexões.',
+                    payload: {},
+                    createdAt: AT
+                },
+                {
+                    id: '01970000-0000-7000-8000-000000000015',
                     role: 'vera',
-                    text: 'Outro passo salvo',
+                    text: 'Guardei a chave cifrada e testei: está funcionando.\n\nAgora abre a janela do Meu Pluggy aqui mesmo e entra com a sua conta. Eu pego seus bancos sozinha, sem você copiar nada.',
                     payload: {
                         card: {
                             type: 'pluggyConnect',
@@ -98,9 +119,15 @@ describe('conversationViewOf', () => {
             check: 'POST /spending/connections/:id/check'
         };
         expect(view.messages[0]?.payload?.card).toEqual(expectedCard);
+        expect(view.messages[0]?.text).toContain('só leitura');
+        expect(view.messages[0]?.text).toContain('Celcoin');
         expect(view.messages[0]?.payload?.open).toBe(false);
-        expect(view.messages[1]?.payload?.card).toEqual(expectedCard);
-        expect(view.messages[1]?.payload?.open).toBe(true);
+        expect(view.messages[1]?.text).toBe('Conexão com o banco iniciada');
+        expect(view.messages[2]?.text).toBe('o que é pluggy?');
+        expect(view.messages[3]?.text).toBe('Banco conectado pelo Open Finance.');
+        expect(view.messages[4]?.payload?.card).toEqual(expectedCard);
+        expect(view.messages[4]?.text).toContain('Celcoin');
+        expect(view.messages[4]?.payload?.open).toBe(true);
         expect(view.pending).toEqual([{ key: 'setup.pluggySecret', label: 'Gastos: conectar o banco' }]);
     });
 });

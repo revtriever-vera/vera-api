@@ -353,17 +353,17 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(me.body.modules.spending).toBe(true);
     });
 
-    async function insertConnection(account: Account, status: string): Promise<string> {
+    async function insertConnection(account: Account, status: string, consentExpiresAt: Date | null = null): Promise<string> {
         const id: string = crypto.randomUUID();
         await harness.pg.query(
-            `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "status")
-             VALUES ($1, $2, 'malvo', $3, 'Nubank', $4)`,
-            [id, account.company.id, `item-${id}`, status]
+            `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "status", "consentExpiresAt")
+             VALUES ($1, $2, 'malvo', $3, 'Nubank', $4, $5)`,
+            [id, account.company.id, `item-${id}`, status, consentExpiresAt]
         );
         return id;
     }
 
-    it('"Sem meta" não grava nada, e sincronização automática só avança quando existe conexão autorizada', async () => {
+    it('"Sem meta" não grava nada, e sincronização automática só avança com conexão ativa e consentimento válido', async () => {
         const owner: Account = await harness.signUp('spending_nogoal');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
         const connectStep: Conversation = await act(owner, { type: 'SPEND_PATH', path: 'bank' });
@@ -380,15 +380,18 @@ describe('conversa do onboarding: etapas de gastos', () => {
 
         await insertConnection(owner, 'awaiting_authorization');
         await insertConnection(owner, 'expired');
+        await insertConnection(owner, 'needs_attention');
+        await insertConnection(owner, 'active', new Date(Date.now() - 60_000));
         const waiting: Conversation = await act(owner, { type: 'BANK_CONNECTED' });
 
         expect(waiting.step).toBe('bankConnect');
         expect(last(waiting)?.payload?.card).toMatchObject({ type: 'bankConnect' });
 
-        await insertConnection(owner, 'active');
+        await insertConnection(owner, 'active', new Date(Date.now() + 86_400_000));
         const connected: Conversation = await act(owner, { type: 'BANK_CONNECTED' });
 
         expect(connected.step).toBe('goal');
+        expect(connected.messages.at(-2)?.text).toBe('Banco conectado. Os gastos aparecem aqui assim que chegarem.');
         const done: Conversation = await act(owner, { type: 'GOAL', goalBps: null });
 
         expect(done.status).toBe('done');
@@ -396,7 +399,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect((await harness.call(owner.token, 'POST', ACTIONS, { type: 'GOAL', goalBps: 1500 })).status).toBe(400);
     });
 
-    it('conversa salva em passo antigo da Pluggy converte o cartão credentials na leitura e continua sem erro', async () => {
+    it('conversa salva em passo antigo converte cartão e texto nos dois endpoints e só avança pluggyRange com conexão válida', async () => {
         const owner: Account = await harness.signUp('spending_legacy_pluggy');
         const opened: Conversation = await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
         const conversationRows = await harness.pg.query<{ id: string }>(
@@ -404,12 +407,14 @@ describe('conversa do onboarding: etapas de gastos', () => {
             [owner.company.id, 'onboarding']
         );
         const conversationId: string = conversationRows.rows[0]?.id ?? '';
+        const legacyText: string =
+            'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.';
         const legacyPayload = {
             card: {
                 type: 'credentials',
                 provider: 'pluggy',
                 submit: 'PUT /spending/connections/credentials',
-                guide: { key: 'pluggy', title: 'Meu Pluggy' }
+                guide: { key: 'pluggy', title: 'Meu Pluggy', links: [{ label: 'Meu Pluggy', url: 'https://meu.pluggy.ai' }] }
             },
             chips: [
                 {
@@ -422,32 +427,53 @@ describe('conversa do onboarding: etapas de gastos', () => {
         };
         await harness.pg.query(
             `INSERT INTO "AssistantMessages" ("id", "companyId", "conversationId", "role", "status", "text", "payload", "createdAt", "updatedAt")
-             VALUES ($1, $2, $3, 'vera', 'done', 'Passo antigo', $4::jsonb, now() + interval '1 second', now() + interval '1 second')`,
-            [crypto.randomUUID(), owner.company.id, conversationId, JSON.stringify(legacyPayload)]
+             VALUES ($1, $2, $3, 'vera', 'done', $4, $5::jsonb, now() + interval '1 second', now() + interval '1 second')`,
+            [crypto.randomUUID(), owner.company.id, conversationId, legacyText, JSON.stringify(legacyPayload)]
         );
         await harness.pg.query(
             `UPDATE "OnboardingStates" SET "script" = jsonb_set("script", '{step}', '"pluggySecret"') WHERE "companyId" = $1`,
             [owner.company.id]
         );
 
-        const read = await harness.call<Conversation>(owner.token, 'GET', '/onboarding/conversation');
-        expect(read.status).toBe(200);
-        expect(read.body.step).toBe('bankConnect');
-        expect(last(read.body)?.payload?.card).toEqual({
+        const expectedCard = {
             type: 'bankConnect',
             institutions: 'GET /spending/connections/institutions',
             start: 'POST /spending/connections',
             check: 'POST /spending/connections/:id/check'
-        });
+        };
+        const read = await harness.call<Conversation>(owner.token, 'GET', '/onboarding/conversation');
+        expect(read.status).toBe(200);
+        expect(read.body.step).toBe('bankConnect');
+        expect(last(read.body)?.payload?.card).toEqual(expectedCard);
+        expect(last(read.body)?.text).toContain('só leitura');
+        expect(last(read.body)?.text).toContain('Celcoin');
+        expect(last(read.body)?.text.toLowerCase()).not.toContain('pluggy');
 
-        const storedPayload = await harness.pg.query<{ cardType: string }>(
-            `SELECT "payload"->'card'->>'type' AS "cardType" FROM "AssistantMessages"
+        const current = await harness.call<{ messages: Message[] }>(owner.token, 'GET', '/assistant/conversations/current');
+        expect(current.status).toBe(200);
+        const currentLast: Message | undefined = current.body.messages.at(-1);
+        expect(currentLast?.payload?.card).toEqual(expectedCard);
+        expect(currentLast?.text).toContain('só leitura');
+        expect(currentLast?.text).toContain('Celcoin');
+        expect(currentLast?.text.toLowerCase()).not.toContain('pluggy');
+        expect(JSON.stringify(currentLast?.payload).toLowerCase()).not.toContain('pluggy');
+
+        const storedPayload = await harness.pg.query<{ cardType: string; text: string }>(
+            `SELECT "payload"->'card'->>'type' AS "cardType", "text" FROM "AssistantMessages"
              WHERE "conversationId" = $1 AND "payload"->'card' IS NOT NULL ORDER BY "createdAt" DESC LIMIT 1`,
             [conversationId]
         );
         expect(storedPayload.rows[0]?.cardType).toBe('credentials');
+        expect(storedPayload.rows[0]?.text).toBe(legacyText);
 
-        await insertConnection(owner, 'active');
+        await harness.pg.query(
+            `UPDATE "OnboardingStates" SET "script" = jsonb_set("script", '{step}', '"pluggyRange"') WHERE "companyId" = $1`,
+            [owner.company.id]
+        );
+        const rangeBlocked: Conversation = await act(owner, { type: 'PLUGGY_RANGE' });
+        expect(rangeBlocked.step).toBe('bankConnect');
+
+        await insertConnection(owner, 'active', new Date(Date.now() + 86_400_000));
         const continued: Conversation = await act(owner, { type: 'BANK_CONNECTED' });
         expect(continued.step).toBe('goal');
         expect(opened.status).toBe('active');

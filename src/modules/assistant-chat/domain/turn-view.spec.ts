@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { UsageState } from '../../../core/usage/usage.types';
 import { investmentNoticeText } from '../../ai-assistant/services/ask-vera.service';
-import { accessOf, retentionCutoffOf, sentAvailableOf, sentOf, splitNotice, toolsOf, usageViewOf } from './turn-view';
+import {
+    accessOf,
+    payloadOf,
+    retentionCutoffOf,
+    scriptedMessageOf,
+    sentAvailableOf,
+    sentOf,
+    splitNotice,
+    toolsOf,
+    usageViewOf
+} from './turn-view';
 
 const STATE: UsageState = {
     period: '2026-11',
@@ -51,5 +61,41 @@ describe('turn-view', () => {
         expect(accessOf({ toolsUsed: ['data_locked'] }, 'permission_required')).toBe('permission_required');
         expect(accessOf({ toolsUsed: ['help_search'] }, 'premium_required')).toBe('ok');
         expect(accessOf({ toolsUsed: [] }, 'permission_required')).toBe('ok');
+    });
+
+    it('converte cartão e texto antigos da Pluggy no payloadOf e scriptedMessageOf sem alterar mensagem livre', () => {
+        const legacyCard = {
+            type: 'credentials',
+            provider: 'pluggy',
+            guide: { key: 'pluggy', links: [{ label: 'Meu Pluggy', url: 'https://meu.pluggy.ai' }] },
+            submit: 'PUT /spending/connections/credentials'
+        };
+        const expectedCard = {
+            type: 'bankConnect',
+            institutions: 'GET /spending/connections/institutions',
+            start: 'POST /spending/connections',
+            check: 'POST /spending/connections/:id/check'
+        };
+
+        expect(payloadOf({ payload: { card: legacyCard } }, true)).toEqual({ card: expectedCard, open: true });
+
+        const converted = scriptedMessageOf(
+            {
+                role: 'vera',
+                text: 'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
+                payload: { card: legacyCard }
+            },
+            true
+        );
+        expect(converted.payload).toEqual({ card: expectedCard, open: true });
+        expect(converted.text).toContain('só leitura');
+        expect(converted.text).toContain('Celcoin');
+        expect(converted.text.toLowerCase()).not.toContain('pluggy');
+
+        const freeUser = scriptedMessageOf({ role: 'person', text: 'posso usar pluggy?', payload: null }, false);
+        expect(freeUser).toEqual({ text: 'posso usar pluggy?', payload: null });
+
+        const typedDuringScript = scriptedMessageOf({ role: 'person', text: 'posso usar pluggy?', payload: {} }, false);
+        expect(typedDuringScript.text).toBe('posso usar pluggy?');
     });
 });
