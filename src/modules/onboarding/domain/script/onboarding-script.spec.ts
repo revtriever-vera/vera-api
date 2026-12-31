@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OnboardingActionOutOfStepError } from '../onboarding.errors';
 import { OnboardingScript } from './onboarding-script';
 import { say } from './script-turn';
-import { ScriptAction, ScriptFlow, ScriptMessage, ScriptState, ScriptStepDefinition, ScriptTurn } from './script.types';
+import { ScriptAction, ScriptChip, ScriptFlow, ScriptMessage, ScriptState, ScriptStepDefinition, ScriptTurn } from './script.types';
 
 const WELCOME_TEXT: string =
     'Oi, Marina! Eu sou a Vera. Vou montar sua conta com você em poucos minutos.\n\nPara começar: o que você quer acompanhar aqui?';
@@ -296,5 +296,41 @@ describe('OnboardingScript com uma etapa registrada (como farão o #396 e o #397
         const { state } = run(script, [{ type: 'CHOOSE_MODULES', portfolio: true, spending: true }, { type: 'SKIP' }]);
 
         expect(() => script.reduce(state, { type: 'PICK_SOURCES', sources: [] })).toThrow(OnboardingActionOutOfStepError);
+    });
+
+    it('etapa com offScriptCard (e alias para ela) mantém o cartão junto com os botões do passo em pergunta solta', () => {
+        const chip: ScriptChip = { id: 'alt', label: 'Outro caminho', action: { type: 'SPEND_PATH', path: 'statement' } };
+        const otherChip: ScriptChip = {
+            id: 'configure.portfolio.later',
+            label: 'Mais tarde',
+            action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false }
+        };
+        const bankStep: ScriptStepDefinition = {
+            key: 'spendPath',
+            label: 'Conectar o banco',
+            offScriptCard: { type: 'bankConnect' },
+            enter: (turn: ScriptTurn): ScriptTurn => say(turn, 'Conecta o banco.', { card: { type: 'bankConnect' }, chips: [chip] }),
+            actions: { SPEND_PATH: (turn: ScriptTurn): ScriptTurn => turn }
+        };
+        const aliasStep: ScriptStepDefinition = {
+            key: 'legacyBank',
+            aliasOf: 'spendPath',
+            label: bankStep.label,
+            enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn => flow.enter(turn, 'spendPath'),
+            actions: bankStep.actions
+        };
+        const withCard: OnboardingScript = new OnboardingScript([bankStep, aliasStep]);
+
+        const asked: { state: ScriptState; log: ScriptMessage[] } = run(withCard, [
+            { type: 'CHOOSE_MODULES', portfolio: false, spending: true },
+            { type: 'TEXT', text: 'como faço?' }
+        ]);
+        expect(asked.log.at(-1)?.payload).toEqual({ card: { type: 'bankConnect' }, chips: [chip] });
+
+        const fromAlias: ScriptTurn = withCard.reduce({ ...asked.state, step: 'legacyBank' }, { type: 'TEXT', text: 'como faço?' });
+        expect(fromAlias.messages.at(-1)?.payload).toEqual({ card: { type: 'bankConnect' }, chips: [chip] });
+
+        const foreignChips: ScriptTurn = withCard.reduce({ ...asked.state, offered: [otherChip] }, { type: 'TEXT', text: 'como faço?' });
+        expect(foreignChips.messages.at(-1)?.payload).toEqual({ chips: [otherChip] });
     });
 });

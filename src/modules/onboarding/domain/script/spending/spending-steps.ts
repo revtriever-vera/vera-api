@@ -185,6 +185,7 @@ const SPEND_PATH_STEP: ScriptStepDefinition = {
 const BANK_CONNECT_STEP: ScriptStepDefinition = {
     key: SPENDING_STEPS.bankConnect,
     label: BANK_CONNECT_STEP_LABEL,
+    offScriptCard: BANK_CONNECT_CARD,
     enter: (turn: ScriptTurn): ScriptTurn =>
         say(turn, BANK_CONNECT_INTRO_PARAGRAPHS, { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] }),
     actions: {

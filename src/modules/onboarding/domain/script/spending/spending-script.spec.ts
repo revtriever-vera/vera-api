@@ -4,7 +4,8 @@ import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
 import { ONBOARDING_FILES, ONBOARDING_SCRIPT } from '../onboarding-steps';
 import { FileStep, ScriptFile, ScriptFileOutcome } from '../script-files';
 import { ScriptAction, ScriptCard, ScriptEffect, ScriptMessage, ScriptState, ScriptTurn } from '../script.types';
-import { BANK_IDS } from './spending.types';
+import { BANK_CONNECT_CARD } from './spending-steps';
+import { BANK_IDS, LEGACY_SPENDING_STEPS } from './spending.types';
 
 type Move =
     | { readonly action: ScriptAction }
@@ -567,6 +568,146 @@ describe('sincronização automática', () => {
             'person: Prefiro mandar o extrato',
             'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.'
         ]);
+    });
+
+    it('pergunta solta em bankConnect mantém o cartão do banco e o botão do extrato, e BANK_CONNECTED avança uma única vez', () => {
+        const asked: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'TEXT', text: 'como faço?' } }
+        ]);
+
+        const reply: ScriptMessage | undefined = asked.log.at(-1);
+        expect(asked.state.step).toBe('bankConnect');
+        expect(cardOf(reply)).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(reply)).toEqual(['spendPath.statement']);
+        expect(reply?.payload.chips?.[0]?.label).toBe('Prefiro mandar o extrato');
+
+        const connected: ScriptTurn = ONBOARDING_SCRIPT.reduce(asked.state, { type: 'BANK_CONNECTED', connections: 1 });
+        expect(connected.state.step).toBe('goal');
+        expect(connected.state.plan).toEqual([]);
+        expect(connected.messages.at(-1)?.payload.card).toBeUndefined();
+        expect(() => ONBOARDING_SCRIPT.reduce(connected.state, { type: 'BANK_CONNECTED', connections: 1 })).toThrow(
+            OnboardingActionOutOfStepError
+        );
+    });
+
+    it('duas perguntas soltas seguidas em bankConnect mantêm o cartão e o botão do extrato', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'TEXT', text: 'como faço?' } },
+            { action: { type: 'TEXT', text: 'é seguro conectar?' } }
+        ]);
+
+        const firstReply: ScriptMessage | undefined = run.log.at(-3);
+        const secondReply: ScriptMessage | undefined = run.log.at(-1);
+        expect(cardOf(firstReply)).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(firstReply)).toEqual(['spendPath.statement']);
+        expect(cardOf(secondReply)).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(secondReply)).toEqual(['spendPath.statement']);
+        expect(run.state.step).toBe('bankConnect');
+    });
+
+    it.each([LEGACY_SPENDING_STEPS.pluggySecret, LEGACY_SPENDING_STEPS.pluggyWidget])(
+        'pergunta solta no passo legado %s mantém o cartão do banco e permite avançar uma vez com BANK_CONNECTED',
+        (legacyStep: string) => {
+            const atBank: ScriptState = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'bank' } }]).state;
+            const legacyState: ScriptState = { ...atBank, step: legacyStep };
+
+            const asked: ScriptTurn = ONBOARDING_SCRIPT.reduce(legacyState, { type: 'TEXT', text: 'como faço?' });
+
+            expect(cardOf(asked.messages.at(-1))).toEqual(BANK_CONNECT_CARD);
+            expect(chipIds(asked.messages.at(-1))).toEqual(['spendPath.statement']);
+
+            const connected: ScriptTurn = ONBOARDING_SCRIPT.reduce(asked.state, { type: 'BANK_CONNECTED', connections: 1 });
+            expect(connected.state.step).toBe('goal');
+            expect(() => ONBOARDING_SCRIPT.reduce(connected.state, { type: 'BANK_CONNECTED', connections: 1 })).toThrow(
+                OnboardingActionOutOfStepError
+            );
+        }
+    );
+
+    it('pergunta solta em pluggyRange mantém apenas o botão Combinado, sem cartão de banco', () => {
+        const base: ScriptState = play([{ action: ONLY_SPENDING }]).state;
+        const atRange: ScriptState = {
+            ...base,
+            step: LEGACY_SPENDING_STEPS.pluggyRange,
+            plan: [],
+            offered: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
+        };
+
+        const asked: ScriptTurn = ONBOARDING_SCRIPT.reduce(atRange, { type: 'TEXT', text: 'como faço?' });
+
+        expect(cardOf(asked.messages.at(-1))).toBeUndefined();
+        expect(chipIds(asked.messages.at(-1))).toEqual(['pluggyRange.ok']);
+    });
+
+    it('pergunta solta em bankConnect pausado ou com oferta de módulo pendente não devolve o cartão do banco', () => {
+        const paused: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'SKIP' } },
+            { action: { type: 'TEXT', text: 'como faço?' } }
+        ]);
+        expect(cardOf(paused.log.at(-1))).toBeUndefined();
+        expect(paused.state.status).toBe('paused');
+
+        const offering: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { file: NEGOTIATION },
+            { action: { type: 'TEXT', text: 'como faço?' } }
+        ]);
+        expect(cardOf(offering.log.at(-1))).toBeUndefined();
+        expect(chipIds(offering.log.at(-1))).toEqual(['enable.portfolio', 'enable.portfolio.skip']);
+    });
+
+    it('pergunta solta em bankConnect após ligar Investimentos não devolve o cartão do banco e "Mais tarde" registra a pendência', () => {
+        const asked: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'TEXT', text: 'quero ligar investimentos' } },
+            { action: { type: 'TEXT', text: 'como faço?' } }
+        ]);
+
+        expect(cardOf(asked.log.at(-1))).toBeUndefined();
+        expect(chipIds(asked.log.at(-1))).toEqual(['configure.portfolio.now', 'configure.portfolio.later']);
+
+        const later: ScriptTurn = ONBOARDING_SCRIPT.reduce(asked.state, {
+            type: 'CONFIGURE_MODULE',
+            module: 'portfolio',
+            now: false
+        });
+        expect(pendingKeys(later.state)).toEqual(['setup.sources']);
+        expect(later.state.step).toBe('bankConnect');
+        expect(cardOf(later.messages.at(-1))).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(later.messages.at(-1))).toEqual(['spendPath.statement']);
+    });
+
+    it('"Gastos já está ligado." em bankConnect mantém o cartão do banco junto com o botão do extrato', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'TEXT', text: 'quero ligar gastos' } }
+        ]);
+
+        expect(run.log.at(-1)?.text).toBe('Gastos já está ligado.');
+        expect(cardOf(run.log.at(-1))).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(run.log.at(-1))).toEqual(['spendPath.statement']);
+    });
+
+    it('"Agora não" ao recusar a oferta de Investimentos em bankConnect reabre o cartão do banco junto com o botão do extrato', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { file: NEGOTIATION },
+            { action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false } }
+        ]);
+
+        expect(run.log.at(-1)?.text).toBe('Descartei o arquivo. Seguimos de onde paramos.');
+        expect(cardOf(run.log.at(-1))).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(run.log.at(-1))).toEqual(['spendPath.statement']);
     });
 
     it('conversa salva em qualquer passo antigo da Pluggy continua dali sem erro e só avança com conexão válida', () => {
