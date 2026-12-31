@@ -96,14 +96,6 @@ export class BankConnectionsLogService {
         });
     }
 
-    public syncItemStateSaveFailed(connectionId: string, errorName: string): void {
-        this.logService.warn({
-            message: 'bank connection state could not be saved after provider error',
-            identifier: SYNC,
-            meta: { connectionId, reason: 'item_state_save_failed', errorName }
-        });
-    }
-
     public legacyJobIgnored(type: string): void {
         this.logService.info({
             message: 'legacy bank provider job ignored',
