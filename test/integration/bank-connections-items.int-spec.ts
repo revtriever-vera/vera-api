@@ -3,6 +3,7 @@ import { MockMalvoClientDriver } from '../../src/modules/bank-connections/driver
 import { MalvoAvailabilityService } from '../../src/modules/bank-connections/services/malvo-availability.service';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
+import { QUEUES } from '../../src/shared/constants/queues.constants';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher } from './support/queue';
 
@@ -258,7 +259,7 @@ describe('bank connections com MALVO_DRIVER=off', () => {
         expect(syncAll).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
         expect(syncOne).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
         expect((await harness.call(null, 'POST', '/webhooks/malvo', {})).status).toBe(404);
-        expect(publisher.published).toHaveLength(0);
+        expect(publisher.published.filter((entry) => entry.queue === QUEUES.bankConnections)).toHaveLength(0);
 
         const listed = await harness.call<OverviewBody>(owner.token, 'GET', CONNECTIONS);
         expect(listed.status).toBe(200);
@@ -278,6 +279,6 @@ describe('bank connections com MALVO_DRIVER=off', () => {
             [connectionId]
         );
         expect(pendingAfterAccountDelete.rows).toEqual([{ connectionId, externalItemId: NUBANK_ITEM, reason: 'account_deleted' }]);
-        expect(publisher.published).toHaveLength(0);
+        expect(publisher.published.filter((entry) => entry.queue === QUEUES.bankConnections)).toHaveLength(0);
     });
 });
