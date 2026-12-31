@@ -1,0 +1,82 @@
+[
+  {
+    "providerId": "01000000",
+    "category": "income"
+  },
+  {
+    "providerId": "03000000",
+    "category": "investments"
+  },
+  {
+    "providerId": "04000000",
+    "category": "own_transfer"
+  },
+  {
+    "providerId": "07000000",
+    "category": "taxes_fees"
+  },
+  {
+    "providerId": "08000000",
+    "category": "home_services"
+  },
+  {
+    "providerId": "09000000",
+    "category": "shopping"
+  },
+  {
+    "providerId": "10000000",
+    "category": "groceries"
+  },
+  {
+    "providerId": "11000000",
+    "category": "eating_out"
+  },
+  {
+    "providerId": "12000000",
+    "category": "leisure"
+  },
+  {
+    "providerId": "13000000",
+    "category": "other_expenses"
+  },
+  {
+    "providerId": "14000000",
+    "category": "leisure"
+  },
+  {
+    "providerId": "15000000",
+    "category": "taxes_fees"
+  },
+  {
+    "providerId": "16000000",
+    "category": "taxes_fees"
+  },
+  {
+    "providerId": "17000000",
+    "category": "housing"
+  },
+  {
+    "providerId": "18000000",
+    "category": "home_services"
+  },
+  {
+    "providerId": "19000000",
+    "category": "health"
+  },
+  {
+    "providerId": "20000000",
+    "category": "transport"
+  },
+  {
+    "providerId": "21000000",
+    "category": "transport"
+  },
+  {
+    "providerId": "22000000",
+    "category": "home_services"
+  },
+  {
+    "providerId": "23000000",
+    "category": "leisure"
+  }
+]

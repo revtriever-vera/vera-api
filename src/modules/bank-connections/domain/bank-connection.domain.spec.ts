@@ -1,75 +1,100 @@
 import { describe, expect, it } from 'vitest';
-import { buildFixture, Fixture } from '../../../../test/support/bank-connections-fakes';
-import { ConnectionDraft } from './bank-connections.types';
+import { buildFixture, Fixture, ITEM_ITAU, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
+import { MalvoItem } from '../ports/malvo-client.port';
 
-function draft(externalItemId: string): ConnectionDraft {
+function itemOf(overrides: Partial<MalvoItem> = {}): MalvoItem {
     return {
-        externalItemId,
-        connectorName: null,
-        institutionLogoUrl: null,
-        status: 'active',
-        statusReason: null,
-        providerStatus: null,
-        consentExpiresAt: null
+        id: ITEM_NUBANK,
+        clientUserId: 'connection-id',
+        status: 'UPDATED',
+        executionStatus: 'SUCCESS',
+        connectorName: 'Nubank',
+        institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+        lastUpdatedAt: new Date('2026-10-10T10:00:00.000Z'),
+        consentExpiresAt: new Date('2027-01-10T10:00:00.000Z'),
+        ...overrides
     };
 }
 
 describe('BankConnectionDomain', () => {
-    it('registra em ordem, conta o limite e marca o repetido', async () => {
-        const fixture: Fixture = buildFixture();
-
-        const first = await fixture.connectionDomain.registerAll([draft('a'), draft('b'), draft('a')]);
-
-        expect(first.map((entry) => entry.outcome)).toEqual(['connected', 'connected', 'already_connected']);
-        expect(first[2]?.connection?.externalItemId).toBe('a');
-    });
-
-    it('para de criar ao chegar em 20 conexões', async () => {
-        const fixture: Fixture = buildFixture();
-        const drafts: ConnectionDraft[] = Array.from({ length: 22 }, (_unused, index) => draft(`item-${String(index)}`));
-
-        const registered = await fixture.connectionDomain.registerAll(drafts);
-
-        expect(registered.filter((entry) => entry.outcome === 'connected')).toHaveLength(20);
-        expect(registered.slice(20).map((entry) => entry.outcome)).toEqual(['limit_reached', 'limit_reached']);
-    });
-
     it('desconectar devolve as contas vinculadas sem repetir e some das listas', async () => {
         const fixture: Fixture = buildFixture();
-        const [one, two] = await fixture.connectionDomain.registerAll([draft('a'), draft('b')]);
-        fixture.links.link(one?.connection?.id ?? '', 'account-1');
-        fixture.links.link(one?.connection?.id ?? '', 'account-1');
-        fixture.links.link(two?.connection?.id ?? '', 'account-2');
+        const one = fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        const two = fixture.seedConnection({ externalItemId: ITEM_ITAU });
+        fixture.links.link(one.id, 'account-1');
+        fixture.links.link(one.id, 'account-1');
+        fixture.links.link(two.id, 'account-2');
 
-        const disconnection = await fixture.connectionDomain.disconnect(one?.connection?.id ?? '');
+        const disconnection = await fixture.connectionDomain.disconnect(one.id);
 
         expect(disconnection.accountIds).toEqual(['account-1']);
         expect(await fixture.connectionDomain.countAll()).toBe(1);
         expect((await fixture.connectionDomain.listDetails()).map((entry) => entry.links.length)).toEqual([1]);
     });
 
-    it('disconnectAll cobre todas as conexões e junta as contas', async () => {
+    it('desconectar o que não existe ou é legado da Pluggy lança connection_not_found', async () => {
         const fixture: Fixture = buildFixture();
-        const [one, two] = await fixture.connectionDomain.registerAll([draft('a'), draft('b')]);
-        fixture.links.link(one?.connection?.id ?? '', 'account-1');
-        fixture.links.link(two?.connection?.id ?? '', 'account-2');
-
-        const disconnection = await fixture.connectionDomain.disconnectAll();
-
-        expect(disconnection.connections).toHaveLength(2);
-        expect(disconnection.accountIds).toEqual(['account-1', 'account-2']);
-    });
-
-    it('desconectar o que não existe lança connection_not_found', async () => {
-        const fixture: Fixture = buildFixture();
+        const legacy = fixture.connections.seed({ provider: 'pluggy', externalItemId: ITEM_NUBANK });
 
         await expect(fixture.connectionDomain.disconnect('nope')).rejects.toMatchObject({ code: 'connections.connection_not_found' });
+        await expect(fixture.connectionDomain.disconnect(legacy.id)).rejects.toMatchObject({ code: 'connections.connection_not_found' });
+        await expect(fixture.connectionDomain.require(legacy.id)).rejects.toMatchObject({ code: 'connections.connection_not_found' });
     });
 
-    it('findExisting acha pelos item ids', async () => {
+    it('applyItem atualiza estado e preserva metadados anteriores quando o item omite', async () => {
         const fixture: Fixture = buildFixture();
-        await fixture.connectionDomain.registerAll([draft('a'), draft('b')]);
+        const consent: Date = new Date('2026-12-01T00:00:00.000Z');
+        const connection = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorName: 'Nubank',
+            institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+            consentExpiresAt: consent
+        });
 
-        expect((await fixture.connectionDomain.findExisting(['b', 'z'])).map((connection) => connection.externalItemId)).toEqual(['b']);
+        const updated = await fixture.connectionDomain.applyItem(
+            connection.id,
+            itemOf({
+                status: 'WAITING_USER_ACTION',
+                connectorName: null,
+                institutionLogoUrl: null,
+                consentExpiresAt: null
+            }),
+            connection
+        );
+
+        expect(updated).toMatchObject({
+            status: 'needs_attention',
+            statusReason: 'waiting_user_action',
+            providerStatus: 'WAITING_USER_ACTION',
+            connectorName: 'Nubank',
+            institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+            consentExpiresAt: consent
+        });
+    });
+
+    it('revoke e revokeOwnerMismatch registram o motivo correto', async () => {
+        const fixture: Fixture = buildFixture();
+        const one = fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        const two = fixture.seedConnection({ externalItemId: ITEM_ITAU });
+
+        expect(await fixture.connectionDomain.revoke(one.id)).toMatchObject({ status: 'revoked', statusReason: 'item_not_found' });
+        expect(await fixture.connectionDomain.revokeOwnerMismatch(two.id)).toMatchObject({
+            status: 'revoked',
+            statusReason: 'item_owner_mismatch'
+        });
+    });
+
+    it('ignora conexões legadas da Pluggy nas listas, contagens e sincronizáveis', async () => {
+        const fixture: Fixture = buildFixture();
+        fixture.connections.seed({ provider: 'pluggy', externalItemId: ITEM_NUBANK, status: 'active' });
+        const active = fixture.seedConnection({ externalItemId: ITEM_NUBANK, status: 'active' });
+        const attention = fixture.seedConnection({ externalItemId: ITEM_ITAU, status: 'needs_attention' });
+        fixture.seedConnection({ externalItemId: '00000000-0000-4000-8000-00000000a003', status: 'paused' });
+        fixture.seedConnection({ externalItemId: '00000000-0000-4000-8000-00000000a004', status: 'revoked' });
+
+        expect(await fixture.connectionDomain.countAll()).toBe(4);
+        expect(await fixture.connectionDomain.countConnected()).toBe(2);
+        expect((await fixture.connectionDomain.listDetails()).map((entry) => entry.connection.id)).toHaveLength(4);
+        expect((await fixture.connectionDomain.listSyncable()).map((entry) => entry.id)).toEqual([active.id, attention.id]);
     });
 });

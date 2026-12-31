@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { BankConnectionReaderService } from '../../bank-connections/services/bank-connection-reader.service';
-import { CredentialsVaultService } from '../../bank-connections/services/credentials-vault.service';
 import { SpendingSettingsWriterService } from '../../spending-summary/services/spending-settings-writer.service';
 import { IMPORT_CHANNELS } from '../../transactions/services/transaction-import.service';
 import {
@@ -16,8 +15,6 @@ import { SCRIPT_STATUSES, ScriptAction, ScriptState } from '../domain/script/scr
 
 type ConfirmStatement = Extract<SpendingAction, { type: 'CONFIRM_STATEMENT' }>;
 
-const VALID_CREDENTIAL: string = 'valid';
-
 function reviewToCommit(state: ScriptState): SpendingReview | null {
     const atStatement: boolean = state.status === SCRIPT_STATUSES.active && state.step === SPENDING_STEPS.statement;
     return atStatement ? state.spending.review : null;
@@ -28,7 +25,6 @@ export class SpendingScriptService {
     public constructor(
         private readonly statements: StatementFileIntakeService,
         private readonly settings: SpendingSettingsWriterService,
-        private readonly credentials: CredentialsVaultService,
         private readonly connections: BankConnectionReaderService
     ) {}
 
@@ -43,7 +39,7 @@ export class SpendingScriptService {
     public async prepared(state: ScriptState, action: ScriptAction): Promise<ScriptAction> {
         switch (action.type) {
             case 'CREDENTIALS_SAVED':
-                return { type: action.type, saved: (await this.credentials.current())?.status === VALID_CREDENTIAL };
+                return { type: action.type, saved: false };
             case 'PLUGGY_CONNECTED':
                 return { type: action.type, connections: await this.connections.countActive() };
             case 'CONFIRM_STATEMENT':

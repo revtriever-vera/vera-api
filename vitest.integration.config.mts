@@ -13,7 +13,7 @@ export default defineConfig({
     test: {
         include: ['test/integration/**/*.int-spec.ts'],
         environment: 'node',
-        env: { IS_LOCAL: 'true', DEPLOY_ENV: 'local' },
+        env: { IS_LOCAL: 'true', DEPLOY_ENV: 'local', MALVO_DRIVER: 'mock' },
         globals: false,
         passWithNoTests: true,
         globalSetup: ['./test/integration/global-setup.ts'],

@@ -1,6 +1,6 @@
 import { addDays } from './date-math';
 
-export const SYNC_OVERLAP_DAYS: number = 7;
+export const SYNC_OVERLAP_DAYS: number = 45;
 
 export interface SyncWindow {
     readonly from: string;

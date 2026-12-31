@@ -42,32 +42,32 @@ function input(overrides: Partial<CategorizationInput> = {}): CategorizationInpu
 }
 
 describe('TransactionCategorizerService', () => {
-    it('a regra do usuário vence a Pluggy e o dicionário', async () => {
+    it('a regra do usuário vence o fornecedor e o dicionário', async () => {
         const rule: CategoryRule = makeRule({ id: 'r1', categoryId: CUSTOM.id, pattern: 'IFOOD' });
         const result: CategorizationResult = await build([rule]).service.categorize(input({ providerCategoryId: '09000000' }));
 
         expect(result).toEqual({ categoryId: CUSTOM.id, source: 'rule', ruleId: 'r1' });
     });
 
-    it('a categoria da Pluggy vence o dicionário', async () => {
+    it('a categoria do fornecedor vence o dicionário', async () => {
         const result: CategorizationResult = await build([]).service.categorize(input({ providerCategoryId: '09000000' }));
 
         expect(result).toEqual({ categoryId: 'sys-shopping', source: 'provider', ruleId: null });
     });
 
-    it('o dicionário vale quando a Pluggy não traz categoria', async () => {
+    it('o dicionário vale quando o fornecedor não traz categoria', async () => {
         const result: CategorizationResult = await build([]).service.categorize(input({ providerCategoryId: null }));
 
         expect(result).toEqual({ categoryId: 'sys-eating_out', source: 'dictionary', ruleId: null });
     });
 
-    it('o dicionário vale quando a categoria da Pluggy não mapeia para nenhuma categoria', async () => {
+    it('o dicionário vale quando a categoria do fornecedor não mapeia para nenhuma categoria', async () => {
         const result: CategorizationResult = await build([]).service.categorize(input({ providerCategoryId: '99999999' }));
 
         expect(result).toEqual({ categoryId: 'sys-eating_out', source: 'dictionary', ruleId: null });
     });
 
-    it('a Pluggy vale quando não há regra nem dicionário', async () => {
+    it('o fornecedor vale quando não há regra nem dicionário', async () => {
         const result: CategorizationResult = await build([]).service.categorize(
             input({ normalizedDescription: 'LOJINHA DO ZE', providerCategoryId: '09010000' })
         );
@@ -81,7 +81,7 @@ describe('TransactionCategorizerService', () => {
         expect(result).toEqual({ categoryId: null, source: 'none', ruleId: null });
     });
 
-    it('Pix para terceiros da Pluggy fica sem categoria', async () => {
+    it('Pix para terceiros do fornecedor fica sem categoria', async () => {
         const result: CategorizationResult = await build([]).service.categorize(
             input({ normalizedDescription: 'MARIA SOUZA', providerCategoryId: '06000000' })
         );

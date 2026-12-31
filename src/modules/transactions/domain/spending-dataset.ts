@@ -51,12 +51,12 @@ export const DATASET_ACCOUNTS: readonly DatasetAccount[] = [
     { key: 'itau-checking', kind: 'checking', name: 'Itaú Conta Corrente', institutionName: 'Itaú', numberLast4: '1234', currency: 'BRL' }
 ];
 
-export const PLUGGY_INCOME: string = '01010000';
-export const PLUGGY_OWN_TRANSFER: string = '04000000';
-export const PLUGGY_PIX_TO_THIRD_PARTY: string = '05000000';
-export const PLUGGY_GROCERIES: string = '10000000';
-export const PLUGGY_EATING_OUT: string = '11000000';
-export const PLUGGY_HOUSING: string = '17000000';
+export const PROVIDER_INCOME: string = '01010000';
+export const PROVIDER_OWN_TRANSFER: string = '04000000';
+export const PROVIDER_PIX_TO_THIRD_PARTY: string = '05000000';
+export const PROVIDER_GROCERIES: string = '10000000';
+export const PROVIDER_EATING_OUT: string = '11000000';
+export const PROVIDER_HOUSING: string = '17000000';
 export const SYNTHETIC_DOCUMENT: string = '00000000191';
 
 const SALARY: EntrySpec = {
@@ -66,7 +66,7 @@ const SALARY: EntrySpec = {
     description: 'SALARIO EMPRESA X',
     amountMinor: 2_800_000,
     category: 'income',
-    providerCategoryId: PLUGGY_INCOME
+    providerCategoryId: PROVIDER_INCOME
 };
 
 const RENT: EntrySpec = {
@@ -76,7 +76,7 @@ const RENT: EntrySpec = {
     description: 'ALUGUEL IMOBILIARIA LOPES',
     amountMinor: -650_000,
     category: 'housing',
-    providerCategoryId: PLUGGY_HOUSING
+    providerCategoryId: PROVIDER_HOUSING
 };
 
 const CONDO: EntrySpec = {
@@ -86,7 +86,7 @@ const CONDO: EntrySpec = {
     description: 'CONDOMINIO EDIFICIO SOL',
     amountMinor: -120_000,
     category: 'housing',
-    providerCategoryId: PLUGGY_HOUSING
+    providerCategoryId: PROVIDER_HOUSING
 };
 
 const SCHOOL: EntrySpec = {
@@ -131,7 +131,7 @@ const FIXED_AND_TRANSFERS: readonly EntrySpec[] = [
         description: 'TRANSF MESMA TITULARIDADE',
         amountMinor: -100_000,
         category: 'own_transfer',
-        providerCategoryId: PLUGGY_OWN_TRANSFER
+        providerCategoryId: PROVIDER_OWN_TRANSFER
     },
     {
         slug: 'own-transfer-in',
@@ -140,7 +140,7 @@ const FIXED_AND_TRANSFERS: readonly EntrySpec[] = [
         description: 'TRANSF MESMA TITULARIDADE',
         amountMinor: 100_000,
         category: 'own_transfer',
-        providerCategoryId: PLUGGY_OWN_TRANSFER
+        providerCategoryId: PROVIDER_OWN_TRANSFER
     }
 ];
 
@@ -161,7 +161,7 @@ const HISTORY_VARIABLE: readonly EntrySpec[] = [
         description: 'SUPERMERCADO BOM PRECO',
         amountMinor: -100_000,
         category: 'groceries',
-        providerCategoryId: PLUGGY_GROCERIES
+        providerCategoryId: PROVIDER_GROCERIES
     },
     {
         slug: 'delivery',
@@ -178,7 +178,7 @@ const HISTORY_VARIABLE: readonly EntrySpec[] = [
         description: 'RESTAURANTE COCO BAMBU',
         amountMinor: -100_000,
         category: 'eating_out',
-        providerCategoryId: PLUGGY_EATING_OUT
+        providerCategoryId: PROVIDER_EATING_OUT
     },
     { slug: 'ride', account: 'nubank-card', day: 9, description: 'UBER *TRIP', amountMinor: -20_000, category: 'transport' },
     { slug: 'fuel', account: 'nubank-card', day: 18, description: 'SHELL BOX POSTO', amountMinor: -100_000, category: 'transport' },
@@ -206,7 +206,7 @@ const CLOSED_VARIABLE: readonly EntrySpec[] = [
         description: 'SUPERMERCADO BOM PRECO',
         amountMinor: -248_770,
         category: 'groceries',
-        providerCategoryId: PLUGGY_GROCERIES
+        providerCategoryId: PROVIDER_GROCERIES
     },
     {
         slug: 'delivery',
@@ -224,7 +224,7 @@ const CLOSED_VARIABLE: readonly EntrySpec[] = [
         description: 'RESTAURANTE COCO BAMBU',
         amountMinor: -229_560,
         category: 'eating_out',
-        providerCategoryId: PLUGGY_EATING_OUT
+        providerCategoryId: PROVIDER_EATING_OUT
     },
     { slug: 'ride', account: 'nubank-card', day: 9, description: 'UBER *TRIP', amountMinor: -3_250, category: 'transport' },
     { slug: 'fuel', account: 'nubank-card', day: 18, description: 'SHELL BOX POSTO', amountMinor: -25_000, category: 'transport' },
@@ -240,7 +240,7 @@ const CLOSED_VARIABLE: readonly EntrySpec[] = [
         description: 'Pix enviado · Maria Souza',
         amountMinor: -35_000,
         category: null,
-        providerCategoryId: PLUGGY_PIX_TO_THIRD_PARTY,
+        providerCategoryId: PROVIDER_PIX_TO_THIRD_PARTY,
         counterpartyName: 'Maria Souza',
         counterpartyDocument: SYNTHETIC_DOCUMENT
     },
@@ -251,7 +251,7 @@ const CLOSED_VARIABLE: readonly EntrySpec[] = [
         description: 'Pix enviado · Maria Souza',
         amountMinor: -45_000,
         category: null,
-        providerCategoryId: PLUGGY_PIX_TO_THIRD_PARTY,
+        providerCategoryId: PROVIDER_PIX_TO_THIRD_PARTY,
         counterpartyName: 'Maria Souza',
         counterpartyDocument: SYNTHETIC_DOCUMENT
     }

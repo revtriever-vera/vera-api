@@ -7,17 +7,17 @@ import { LogService } from '../../core/observability/log.service';
 import {
     buildFixture,
     CLIENT_ID,
+    COMPANY_ID,
+    configOf,
     Fixture,
     ITEM_ITAU,
-    ITEM_MISSING,
     ITEM_NUBANK,
     SENTINEL,
-    COMPANY_ID
+    WEBHOOK_SENTINEL
 } from '../../../test/support/bank-connections-fakes';
-import { PluggyCredentialsPlain } from './drivers/pluggy-session';
-import { PluggyUnavailableError } from './ports/pluggy-client.errors';
-import { SecretSafeValidationPipe } from './validation/secret-safe-validation.pipe';
-import { saveCredentialsSchema } from './validation/bank-connections.schemas';
+import { parseBankConnectionsConfig } from './config/bank-connections.config';
+import { MalvoUnavailableError } from './ports/malvo-client.errors';
+import { MalvoAuthenticatorService } from './services/malvo-authenticator.service';
 
 interface Capture {
     readonly lines: unknown[];
@@ -56,65 +56,78 @@ async function attempt(capture: Capture, action: () => Promise<unknown>): Promis
     }
 }
 
-describe('sigilo do segredo da Pluggy', () => {
-    it('a sentinela não aparece em log, métrica, resposta, erro, job publicado nem export, em nenhum fluxo', async () => {
+describe('sigilo das credenciais da Malvo', () => {
+    it('os segredos da instalação e o Item ID não aparecem em log, métrica, resposta, erro nem export', async () => {
         const capture: Capture = captureFilter();
         const outputs: unknown[] = [];
         const fixture: Fixture = buildFixture();
-        const secret: { clientId: string; clientSecret: string } = { clientId: CLIENT_ID, clientSecret: SENTINEL };
+        const one = fixture.seedConnection({ externalItemId: ITEM_NUBANK, connectorName: 'Nubank' });
+        fixture.seedConnection({ externalItemId: ITEM_ITAU, connectorName: 'Itaú' });
 
-        outputs.push(await fixture.credentialsApplication.save(secret));
-        outputs.push(await fixture.credentialsApplication.get());
-        outputs.push(await fixture.credentialsApplication.test());
-        outputs.push(await fixture.connectionsApplication.connect([ITEM_NUBANK, ITEM_ITAU, ITEM_MISSING]));
         outputs.push(await fixture.connectionsApplication.overview());
         outputs.push(await fixture.exporter.exportAll(COMPANY_ID));
-        outputs.push(await fixture.credentialsApplication.save({ ...secret, clientSecret: `${SENTINEL}-rotacionado` }));
+        await fixture.connectionsApplication.disconnect(one.id, false);
 
-        const rejecting: Fixture = buildFixture({ config: { MOCK_PLUGGY_FORCE_401: true } });
-        outputs.push(await attempt(capture, async () => rejecting.credentialsApplication.save(secret)));
+        const rejecting: Fixture = buildFixture({ config: { MOCK_MALVO_FORCE_401: true } });
+        const rejectingAuth: MalvoAuthenticatorService = new MalvoAuthenticatorService(
+            rejecting.client,
+            rejecting.availability,
+            configOf({ MOCK_MALVO_FORCE_401: true })
+        );
+        outputs.push(await attempt(capture, () => rejectingAuth.withSession(() => Promise.resolve('never'))));
 
         const down: Fixture = buildFixture({
             client: {
-                authenticate: () => Promise.reject(new PluggyUnavailableError('server_error', 503, null)),
-                createConnectToken: () => Promise.reject(new PluggyUnavailableError('server_error', 503, null)),
-                getItem: () => Promise.reject(new PluggyUnavailableError('server_error', 503, null)),
+                authenticate: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
+                getItem: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
                 listAccounts: () => Promise.resolve([]),
                 listTransactions: () => Promise.resolve({ items: [], next: null })
             }
         });
-        outputs.push(await attempt(capture, async () => down.credentialsApplication.save(secret)));
-        await down.credentialsDomain.replace(await down.vault.seal(new PluggyCredentialsPlain(CLIENT_ID, SENTINEL)));
-        outputs.push(await attempt(capture, async () => down.connectionsApplication.connect([ITEM_NUBANK])));
-        outputs.push(await attempt(capture, async () => down.credentialsApplication.test()));
+        const downAuth: MalvoAuthenticatorService = new MalvoAuthenticatorService(down.client, down.availability, configOf());
+        outputs.push(await attempt(capture, () => downAuth.withSession(() => Promise.resolve('never'))));
 
-        const pipe: SecretSafeValidationPipe<unknown> = new SecretSafeValidationPipe(saveCredentialsSchema);
-        outputs.push(await attempt(capture, async () => Promise.resolve(pipe.transform({ clientId: SENTINEL, clientSecret: SENTINEL }))));
+        const off: Fixture = buildFixture({ config: { MALVO_DRIVER: 'off' } });
+        const offAuth: MalvoAuthenticatorService = new MalvoAuthenticatorService(
+            off.client,
+            off.availability,
+            configOf({ MALVO_DRIVER: 'off' })
+        );
+        outputs.push(await attempt(capture, () => offAuth.withSession(() => Promise.resolve('never'))));
 
         const everything: string = JSON.stringify({
             outputs,
-            logs: [fixture, rejecting, down].map((entry: Fixture) => entry.logCalls),
-            metrics: [fixture, rejecting, down].map((entry: Fixture) => entry.metricCalls),
-            published: [fixture, rejecting, down].map((entry: Fixture) => entry.publisher.published),
+            logs: [fixture, rejecting, down, off].map((entry: Fixture) => entry.logCalls),
+            metrics: [fixture, rejecting, down, off].map((entry: Fixture) => entry.metricCalls),
+            published: [fixture, rejecting, down, off].map((entry: Fixture) => entry.publisher.published),
             filterLines: capture.lines,
-            filterBodies: capture.bodies,
-            sealed: [fixture, rejecting, down].map((entry: Fixture) => entry.credentials.rows.map((row) => row.sealed))
+            filterBodies: capture.bodies
         });
         expect(everything).not.toContain('vera-sentinel');
         expect(everything).not.toContain(SENTINEL);
+        expect(everything).not.toContain(WEBHOOK_SENTINEL);
         expect(everything).not.toContain(CLIENT_ID);
         expect(everything).not.toContain(ITEM_NUBANK);
         expect(capture.bodies.length).toBeGreaterThan(0);
     });
 
-    it('o selado no repositório não contém o texto do segredo nem do client id', async () => {
-        const fixture: Fixture = buildFixture();
+    it('o erro de boot com variável ausente em live cita só o nome da variável e nunca os segredos presentes', () => {
+        let caught: unknown = null;
+        try {
+            parseBankConnectionsConfig({
+                MALVO_DRIVER: 'live',
+                MALVO_CLIENT_SECRET: SENTINEL,
+                MALVO_WEBHOOK_SECRET: WEBHOOK_SENTINEL
+            });
+        } catch (error: unknown) {
+            caught = error;
+        }
 
-        await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-
-        const sealed: string = fixture.credentials.rows[0]?.sealed ?? '';
-        expect(sealed).not.toContain(SENTINEL);
-        expect(sealed).not.toContain(CLIENT_ID);
-        expect(Buffer.from(sealed, 'base64url').toString('utf8')).not.toContain(SENTINEL);
+        expect(caught).toBeInstanceOf(Error);
+        const message: string = (caught as Error).message;
+        expect(message).toContain('MALVO_CLIENT_ID');
+        expect(message).not.toContain(SENTINEL);
+        expect(message).not.toContain(WEBHOOK_SENTINEL);
+        expect(message).not.toContain('vera-sentinel');
     });
 });

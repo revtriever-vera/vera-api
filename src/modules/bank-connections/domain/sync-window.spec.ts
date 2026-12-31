@@ -8,14 +8,15 @@ describe('syncWindowOf', () => {
         expect(syncWindowOf(null, '2026-10-11', 90)).toEqual({ from: '2026-07-13', to: '2026-10-11' });
     });
 
-    it('depois volta 7 dias a partir do que já foi sincronizado', () => {
-        expect(SYNC_OVERLAP_DAYS).toBe(7);
-        expect(syncWindowOf('2026-10-10', '2026-10-11', 365)).toEqual({ from: '2026-10-03', to: '2026-10-11' });
-        expect(syncWindowOf('2026-03-02', '2026-10-11', 365)).toEqual({ from: '2026-02-23', to: '2026-10-11' });
+    it('depois volta 45 dias a partir do que já foi sincronizado, sem piso do histórico inicial', () => {
+        expect(SYNC_OVERLAP_DAYS).toBe(45);
+        expect(syncWindowOf('2026-10-10', '2026-10-11', 365)).toEqual({ from: '2026-08-26', to: '2026-10-11' });
+        expect(syncWindowOf('2026-03-02', '2026-10-11', 365)).toEqual({ from: '2026-01-16', to: '2026-10-11' });
+        expect(syncWindowOf('2024-01-01', '2026-10-11', 90)).toEqual({ from: '2023-11-17', to: '2026-10-11' });
     });
 
     it('nunca começa depois de hoje', () => {
-        expect(syncWindowOf('2026-10-30', '2026-10-11', 365)).toEqual({ from: '2026-10-11', to: '2026-10-11' });
+        expect(syncWindowOf('2026-12-30', '2026-10-11', 365)).toEqual({ from: '2026-10-11', to: '2026-10-11' });
     });
 });
 

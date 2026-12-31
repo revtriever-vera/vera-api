@@ -454,6 +454,41 @@ describe('transactions ingestion', () => {
         expect(second).toMatchObject({ name: 'Meu nome', kind: 'savings', numberLast4: '9999' });
     });
 
+    it('upsertProviderAccount com provider malvo e externalId malvo:<id> mantém nome do usuário e ingere bank_connection', async () => {
+        const owner: Account = await harness.signUp('malvo-account');
+        const created = await harness.inCompany(owner.company.id, async () =>
+            accounts.upsertProviderAccount({
+                provider: 'malvo',
+                externalId: 'malvo:acc-1',
+                kind: 'checking',
+                name: 'Conta Malvo',
+                institutionName: 'Nubank',
+                numberLast4: '1234',
+                currency: 'BRL'
+            })
+        );
+        await harness.call(owner.token, 'PATCH', `/spending/accounts/${created.id}`, { name: 'Conta Principal' });
+
+        const refreshed = await harness.inCompany(owner.company.id, async () =>
+            accounts.upsertProviderAccount({
+                provider: 'malvo',
+                externalId: 'malvo:acc-1',
+                kind: 'checking',
+                name: 'Outro Nome',
+                institutionName: 'Nubank',
+                numberLast4: '5678',
+                currency: 'BRL'
+            })
+        );
+        const result: IngestionResult = await ingest(owner, refreshed.id, 'bank_connection', [
+            item('malvo:tx-1', '2026-09-10', -2500, 'PADARIA')
+        ]);
+
+        expect(refreshed.id).toBe(created.id);
+        expect(refreshed).toMatchObject({ provider: 'malvo', externalId: 'malvo:acc-1', name: 'Conta Principal', numberLast4: '5678' });
+        expect(result).toMatchObject({ inserted: 1, rejected: 0 });
+    });
+
     it('excluir a company remove contas, lotes e transações em cascata', async () => {
         const owner: Account = await harness.signUp('cascade');
         const accountId: string = await providerAccount(owner, 'acc-10');
