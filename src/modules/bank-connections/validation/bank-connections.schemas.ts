@@ -131,6 +131,7 @@ export const connectionCheckResponseSchema = z.object({
 export const authorizationCheckPayloadSchema = z.object({
     connectionId: z.string().uuid(),
     companyId: z.string().uuid(),
+    authorizationRequestedAt: z.string().datetime(),
     stepMinutes: z.number().int().positive(),
     final: z.boolean()
 });

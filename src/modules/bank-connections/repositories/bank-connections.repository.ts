@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
+import { WhereFilter } from '../../../core/database/repositories/global.repository';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import {
     BankConnection,
@@ -10,11 +11,28 @@ import {
     ConnectionStatePatch,
     MALVO_PROVIDER,
     NewAwaitingConnection,
+    STATUS_REASONS,
     StatusCount,
     SYNCABLE_CONNECTION_STATUSES
 } from '../domain/bank-connections.types';
 
 type CountRow = { total: string | number | bigint };
+
+const EXPIRED_PATCH: { readonly status: string; readonly statusReason: string } = {
+    status: CONNECTION_STATUSES.expired,
+    statusReason: STATUS_REASONS.authorizationExpired
+};
+
+function versionedWhere(id: string, expectedVersion?: Date | null): WhereFilter<'BankConnections'> {
+    if (expectedVersion === undefined) {
+        return { id, provider: MALVO_PROVIDER };
+    }
+    return { id, provider: MALVO_PROVIDER, authorizationRequestedAt: expectedVersion };
+}
+
+function awaitingWhere(id: string, expectedVersion?: Date | null): WhereFilter<'BankConnections'> {
+    return { ...versionedWhere(id, expectedVersion), status: CONNECTION_STATUSES.awaitingAuthorization };
+}
 
 @Injectable()
 export class BankConnectionsRepository extends TenantRepository<'BankConnections'> {
@@ -65,23 +83,26 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
             institutionLogoUrl: input.institutionLogoUrl,
             status: CONNECTION_STATUSES.awaitingAuthorization,
             statusReason: null,
-            providerStatus: null
+            providerStatus: null,
+            authorizationRequestedAt: input.authorizationRequestedAt
         });
     }
 
-    public async disconnectIfAwaiting(id: string): Promise<BankConnection | null> {
-        const [disconnected] = await this.updateManyRows(
-            { id, provider: MALVO_PROVIDER, status: CONNECTION_STATUSES.awaitingAuthorization },
-            { status: CONNECTION_STATUSES.disconnected, statusReason: null, deletedAt: new Date() }
-        );
+    public async disconnectIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        const [disconnected] = await this.updateManyRows(awaitingWhere(id, expectedVersion), {
+            status: CONNECTION_STATUSES.disconnected,
+            statusReason: null,
+            deletedAt: new Date()
+        });
         return disconnected ?? null;
     }
 
-    public async applyStateIfAwaiting(id: string, state: ConnectionStatePatch): Promise<BankConnection | null> {
-        const [updated] = await this.updateManyRows(
-            { id, provider: MALVO_PROVIDER, status: CONNECTION_STATUSES.awaitingAuthorization },
-            state
-        );
+    public async applyStateIfAwaiting(
+        id: string,
+        state: ConnectionStatePatch,
+        expectedVersion?: Date | null
+    ): Promise<BankConnection | null> {
+        const [updated] = await this.updateManyRows(awaitingWhere(id, expectedVersion), state);
         return updated ?? null;
     }
 
@@ -100,17 +121,44 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         );
     }
 
-    public async applyState(id: string, state: ConnectionStatePatch): Promise<BankConnection | null> {
-        const [updated] = await this.updateManyRows({ id, provider: MALVO_PROVIDER }, state);
+    public async applyState(
+        id: string,
+        state: ConnectionStatePatch,
+        expectedVersion?: Date | null
+    ): Promise<BankConnection | null> {
+        const [updated] = await this.updateManyRows(versionedWhere(id, expectedVersion), state);
         return updated ?? null;
     }
 
-    public async recordSync(id: string, at: Date, succeeded: boolean): Promise<BankConnection | null> {
+    public async recordSync(
+        id: string,
+        at: Date,
+        succeeded: boolean,
+        expectedVersion?: Date | null
+    ): Promise<BankConnection | null> {
         const [updated] = await this.updateManyRows(
-            { id, provider: MALVO_PROVIDER },
+            versionedWhere(id, expectedVersion),
             succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at }
         );
         return updated ?? null;
+    }
+
+    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
+        // eslint-disable-next-line local/repository-escape, no-restricted-syntax -- varredura diária de autorizações vencidas, em todas as companies
+        const result: { numUpdatedRows: bigint } = await this.db
+            .updateTable('BankConnections')
+            .set({ ...EXPIRED_PATCH, updatedAt: new Date() })
+            .where('deletedAt', 'is', null)
+            .where('provider', '=', MALVO_PROVIDER)
+            .where('status', '=', CONNECTION_STATUSES.awaitingAuthorization)
+            .where((eb) =>
+                eb.or([
+                    eb('authorizationRequestedAt', '<', cutoff),
+                    eb.and([eb('authorizationRequestedAt', 'is', null), eb('createdAt', '<', cutoff)])
+                ])
+            )
+            .executeTakeFirstOrThrow();
+        return Number(result.numUpdatedRows);
     }
 
     public async countByStatusAcrossTenants(): Promise<StatusCount[]> {

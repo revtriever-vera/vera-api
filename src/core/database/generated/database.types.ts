@@ -246,6 +246,7 @@ export interface BankConnectionAccounts {
 }
 
 export interface BankConnections {
+    authorizationRequestedAt: Timestamp | null;
     companyId: string;
     connectorId: number | null;
     connectorName: string | null;

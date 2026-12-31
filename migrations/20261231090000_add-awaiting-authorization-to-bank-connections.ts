@@ -2,7 +2,11 @@ import { Kysely, sql } from 'kysely';
 
 export async function up(db: Kysely<unknown>): Promise<void> {
     await sql`LOCK TABLE "BankConnections" IN ACCESS EXCLUSIVE MODE`.execute(db);
-    await db.schema.alterTable('BankConnections').addColumn('connectorId', 'integer').execute();
+    await db.schema
+        .alterTable('BankConnections')
+        .addColumn('connectorId', 'integer')
+        .addColumn('authorizationRequestedAt', 'timestamptz')
+        .execute();
     await db.schema
         .alterTable('BankConnections')
         .alterColumn('externalItemId', (col) => col.dropNotNull())
@@ -42,5 +46,9 @@ export async function down(db: Kysely<unknown>): Promise<void> {
         .alterTable('BankConnections')
         .alterColumn('externalItemId', (col) => col.setNotNull())
         .execute();
-    await db.schema.alterTable('BankConnections').dropColumn('connectorId').execute();
+    await db.schema
+        .alterTable('BankConnections')
+        .dropColumn('authorizationRequestedAt')
+        .dropColumn('connectorId')
+        .execute();
 }

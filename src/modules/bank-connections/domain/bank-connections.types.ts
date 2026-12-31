@@ -11,6 +11,8 @@ export const HINT_EDGE_LENGTH: number = 4;
 export const SYNC_ATTEMPTS: number = 5;
 export const SYNC_BACKOFF_MS: number = 60_000;
 export const AUTHORIZATION_CHECK_MINUTES: readonly number[] = [2, 10, 30, 60];
+export const AUTHORIZATION_TIMEOUT_MINUTES: number = 60;
+export const AUTHORIZATION_TIMEOUT_MS: number = AUTHORIZATION_TIMEOUT_MINUTES * 60_000;
 export const AUTHORIZATION_CHECK_ATTEMPTS: number = 3;
 export const AUTHORIZATION_CHECK_BACKOFF_MS: number = 30_000;
 export const AWAITING_CONNECTION_UNIQUE_CONSTRAINT: string = 'BankConnections_companyId_provider_connectorId_awaiting_unique';
@@ -117,6 +119,7 @@ export interface SyncRequestedPayload {
 export interface AuthorizationCheckPayload {
     readonly connectionId: string;
     readonly companyId: string;
+    readonly authorizationRequestedAt: string;
     readonly stepMinutes: number;
     readonly final: boolean;
 }
@@ -142,6 +145,7 @@ export interface NewAwaitingConnection {
     readonly connectorId: number;
     readonly connectorName: string;
     readonly institutionLogoUrl: string | null;
+    readonly authorizationRequestedAt: Date;
 }
 
 export interface CredentialsView {
@@ -191,7 +195,14 @@ export interface ConnectionIdentity {
 
 export type ConnectionStatePatch = Pick<
     Updateable<BankConnections>,
-    'externalItemId' | 'status' | 'statusReason' | 'providerStatus' | 'connectorName' | 'institutionLogoUrl' | 'consentExpiresAt'
+    | 'externalItemId'
+    | 'status'
+    | 'statusReason'
+    | 'providerStatus'
+    | 'connectorName'
+    | 'institutionLogoUrl'
+    | 'consentExpiresAt'
+    | 'authorizationRequestedAt'
 >;
 
 export interface StatusCount {

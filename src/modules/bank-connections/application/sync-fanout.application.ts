@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { bankConnectionsConfig } from '../config/bank-connections.config';
-import { CONNECTION_STATUSES, ConnectionIdentity, StatusCount } from '../domain/bank-connections.types';
+import { AUTHORIZATION_TIMEOUT_MS, CONNECTION_STATUSES, ConnectionIdentity, StatusCount } from '../domain/bank-connections.types';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
@@ -33,6 +33,7 @@ export class SyncFanoutApplication {
             await this.refreshGauge();
             return 0;
         }
+        await this.reader.expireStaleAwaitingAcrossTenants(new Date(Date.now() - AUTHORIZATION_TIMEOUT_MS));
         const connections: readonly ConnectionIdentity[] = await this.reader.listActiveAcrossTenants();
         await this.publisher.publishDaily(connections, this.config.MALVO_SYNC_SPACING_MS);
         await this.refreshGauge();

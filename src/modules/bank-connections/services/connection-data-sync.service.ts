@@ -63,11 +63,11 @@ export class ConnectionDataSyncService {
         const item: MalvoItem | null =
             connection.externalItemId === null ? null : await this.client.getItem(session, connection.externalItemId);
         if (item === null) {
-            await this.connections.revoke(connection.id);
+            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
             return REVOKED_PULL;
         }
         if (item.clientUserId === null || item.clientUserId !== connection.id) {
-            await this.connections.revokeOwnerMismatch(connection.id);
+            await this.connections.revokeOwnerMismatch(connection.id, connection.authorizationRequestedAt);
             this.logs.syncItemOwnerMismatch(connection.id);
             return OWNER_MISMATCH_PULL;
         }

@@ -27,4 +27,8 @@ export class BankConnectionReaderService {
     public async findByIdAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         return this.connections.findIdentityAcrossTenants(id);
     }
+
+    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
+        return this.connections.expireStaleAwaitingAcrossTenants(cutoff);
+    }
 }
