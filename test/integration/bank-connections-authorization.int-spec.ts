@@ -502,7 +502,12 @@ describe('bank connections authorization', () => {
             const droppedReauth = await harness.call<ProblemBody>(dropper.token, 'POST', `${CONNECTIONS}/${connId}/reauthorize`);
             expect(droppedReauth).toMatchObject({ status: 404, body: { type: 'connections.connection_not_found' } });
             expect(JSON.stringify(droppedReauth.body)).not.toContain('reauth-orphan');
-            expect(mockDriver.deletedItemIds()).toContain(itemId.toLowerCase());
+            expect(mockDriver.deletedItemIds()).not.toContain(itemId.toLowerCase());
+            const queuedPending = await harness.pg.query<{ externalItemId: string; reason: string }>(
+                'SELECT "externalItemId", "reason" FROM "BankPendingItemDeletions" WHERE "connectionId" = $1',
+                [connId]
+            );
+            expect(queuedPending.rows).toEqual([{ externalItemId: itemId, reason: 'disconnected' }]);
         } finally {
             reauthSpy.mockRestore();
         }

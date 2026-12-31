@@ -149,43 +149,40 @@ describe('SyncFanoutApplication', () => {
         expect(gauges.get('awaiting_authorization')).toBe(2);
     });
 
-    it('na rotina diária grava pendência para vencidas sem histórico, preserva com histórico e retoma pendências gravadas', async () => {
+    it('na rotina diária retoma pendências de exclusão gravadas com retryFailed e não retoma em modo off', async () => {
         const fixture: SyncFixture = buildSyncFixture();
-        const staleAt: Date = new Date(Date.now() - 25 * 60 * 60_000);
-        const staleNoHistory = fixture.seedConnection({
-            externalItemId: ITEM_NUBANK,
-            connectorId: 612,
-            status: 'awaiting_authorization',
-            authorizationRequestedAt: staleAt
-        });
-        const staleWithAccount = fixture.seedConnection({
-            externalItemId: ITEM_ITAU,
-            connectorId: 201,
-            status: 'awaiting_authorization',
-            authorizationRequestedAt: staleAt
-        });
-        fixture.links.link(staleWithAccount.id, 'acc-hist');
-        const staleWithSuccess = fixture.seedConnection({
-            externalItemId: ITEM_LOGIN_ERROR,
-            connectorId: 202,
-            status: 'awaiting_authorization',
-            authorizationRequestedAt: staleAt,
-            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
-        });
-        const preExisting = await fixture.pendingDeletionDomain.record({
+        const firstPending = await fixture.pendingDeletionDomain.record({
             connectionId: crypto.randomUUID(),
             externalItemId: '00000000-0000-4000-8000-00000000e555',
             reason: 'account_deleted',
             expectedAuthorizationRequestedAt: null
         });
+        const secondPending = await fixture.pendingDeletionDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: '00000000-0000-4000-8000-00000000e556',
+            reason: 'disconnected',
+            expectedAuthorizationRequestedAt: null
+        });
 
         await fixture.fanoutApplication.handleTick();
 
-        expect(fixture.pendingDeletions.rows.map((row) => row.connectionId)).toEqual([preExisting.connectionId, staleNoHistory.id]);
-        expect(fixture.pendingDeletions.rows.some((row) => row.connectionId === staleWithAccount.id)).toBe(false);
-        expect(fixture.pendingDeletions.rows.some((row) => row.connectionId === staleWithSuccess.id)).toBe(false);
         const deletionJobs = fixture.publisher.published.filter((entry) => entry.type === 'bank-connections.item-deletion.requested');
-        expect(deletionJobs).toHaveLength(2);
-        expect(deletionJobs.every((entry) => entry.options?.retryFailed === true)).toBe(true);
+        expect(deletionJobs.map((entry) => entry.payload)).toEqual([{ pendingId: firstPending.id }, { pendingId: secondPending.id }]);
+        expect(deletionJobs.map((entry) => ({ retryFailed: entry.options?.retryFailed, delayMs: entry.options?.delayMs }))).toEqual([
+            { retryFailed: true, delayMs: undefined },
+            { retryFailed: true, delayMs: undefined }
+        ]);
+
+        const offFixture: SyncFixture = buildSyncFixture({}, { MALVO_DRIVER: 'off' });
+        await offFixture.pendingDeletionDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: '00000000-0000-4000-8000-00000000e557',
+            reason: 'account_deleted',
+            expectedAuthorizationRequestedAt: null
+        });
+
+        expect(await offFixture.fanoutApplication.handleTick()).toBe(0);
+        expect(offFixture.publisher.published).toHaveLength(0);
+        expect(offFixture.pendingDeletions.rows).toHaveLength(1);
     });
 });

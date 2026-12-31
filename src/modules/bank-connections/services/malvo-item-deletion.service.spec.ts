@@ -258,7 +258,7 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         });
     });
 
-    it('vencimento concorrendo com renovação, reativação ou leitura em andamento nunca exclui Item de tentativa mais nova', async () => {
+    it('vencimento obsoleto após renovação ou reativação descarta a pendência sob a trava e bloqueia renovação concorrente', async () => {
         const fixture: Fixture = buildFixture();
         const t1: Date = new Date('2026-12-31T10:00:00.000Z');
         const t2: Date = new Date('2026-12-31T11:00:00.000Z');
@@ -272,14 +272,14 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
             status: 'active',
             authorizationRequestedAt: t1
         });
-        const racingItem: string = '00000000-0000-4000-8000-00000000a044';
-        const racing = fixture.seedConnection({
-            externalItemId: racingItem,
+        const lockedItem: string = '00000000-0000-4000-8000-00000000a044';
+        const lockedConn = fixture.seedConnection({
+            externalItemId: lockedItem,
             status: 'expired',
             statusReason: 'authorization_expired',
             authorizationRequestedAt: t1
         });
-        fixture.mockDriver.registerItem({ id: racingItem, clientUserId: racing.id, status: 'LOGIN_IN_PROGRESS' });
+        fixture.mockDriver.registerItem({ id: lockedItem, clientUserId: lockedConn.id, status: 'LOGIN_IN_PROGRESS' });
 
         const pRenewed = await fixture.pendingDeletionDomain.record({
             connectionId: renewed.id,
@@ -293,29 +293,101 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
             reason: 'expired',
             expectedAuthorizationRequestedAt: t1
         });
-        const pRacing = await fixture.pendingDeletionDomain.record({
-            connectionId: racing.id,
-            externalItemId: racingItem,
+        const pLocked = await fixture.pendingDeletionDomain.record({
+            connectionId: lockedConn.id,
+            externalItemId: lockedItem,
             reason: 'expired',
             expectedAuthorizationRequestedAt: t1
         });
 
         const deleteSpy = vi.spyOn(fixture.client, 'deleteItem');
-        const originalGet = fixture.client.getItem.bind(fixture.client);
-        vi.spyOn(fixture.client, 'getItem').mockImplementationOnce(async (session, itemId) => {
-            const item = await originalGet(session, itemId);
-            fixture.connections.rows = fixture.connections.rows.map((row) =>
-                row.id === racing.id ? { ...row, status: 'awaiting_authorization', authorizationRequestedAt: t2 } : row
-            );
-            return item;
-        });
-
         await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pRenewed.id });
         await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pActive.id });
-        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pRacing.id });
-
         expect(deleteSpy).not.toHaveBeenCalled();
+
+        let concurrentReauthError: unknown = null;
+        const originalGet = fixture.client.getItem.bind(fixture.client);
+        vi.spyOn(fixture.client, 'getItem').mockImplementationOnce(async (session, itemId) => {
+            concurrentReauthError = await fixture.connectionsApplication.reauthorize(lockedConn.id).catch((caught: unknown) => caught);
+            return originalGet(session, itemId);
+        });
+
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pLocked.id });
+        expect(concurrentReauthError).toMatchObject({ code: 'connections.creation_in_progress', status: 409 });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(lockedItem.toLowerCase());
         expect(fixture.pendingDeletions.rows).toHaveLength(0);
+    });
+
+    it('trava ocupada na desconexão deixa pendência na fila sem falha; na fila volta com retryAfterSeconds sem gastar tentativa', async () => {
+        const fixture: Fixture = liveFixture();
+        const conn = fixture.seedConnection({ externalItemId: ITEM_NUBANK, status: 'active' });
+        const lockKey: string = `bank-auth:connection:${conn.id}`;
+        await fixture.lockRedis.acquireLock(lockKey, 60_000, 'outro-worker');
+
+        const getSpy = vi.spyOn(fixture.client, 'getItem');
+        const deleteSpy = vi.spyOn(fixture.client, 'deleteItem');
+
+        await fixture.connectionsApplication.disconnect(conn.id, false);
+        expect(fixture.connections.rows[0]?.status).toBe('disconnected');
+        expect(fixture.connections.rows[0]?.deletedAt).not.toBeNull();
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        const pending = fixture.pendingDeletions.rows[0]!;
+        expect(pending).toMatchObject({
+            connectionId: conn.id,
+            externalItemId: ITEM_NUBANK,
+            reason: 'disconnected',
+            attempts: 0,
+            lastAttemptAt: null,
+            lastFailureReason: null
+        });
+        expect(fixture.publisher.published).toHaveLength(1);
+        expect(fixture.publisher.published[0]).toMatchObject({
+            queue: QUEUES.bankConnections,
+            type: MESSAGE_TYPES.bankConnectionsItemDeletionRequested,
+            payload: { pendingId: pending.id },
+            options: { delayMs: 10_000, retryFailed: true }
+        });
+
+        const busyDirective = await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id }, true);
+        expect(busyDirective).toEqual({ retryAfterSeconds: 10, failure: null });
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(fixture.pendingDeletions.rows[0]).toMatchObject({
+            attempts: 0,
+            lastAttemptAt: null,
+            lastFailureReason: null
+        });
+
+        await fixture.lockRedis.releaseLock(lockKey, 'outro-worker');
+        const settled = await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id }, false);
+        expect(settled).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(ITEM_NUBANK.toLowerCase());
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+    });
+
+    it('desconectar durante a criação com a Malvo no ar exclui o Item sem aninhar a trava e não deixa Item ativo', async () => {
+        const fixture: Fixture = liveFixture();
+        const lockSpy = vi.spyOn(fixture.lockRedis, 'acquireLock');
+        const originalCreate = fixture.client.createItem.bind(fixture.client);
+        let createdItemId: string = '';
+        let createdConnId: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
+            const created = await originalCreate(session, input);
+            createdItemId = created.item.id;
+            createdConnId = input.clientUserId;
+            await fixture.connectionsApplication.disconnect(input.clientUserId, false);
+            return created;
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.connection_not_found',
+            status: 404
+        });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(createdItemId.toLowerCase());
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(lockSpy.mock.calls.filter((call) => call[0] === `bank-auth:connection:${createdConnId}`)).toHaveLength(1);
     });
 
     it('desconexão durante a criação grava pendência na resposta ou no aviso quando a Malvo falha e conclui mesmo sem a linha da conexão', async () => {

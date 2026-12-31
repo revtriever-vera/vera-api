@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi
 import { down, up } from '../../migrations/20261231110000_create-bank-pending-item-deletions';
 import { AppContext } from '../../src/core/context/app-context.port';
 import { LogService } from '../../src/core/observability/log.service';
+import { RedisConnection } from '../../src/core/queue/redis.connection';
 import { ConnectionsApplication } from '../../src/modules/bank-connections/application/connections.application';
 import { MalvoWebhookApplication } from '../../src/modules/bank-connections/application/malvo-webhook.application';
 import { SyncFanoutApplication } from '../../src/modules/bank-connections/application/sync-fanout.application';
@@ -75,6 +76,7 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
     let fanoutApp: SyncFanoutApplication;
     let pendingDomain: PendingItemDeletionDomain;
     let logService: LogService;
+    let redis: RedisConnection;
     let deleteSpy: MockInstance<MalvoClientPort['deleteItem']>;
     let failDeletes: MalvoUnavailableError | null = null;
     const liveItems: Map<string, MalvoItem> = new Map<string, MalvoItem>();
@@ -96,6 +98,7 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
         fanoutApp = harness.app.get(SyncFanoutApplication, { strict: false });
         pendingDomain = harness.app.get(PendingItemDeletionDomain, { strict: false });
         logService = harness.app.get(LogService, { strict: false });
+        redis = harness.app.get(RedisConnection, { strict: false });
 
         vi.spyOn(client, 'authenticate').mockResolvedValue(new MalvoSession('live-jwt'));
         vi.spyOn(client, 'listConnectors').mockResolvedValue([NUBANK_CONNECTOR]);
@@ -383,10 +386,19 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
 
         publisher.published.length = 0;
         await runAsWorker(async () => fanoutApp.handleTick());
+        const finalCheckJob: PublishedMessage | undefined = publisher.published.find(
+            (entry) => entry.type === MESSAGE_TYPES.bankConnectionsAuthorizationCheckRequested
+        );
+        expect(finalCheckJob).toBeDefined();
+
+        failDeletes = new MalvoUnavailableError('server_error', 503, null);
+        publisher.published.length = 0;
+        await runAsWorker(async () => connectionsApp.handleScheduledCheck(finalCheckJob?.payload, false));
         const raceJob: PublishedMessage | undefined = publisher.published.find(
             (entry) => entry.type === MESSAGE_TYPES.bankConnectionsItemDeletionRequested
         );
         expect(raceJob).toBeDefined();
+        failDeletes = null;
 
         expect((await harness.call(owner.token, 'POST', `${CONNECTIONS}/${racingId}/reauthorize`)).status).toBe(200);
         await runAsWorker(async () => connectionsApp.handlePendingDeletion(raceJob?.payload, false));
@@ -633,6 +645,66 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
             .filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsItemDeletionRequested)
             .map((entry) => (entry.payload as { pendingId: string }).pendingId);
         expect(resumedIds).toEqual([middleOlder.id, oldestRecent.id, neverA.id, neverB.id]);
+    });
+
+    it('trava ocupada na desconexão e na fila adia sem gastar tentativa, e desconectar durante a criação não deixa Item ativo', async () => {
+        const owner: Account = await harness.signUp('del-lock-busy');
+        const busyItem: string = crypto.randomUUID();
+        const busyConn: string = await seedConnection(owner.company.id, busyItem);
+        liveItems.set(busyItem, itemOf(busyItem, busyConn));
+        const lockKey: string = `bank-auth:connection:${busyConn}`;
+        expect(await redis.acquireLock(lockKey, 60_000, 'holder-test')).toBe(true);
+        try {
+            expect((await harness.call(owner.token, 'DELETE', `${CONNECTIONS}/${busyConn}`)).status).toBe(204);
+            expect(deleteSpy).not.toHaveBeenCalled();
+            expect(liveItems.has(busyItem)).toBe(true);
+            const queued: PublishedMessage | undefined = publisher.published.find(
+                (entry) => entry.type === MESSAGE_TYPES.bankConnectionsItemDeletionRequested
+            );
+            expect(queued?.options).toMatchObject({ delayMs: 10_000, retryFailed: true });
+
+            const busyDirective = await runAsWorker(async () => connectionsApp.handlePendingDeletion(queued?.payload, true));
+            expect(busyDirective).toEqual({ retryAfterSeconds: 10, failure: null });
+            expect(deleteSpy).not.toHaveBeenCalled();
+            const pendingRow = await harness.pg.query<{ attempts: number; lastAttemptAt: Date | null; lastFailureReason: string | null }>(
+                'SELECT "attempts", "lastAttemptAt", "lastFailureReason" FROM "BankPendingItemDeletions" WHERE "connectionId" = $1',
+                [busyConn]
+            );
+            expect(pendingRow.rows).toEqual([{ attempts: 0, lastAttemptAt: null, lastFailureReason: null }]);
+        } finally {
+            await redis.releaseLock(lockKey, 'holder-test');
+        }
+
+        const queuedJob: PublishedMessage | undefined = publisher.published.find(
+            (entry) => entry.type === MESSAGE_TYPES.bankConnectionsItemDeletionRequested
+        );
+        expect(await runAsWorker(async () => connectionsApp.handlePendingDeletion(queuedJob?.payload, false))).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
+        expect(liveItems.has(busyItem)).toBe(false);
+        expect(deletedItems).toContain(busyItem);
+
+        const midCreateItem: string = crypto.randomUUID();
+        const createSpy = vi.spyOn(client, 'createItem').mockImplementationOnce(async (_session, input) => {
+            const item: MalvoItem = itemOf(midCreateItem, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING');
+            liveItems.set(midCreateItem, item);
+            expect((await harness.call(owner.token, 'DELETE', `${CONNECTIONS}/${input.clientUserId}`)).status).toBe(204);
+            return { item, authorizationUrl: 'https://bank.example/never-live' };
+        });
+        try {
+            const response = await harness.call(owner.token, 'POST', CONNECTIONS, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: VALID_CPF
+            });
+            expect(response.status).toBe(404);
+        } finally {
+            createSpy.mockRestore();
+        }
+        expect(liveItems.has(midCreateItem)).toBe(false);
+        expect(deletedItems).toContain(midCreateItem);
+        const left = await harness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+        expect(left.rows[0]?.total).toBe(0);
     });
 });
 
