@@ -14,8 +14,8 @@ export class PendingItemDeletionDomain {
         return this.pending.findById(id);
     }
 
-    public async listOldest(limit: number): Promise<BankPendingItemDeletion[]> {
-        return this.pending.listOldest(limit);
+    public async listForRetry(limit: number): Promise<BankPendingItemDeletion[]> {
+        return this.pending.listForRetry(limit);
     }
 
     public async recordFailure(

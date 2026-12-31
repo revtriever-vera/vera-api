@@ -21,8 +21,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         ON "BankPendingItemDeletions" ("connectionId", "externalItemId")
     `.execute(db);
     await sql`
-        CREATE INDEX "BankPendingItemDeletions_createdAt_idx"
-        ON "BankPendingItemDeletions" ("createdAt")
+        CREATE INDEX "BankPendingItemDeletions_lastAttemptAt_createdAt_idx"
+        ON "BankPendingItemDeletions" ("lastAttemptAt" ASC NULLS FIRST, "createdAt" ASC)
     `.execute(db);
 }
 

@@ -590,6 +590,31 @@ export class InMemoryRunsRepository {
     }
 }
 
+function newPendingDeletionRow(input: NewPendingItemDeletion): BankPendingItemDeletion {
+    const now: Date = new Date();
+    return {
+        id: nextId(),
+        connectionId: input.connectionId,
+        externalItemId: input.externalItemId,
+        reason: input.reason,
+        expectedAuthorizationRequestedAt: input.expectedAuthorizationRequestedAt,
+        attempts: 0,
+        lastAttemptAt: null,
+        lastFailureReason: null,
+        createdAt: now,
+        updatedAt: now
+    };
+}
+
+function comparePendingRetryOrder(left: BankPendingItemDeletion, right: BankPendingItemDeletion): number {
+    const leftAttempt: number = left.lastAttemptAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+    const rightAttempt: number = right.lastAttemptAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+    if (leftAttempt !== rightAttempt) {
+        return leftAttempt - rightAttempt;
+    }
+    return left.createdAt.getTime() - right.createdAt.getTime();
+}
+
 export class InMemoryPendingItemDeletionsRepository {
     public rows: BankPendingItemDeletion[] = [];
 
@@ -599,40 +624,11 @@ export class InMemoryPendingItemDeletionsRepository {
                 row.connectionId === input.connectionId && row.externalItemId === input.externalItemId
         );
         if (existing === undefined) {
-            const now: Date = new Date();
-            const created: BankPendingItemDeletion = {
-                id: nextId(),
-                connectionId: input.connectionId,
-                externalItemId: input.externalItemId,
-                reason: input.reason,
-                expectedAuthorizationRequestedAt: input.expectedAuthorizationRequestedAt,
-                attempts: 0,
-                lastAttemptAt: null,
-                lastFailureReason: null,
-                createdAt: now,
-                updatedAt: now
-            };
+            const created: BankPendingItemDeletion = newPendingDeletionRow(input);
             this.rows = [...this.rows, created];
             return Promise.resolve(created);
         }
-        if (input.reason === PENDING_DELETION_REASONS.expired) {
-            if (existing.reason !== PENDING_DELETION_REASONS.expired) {
-                return Promise.resolve(existing);
-            }
-            return Promise.resolve(
-                this.replace(existing.id, {
-                    expectedAuthorizationRequestedAt: input.expectedAuthorizationRequestedAt,
-                    updatedAt: new Date()
-                })
-            );
-        }
-        return Promise.resolve(
-            this.replace(existing.id, {
-                reason: input.reason,
-                expectedAuthorizationRequestedAt: null,
-                updatedAt: new Date()
-            })
-        );
+        return Promise.resolve(this.recordConflict(existing, input));
     }
 
     public findById(id: string): Promise<BankPendingItemDeletion | null> {
@@ -647,13 +643,10 @@ export class InMemoryPendingItemDeletionsRepository {
         );
     }
 
-    public listOldest(limit: number): Promise<BankPendingItemDeletion[]> {
+    public listForRetry(limit: number): Promise<BankPendingItemDeletion[]> {
         return Promise.resolve(
             [...this.rows]
-                .sort(
-                    (left: BankPendingItemDeletion, right: BankPendingItemDeletion): number =>
-                        left.createdAt.getTime() - right.createdAt.getTime()
-                )
+                .sort((left: BankPendingItemDeletion, right: BankPendingItemDeletion): number => comparePendingRetryOrder(left, right))
                 .slice(0, limit)
         );
     }
@@ -690,18 +683,30 @@ export class InMemoryPendingItemDeletionsRepository {
         return Promise.resolve();
     }
 
-    private replace(id: string, patch: Partial<BankPendingItemDeletion>): BankPendingItemDeletion {
-        let updated: BankPendingItemDeletion | null = null;
-        this.rows = this.rows.map((row: BankPendingItemDeletion): BankPendingItemDeletion => {
-            if (row.id !== id) {
-                return row;
+    private recordConflict(existing: BankPendingItemDeletion, input: NewPendingItemDeletion): BankPendingItemDeletion {
+        if (input.reason === PENDING_DELETION_REASONS.expired) {
+            if (existing.reason !== PENDING_DELETION_REASONS.expired) {
+                return existing;
             }
-            updated = { ...row, ...patch };
-            return updated;
+            return this.replace(existing.id, {
+                expectedAuthorizationRequestedAt: input.expectedAuthorizationRequestedAt,
+                updatedAt: new Date()
+            });
+        }
+        return this.replace(existing.id, {
+            reason: input.reason,
+            expectedAuthorizationRequestedAt: null,
+            updatedAt: new Date()
         });
-        if (updated === null) {
+    }
+
+    private replace(id: string, patch: Partial<BankPendingItemDeletion>): BankPendingItemDeletion {
+        const current: BankPendingItemDeletion | undefined = this.rows.find((row: BankPendingItemDeletion): boolean => row.id === id);
+        if (current === undefined) {
             throw new Error('pending item deletion not found');
         }
+        const updated: BankPendingItemDeletion = { ...current, ...patch };
+        this.rows = this.rows.map((row: BankPendingItemDeletion): BankPendingItemDeletion => (row.id === id ? updated : row));
         return updated;
     }
 }
@@ -951,11 +956,8 @@ function institutionsOf(
     return new MalvoInstitutionsService(inputs.client, authenticator, availability, inputs.logos, inputs.observability.logs);
 }
 
-function authServicesOf(inputs: ServiceInputs): AuthServices {
-    const availability: MalvoAvailabilityService = new MalvoAvailabilityService(inputs.config);
-    const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(inputs.client, availability, inputs.config);
-    const institutions: MalvoInstitutionsService = institutionsOf(inputs, authenticator, availability);
-    const itemDeletion: MalvoItemDeletionService = new MalvoItemDeletionService(
+function itemDeletionOf(inputs: ServiceInputs, authenticator: MalvoAuthenticatorService): MalvoItemDeletionService {
+    return new MalvoItemDeletionService(
         inputs.stores.pendingDeletionDomain,
         inputs.stores.connectionDomain,
         authenticator,
@@ -963,11 +965,18 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
         inputs.publisher,
         inputs.observability.logs
     );
-    const syncPublisher: BankSyncPublisherService = new BankSyncPublisherService(
-        inputs.publisher,
-        inputs.context,
-        inputs.observability.logs
-    );
+}
+
+function syncPublisherOf(inputs: ServiceInputs): BankSyncPublisherService {
+    return new BankSyncPublisherService(inputs.publisher, inputs.context, inputs.observability.logs);
+}
+
+function authServicesOf(inputs: ServiceInputs): AuthServices {
+    const availability: MalvoAvailabilityService = new MalvoAvailabilityService(inputs.config);
+    const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(inputs.client, availability, inputs.config);
+    const institutions: MalvoInstitutionsService = institutionsOf(inputs, authenticator, availability);
+    const itemDeletion: MalvoItemDeletionService = itemDeletionOf(inputs, authenticator);
+    const syncPublisher: BankSyncPublisherService = syncPublisherOf(inputs);
     const checker: ConnectionCheckService = checkerOf(inputs, authenticator, syncPublisher, itemDeletion);
     return {
         availability,

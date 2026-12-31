@@ -105,12 +105,12 @@ export class ConnectionsApplication {
             await this.accounts.removeProviderAccounts(disconnection.accountIds);
         }
         const removed: BankConnection | undefined = disconnection.connections[0];
-        const pending: BankPendingItemDeletion | null = await this.recordDisconnectionPending(removed);
+        const pending: BankPendingItemDeletion | null = removed === undefined ? null : await this.recordDisconnectionPending(removed);
         return { requestedAt: removed?.authorizationRequestedAt ?? null, pending };
     }
 
-    private async recordDisconnectionPending(removed: BankConnection | undefined): Promise<BankPendingItemDeletion | null> {
-        if (removed === undefined || removed.externalItemId === null) {
+    private async recordDisconnectionPending(removed: BankConnection): Promise<BankPendingItemDeletion | null> {
+        if (removed.externalItemId === null) {
             return null;
         }
         return this.itemDeletion.recordPending({

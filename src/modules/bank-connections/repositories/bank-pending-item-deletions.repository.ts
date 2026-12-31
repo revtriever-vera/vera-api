@@ -52,8 +52,13 @@ export class BankPendingItemDeletionsRepository extends BareGlobalRepository<'Ba
         return this.findOne({ connectionId, externalItemId });
     }
 
-    public async listOldest(limit: number): Promise<BankPendingItemDeletion[]> {
-        return this.findMany({}, { limit, orderBy: [{ property: 'createdAt', direction: 'asc' }] });
+    public async listForRetry(limit: number): Promise<BankPendingItemDeletion[]> {
+        return this.selectScoped()
+            .selectAll()
+            .orderBy('lastAttemptAt', (order) => order.asc().nullsFirst())
+            .orderBy('createdAt', 'asc')
+            .limit(limit)
+            .execute();
     }
 
     public async recordFailure(id: string, attempts: number, failureReason: string, at: Date): Promise<BankPendingItemDeletion | null> {

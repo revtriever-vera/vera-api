@@ -67,6 +67,10 @@ function expiredInputOf(connection: BankConnection, externalItemId: string): New
     };
 }
 
+function isLiveConnection(connection: BankConnection | null): connection is BankConnection {
+    return connection?.deletedAt === null;
+}
+
 @Injectable()
 export class MalvoItemDeletionService {
     public constructor(
@@ -167,7 +171,7 @@ export class MalvoItemDeletionService {
         if (!this.authenticator.enabled) {
             return 0;
         }
-        const rows: BankPendingItemDeletion[] = await this.pending.listOldest(PENDING_DELETION_BATCH);
+        const rows: BankPendingItemDeletion[] = await this.pending.listForRetry(PENDING_DELETION_BATCH);
         let queued: number = 0;
         for (const row of rows) {
             if (await this.enqueue(row.id, row.connectionId, 0)) {
@@ -235,7 +239,7 @@ export class MalvoItemDeletionService {
 
     private async isStillDeletableExpired(row: BankPendingItemDeletion): Promise<boolean> {
         const current: BankConnection | null = await this.connections.findIncludingDeletedAcrossTenants(row.connectionId);
-        if (current === null || current.deletedAt !== null) {
+        if (!isLiveConnection(current)) {
             return true;
         }
         if (
