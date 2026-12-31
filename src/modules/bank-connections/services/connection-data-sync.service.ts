@@ -3,6 +3,7 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { BankConnection, EMPTY_SYNC_COUNTS, SyncCounts } from '../domain/bank-connections.types';
 import { canAdvanceSyncWatermark, isInProgressItemStatus } from '../domain/connection-status';
+import { errorNameOf } from '../domain/sync-failure';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
@@ -78,15 +79,24 @@ export class ConnectionDataSyncService {
     }
 
     private async syncAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
+        let pull: DataPull;
         try {
-            const pull: DataPull = await this.pullAccountsAndTransactions(connection, item, session);
-            await this.connections.applyItem(connection.id, item, connection);
-            return pull;
+            pull = await this.pullAccountsAndTransactions(connection, item, session);
         } catch (error: unknown) {
             if (!(error instanceof MalvoAuthRejectedError)) {
-                await this.connections.applyItem(connection.id, item, connection);
+                await this.saveItemAfterError(connection, item);
             }
             throw error;
+        }
+        await this.connections.applyItem(connection.id, item, connection);
+        return pull;
+    }
+
+    private async saveItemAfterError(connection: BankConnection, item: MalvoItem): Promise<void> {
+        try {
+            await this.connections.applyItem(connection.id, item, connection);
+        } catch (error: unknown) {
+            this.logs.syncItemStateSaveFailed(connection.id, errorNameOf(error));
         }
     }
 

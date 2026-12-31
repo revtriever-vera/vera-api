@@ -228,6 +228,7 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         logs.syncAuthFailed('c1');
         logs.syncInvalidPayload();
         logs.syncAccountFailed('c1', 'Error');
+        logs.syncItemStateSaveFailed('c1', 'Error');
         logs.providerCall('auth', 200, null, null);
         logs.providerCall('item', 429, 'rate_limited', 60);
 
@@ -245,6 +246,10 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         ]);
         expect(debug.mock.calls[0]?.[0]).toMatchObject({ identifier: 'bank-connections-provider' });
         expect(warn.mock.calls[2]?.[0]).toMatchObject({
+            identifier: 'bank-connections-sync',
+            meta: { connectionId: 'c1', reason: 'item_state_save_failed', errorName: 'Error' }
+        });
+        expect(warn.mock.calls[3]?.[0]).toMatchObject({
             meta: { endpoint: 'item', status: 429, reason: 'rate_limited', retryAfterSeconds: 60 }
         });
     });
