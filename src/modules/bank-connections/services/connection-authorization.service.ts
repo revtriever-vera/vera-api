@@ -108,13 +108,20 @@ export class ConnectionAuthorizationService {
             return null;
         }
         if (isAuthorizationExpired(existing)) {
-            await this.checker.checkOne(existing.id);
+            await this.settleExpiredAwaiting(existing.id, connectorId);
             return null;
         }
         if (existing.externalItemId === null || (await this.connections.hasHistory(existing))) {
             throw new ConnectionCreationInProgressError(connectorId);
         }
         return this.reserveAndDeletePrevious(existing, existing.externalItemId, connectorId);
+    }
+
+    private async settleExpiredAwaiting(connectionId: string, connectorId: number): Promise<void> {
+        const settled: BankConnection = await this.checker.checkOne(connectionId);
+        if (settled.status === CONNECTION_STATUSES.active) {
+            throw new ConnectionCreationInProgressError(connectorId);
+        }
     }
 
     private async reserveAndDeletePrevious(
@@ -295,7 +302,7 @@ export class ConnectionAuthorizationService {
             return;
         }
         if (isAuthorizationExpired(awaiting)) {
-            await this.checker.checkOne(awaiting.id);
+            await this.settleExpiredAwaiting(awaiting.id, connection.connectorId);
             return;
         }
         throw new ConnectionCreationInProgressError(connection.connectorId);
