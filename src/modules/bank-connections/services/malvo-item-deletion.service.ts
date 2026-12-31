@@ -338,7 +338,8 @@ export class MalvoItemDeletionService {
                 attempts: ITEM_DELETION_ATTEMPTS,
                 backoffDelayMs: ITEM_DELETION_BACKOFF_MS,
                 replaceExisting: false,
-                retryFailed: true
+                retryFailed: true,
+                ephemeral: true
             });
             return true;
         } catch (error: unknown) {

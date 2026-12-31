@@ -66,15 +66,15 @@ export class BankPendingItemDeletionsRepository extends BareGlobalRepository<'Ba
     }
 
     public async resolve(id: string): Promise<void> {
-        await this.hardDeleteWhere({ id }, 1);
+        await this.replaceRows({ id }, []);
     }
 
     public async resolveByPair(connectionId: string, externalItemId: string): Promise<void> {
-        await this.hardDeleteWhere({ connectionId, externalItemId }, 1);
+        await this.replaceRows({ connectionId, externalItemId }, []);
     }
 
     public async resolveIfExpiredVersion(id: string, expectedAuthorizationRequestedAt: Date | null): Promise<void> {
-        await this.hardDeleteWhere({ id, reason: PENDING_DELETION_REASONS.expired, expectedAuthorizationRequestedAt }, 1);
+        await this.replaceRows({ id, reason: PENDING_DELETION_REASONS.expired, expectedAuthorizationRequestedAt }, []);
     }
 
     private async recordExpired(input: NewPendingItemDeletion): Promise<BankPendingItemDeletion> {
