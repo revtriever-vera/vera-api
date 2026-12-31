@@ -97,18 +97,14 @@ const cardSchema = z
     .union([evolutionPreviewCardSchema, bankConnectCardSchema, genericCardSchema])
     .describe('Card drawn under the message; the fields besides `type` depend on the card');
 
+export const convertedPayloadSchema = z.object({
+    chips: z.array(chipSchema).optional(),
+    card: cardSchema.optional()
+});
+
 const legacyCardSchema = z.object({ type: z.enum(LEGACY_SCRIPT_CARD_TYPES) }).passthrough();
 
-const LEGACY_CARD_TYPES: ReadonlySet<string> = new Set<string>(LEGACY_SCRIPT_CARD_TYPES);
-
 const storedCardSchema = z.union([cardSchema, legacyCardSchema]);
-
-export type LegacyCardView = z.infer<typeof legacyCardSchema>;
-export type StoredCard = z.infer<typeof storedCardSchema>;
-
-export function isLegacyBankCard(card: StoredCard): card is LegacyCardView {
-    return LEGACY_CARD_TYPES.has(card.type);
-}
 
 export const storedPayloadSchema = z.object({
     chips: z.array(chipSchema).optional(),
@@ -249,4 +245,5 @@ export const onboardingConversationSchema = z.object({
 export type OnboardingConversationView = z.infer<typeof onboardingConversationSchema>;
 export type ConversationMessageView = z.infer<typeof messageSchema>;
 export type ConversationCardView = z.infer<typeof cardSchema>;
+export type ConvertedPayload = z.infer<typeof convertedPayloadSchema>;
 export type StoredPayload = z.infer<typeof storedPayloadSchema>;

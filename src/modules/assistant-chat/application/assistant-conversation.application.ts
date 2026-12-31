@@ -17,7 +17,15 @@ import {
 import { actionSummaryOf } from '../domain/action-view';
 import { AssistantConversationDomain } from '../domain/assistant-conversation.domain';
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
-import { accessOf, lastScriptedIdOf, payloadOf, retentionCutoffOf, sentAvailableOf, splitNotice, toolsOf } from '../domain/turn-view';
+import {
+    accessOf,
+    lastScriptedIdOf,
+    retentionCutoffOf,
+    scriptedMessageOf,
+    sentAvailableOf,
+    splitNotice,
+    toolsOf
+} from '../domain/turn-view';
 import { AssistantActionService } from '../services/assistant-action.service';
 import { AssistantAccessService } from '../services/assistant-access.service';
 import { AssistantChatLogService } from '../services/assistant-chat-log.service';
@@ -112,7 +120,11 @@ export class AssistantConversationApplication {
         action: AssistantPendingAction | undefined,
         lastScripted: string | null
     ): MessageView {
-        const split: { text: string; notice: string | null } = splitNotice(row.text);
+        const scripted: { readonly text: string; readonly payload: Record<string, unknown> | null } = scriptedMessageOf(
+            row,
+            row.id === lastScripted
+        );
+        const split: { text: string; notice: string | null } = splitNotice(scripted.text);
         const done: boolean = row.status === MESSAGE_STATUSES.done;
         return {
             id: row.id,
@@ -124,7 +136,7 @@ export class AssistantConversationApplication {
             sentAvailable: sentAvailableOf(row),
             notice: done ? split.notice : null,
             action: action === undefined ? null : actionSummaryOf(action, new Date()),
-            payload: payloadOf(row, row.id === lastScripted),
+            payload: scripted.payload,
             createdAt: row.createdAt.toISOString()
         };
     }

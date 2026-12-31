@@ -35,6 +35,22 @@ const PREFER_STATEMENT_CHIP: ScriptChip = {
     action: { type: 'SPEND_PATH', path: 'statement' }
 };
 
+export const BANK_CONNECT_STEP_LABEL: string = 'Conectar o banco';
+
+export const BANK_CONNECT_INTRO_PARAGRAPHS: readonly string[] = [
+    'Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance. É só leitura: nada sai da sua conta.',
+    'Na autorização no app do banco vai aparecer "Celcoin", que é a instituição que recebe a autorização. Quando terminar, volte para cá.'
+];
+
+export const BANK_CONNECT_INTRO_TEXT: string = BANK_CONNECT_INTRO_PARAGRAPHS.join('\n\n');
+
+export const BANK_CONNECT_RETRY_TEXT: string =
+    'Ainda não recebi a autorização do banco. Conclua no app do banco e volte aqui; se preferir, dá para mandar o extrato.';
+
+export const BANK_CONNECTED_TEXT: string = 'Banco conectado. Os gastos aparecem aqui assim que chegarem.';
+
+export const BANK_CONNECTED_SYSTEM_TEXT: string = 'Banco conectado pelo Open Finance.';
+
 export const BANK_CONNECT_CARD: BankConnectCard = {
     type: 'bankConnect',
     institutions: 'GET /spending/connections/institutions',
@@ -166,16 +182,9 @@ const SPEND_PATH_STEP: ScriptStepDefinition = {
 
 const BANK_CONNECT_STEP: ScriptStepDefinition = {
     key: SPENDING_STEPS.bankConnect,
-    label: 'Conectar o banco',
+    label: BANK_CONNECT_STEP_LABEL,
     enter: (turn: ScriptTurn): ScriptTurn =>
-        say(
-            turn,
-            [
-                'Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance. É só leitura: nada sai da sua conta.',
-                'Na autorização no app do banco vai aparecer "Celcoin", que é a instituição que recebe a autorização. Quando terminar, volte para cá.'
-            ],
-            { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] }
-        ),
+        say(turn, BANK_CONNECT_INTRO_PARAGRAPHS, { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] }),
     actions: {
         BANK_CONNECTED: bankConnected,
         PLUGGY_CONNECTED: bankConnected,

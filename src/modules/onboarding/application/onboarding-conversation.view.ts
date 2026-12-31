@@ -1,15 +1,12 @@
 import type { ScriptedMessage } from '../../assistant-chat/services/scripted-conversation.service';
 import { canonicalPendingLabelOf } from '../domain/script/script-pending';
 import { SCRIPT_ROLES, ScriptModules, ScriptRole, ScriptView } from '../domain/script/script.types';
-import { BANK_CONNECT_CARD } from '../domain/script/spending/spending-steps';
+import { NormalizedScriptMessage, normalizeStoredScriptMessage } from '../domain/script/spending/legacy-message';
 import {
-    ConversationCardView,
     ConversationMessageView,
-    isLegacyBankCard,
-    OnboardingConversationView,
-    StoredCard,
-    StoredPayload,
-    storedPayloadSchema
+    ConvertedPayload,
+    convertedPayloadSchema,
+    OnboardingConversationView
 } from '../validation/onboarding-conversation.schemas';
 
 export interface ConversationParts {
@@ -26,36 +23,23 @@ function roleOf(role: string): ScriptRole {
     return SCRIPT_ROLES.person;
 }
 
-function cardOf(card: StoredCard | undefined): ConversationCardView | undefined {
-    if (card === undefined) {
-        return undefined;
-    }
-    if (isLegacyBankCard(card)) {
-        return BANK_CONNECT_CARD;
-    }
-    return card;
-}
-
-function payloadOf(raw: unknown, last: boolean): ConversationMessageView['payload'] {
+function payloadOf(raw: Record<string, unknown> | null, last: boolean): ConversationMessageView['payload'] {
     if (raw === null) {
         return undefined;
     }
-    const parsed: StoredPayload = storedPayloadSchema.parse(raw);
-    const card: ConversationCardView | undefined = cardOf(parsed.card);
-    return {
-        ...(parsed.chips === undefined ? {} : { chips: parsed.chips }),
-        ...(card === undefined ? {} : { card }),
-        open: last && (parsed.chips !== undefined || card !== undefined)
-    };
+    const parsed: ConvertedPayload = convertedPayloadSchema.parse(raw);
+    return { ...parsed, open: last && (parsed.chips !== undefined || parsed.card !== undefined) };
 }
 
 function messageViewOf(message: ScriptedMessage, last: boolean): ConversationMessageView {
+    const role: ScriptRole = roleOf(message.role);
+    const normalized: NormalizedScriptMessage = normalizeStoredScriptMessage(role, message.text, message.payload);
     return {
         id: message.id,
-        role: roleOf(message.role),
-        text: message.text,
+        role,
+        text: normalized.text,
         createdAt: message.createdAt.toISOString(),
-        payload: payloadOf(message.payload, last)
+        payload: payloadOf(normalized.payload, last)
     };
 }
 
