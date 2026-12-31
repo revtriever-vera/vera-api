@@ -168,7 +168,12 @@ describe('ConnectionSyncApplication', () => {
             const fixture: SyncFixture = buildSyncFixture();
             const itemId: string = crypto.randomUUID();
             const connection = fixture.seedConnection({ externalItemId: itemId });
-            fixture.mockDriver.registerItem({ id: itemId, clientUserId: connection.id, status: providerStatus, executionStatus: 'CREATED' });
+            fixture.mockDriver.registerItem({
+                id: itemId,
+                clientUserId: connection.id,
+                status: providerStatus,
+                executionStatus: 'CREATED'
+            });
             const listAccounts = vi.spyOn(fixture.client, 'listAccounts');
 
             const directive = await fixture.syncApplication.handle({

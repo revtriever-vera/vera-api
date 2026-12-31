@@ -39,19 +39,21 @@ export interface FakeAccount {
     readonly institutionName: string | null;
 }
 
+interface ProviderAccountInput {
+    readonly provider: string;
+    readonly externalId: string;
+    readonly kind: string;
+    readonly name: string;
+    readonly currency: string;
+    readonly numberLast4?: string | null;
+    readonly institutionName?: string | null;
+}
+
 export class FakeFinancialAccounts {
     public readonly rows: Map<string, FakeAccount> = new Map<string, FakeAccount>();
     public failFor: ReadonlySet<string> = new Set<string>();
 
-    public upsertProviderAccount(input: {
-        provider: string;
-        externalId: string;
-        kind: string;
-        name: string;
-        currency: string;
-        numberLast4?: string | null;
-        institutionName?: string | null;
-    }): Promise<FakeAccount> {
+    public upsertProviderAccount(input: ProviderAccountInput): Promise<FakeAccount> {
         if (this.failFor.has(input.externalId)) {
             return Promise.reject(new Error('account limit'));
         }

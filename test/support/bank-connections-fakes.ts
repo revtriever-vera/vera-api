@@ -522,9 +522,13 @@ function connectionsAppOf(stores: Stores, accountService: Fixture['accountServic
     );
 }
 
-export function buildFixture(options: BuildOptions = {}): Fixture {
+function initTestContext(): void {
     TransactionalContext.set({ withTransaction: async <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DatabaseClient);
     ContextHolder.set(contextOf(COMPANY_ID));
+}
+
+export function buildFixture(options: BuildOptions = {}): Fixture {
+    initTestContext();
     const config: ConfigType<typeof bankConnectionsConfig> = configOf(options.config);
     const observability: Observability = capturingObservability();
     const stores: Stores = newStores();
