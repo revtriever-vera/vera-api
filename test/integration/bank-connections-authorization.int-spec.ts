@@ -4,6 +4,7 @@ import { LogService } from '../../src/core/observability/log.service';
 import { ConnectionSyncApplication } from '../../src/modules/bank-connections/application/connection-sync.application';
 import { ConnectionsApplication } from '../../src/modules/bank-connections/application/connections.application';
 import { SyncFanoutApplication } from '../../src/modules/bank-connections/application/sync-fanout.application';
+import { BankConnectionDomain } from '../../src/modules/bank-connections/domain/bank-connection.domain';
 import {
     MOCK_CONNECTOR_FOREIGN,
     MOCK_CONNECTOR_ITAU,
@@ -70,6 +71,7 @@ describe('bank connections authorization', () => {
     let application: ConnectionsApplication;
     let syncApplication: ConnectionSyncApplication;
     let fanout: SyncFanoutApplication;
+    let connectionDomain: BankConnectionDomain;
 
     beforeAll(async () => {
         harness = await AllocationHarness.start('bank_auth', publisher);
@@ -79,6 +81,7 @@ describe('bank connections authorization', () => {
         application = harness.app.get(ConnectionsApplication, { strict: false });
         syncApplication = harness.app.get(ConnectionSyncApplication, { strict: false });
         fanout = harness.app.get(SyncFanoutApplication, { strict: false });
+        connectionDomain = harness.app.get(BankConnectionDomain, { strict: false });
     });
 
     beforeEach(() => {
@@ -407,27 +410,28 @@ describe('bank connections authorization', () => {
         }
 
         const originalDeleteForRace = client.deleteItem.bind(client);
-        let arrivedDeletes: number = 0;
-        let releaseBothDeletes: () => void = () => undefined;
-        const deleteBarrier: Promise<void> = new Promise<void>((resolve) => {
-            releaseBothDeletes = resolve;
+        let markInDelete: () => void = () => undefined;
+        const enteredDelete: Promise<void> = new Promise<void>((resolve) => {
+            markInDelete = resolve;
         });
-        const slowDelete = vi.spyOn(client, 'deleteItem').mockImplementation(async (session, targetItemId) => {
-            arrivedDeletes += 1;
-            if (arrivedDeletes === 2) {
-                releaseBothDeletes();
-            }
-            await deleteBarrier;
+        let releaseDelete: () => void = () => undefined;
+        const deleteGate: Promise<void> = new Promise<void>((resolve) => {
+            releaseDelete = resolve;
+        });
+        const slowDelete = vi.spyOn(client, 'deleteItem').mockImplementationOnce(async (session, targetItemId) => {
+            markInDelete();
+            await deleteGate;
             return originalDeleteForRace(session, targetItemId);
         });
         try {
-            const withPrevious = await Promise.all([
-                harness.call<AuthorizationBody>(racer.token, 'POST', CONNECTIONS, body),
-                harness.call<AuthorizationBody>(racer.token, 'POST', CONNECTIONS, body)
-            ]);
-            expect(withPrevious.map((res) => res.status).sort((left, right) => left - right)).toEqual([201, 409]);
+            const firstRestart = harness.call<AuthorizationBody>(racer.token, 'POST', CONNECTIONS, body);
+            await enteredDelete;
+            const secondRestart = await harness.call<AuthorizationBody>(racer.token, 'POST', CONNECTIONS, body);
+            releaseDelete();
+            const firstRestartResult = await firstRestart;
+            expect([firstRestartResult.status, secondRestart.status].sort((left, right) => left - right)).toEqual([201, 409]);
         } finally {
-            releaseBothDeletes();
+            releaseDelete();
             slowDelete.mockRestore();
         }
 
@@ -684,10 +688,131 @@ describe('bank connections authorization', () => {
             freshId
         ]);
         await runAsWorker(async () => fanout.handleTick());
+        const afterRecentTick = await harness.pg.query<{ status: string }>('SELECT "status" FROM "BankConnections" WHERE "id" = $1', [
+            freshId
+        ]);
+        expect(afterRecentTick.rows[0]?.status).toBe('awaiting_authorization');
+
+        await harness.pg.query(`UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '25 hours' WHERE "id" = $1`, [
+            freshId
+        ]);
+        await runAsWorker(async () => fanout.handleTick());
         const afterTick = await harness.pg.query<{ status: string; statusReason: string | null }>(
             'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
             [freshId]
         );
         expect(afterTick.rows[0]).toEqual({ status: 'expired', statusReason: 'authorization_expired' });
+    });
+
+    it('corrida no Postgres: recomeço contra /check devolve 409 sem apagar Item ativo e duas renovações simultâneas geram 200 e 409', async () => {
+        const restartOwner: Account = await harness.signUp('corrida-check-recomeco');
+        mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING'
+        });
+        const started = await harness.call<AuthorizationBody>(restartOwner.token, 'POST', CONNECTIONS, {
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            cpf: VALID_CPF
+        });
+        const connId: string = started.body.connection.id;
+        const itemRow = await harness.pg.query<{ externalItemId: string }>(
+            'SELECT "externalItemId" FROM "BankConnections" WHERE "id" = $1',
+            [connId]
+        );
+        const itemId: string = itemRow.rows[0]?.externalItemId ?? '';
+        mockDriver.registerItem({ id: itemId, clientUserId: connId, status: 'UPDATED', executionStatus: 'SUCCESS' });
+
+        const originalHasHistory = connectionDomain.hasHistory.bind(connectionDomain);
+        let markInHistory: () => void = () => undefined;
+        const enteredHistory: Promise<void> = new Promise<void>((resolve) => {
+            markInHistory = resolve;
+        });
+        let releaseHistory: () => void = () => undefined;
+        const historyGate: Promise<void> = new Promise<void>((resolve) => {
+            releaseHistory = resolve;
+        });
+        const historySpy = vi.spyOn(connectionDomain, 'hasHistory').mockImplementationOnce(async (connection) => {
+            const result: boolean = await originalHasHistory(connection);
+            markInHistory();
+            await historyGate;
+            return result;
+        });
+        const deleteSpy = vi.spyOn(client, 'deleteItem');
+        try {
+            const restartRequest = harness.call<ProblemBody>(restartOwner.token, 'POST', CONNECTIONS, {
+                connectorId: MOCK_CONNECTOR_NUBANK,
+                cpf: VALID_CPF
+            });
+            await enteredHistory;
+            const checkResult = await harness.call<CheckBody>(restartOwner.token, 'POST', `${CONNECTIONS}/${connId}/check`);
+            expect(checkResult.status).toBe(200);
+            expect(checkResult.body.connection.status).toBe('active');
+            releaseHistory();
+            const restartResult = await restartRequest;
+            expect(restartResult).toMatchObject({ status: 409, body: { type: 'connections.creation_in_progress' } });
+            expect(deleteSpy).not.toHaveBeenCalled();
+            expect(mockDriver.deletedItemIds()).not.toContain(itemId.toLowerCase());
+        } finally {
+            releaseHistory();
+            historySpy.mockRestore();
+            deleteSpy.mockRestore();
+        }
+        const activeRow = await harness.pg.query<{ status: string }>('SELECT "status" FROM "BankConnections" WHERE "id" = $1', [connId]);
+        expect(activeRow.rows[0]?.status).toBe('active');
+
+        const renewOwner: Account = await harness.signUp('corrida-renovacao');
+        const toRenew = await harness.call<AuthorizationBody>(renewOwner.token, 'POST', CONNECTIONS, {
+            connectorId: MOCK_CONNECTOR_ITAU,
+            cpf: VALID_CPF
+        });
+        const renewId: string = toRenew.body.connection.id;
+        const renewItemRow = await harness.pg.query<{ externalItemId: string }>(
+            'SELECT "externalItemId" FROM "BankConnections" WHERE "id" = $1',
+            [renewId]
+        );
+        const renewItemId: string = renewItemRow.rows[0]?.externalItemId ?? '';
+        await harness.pg.query(
+            `UPDATE "BankConnections" SET "status" = 'expired', "statusReason" = 'authorization_expired' WHERE "id" = $1`,
+            [renewId]
+        );
+        mockDriver.registerItem({
+            id: renewItemId,
+            clientUserId: renewId,
+            status: 'OUTDATED',
+            reauthorizeStatus: 'LOGIN_IN_PROGRESS',
+            reauthorizeUrl: 'https://bank.example/reauth-concurrent'
+        });
+        const originalReauth = client.reauthorizeItem.bind(client);
+        let arrivedReauths: number = 0;
+        let releaseBothReauths: () => void = () => undefined;
+        const reauthBarrier: Promise<void> = new Promise<void>((resolve) => {
+            releaseBothReauths = resolve;
+        });
+        const reauthSpy = vi.spyOn(client, 'reauthorizeItem').mockImplementation(async (session, targetItemId, redirect) => {
+            const renewed = await originalReauth(session, targetItemId, redirect);
+            arrivedReauths += 1;
+            if (arrivedReauths === 2) {
+                releaseBothReauths();
+            }
+            await reauthBarrier;
+            return renewed;
+        });
+        try {
+            const [firstRenew, secondRenew] = await Promise.all([
+                harness.call<Partial<AuthorizationBody & ProblemBody>>(renewOwner.token, 'POST', `${CONNECTIONS}/${renewId}/reauthorize`),
+                harness.call<Partial<AuthorizationBody & ProblemBody>>(renewOwner.token, 'POST', `${CONNECTIONS}/${renewId}/reauthorize`)
+            ]);
+            expect([firstRenew.status, secondRenew.status].sort((left, right) => left - right)).toEqual([200, 409]);
+            const winner = firstRenew.status === 200 ? firstRenew : secondRenew;
+            const loser = firstRenew.status === 409 ? firstRenew : secondRenew;
+            expect(winner.body.authorizationUrl).toBe('https://bank.example/reauth-concurrent');
+            expect(loser.body.type).toBe('connections.creation_in_progress');
+            expect(loser.body.authorizationUrl).toBeUndefined();
+        } finally {
+            releaseBothReauths();
+            reauthSpy.mockRestore();
+        }
+        const renewedRow = await harness.pg.query<{ status: string }>('SELECT "status" FROM "BankConnections" WHERE "id" = $1', [renewId]);
+        expect(renewedRow.rows[0]?.status).toBe('awaiting_authorization');
     });
 });
