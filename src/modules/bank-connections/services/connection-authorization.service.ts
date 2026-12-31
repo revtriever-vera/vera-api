@@ -14,7 +14,8 @@ import {
     isAuthorizationExpired,
     matchesExternalItem,
     needsReauthorization,
-    nextAuthorizationRequestedAt
+    nextAuthorizationRequestedAt,
+    sameTimestamp
 } from '../domain/connection-status';
 import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoSession } from '../drivers/malvo-session';
@@ -208,22 +209,29 @@ export class ConnectionAuthorizationService {
             this.logs.syncItemOwnerMismatch(connection.id);
             throw new ProviderUnavailableError();
         }
-        const bound: BankConnection = await this.resolveBoundConnection(connection, created);
+        const bound: BankConnection = await this.resolveBoundConnection(connection, created, connectorId);
         this.logs.connectionStarted(bound.id, connectorId, created.authorizationUrl !== null);
         return { connection: bound, authorizationUrl: created.authorizationUrl };
     }
 
-    private async resolveBoundConnection(connection: BankConnection, created: MalvoItemWithAuthorization): Promise<BankConnection> {
+    private async resolveBoundConnection(
+        connection: BankConnection,
+        created: MalvoItemWithAuthorization,
+        connectorId: number
+    ): Promise<BankConnection> {
         const bound: BankConnection | null = await this.connections.bindItem(connection.id, created.item, connection);
         if (bound !== null) {
             return bound;
         }
         const latest: BankConnection | null = await this.connections.find(connection.id);
-        if (matchesExternalItem(latest, created.item.id)) {
-            return latest;
+        if (!matchesExternalItem(latest, created.item.id)) {
+            await this.cleanupOrphanedItem(connection, created.item);
+            throw new ConnectionNotFoundError(connection.id);
         }
-        await this.cleanupOrphanedItem(connection, created.item);
-        throw new ConnectionNotFoundError(connection.id);
+        if (!sameTimestamp(latest.authorizationRequestedAt, connection.authorizationRequestedAt)) {
+            throw new ConnectionCreationInProgressError(connectorId);
+        }
+        return latest;
     }
 
     private async cleanupOrphanedItem(connection: BankConnection, item: MalvoItem): Promise<void> {
