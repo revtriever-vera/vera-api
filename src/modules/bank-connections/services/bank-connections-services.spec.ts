@@ -299,10 +299,10 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         expect(warn.mock.calls[3]?.[0]).toMatchObject({
             meta: { endpoint: 'item', status: 429, reason: 'rate_limited', retryAfterSeconds: 60 }
         });
-        expect(warn.mock.calls[3]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'stale' } });
-        expect(warn.mock.calls[4]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'invalid_payload' } });
-        expect(warn.mock.calls[5]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-1' } });
-        expect(warn.mock.calls[6]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-3' } });
+        expect(warn.mock.calls[4]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'stale' } });
+        expect(warn.mock.calls[5]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'invalid_payload' } });
+        expect(warn.mock.calls[6]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-1' } });
+        expect(warn.mock.calls[7]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-3' } });
     });
 
     it('emite métricas neutras do provedor e da sincronização', () => {

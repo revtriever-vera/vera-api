@@ -315,7 +315,12 @@ describe('ConnectionSyncApplication', () => {
 
         await fixture.syncApplication.handle(payloadOf(fixture));
 
-        expect(connectionOf(fixture)).toMatchObject({ status: 'revoked', statusReason: 'item_not_found' });
+        expect(connectionOf(fixture)).toMatchObject({
+            status: 'revoked',
+            statusReason: 'item_not_found',
+            lastSyncAt: expect.any(Date),
+            lastSuccessAt: null
+        });
         expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'item_not_found' });
         expect(fixture.ingestion.batches).toHaveLength(0);
     });
