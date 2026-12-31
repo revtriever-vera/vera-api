@@ -34,9 +34,13 @@ function build(
     return { handler, handle, acquireLock };
 }
 
-function job(attemptsStarted: number, maxAttempts: number = 5): { job: RunningJob; moveToDelayed: ReturnType<typeof vi.fn> } {
+function job(
+    attemptsStarted: number,
+    maxAttempts: number = 5
+): { job: RunningJob; moveToDelayed: ReturnType<typeof vi.fn>; yieldToDelayed: ReturnType<typeof vi.fn> } {
     const moveToDelayed: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
-    return { job: { id: 'job-1', attemptsStarted, maxAttempts, moveToDelayed }, moveToDelayed };
+    const yieldToDelayed: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
+    return { job: { id: 'job-1', attemptsStarted, maxAttempts, moveToDelayed, yieldToDelayed }, moveToDelayed, yieldToDelayed };
 }
 
 describe('ConnectionSyncHandler', () => {
@@ -56,17 +60,18 @@ describe('ConnectionSyncHandler', () => {
         expect(handle).toHaveBeenCalledWith(ENVELOPE.payload);
     });
 
-    it('trava por conexão com o mutex e cede o job quando outra execução roda', async () => {
+    it('trava por conexão com o mutex e cede o job via yieldToDelayed quando outra execução roda', async () => {
         const free = build({ retryAfterSeconds: null, failure: null });
         const busy = build({ retryAfterSeconds: null, failure: null }, false);
-        const { job: running, moveToDelayed } = job(1);
+        const { job: running, moveToDelayed, yieldToDelayed } = job(1);
 
         await free.handler.handle(ENVELOPE, running);
         await expect(busy.handler.handle(ENVELOPE, running)).rejects.toBeInstanceOf(DelayedError);
 
         expect(free.acquireLock.mock.calls[0]?.[0]).toBe('bank-sync:c1');
         expect(busy.handle).not.toHaveBeenCalled();
-        expect(moveToDelayed).toHaveBeenCalledOnce();
+        expect(yieldToDelayed).toHaveBeenCalledOnce();
+        expect(moveToDelayed).not.toHaveBeenCalled();
     });
 
     it('usa uma chave neutra quando o payload não traz a conexão', async () => {

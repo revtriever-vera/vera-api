@@ -33,7 +33,7 @@ export interface RunningJob {
     readonly attemptsStarted: number;
     readonly maxAttempts: number;
     moveToDelayed(timestamp: number): Promise<void>;
-    yieldToDelayed?(timestamp: number): Promise<void>;
+    yieldToDelayed(timestamp: number): Promise<void>;
 }
 
 export interface QueueWorkerOptions {

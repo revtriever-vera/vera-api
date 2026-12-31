@@ -14,9 +14,10 @@ function fakeRedis(acquireResult: boolean = true): {
     return { redis: { acquireLock, releaseLock } as unknown as RedisConnection, acquireLock, releaseLock };
 }
 
-function jobWith(): { job: RunningJob; moveToDelayed: ReturnType<typeof vi.fn> } {
+function jobWith(): { job: RunningJob; moveToDelayed: ReturnType<typeof vi.fn>; yieldToDelayed: ReturnType<typeof vi.fn> } {
     const moveToDelayed: ReturnType<typeof vi.fn> = vi.fn(async (): Promise<void> => Promise.resolve());
-    return { job: { id: 'job-1', attemptsStarted: 1, maxAttempts: 5, moveToDelayed }, moveToDelayed };
+    const yieldToDelayed: ReturnType<typeof vi.fn> = vi.fn(async (): Promise<void> => Promise.resolve());
+    return { job: { id: 'job-1', attemptsStarted: 1, maxAttempts: 5, moveToDelayed, yieldToDelayed }, moveToDelayed, yieldToDelayed };
 }
 
 describe('JobMutex', () => {
@@ -36,9 +37,9 @@ describe('JobMutex', () => {
         expect(releaseLock).toHaveBeenCalledOnce();
     });
 
-    it('yields with DelayedError and moves the job when the lock is already held', async () => {
+    it('yields with DelayedError via yieldToDelayed when the lock is already held', async () => {
         const { redis } = fakeRedis(false);
-        const { job, moveToDelayed } = jobWith();
+        const { job, moveToDelayed, yieldToDelayed } = jobWith();
         class Handler {
             public readonly redis: RedisConnection = redis;
 
@@ -49,7 +50,8 @@ describe('JobMutex', () => {
         }
 
         await expect(new Handler().handle({}, job)).rejects.toBeInstanceOf(DelayedError);
-        expect(moveToDelayed).toHaveBeenCalledOnce();
+        expect(yieldToDelayed).toHaveBeenCalledOnce();
+        expect(moveToDelayed).not.toHaveBeenCalled();
     });
 
     it('releases the lock even when the handler throws', async () => {

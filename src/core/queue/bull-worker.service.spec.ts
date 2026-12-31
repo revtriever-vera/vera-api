@@ -339,9 +339,7 @@ describe('BullWorkerService', () => {
 
             public async handle(_envelope: QueueEnvelope, running?: RunningJob): Promise<void> {
                 seenAttempts.push(running?.attemptsStarted ?? 0);
-                if (running?.yieldToDelayed) {
-                    await running.yieldToDelayed(12345);
-                }
+                await running?.yieldToDelayed(12345);
             }
         }
 
