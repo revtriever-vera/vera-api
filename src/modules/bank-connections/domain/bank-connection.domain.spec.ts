@@ -70,6 +70,16 @@ describe('BankConnectionDomain', () => {
             institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
             consentExpiresAt: consent
         });
+
+        const recovered = await fixture.connectionDomain.applyItem(connection.id, itemOf({ status: 'UPDATED' }), updated!);
+        expect(recovered).toMatchObject({ status: 'active', statusReason: null, providerStatus: 'UPDATED' });
+
+        await fixture.connectionDomain.revoke(connection.id, connection.authorizationRequestedAt);
+        expect(await fixture.connectionDomain.applyItem(connection.id, itemOf({ status: 'UPDATED' }), recovered!)).toBeNull();
+        expect(await fixture.connectionDomain.find(connection.id)).toMatchObject({
+            status: 'revoked',
+            statusReason: 'item_not_found'
+        });
     });
 
     it('revoke e revokeOwnerMismatch registram o motivo correto', async () => {

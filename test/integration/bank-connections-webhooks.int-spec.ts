@@ -87,6 +87,7 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
     let verifier: MalvoWebhookVerifierService;
     let connectionDomain: BankConnectionDomain;
     let getItemSpy: MockInstance<MalvoClientPort['getItem']>;
+    let listAccountsSpy: MockInstance<MalvoClientPort['listAccounts']>;
     const liveItems: Map<string, MalvoItem> = new Map<string, MalvoItem>();
     const deletedItems: string[] = [];
     const accountsByItem: Map<string, readonly MalvoAccount[]> = new Map<string, readonly MalvoAccount[]>();
@@ -117,7 +118,9 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
             liveItems.delete(itemId);
             return Promise.resolve();
         });
-        vi.spyOn(client, 'listAccounts').mockImplementation((_session, itemId) => Promise.resolve(accountsByItem.get(itemId) ?? []));
+        listAccountsSpy = vi
+            .spyOn(client, 'listAccounts')
+            .mockImplementation((_session, itemId) => Promise.resolve(accountsByItem.get(itemId) ?? []));
         vi.spyOn(client, 'listTransactions').mockImplementation((_session, query) =>
             Promise.resolve({ items: transactionsByAccount.get(query.accountId) ?? [], next: null })
         );
@@ -127,6 +130,7 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
         publisher.published.length = 0;
         publisher.removed.length = 0;
         getItemSpy.mockClear();
+        listAccountsSpy.mockClear();
         liveItems.clear();
         deletedItems.length = 0;
         accountsByItem.clear();
@@ -432,6 +436,91 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
             }
         }
     );
+
+    it('importação que termina depois de item/deleted não reativa a conexão revogada nem grava lastSyncAt, mas recupera needs_attention', async () => {
+        const owner: Account = await harness.signUp('webhook-sync-revoked');
+        const activeId: string = crypto.randomUUID();
+        const activeItemId: string = crypto.randomUUID();
+        const activeAccountId: string = `acc-${crypto.randomUUID()}`;
+        const recoverId: string = crypto.randomUUID();
+        const recoverItemId: string = crypto.randomUUID();
+        const requestedAt: Date = new Date('2026-12-31T08:00:00.000Z');
+
+        await harness.pg.query(
+            `INSERT INTO "BankConnections"
+               ("id", "companyId", "provider", "externalItemId", "connectorId", "connectorName", "status", "statusReason", "authorizationRequestedAt")
+             VALUES ($1, $2, 'malvo', $3, 612, 'Nubank', 'active', NULL, $4),
+                    ($5, $2, 'malvo', $6, 201, 'Itaú', 'needs_attention', 'login_error', $4)`,
+            [activeId, owner.company.id, activeItemId, requestedAt, recoverId, recoverItemId]
+        );
+        liveItems.set(activeItemId, itemOf(activeItemId, activeId, 'UPDATED', 'SUCCESS'));
+        liveItems.set(recoverItemId, itemOf(recoverItemId, recoverId, 'UPDATED', 'SUCCESS'));
+        accountsByItem.set(activeItemId, [
+            {
+                id: activeAccountId,
+                type: 'BANK',
+                subtype: 'CHECKING_ACCOUNT',
+                name: 'Conta Corrente',
+                marketingName: null,
+                number: '4321',
+                currencyCode: 'BRL'
+            }
+        ]);
+        transactionsByAccount.set(activeAccountId, [
+            {
+                id: 'tx-mid-del-1',
+                accountId: activeAccountId,
+                date: DateUtil.todayInBrazil(),
+                description: 'MERCADO CORRIDA',
+                descriptionRaw: null,
+                amount: -19.9,
+                currencyCode: 'BRL',
+                amountInAccountCurrency: null,
+                status: 'POSTED',
+                categoryId: null,
+                paymentData: null,
+                merchant: null,
+                installmentNumber: null,
+                installmentTotal: null
+            }
+        ]);
+
+        listAccountsSpy.mockImplementationOnce(async (_session, targetItemId) => {
+            const accounts = accountsByItem.get(targetItemId) ?? [];
+            liveItems.delete(targetItemId);
+            await runAsWorker(async () =>
+                webhookApp.process({ event: 'item/deleted', eventId: 'evt-del-mid-sync-int', itemId: targetItemId })
+            );
+            return accounts;
+        });
+
+        await runAsWorker(async () => syncApp.handle({ connectionId: activeId, companyId: owner.company.id, trigger: 'daily' }));
+        await runAsWorker(async () => syncApp.handle({ connectionId: recoverId, companyId: owner.company.id, trigger: 'daily' }));
+
+        const revokedRow = await harness.pg.query<{
+            status: string;
+            statusReason: string | null;
+            lastSyncAt: Date | null;
+            lastSuccessAt: Date | null;
+        }>('SELECT "status", "statusReason", "lastSyncAt", "lastSuccessAt" FROM "BankConnections" WHERE "id" = $1', [activeId]);
+        expect(revokedRow.rows[0]).toEqual({
+            status: 'revoked',
+            statusReason: 'item_not_found',
+            lastSyncAt: null,
+            lastSuccessAt: null
+        });
+
+        const recoveredRow = await harness.pg.query<{
+            status: string;
+            statusReason: string | null;
+            lastSuccessAt: Date | null;
+        }>('SELECT "status", "statusReason", "lastSuccessAt" FROM "BankConnections" WHERE "id" = $1', [recoverId]);
+        expect(recoveredRow.rows[0]).toMatchObject({
+            status: 'active',
+            statusReason: null,
+            lastSuccessAt: expect.any(Date)
+        });
+    });
 });
 
 describe('bank sync runs webhook trigger migration', () => {

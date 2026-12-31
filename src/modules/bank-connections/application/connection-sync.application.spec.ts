@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ITEM_ITAU, ITEM_LOGIN_ERROR, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
+import { ITEM_ITAU, ITEM_LOGIN_ERROR, ITEM_NUBANK, WEBHOOK_SENTINEL } from '../../../../test/support/bank-connections-fakes';
 import { buildSyncFixture, COMPANY_ID, connectionOf, SyncFixture } from '../../../../test/support/bank-sync-fakes';
 import { SpendingDatasetService } from '../../transactions/services/spending-dataset.service';
 import { BankSyncRun, ITEM_IN_PROGRESS_RETRY_SECONDS, SYNC_ATTEMPTS, SYNC_BACKOFF_MS } from '../domain/bank-connections.types';
@@ -704,6 +704,54 @@ describe('ConnectionSyncApplication', () => {
             status: 'awaiting_authorization',
             statusReason: null,
             lastSuccessAt: null
+        });
+    });
+
+    it('importação que termina depois de item/deleted não reativa conexão revogada nem grava lastSuccessAt, mas recupera needs_attention', async () => {
+        const fixture: SyncFixture = buildSyncFixture({
+            config: { MALVO_DRIVER: 'live', MALVO_WEBHOOK_SECRET: WEBHOOK_SENTINEL }
+        });
+        const active = fixture.seedConnection({ externalItemId: ITEM_NUBANK, connectorId: 612, status: 'active' });
+        const recovering = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 201,
+            status: 'needs_attention',
+            statusReason: 'login_error'
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: active.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS'
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_ITAU,
+            clientUserId: recovering.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS'
+        });
+
+        const originalListAccounts = fixture.client.listAccounts.bind(fixture.client);
+        vi.spyOn(fixture.client, 'listAccounts').mockImplementationOnce(async (session: MalvoSession, itemId: string) => {
+            const accounts = await originalListAccounts(session, itemId);
+            await fixture.mockDriver.deleteItem(session, itemId);
+            await fixture.webhookApplication.process({ event: 'item/deleted', eventId: 'evt-del-mid-sync', itemId });
+            return accounts;
+        });
+
+        await fixture.syncApplication.handle({ connectionId: active.id, companyId: COMPANY_ID, trigger: 'daily' });
+        await fixture.syncApplication.handle({ connectionId: recovering.id, companyId: COMPANY_ID, trigger: 'daily' });
+
+        expect(fixture.connections.rows.find((row) => row.id === active.id)).toMatchObject({
+            status: 'revoked',
+            statusReason: 'item_not_found',
+            lastSyncAt: null,
+            lastSuccessAt: null
+        });
+        expect(fixture.connections.rows.find((row) => row.id === recovering.id)).toMatchObject({
+            status: 'active',
+            statusReason: null,
+            lastSuccessAt: expect.any(Date)
         });
     });
 });

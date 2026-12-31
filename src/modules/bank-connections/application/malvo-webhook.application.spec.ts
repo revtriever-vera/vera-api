@@ -701,6 +701,58 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
         expect(fixture.mockDriver.deletedItemIds()).toContain(createdItemId.toLowerCase());
     });
 
+    it('responde 409 sem excluir o Item nem devolver authorizationUrl se a conexão foi adotada e renovada em outra aba antes do bindItem', async () => {
+        const fixture: Fixture = liveFixture({
+            config: { MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example' }
+        });
+        const oldUrl: string = 'https://bank.example/oauth/old-attempt';
+        fixture.mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_ERROR',
+            executionStatus: 'USER_AUTHORIZATION_NOT_GRANTED',
+            authorizationUrl: oldUrl
+        });
+        const originalCreate = fixture.client.createItem.bind(fixture.client);
+        let createdItemId: string = '';
+        let renewedVersion: Date | null = null;
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
+            const created = await originalCreate(session, input);
+            createdItemId = created.item.id;
+            const { raw, signature } = signed({
+                event: 'item/error',
+                eventId: `evt-err-before-reauth-${created.item.id}`,
+                itemId: created.item.id
+            });
+            await fixture.webhookApplication.receive(raw, signature);
+            const queued = fixture.publisher.published
+                .filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsWebhookReceived)
+                .at(-1);
+            await fixture.webhookApplication.process(queued?.payload);
+            fixture.mockDriver.registerItem({
+                id: created.item.id,
+                clientUserId: input.clientUserId,
+                status: 'LOGIN_ERROR',
+                executionStatus: 'USER_AUTHORIZATION_NOT_GRANTED',
+                reauthorizeUrl: 'https://bank.example/oauth/new-attempt',
+                reauthorizeStatus: 'LOGIN_IN_PROGRESS'
+            });
+            await fixture.connectionsApplication.reauthorize(input.clientUserId);
+            renewedVersion = fixture.connections.rows[0]?.authorizationRequestedAt ?? null;
+            return created;
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25')).rejects.toMatchObject({
+            code: 'connections.creation_in_progress',
+            status: 409
+        });
+        expect(fixture.mockDriver.deletedItemIds()).toHaveLength(0);
+        expect(fixture.connections.rows[0]).toMatchObject({
+            externalItemId: createdItemId,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: renewedVersion,
+            deletedAt: null
+        });
+    });
+
     it('relê o Item depois de ler a conexão e não aplica leitura velha a uma renovação nova', async () => {
         const fixture: Fixture = liveFixture();
         const row = fixture.seedConnection({
