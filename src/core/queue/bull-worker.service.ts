@@ -1,7 +1,7 @@
 import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { InstanceWrapper } from '@nestjs/core/injector/instance-wrapper';
-import { Job, Worker } from 'bullmq';
+import { Job, UnrecoverableError, Worker } from 'bullmq';
 import { v7 as uuidV7 } from 'uuid';
 import { AppLocale, DEFAULT_LOCALE } from '../../shared/i18n/locale';
 import { QueueName } from '../../shared/constants/queues.constants';
@@ -13,6 +13,10 @@ import { QueueEnvelope, QueueHandlerPort, QueueWorkerOptions } from './queue.typ
 import { bullPrefixFromEnvironment } from '../../shared/config/bull-prefix';
 
 const CONCURRENCY: number = 5;
+
+function isExhausted(job: Job, maxAttempts: number, error: Error): boolean {
+    return job.attemptsMade >= maxAttempts || error instanceof UnrecoverableError || error.name === 'UnrecoverableError';
+}
 
 @Injectable()
 export class BullWorkerService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -78,7 +82,7 @@ export class BullWorkerService implements OnApplicationBootstrap, OnModuleDestro
         }
         const maxAttempts: number = job.opts.attempts ?? 1;
         const type: string = (job.data as QueueEnvelope | undefined)?.type ?? job.name;
-        if (job.attemptsMade >= maxAttempts) {
+        if (isExhausted(job, maxAttempts, error)) {
             this.logs.jobExhausted(queue, String(job.id), type, maxAttempts, error);
             return;
         }

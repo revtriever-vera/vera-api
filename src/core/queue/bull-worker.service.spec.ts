@@ -37,6 +37,12 @@ const state: {
 }));
 
 vi.mock('bullmq', () => {
+    class UnrecoverableError extends Error {
+        public constructor(message?: string) {
+            super(message);
+            this.name = 'UnrecoverableError';
+        }
+    }
     class Worker {
         public constructor(_name: string, processor: Processor, options: Record<string, unknown>) {
             state.processors.push(processor);
@@ -56,7 +62,7 @@ vi.mock('bullmq', () => {
             return Promise.resolve();
         }
     }
-    return { Worker };
+    return { Worker, UnrecoverableError };
 });
 
 class SampleHandler extends QueueHandlerPort {
@@ -226,6 +232,27 @@ describe('BullWorkerService', () => {
         expect(jobFailed).toHaveBeenCalledOnce();
         expect(jobExhausted).toHaveBeenCalledOnce();
         expect(connectionFailed).toHaveBeenCalledWith(SAMPLE_QUEUE, 'consumer', error);
+    });
+
+    it('logs jobExhausted when a handler throws UnrecoverableError before attemptsMade reaches maxAttempts', async () => {
+        const { UnrecoverableError } = await import('bullmq');
+        const { BullWorkerService } = await import('./bull-worker.service');
+        const context: AppContext = new AlsAppContext();
+        const { logs, jobFailed, jobExhausted } = logsStub();
+        const worker = new BullWorkerService(
+            discoveryWith([new SampleHandler(context)]),
+            { connection: {} } as unknown as RedisConnection,
+            context,
+            new TracingService(),
+            logs
+        );
+
+        worker.onApplicationBootstrap();
+        const error: Error = new UnrecoverableError('malvo_item_in_progress');
+        state.failedHandlers[0]?.(fakeJob({ attemptsMade: 1, attemptsStarted: 5, opts: { attempts: 5 } }), error);
+
+        expect(jobExhausted).toHaveBeenCalledWith(SAMPLE_QUEUE, 'job-1', 'sample.type', 5, error);
+        expect(jobFailed).not.toHaveBeenCalled();
     });
 
     it('does nothing when no handler is registered for any queue', async () => {

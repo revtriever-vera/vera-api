@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ITEM_ITAU, ITEM_LOGIN_ERROR, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
 import { buildSyncFixture, COMPANY_ID, connectionOf, SyncFixture } from '../../../../test/support/bank-sync-fakes';
 import { SpendingDatasetService } from '../../transactions/services/spending-dataset.service';
-import { BankSyncRun, ITEM_IN_PROGRESS_RETRY_SECONDS } from '../domain/bank-connections.types';
+import { BankSyncRun, ITEM_IN_PROGRESS_RETRY_SECONDS, SYNC_ATTEMPTS, SYNC_BACKOFF_MS } from '../domain/bank-connections.types';
 import { addDays } from '../domain/date-math';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoUnavailableError } from '../ports/malvo-client.errors';
@@ -185,6 +185,8 @@ describe('ConnectionSyncApplication', () => {
             expect(listAccounts).not.toHaveBeenCalled();
             expect(fixture.ingestion.batches).toHaveLength(0);
             expect(directive.retryAfterSeconds).toBe(ITEM_IN_PROGRESS_RETRY_SECONDS);
+            expect((SYNC_ATTEMPTS - 1) * ITEM_IN_PROGRESS_RETRY_SECONDS).toBeGreaterThanOrEqual(600);
+            expect(SYNC_BACKOFF_MS).toBe(60_000);
             expect(directive.failure).toBeInstanceOf(MalvoItemInProgressError);
             expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'item_in_progress' });
             expect(connectionOf(fixture)).toMatchObject({ status: 'active', providerStatus, lastSuccessAt: null });
