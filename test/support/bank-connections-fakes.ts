@@ -584,6 +584,23 @@ const PATH_DEFAULTS: Pick<
     MALVO_TRANSACTIONS_PATH: '/v2/transactions'
 };
 
+const SYNC_DEFAULTS: Pick<
+    ConfigType<typeof bankConnectionsConfig>,
+    | 'MALVO_INCLUDE_SANDBOX'
+    | 'MALVO_SYNC_JOBS_PER_MINUTE'
+    | 'MALVO_SYNC_SPACING_MS'
+    | 'MALVO_INITIAL_HISTORY_DAYS'
+    | 'MALVO_SHIFT_INSTALLMENT_DATES'
+    | 'MOCK_MALVO_FORCE_401'
+> = {
+    MALVO_INCLUDE_SANDBOX: false,
+    MALVO_SYNC_JOBS_PER_MINUTE: 30,
+    MALVO_SYNC_SPACING_MS: 2000,
+    MALVO_INITIAL_HISTORY_DAYS: 365,
+    MALVO_SHIFT_INSTALLMENT_DATES: false,
+    MOCK_MALVO_FORCE_401: false
+};
+
 export function configOf(overrides: Partial<ConfigType<typeof bankConnectionsConfig>> = {}): ConfigType<typeof bankConnectionsConfig> {
     const driver = overrides.MALVO_DRIVER ?? 'mock';
     return {
@@ -597,12 +614,7 @@ export function configOf(overrides: Partial<ConfigType<typeof bankConnectionsCon
         APP_URL: 'http://localhost:5173',
         MALVO_HTTP_TIMEOUT_MS: 1000,
         ...PATH_DEFAULTS,
-        MALVO_INCLUDE_SANDBOX: false,
-        MALVO_SYNC_JOBS_PER_MINUTE: 30,
-        MALVO_SYNC_SPACING_MS: 2000,
-        MALVO_INITIAL_HISTORY_DAYS: 365,
-        MALVO_SHIFT_INSTALLMENT_DATES: false,
-        MOCK_MALVO_FORCE_401: false,
+        ...SYNC_DEFAULTS,
         MOCK_MALVO_REVOKED_ITEMS: [],
         ...overrides
     };

@@ -53,6 +53,11 @@ function sameItemId(left: string, right: string): boolean {
     return left.toLowerCase() === right.toLowerCase();
 }
 
+function matchesExternalItem(connection: BankConnection | null, itemId: string): connection is BankConnection {
+    const externalItemId: string | null = connection?.externalItemId ?? null;
+    return externalItemId !== null && sameItemId(externalItemId, itemId);
+}
+
 @Injectable()
 export class MalvoWebhookService {
     public constructor(
@@ -107,7 +112,7 @@ export class MalvoWebhookService {
     @AsCompany()
     private async revokeMissingAs(_companyId: string, connectionId: string, request: MalvoWebhookJobBody): Promise<void> {
         const connection: BankConnection | null = await this.connections.find(connectionId);
-        if (connection === null || connection.externalItemId === null || !sameItemId(connection.externalItemId, request.itemId)) {
+        if (!matchesExternalItem(connection, request.itemId)) {
             return;
         }
         if (connection.status === CONNECTION_STATUSES.revoked) {
