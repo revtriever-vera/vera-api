@@ -72,16 +72,7 @@ export interface ScriptModules {
     readonly spending: boolean;
 }
 
-export const SIMPLE_ACTION_TYPES = [
-    'EXPLAIN',
-    'SKIP',
-    'RESUME',
-    'FINISH_NOW',
-    'GO_DASHBOARD',
-    'NO_FILE',
-    'FIX_IMPORT',
-    'PLUGGY_RANGE'
-] as const;
+export const SIMPLE_ACTION_TYPES = ['EXPLAIN', 'SKIP', 'FINISH_NOW', 'GO_DASHBOARD', 'NO_FILE', 'FIX_IMPORT'] as const;
 export type SimpleActionType = (typeof SIMPLE_ACTION_TYPES)[number];
 
 export type ModuleAction =
@@ -92,6 +83,7 @@ export type ScriptAction =
     | { readonly type: 'CHOOSE_MODULES'; readonly portfolio: boolean; readonly spending: boolean; readonly typed?: string }
     | { readonly type: 'TEXT'; readonly text: string }
     | { readonly type: 'CONSENT'; readonly allow: boolean }
+    | { readonly type: 'RESUME'; readonly authorizedConnections?: number }
     | ModuleAction
     | PortfolioAction
     | SpendingAction
@@ -168,6 +160,7 @@ export interface ScriptStepDefinition {
     readonly aliasOf?: string;
     readonly label: string;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
+    readonly resolveResume?: (authorizedConnections: number) => string;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;
 }
 

@@ -1,5 +1,5 @@
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
-import { addPending, dropPending, emit, me, plural, say, sys, withState } from '../script-turn';
+import { addPending, dropPending, emit, me, say, sys, withState } from '../script-turn';
 import { ScriptAction, ScriptChip, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
 import { STATEMENT_STEP } from './spending-file-steps';
 import { bankLabelOf, toGoal, withSpending } from './spending-turn';
@@ -101,26 +101,28 @@ function bankConnected(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow)
     }
     const connections: number = action.connections ?? 0;
     if (connections === 0) {
-        return say(
-            withState(turn, { step: SPENDING_STEPS.bankConnect }),
-            'Ainda não recebi a autorização do banco. Conclua no app do banco e volte aqui; se preferir, dá para mandar o extrato.',
-            { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] }
-        );
+        return say(withState(turn, { step: SPENDING_STEPS.bankConnect }), BANK_CONNECT_RETRY_TEXT, {
+            card: BANK_CONNECT_CARD,
+            chips: [PREFER_STATEMENT_CHIP]
+        });
     }
     const noted: ScriptTurn = sys(
         dropPending(withSpending(turn, { connections }), SPENDING_PENDING.transactions.key),
-        `Conexão bancária autorizada. A Vera recebeu ${plural(connections, 'conexão', 'conexões')}.`
+        BANK_CONNECTED_SYSTEM_TEXT
     );
-    const said: ScriptTurn = say(
-        noted,
-        `Conectei ${plural(connections, 'banco', 'bancos')}. As transações aparecem aqui em alguns minutos e atualizam todo dia.`
-    );
-    return toGoal(said, flow);
+    return toGoal(say(noted, BANK_CONNECTED_TEXT), flow);
 }
 
-function legacyPluggyRange(turn: ScriptTurn, _action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+function legacyPluggyRange(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
+    if (action.type !== 'PLUGGY_RANGE') {
+        throw outOfStep(turn, action);
+    }
+    const connections: number = action.connections ?? 0;
+    if (connections === 0) {
+        return flow.enter(me(turn, 'Combinado'), SPENDING_STEPS.bankConnect);
+    }
     const answered: ScriptTurn = dropPending(me(turn, 'Combinado'), SPENDING_PENDING.transactions.key);
-    return toGoal(say(answered, 'As transações aparecem aqui conforme o banco responde, em alguns minutos.'), flow);
+    return toGoal(say(answered, BANK_CONNECTED_TEXT), flow);
 }
 
 function pickBank(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
@@ -228,8 +230,10 @@ function legacyBankConnectStep(key: string): ScriptStepDefinition {
 
 const LEGACY_PLUGGY_RANGE_STEP: ScriptStepDefinition = {
     key: LEGACY_SPENDING_STEPS.pluggyRange,
-    label: GOAL_STEP.label,
-    enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn => flow.enter(turn, SPENDING_STEPS.goal),
+    label: BANK_CONNECT_STEP.label,
+    enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn => flow.enter(turn, SPENDING_STEPS.bankConnect),
+    resolveResume: (authorizedConnections: number): string =>
+        authorizedConnections > 0 ? SPENDING_STEPS.goal : SPENDING_STEPS.bankConnect,
     actions: { PLUGGY_RANGE: legacyPluggyRange }
 };
 

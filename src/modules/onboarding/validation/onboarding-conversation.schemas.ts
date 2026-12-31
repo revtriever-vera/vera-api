@@ -33,6 +33,7 @@ export const scriptActionSchema = z.union([
     }),
     z.object({ type: z.literal('TEXT'), text: z.string() }),
     z.object({ type: z.literal('CONSENT'), allow: z.boolean() }),
+    z.object({ type: z.literal('RESUME') }),
     z.object({
         type: z.literal('ENABLE_MODULE'),
         module: z.nativeEnum(SCRIPT_MODULES),

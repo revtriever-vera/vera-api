@@ -9,6 +9,7 @@ export const spendingActionSchemas = [
     z.object({ type: z.literal('BANK_CONNECTED') }),
     z.object({ type: z.literal('CREDENTIALS_SAVED') }),
     z.object({ type: z.literal('PLUGGY_CONNECTED') }),
+    z.object({ type: z.literal('PLUGGY_RANGE') }),
     z.object({ type: z.literal('CONFIRM_STATEMENT') }),
     z.object({ type: z.literal('REVIEW_UNCATEGORIZED'), now: z.boolean() }),
     z.object({ type: z.literal('GOAL'), goalBps: goalBpsSchema.nullable() })

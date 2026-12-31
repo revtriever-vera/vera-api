@@ -264,6 +264,10 @@ export class BankConnectionDomain {
         return this.connections.countConnected();
     }
 
+    public async countAuthorized(now?: Date): Promise<number> {
+        return this.connections.countAuthorized(now);
+    }
+
     private async replaceExpectedAwaiting(replacing: ReplacingAwaiting | null, connectorId: number): Promise<BankConnection | null> {
         if (replacing === null) {
             return null;
