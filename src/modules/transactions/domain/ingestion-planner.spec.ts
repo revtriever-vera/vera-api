@@ -133,6 +133,83 @@ describe('plan', () => {
         expect(planned.map((entry) => entry.decision.kind)).toEqual(['absorb', 'insert']);
     });
 
+    it('pareia o lote inteiro para maximizar pares sem duplicar em dias deslocados, nas duas ordens', () => {
+        const bankCafe: Transaction = makeTransaction({
+            id: 'b-cafe',
+            source: 'bank_connection',
+            amountMinor: '-5000',
+            date: new Date(2026, 8, 10)
+        });
+        const bankMercado: Transaction = makeTransaction({
+            id: 'b-mercado',
+            source: 'bank_connection',
+            amountMinor: '-5000',
+            date: new Date(2026, 8, 11)
+        });
+        const ofxItems: PreparedTransaction[] = [
+            prepared({ externalId: 'ofx:cafe', date: '2026-09-11', amountMinor: -5000 }),
+            prepared({ externalId: 'ofx:mercado', date: '2026-09-12', amountMinor: -5000 })
+        ];
+
+        const ofxAfterBank = plan(ofxItems, context('ofx', {}, [bankCafe, bankMercado]));
+
+        expect(ofxAfterBank.map((entry) => entry.decision)).toEqual([
+            { kind: 'absorb', target: bankCafe },
+            { kind: 'absorb', target: bankMercado }
+        ]);
+
+        const ofxCafe: Transaction = makeTransaction({ id: 'f-cafe', source: 'ofx', amountMinor: '-5000', date: new Date(2026, 8, 11) });
+        const ofxMercado: Transaction = makeTransaction({
+            id: 'f-mercado',
+            source: 'ofx',
+            amountMinor: '-5000',
+            date: new Date(2026, 8, 12)
+        });
+        const bankItems: PreparedTransaction[] = [
+            prepared({ externalId: 'malvo:cafe', date: '2026-09-10', amountMinor: -5000 }),
+            prepared({ externalId: 'malvo:mercado', date: '2026-09-11', amountMinor: -5000 })
+        ];
+
+        const bankAfterOfx = plan(bankItems, context('bank_connection', {}, [ofxCafe, ofxMercado]));
+
+        expect(bankAfterOfx.map((entry) => entry.decision)).toEqual([
+            { kind: 'supersede', id: 'new-1', file: ofxCafe },
+            { kind: 'supersede', id: 'new-2', file: ofxMercado }
+        ]);
+    });
+
+    it('no empate de número de pares, escolhe a data mais próxima e itens já existentes ou absorvidos não consomem candidato', () => {
+        const only: Transaction = makeTransaction({
+            id: 'b-10',
+            source: 'bank_connection',
+            amountMinor: '-5000',
+            date: new Date(2026, 8, 10)
+        });
+        const existingRow: Transaction = makeTransaction({
+            externalId: 'ofx:existing',
+            source: 'ofx',
+            amountMinor: '-5000',
+            date: new Date(2026, 8, 10)
+        });
+        const items: PreparedTransaction[] = [
+            prepared({ externalId: 'ofx:existing', date: '2026-09-10', amountMinor: -5000 }),
+            prepared({ externalId: 'ofx:absorbed', date: '2026-09-10', amountMinor: -5000 }),
+            prepared({ externalId: 'ofx:day-9', date: '2026-09-09', amountMinor: -5000 }),
+            prepared({ externalId: 'ofx:day-10', date: '2026-09-10', amountMinor: -5000 })
+        ];
+        const existing: Map<string, Transaction> = new Map<string, Transaction>([['ofx:existing', existingRow]]);
+        const absorbedIds: Set<string> = new Set<string>(['ofx:absorbed']);
+
+        const planned = plan(items, context('ofx', { existing, absorbedIds }, [only]));
+
+        expect(planned.map((entry) => entry.decision)).toEqual([
+            { kind: 'unchanged' },
+            { kind: 'duplicate' },
+            { kind: 'insert', id: 'new-1' },
+            { kind: 'absorb', target: only }
+        ]);
+    });
+
     it('reconhece fontes de arquivo e de conexão bancária', () => {
         expect(isFileSource('ofx')).toBe(true);
         expect(isFileSource('csv')).toBe(true);

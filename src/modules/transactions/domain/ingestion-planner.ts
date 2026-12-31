@@ -58,8 +58,23 @@ function decideExisting(row: Transaction, item: PreparedTransaction): Decision {
     return hasChanged(row, item) ? { kind: 'update', row, recategorize: needsRecategorization(row, item) } : { kind: 'unchanged' };
 }
 
-function decideCrossSource(item: PreparedTransaction, context: PlanContext): Decision {
-    const match: RowCandidate | null = context.pool.take(item);
+interface PendingSlot {
+    readonly index: number;
+    readonly item: PreparedTransaction;
+}
+
+function resolveWithoutPool(item: PreparedTransaction, context: PlanContext): Decision | null {
+    const row: Transaction | undefined = context.existing.get(item.externalId);
+    if (row !== undefined) {
+        return decideExisting(row, item);
+    }
+    if (isFileSource(context.source) && context.absorbedIds.has(item.externalId)) {
+        return { kind: 'duplicate' };
+    }
+    return null;
+}
+
+function crossSourceDecision(match: RowCandidate | null, context: PlanContext): Decision {
     if (match === null) {
         return { kind: 'insert', id: context.newId() };
     }
@@ -68,17 +83,33 @@ function decideCrossSource(item: PreparedTransaction, context: PlanContext): Dec
         : { kind: 'absorb', target: match.row };
 }
 
+function collectPending(items: readonly PreparedTransaction[], decisions: readonly (Decision | null)[]): PendingSlot[] {
+    const pending: PendingSlot[] = [];
+    for (let index: number = 0; index < items.length; index += 1) {
+        const item: PreparedTransaction | undefined = items[index];
+        if (decisions[index] === null && item !== undefined) {
+            pending.push({ index, item });
+        }
+    }
+    return pending;
+}
+
 export function decide(item: PreparedTransaction, context: PlanContext): Decision {
-    const row: Transaction | undefined = context.existing.get(item.externalId);
-    if (row !== undefined) {
-        return decideExisting(row, item);
-    }
-    if (isFileSource(context.source) && context.absorbedIds.has(item.externalId)) {
-        return { kind: 'duplicate' };
-    }
-    return decideCrossSource(item, context);
+    return resolveWithoutPool(item, context) ?? crossSourceDecision(context.pool.take(item), context);
 }
 
 export function plan(items: readonly PreparedTransaction[], context: PlanContext): PlannedItem[] {
-    return items.map((item: PreparedTransaction): PlannedItem => ({ item, decision: decide(item, context) }));
+    const decisions: (Decision | null)[] = items.map((item: PreparedTransaction): Decision | null => resolveWithoutPool(item, context));
+    const pending: PendingSlot[] = collectPending(items, decisions);
+    const matches: (RowCandidate | null)[] = context.pool.matchAll(pending.map((slot: PendingSlot): PreparedTransaction => slot.item));
+    for (let index: number = 0; index < pending.length; index += 1) {
+        const slot: PendingSlot | undefined = pending[index];
+        if (slot !== undefined) {
+            decisions[slot.index] = crossSourceDecision(matches[index] ?? null, context);
+        }
+    }
+    return items.map((item: PreparedTransaction, index: number): PlannedItem => ({
+        item,
+        decision: decisions[index] ?? { kind: 'insert', id: context.newId() }
+    }));
 }

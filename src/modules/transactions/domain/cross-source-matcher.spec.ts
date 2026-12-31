@@ -55,4 +55,45 @@ describe('CandidatePool', () => {
 
         expect(pool.take({ amountMinor: -5000, date: '2026-09-10' })).toBeNull();
     });
+
+    it('prioriza maior número de pares em vez do pareamento guloso pela data mais próxima nas duas ordens', () => {
+        const bankFirst: CandidatePool = new CandidatePool([
+            candidate('cafe-banco', '2026-09-10', -5000),
+            candidate('mercado-banco', '2026-09-11', -5000)
+        ]);
+        const ofxMatches = bankFirst.matchAll([
+            { amountMinor: -5000, date: '2026-09-11' },
+            { amountMinor: -5000, date: '2026-09-12' }
+        ]);
+
+        expect(ofxMatches.map((matched) => matched?.id ?? null)).toEqual(['cafe-banco', 'mercado-banco']);
+
+        const ofxFirst: CandidatePool = new CandidatePool([
+            candidate('cafe-ofx', '2026-09-11', -5000),
+            candidate('mercado-ofx', '2026-09-12', -5000)
+        ]);
+        const bankMatches = ofxFirst.matchAll([
+            { amountMinor: -5000, date: '2026-09-10' },
+            { amountMinor: -5000, date: '2026-09-11' }
+        ]);
+
+        expect(bankMatches.map((matched) => matched?.id ?? null)).toEqual(['cafe-ofx', 'mercado-ofx']);
+    });
+
+    it('quando o número de pares empata, vence a menor soma de distâncias e depois a mais antiga', () => {
+        const nearestPool: CandidatePool = new CandidatePool([candidate('banco-10', '2026-09-10', -5000)]);
+        const nearestMatches = nearestPool.matchAll([
+            { amountMinor: -5000, date: '2026-09-09' },
+            { amountMinor: -5000, date: '2026-09-10' }
+        ]);
+
+        expect(nearestMatches.map((matched) => matched?.id ?? null)).toEqual([null, 'banco-10']);
+
+        const tiePool: CandidatePool = new CandidatePool([
+            candidate('day-9-new', '2026-09-09', -5000, '2026-10-02T10:00:00.000Z'),
+            candidate('day-11-old', '2026-09-11', -5000, '2026-10-01T10:00:00.000Z')
+        ]);
+
+        expect(tiePool.matchAll([{ amountMinor: -5000, date: '2026-09-10' }])[0]?.id).toBe('day-11-old');
+    });
 });
