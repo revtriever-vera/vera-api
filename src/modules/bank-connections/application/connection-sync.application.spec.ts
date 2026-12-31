@@ -711,7 +711,7 @@ describe('ConnectionSyncApplication', () => {
         const fixture: SyncFixture = seeded();
         const limited: MalvoUnavailableError = new MalvoUnavailableError('rate_limited', 429, 45);
         vi.spyOn(fixture.client, 'listAccounts').mockRejectedValueOnce(limited);
-        const applyItem = vi.spyOn(fixture.connectionDomain, 'applyItem').mockRejectedValueOnce(new Error('db_down'));
+        const applyItem = vi.spyOn(fixture.connectionDomain, 'applyItemIfStatusMatches').mockRejectedValueOnce(new Error('db_down'));
 
         const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
@@ -726,15 +726,28 @@ describe('ConnectionSyncApplication', () => {
         );
     });
 
-    it('chama applyItem uma única vez quando a gravação falha no caminho de sucesso', async () => {
+    it('chama applyItemIfStatusMatches uma única vez quando a gravação falha no caminho de sucesso e respeita mudança de estado', async () => {
         const fixture: SyncFixture = seeded();
         const saveError: Error = new Error('db_down');
-        const applyItem = vi.spyOn(fixture.connectionDomain, 'applyItem').mockRejectedValue(saveError);
+        const applyItem = vi.spyOn(fixture.connectionDomain, 'applyItemIfStatusMatches').mockRejectedValue(saveError);
 
         const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
         expect(applyItem).toHaveBeenCalledTimes(1);
         expect(directive).toEqual({ retryAfterSeconds: null, failure: saveError });
         expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'unexpected' });
+
+        const changed: SyncFixture = buildSyncFixture();
+        const conn = changed.seedConnection({ externalItemId: ITEM_NUBANK, status: 'needs_attention', statusReason: 'outdated' });
+        changed.mockDriver.registerItem({ id: ITEM_NUBANK, clientUserId: conn.id, status: 'UPDATED', executionStatus: 'SUCCESS' });
+        const originalList = changed.client.listAccounts.bind(changed.client);
+        vi.spyOn(changed.client, 'listAccounts').mockImplementationOnce((session: MalvoSession, itemId: string) => {
+            changed.connections.setStatus(conn.id, 'revoked', 'item_not_found');
+            return originalList(session, itemId);
+        });
+
+        await changed.syncApplication.handle({ connectionId: conn.id, companyId: COMPANY_ID, trigger: 'manual' });
+
+        expect(connectionOf(changed)).toMatchObject({ status: 'revoked', statusReason: 'item_not_found' });
     });
 });

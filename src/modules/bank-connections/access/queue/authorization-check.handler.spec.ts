@@ -1,7 +1,6 @@
 import { DelayedError, UnrecoverableError } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
 import { QueueEnvelope, RunningJob } from '../../../../core/queue/queue.types';
-import { RedisConnection } from '../../../../core/queue/redis.connection';
 import { AuthorizationCheckDirective, ConnectionsApplication } from '../../application/connections.application';
 import { AuthorizationCheckHandler } from './authorization-check.handler';
 
@@ -20,22 +19,15 @@ const ENVELOPE: QueueEnvelope = {
     }
 };
 
-function build(
-    directive: AuthorizationCheckDirective,
-    acquired: boolean = true
-): {
+function build(directive: AuthorizationCheckDirective): {
     handler: AuthorizationCheckHandler;
     handleScheduledCheck: ReturnType<typeof vi.fn>;
-    acquireLock: ReturnType<typeof vi.fn>;
 } {
     const handleScheduledCheck: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(directive);
-    const acquireLock: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(acquired);
-    const redis: RedisConnection = { acquireLock, releaseLock: vi.fn().mockResolvedValue(true) } as unknown as RedisConnection;
-    const handler: AuthorizationCheckHandler = new AuthorizationCheckHandler(
-        { handleScheduledCheck } as unknown as ConnectionsApplication,
-        redis
-    );
-    return { handler, handleScheduledCheck, acquireLock };
+    const handler: AuthorizationCheckHandler = new AuthorizationCheckHandler({
+        handleScheduledCheck
+    } as unknown as ConnectionsApplication);
+    return { handler, handleScheduledCheck };
 }
 
 function job(attemptsStarted: number, maxAttempts: number = 3): { job: RunningJob; moveToDelayed: ReturnType<typeof vi.fn> } {
@@ -51,26 +43,20 @@ describe('AuthorizationCheckHandler', () => {
         expect(handler.type).toBe('bank-connections.authorization-check.requested');
     });
 
-    it('entrega o payload à application, trava por conexão com mutex e cede quando ocupada', async () => {
+    it('entrega o payload à application e cede sem gastar tentativa quando trava está ocupada', async () => {
         const free = build({ retryAfterSeconds: null, failure: null });
-        const busy = build({ retryAfterSeconds: null, failure: null }, false);
-        const { job: running, moveToDelayed } = job(1);
+        const busy = build({ retryAfterSeconds: 10, failure: null });
+        const running = job(1, 3);
+        const lastPickup = job(3, 3);
 
-        await free.handler.handle(ENVELOPE, running);
-        await expect(busy.handler.handle(ENVELOPE, running)).rejects.toBeInstanceOf(DelayedError);
+        await free.handler.handle(ENVELOPE, running.job);
+        await expect(busy.handler.handle(ENVELOPE, lastPickup.job)).rejects.toBeInstanceOf(DelayedError);
 
         expect(free.handleScheduledCheck).toHaveBeenCalledWith(ENVELOPE.payload, false);
-        expect(free.acquireLock.mock.calls[0]?.[0]).toBe('bank-auth-check:c1');
-        expect(busy.handleScheduledCheck).not.toHaveBeenCalled();
-        expect(moveToDelayed).toHaveBeenCalledOnce();
+        expect(lastPickup.moveToDelayed).toHaveBeenCalledOnce();
     });
 
     it('sinaliza última tentativa quando job atinge maxAttempts ou falta job, reagenda ou encerra', async () => {
-        const { handler: neutral, acquireLock, handleScheduledCheck: neutralCheck } = build({ retryAfterSeconds: null, failure: null });
-        await neutral.handle({ ...ENVELOPE, payload: {} }, job(1).job);
-        expect(acquireLock.mock.calls[0]?.[0]).toBe('bank-auth-check:unknown');
-        expect(neutralCheck).toHaveBeenCalledWith({}, false);
-
         const noJob = build({ retryAfterSeconds: null, failure: null });
         await noJob.handler.handle(ENVELOPE);
         expect(noJob.handleScheduledCheck).toHaveBeenCalledWith(ENVELOPE.payload, true);

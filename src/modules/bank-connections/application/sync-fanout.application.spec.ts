@@ -92,13 +92,19 @@ describe('SyncFanoutApplication', () => {
         );
     });
 
-    it('vence apenas conexões aguardando autorização há mais de 24 horas (rede de segurança) antes de atualizar o gauge', async () => {
+    it('vence direto só tentativa sem Item após 24h e agenda verificação final para tentativa com Item antes de atualizar o gauge', async () => {
         const fixture: SyncFixture = buildSyncFixture();
         const staleAt: Date = new Date(Date.now() - 25 * 60 * 60_000);
         const recentOverdueAt: Date = new Date(Date.now() - 2 * 60 * 60_000);
-        const stale = fixture.seedConnection({
+        const staleWithoutItem = fixture.seedConnection({
             externalItemId: null,
             connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: staleAt
+        });
+        const staleWithItem = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 202,
             status: 'awaiting_authorization',
             authorizationRequestedAt: staleAt
         });
@@ -111,11 +117,28 @@ describe('SyncFanoutApplication', () => {
 
         await fixture.fanoutApplication.handleTick();
 
-        expect(fixture.connections.rows.find((row) => row.id === stale.id)).toMatchObject({
+        expect(fixture.connections.rows.find((row) => row.id === staleWithoutItem.id)).toMatchObject({
             status: 'expired',
             statusReason: 'authorization_expired'
         });
+        expect(fixture.connections.rows.find((row) => row.id === staleWithItem.id)?.status).toBe('awaiting_authorization');
         expect(fixture.connections.rows.find((row) => row.id === recentOverdue.id)?.status).toBe('awaiting_authorization');
+        expect(
+            fixture.publisher.published
+                .filter((entry) => entry.type === 'bank-connections.authorization-check.requested')
+                .map((entry) => ({ payload: entry.payload, delayMs: entry.options?.delayMs }))
+        ).toEqual([
+            {
+                payload: {
+                    connectionId: staleWithItem.id,
+                    companyId: COMPANY_ID,
+                    authorizationRequestedAt: staleAt.toISOString(),
+                    stepMinutes: 60,
+                    final: true
+                },
+                delayMs: 0
+            }
+        ]);
         const gauges = new Map(
             fixture.metricEntries
                 .map((entry) => entry as [string, number, { status: string }])
@@ -123,6 +146,6 @@ describe('SyncFanoutApplication', () => {
                 .map((entry) => [entry[2].status, entry[1]])
         );
         expect(gauges.get('expired')).toBe(1);
-        expect(gauges.get('awaiting_authorization')).toBe(1);
+        expect(gauges.get('awaiting_authorization')).toBe(2);
     });
 });

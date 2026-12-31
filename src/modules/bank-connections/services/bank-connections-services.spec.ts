@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AppContext } from '../../../core/context/app-context.port';
 import { LogService } from '../../../core/observability/log.service';
 import { MetricsService } from '../../../core/observability/metrics.service';
+import { RedisConnection } from '../../../core/queue/redis.connection';
 import {
     buildFixture,
     CLIENT_ID,
     COMPANY_ID,
     configOf,
     Fixture,
+    InMemoryLockRedis,
     ITEM_ITAU,
     ITEM_NUBANK,
     RecordingPublisher,
@@ -21,6 +24,7 @@ import {
 import { MalvoCredentialsPlain, MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { AuthorizationCheckPublisherService, authorizationCheckJobId } from './authorization-check-publisher.service';
+import { BankConnectionLockService } from './bank-connection-lock.service';
 import { BankConnectionReaderService } from './bank-connection-reader.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankConnectionsMetricsService, statusClassOf } from './bank-connections-metrics.service';
@@ -485,5 +489,74 @@ describe('AuthorizationCheckPublisherService', () => {
         );
         await expect(failing.schedule('c2', COMPANY_ID, requestedAt)).resolves.toBeUndefined();
         expect(warn).toHaveBeenCalledTimes(4);
+
+        const immediate: RecordingPublisher = new RecordingPublisher();
+        const immediateService: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
+            immediate,
+            new BankConnectionsLogService({ warn } as unknown as LogService)
+        );
+        await immediateService.publishFinalNow([{ id: 'c3', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt }]);
+        expect(immediate.published).toEqual([
+            {
+                queue: 'vera-bank-connections',
+                type: 'bank-connections.authorization-check.requested',
+                payload: {
+                    connectionId: 'c3',
+                    companyId: COMPANY_ID,
+                    authorizationRequestedAt: requestedAt.toISOString(),
+                    stepMinutes: 60,
+                    final: true
+                },
+                options: {
+                    jobId: authorizationCheckJobId('c3', requestedAt, 60),
+                    delayMs: 0,
+                    attempts: AUTHORIZATION_CHECK_ATTEMPTS,
+                    backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
+                    replaceExisting: true
+                }
+            }
+        ]);
+    });
+});
+
+describe('BankConnectionLockService', () => {
+    it('trava por conexão e por empresa/banco com TTL acima dos timeouts, solta só pelo dono e bloqueia sem company', async () => {
+        const redis: InMemoryLockRedis = new InMemoryLockRedis();
+        const acquireSpy = vi.spyOn(redis, 'acquireLock');
+        const releaseSpy = vi.spyOn(redis, 'releaseLock');
+        const context: AppContext = { getOrNull: () => ({ companyId: COMPANY_ID }) } as unknown as AppContext;
+        const service: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            context,
+            configOf({ MALVO_HTTP_TIMEOUT_MS: 10_000 })
+        );
+
+        const inside = await service.runForConnection('conn-1', async () => {
+            expect(await service.runForConnection('conn-1', () => Promise.resolve('nested'))).toEqual({ acquired: false });
+            expect(await redis.releaseLock('bank-auth:connection:conn-1', 'outro-dono')).toBe(false);
+            return 'ok';
+        });
+        expect(inside).toEqual({ acquired: true, value: 'ok' });
+        expect(acquireSpy.mock.calls[0]?.[0]).toBe('bank-auth:connection:conn-1');
+        expect(acquireSpy.mock.calls[0]?.[1]).toBeGreaterThan(60_000);
+        expect(releaseSpy).toHaveBeenCalledTimes(2);
+        expect(redis.held.size).toBe(0);
+
+        await expect(
+            service.runForConnector(612, async () => {
+                expect(await service.runForConnector(612, () => Promise.resolve('dup'))).toEqual({ acquired: false });
+                throw new Error('falha');
+            })
+        ).rejects.toThrow('falha');
+        expect(redis.held.size).toBe(0);
+
+        const noTenant: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            { getOrNull: () => null } as unknown as AppContext,
+            configOf()
+        );
+        await expect(noTenant.runForConnector(612, () => Promise.resolve('x'))).rejects.toMatchObject({
+            code: 'core.missing_tenant_context'
+        });
     });
 });
