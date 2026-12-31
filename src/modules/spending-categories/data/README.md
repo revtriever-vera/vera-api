@@ -4,7 +4,7 @@ Estes arquivos são lidos por import JSON pelo módulo `spending-categories` e v
 
 ## Precedência da categorização
 
-Da mais forte para a mais fraca: correção manual da transação, regra do usuário, dicionário de estabelecimentos, categoria do provedor bancário, sem categoria. Este módulo cobre da regra do usuário em diante; a correção manual é do módulo de transações.
+Da mais forte para a mais fraca: correção manual da transação, regra do usuário, categoria do provedor bancário, dicionário de estabelecimentos, sem categoria. Este módulo cobre da regra do usuário em diante; a correção manual é do módulo de transações.
 
 ## `merchant-dictionary.json`
 
