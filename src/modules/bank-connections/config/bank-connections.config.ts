@@ -6,8 +6,10 @@ export const MALVO_DRIVERS = ['live', 'mock', 'off'] as const;
 export type MalvoDriver = (typeof MALVO_DRIVERS)[number];
 
 const DEFAULT_BASE_URL: string = 'https://api.malvo.io';
+const DEFAULT_APP_URL: string = 'http://localhost:5173';
 const DEFAULT_TIMEOUT_MS: number = 10_000;
 const DEFAULT_AUTH_PATH: string = '/auth';
+const DEFAULT_CONNECTORS_PATH: string = '/connectors';
 const DEFAULT_ITEM_PATH: string = '/items';
 const DEFAULT_ACCOUNTS_PATH: string = '/accounts';
 const DEFAULT_TRANSACTIONS_PATH: string = '/v2/transactions';
@@ -43,11 +45,14 @@ const schema = z.object({
     MALVO_CLIENT_SECRET: optionalText(),
     MALVO_WEBHOOK_SECRET: optionalText(),
     MALVO_BASE_URL: z.preprocess(blankAsUndefined, z.string().trim().url().default(DEFAULT_BASE_URL)),
+    APP_URL: z.preprocess(blankAsUndefined, z.string().trim().url().default(DEFAULT_APP_URL)),
     MALVO_HTTP_TIMEOUT_MS: z.preprocess(blankAsUndefined, z.coerce.number().int().positive().default(DEFAULT_TIMEOUT_MS)),
     MALVO_AUTH_PATH: apiPath(DEFAULT_AUTH_PATH),
+    MALVO_CONNECTORS_PATH: apiPath(DEFAULT_CONNECTORS_PATH),
     MALVO_ITEM_PATH: apiPath(DEFAULT_ITEM_PATH),
     MALVO_ACCOUNTS_PATH: apiPath(DEFAULT_ACCOUNTS_PATH),
     MALVO_TRANSACTIONS_PATH: apiPath(DEFAULT_TRANSACTIONS_PATH),
+    MALVO_INCLUDE_SANDBOX: flag,
     MALVO_SYNC_JOBS_PER_MINUTE: z.preprocess(blankAsUndefined, z.coerce.number().int().positive().default(DEFAULT_SYNC_JOBS_PER_MINUTE)),
     MALVO_SYNC_SPACING_MS: z.preprocess(blankAsUndefined, z.coerce.number().int().nonnegative().default(DEFAULT_SYNC_SPACING_MS)),
     MALVO_INITIAL_HISTORY_DAYS: z.preprocess(
@@ -74,11 +79,14 @@ export interface BankConnectionsSettings {
     readonly MALVO_CLIENT_SECRET: string | null;
     readonly MALVO_WEBHOOK_SECRET: string | null;
     readonly MALVO_BASE_URL: string;
+    readonly APP_URL: string;
     readonly MALVO_HTTP_TIMEOUT_MS: number;
     readonly MALVO_AUTH_PATH: string;
+    readonly MALVO_CONNECTORS_PATH: string;
     readonly MALVO_ITEM_PATH: string;
     readonly MALVO_ACCOUNTS_PATH: string;
     readonly MALVO_TRANSACTIONS_PATH: string;
+    readonly MALVO_INCLUDE_SANDBOX: boolean;
     readonly MALVO_SYNC_JOBS_PER_MINUTE: number;
     readonly MALVO_SYNC_SPACING_MS: number;
     readonly MALVO_INITIAL_HISTORY_DAYS: number;
@@ -114,9 +122,11 @@ function revokedItemsOf(raw: string | undefined): string[] {
 type SyncSettings = Pick<
     BankConnectionsSettings,
     | 'MALVO_AUTH_PATH'
+    | 'MALVO_CONNECTORS_PATH'
     | 'MALVO_ITEM_PATH'
     | 'MALVO_ACCOUNTS_PATH'
     | 'MALVO_TRANSACTIONS_PATH'
+    | 'MALVO_INCLUDE_SANDBOX'
     | 'MALVO_SYNC_JOBS_PER_MINUTE'
     | 'MALVO_SYNC_SPACING_MS'
     | 'MALVO_INITIAL_HISTORY_DAYS'
@@ -126,9 +136,11 @@ type SyncSettings = Pick<
 function syncSettingsOf(parsed: Parsed): SyncSettings {
     return {
         MALVO_AUTH_PATH: parsed.MALVO_AUTH_PATH,
+        MALVO_CONNECTORS_PATH: parsed.MALVO_CONNECTORS_PATH,
         MALVO_ITEM_PATH: parsed.MALVO_ITEM_PATH,
         MALVO_ACCOUNTS_PATH: parsed.MALVO_ACCOUNTS_PATH,
         MALVO_TRANSACTIONS_PATH: parsed.MALVO_TRANSACTIONS_PATH,
+        MALVO_INCLUDE_SANDBOX: parsed.MALVO_INCLUDE_SANDBOX === 'true',
         MALVO_SYNC_JOBS_PER_MINUTE: parsed.MALVO_SYNC_JOBS_PER_MINUTE,
         MALVO_SYNC_SPACING_MS: parsed.MALVO_SYNC_SPACING_MS,
         MALVO_INITIAL_HISTORY_DAYS: parsed.MALVO_INITIAL_HISTORY_DAYS,
@@ -147,6 +159,7 @@ export function parseBankConnectionsConfig(env: NodeJS.ProcessEnv): BankConnecti
         MALVO_CLIENT_SECRET: parsed.MALVO_CLIENT_SECRET ?? null,
         MALVO_WEBHOOK_SECRET: parsed.MALVO_WEBHOOK_SECRET ?? null,
         MALVO_BASE_URL: stripTrailing(parsed.MALVO_BASE_URL, '/'),
+        APP_URL: stripTrailing(parsed.APP_URL, '/'),
         MALVO_HTTP_TIMEOUT_MS: parsed.MALVO_HTTP_TIMEOUT_MS,
         ...syncSettingsOf(parsed),
         MOCK_MALVO_FORCE_401: parsed.MOCK_MALVO_FORCE_401 === 'true',

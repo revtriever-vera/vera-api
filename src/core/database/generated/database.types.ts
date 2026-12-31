@@ -247,11 +247,12 @@ export interface BankConnectionAccounts {
 
 export interface BankConnections {
     companyId: string;
+    connectorId: number | null;
     connectorName: string | null;
     consentExpiresAt: Timestamp | null;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
-    externalItemId: string;
+    externalItemId: string | null;
     id: string;
     institutionLogoUrl: string | null;
     lastSuccessAt: Timestamp | null;

@@ -39,6 +39,7 @@ export const MESSAGE_TYPES = {
     marketDataQuoteOndemandRequested: 'market-data.quote.ondemand.requested',
     bankConnectionsSyncDailyRequested: 'bank-connections.sync.daily.requested',
     bankConnectionsSyncRequested: 'bank-connections.sync.requested',
+    bankConnectionsAuthorizationCheckRequested: 'bank-connections.authorization-check.requested',
     bankConnectionsPluggyItemCreated: 'bank-connections.pluggy-item.created',
     plansPremiumEndedSweepRequested: 'plans.premium-ended.sweep.requested',
     plansPremiumEndedRetryRequested: 'plans.premium-ended.retry.requested',
