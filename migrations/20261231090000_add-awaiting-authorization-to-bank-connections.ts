@@ -5,7 +5,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     await db.schema
         .alterTable('BankConnections')
         .addColumn('connectorId', 'integer')
-        .addColumn('authorizationRequestedAt', 'timestamptz')
+        .addColumn('authorizationRequestedAt', 'timestamptz(3)')
         .execute();
     await db.schema
         .alterTable('BankConnections')
