@@ -86,7 +86,7 @@ export class ConnectionAuthorizationService {
                 const existing: BankConnection | null = await this.connections.findAwaitingByConnector(connector.id);
                 const prepared: BankConnection =
                     existing === null ? await this.prepareFresh(connector, null) : await this.replaceLockedExisting(existing.id, connector);
-                return this.createOnProvider(prepared, connector.id, cpf);
+                return this.createLockedOnProvider(prepared, connector.id, cpf);
             }),
             connector.id
         );
@@ -201,6 +201,15 @@ export class ConnectionAuthorizationService {
             }
         }
         return 'deleted';
+    }
+
+    private async createLockedOnProvider(connection: BankConnection, connectorId: number, cpf: TaxpayerCpf): Promise<StartedAuthorization> {
+        return unwrapLock(
+            await this.locks.runForConnection(connection.id, async (): Promise<StartedAuthorization> =>
+                this.createOnProvider(connection, connectorId, cpf)
+            ),
+            connectorId
+        );
     }
 
     private async createOnProvider(connection: BankConnection, connectorId: number, cpf: TaxpayerCpf): Promise<StartedAuthorization> {

@@ -17,11 +17,11 @@ import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { MalvoWebhookJobBody, malvoWebhookJobPayloadSchema } from '../validation/bank-connections.schemas';
+import { BankConnectionLockService, LockOutcome } from './bank-connection-lock.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankSyncPublisherService } from './bank-sync-publisher.service';
 import { ConnectionCheckService, OutcomeResult, SettleOutcome } from './connection-check.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
-import { MalvoAvailabilityService } from './malvo-availability.service';
 
 export interface WebhookDirective {
     readonly retryAfterSeconds: number | null;
@@ -34,6 +34,8 @@ type OwnedItemRead =
     { readonly status: 'owned'; readonly item: MalvoItem } | { readonly status: 'done'; readonly directive: WebhookDirective };
 
 const NO_DIRECTIVE: WebhookDirective = { retryAfterSeconds: null, failure: null };
+const LOCK_BUSY_RETRY_SECONDS: number = 10;
+const LOCK_BUSY_DIRECTIVE: WebhookDirective = { retryAfterSeconds: LOCK_BUSY_RETRY_SECONDS, failure: null };
 const UUID_SCHEMA: z.ZodString = z.string().uuid();
 const SYNC_EVENTS: ReadonlySet<MalvoWebhookEvent> = new Set<MalvoWebhookEvent>([
     MALVO_WEBHOOK_EVENTS.itemCreated,
@@ -61,15 +63,19 @@ function hasValidOwner(item: MalvoItem, expectedItemId: string): item is MalvoIt
     return sameExternalItemId(item.id, expectedItemId) && item.clientUserId !== null && UUID_SCHEMA.safeParse(item.clientUserId).success;
 }
 
+function isPendingDirective(directive: WebhookDirective): boolean {
+    return directive.retryAfterSeconds !== null || directive.failure !== null;
+}
+
 @Injectable()
 export class MalvoWebhookService {
     public constructor(
         private readonly connections: BankConnectionDomain,
-        private readonly availability: MalvoAvailabilityService,
         private readonly authenticator: MalvoAuthenticatorService,
         private readonly client: MalvoClientPort,
         private readonly checker: ConnectionCheckService,
         private readonly syncPublisher: BankSyncPublisherService,
+        private readonly locks: BankConnectionLockService,
         private readonly logs: BankConnectionsLogService
     ) {}
 
@@ -79,8 +85,8 @@ export class MalvoWebhookService {
             this.logs.webhookIgnored(null, null, 'invalid_payload');
             return NO_DIRECTIVE;
         }
-        if (this.availability.driver !== 'live') {
-            const reason: string = this.availability.enabled ? 'driver_not_live' : 'provider_disabled';
+        if (this.authenticator.driver !== 'live') {
+            const reason: string = this.authenticator.enabled ? 'driver_not_live' : 'provider_disabled';
             this.logs.webhookIgnored(parsed.data.event, parsed.data.eventId, reason);
             return NO_DIRECTIVE;
         }
@@ -104,31 +110,54 @@ export class MalvoWebhookService {
             return first.directive;
         }
         if (first.item === null) {
-            await this.handleMissingItem(request);
-            return NO_DIRECTIVE;
+            return this.handleMissingItem(request);
         }
         return this.handleExistingItem(request, first.item);
     }
 
-    private async handleMissingItem(request: MalvoWebhookJobBody): Promise<void> {
+    private async runLocked(connectionId: string, work: () => Promise<WebhookDirective>): Promise<WebhookDirective> {
+        const locked: LockOutcome<WebhookDirective> = await this.locks.runForConnection(connectionId, work);
+        return locked.acquired ? locked.value : LOCK_BUSY_DIRECTIVE;
+    }
+
+    private async handleMissingItem(request: MalvoWebhookJobBody): Promise<WebhookDirective> {
         const matches: ConnectionIdentity[] = await this.connections.findIdentitiesByExternalItemAcrossTenants(request.itemId);
         if (matches.length === 0) {
             this.logs.webhookIgnored(request.event, request.eventId, 'connection_not_found');
-            return;
+            return NO_DIRECTIVE;
         }
         for (const identity of matches) {
-            await this.revokeMissingAs(identity.companyId, identity.id, request);
+            const directive: WebhookDirective = await this.runLocked(identity.id, async (): Promise<WebhookDirective> =>
+                this.revokeMissingAs(identity.companyId, identity.id, request)
+            );
+            if (isPendingDirective(directive)) {
+                return directive;
+            }
         }
+        return NO_DIRECTIVE;
     }
 
     @AsCompany()
-    private async revokeMissingAs(_companyId: string, connectionId: string, request: MalvoWebhookJobBody): Promise<void> {
+    private async revokeMissingAs(_companyId: string, connectionId: string, request: MalvoWebhookJobBody): Promise<WebhookDirective> {
         const connection: BankConnection | null = await this.connections.find(connectionId);
         if (!matchesExternalItem(connection, request.itemId)) {
             this.logs.webhookIgnored(request.event, request.eventId, 'stale_attempt');
-            return;
+            return NO_DIRECTIVE;
+        }
+        if (connection.status === CONNECTION_STATUSES.revoked) {
+            this.logs.webhookIgnored(request.event, request.eventId, 'already_revoked');
+            return NO_DIRECTIVE;
+        }
+        const reloaded: ItemRead = await this.readItem(request.itemId, connection.id);
+        if (!reloaded.ok) {
+            return reloaded.directive;
+        }
+        if (reloaded.item !== null) {
+            this.logs.webhookIgnored(request.event, request.eventId, 'item_still_exists');
+            return NO_DIRECTIVE;
         }
         await this.revokeBoundMissing(connection, request);
+        return NO_DIRECTIVE;
     }
 
     private async revokeBoundMissing(connection: BankConnection, request: MalvoWebhookJobBody): Promise<void> {
@@ -171,7 +200,7 @@ export class MalvoWebhookService {
             this.logs.webhookIgnored(request.event, request.eventId, 'legacy_provider');
             return NO_DIRECTIVE;
         }
-        return this.processAs(identity.companyId, identity.id, request);
+        return this.runLocked(identity.id, async (): Promise<WebhookDirective> => this.processAs(identity.companyId, identity.id, request));
     }
 
     @AsCompany()
@@ -253,7 +282,8 @@ export class MalvoWebhookService {
         }
         const adopted: BankConnection | null = await this.connections.adoptItemIfAwaiting(connection.id, item, connection);
         if (adopted === null) {
-            return this.recoverAdoptionRace(connection.id, request);
+            this.logs.webhookIgnored(request.event, request.eventId, 'stale_attempt');
+            return NO_DIRECTIVE;
         }
         return this.settleAwaiting(adopted, request, item);
     }
@@ -268,42 +298,11 @@ export class MalvoWebhookService {
             connection.authorizationRequestedAt
         );
         if (expired === null) {
-            return this.recoverAdoptionRace(connection.id, request);
-        }
-        await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
-        return this.deleteOrphanItem(connection.id, request, item);
-    }
-
-    private async recoverAdoptionRace(connectionId: string, request: MalvoWebhookJobBody): Promise<WebhookDirective> {
-        const latest: BankConnection | null = await this.connections.findIncludingDeleted(connectionId);
-        if (latest === null) {
-            this.logs.webhookIgnored(request.event, request.eventId, 'connection_not_found');
-            return NO_DIRECTIVE;
-        }
-        if (latest.externalItemId !== null && !sameExternalItemId(latest.externalItemId, request.itemId)) {
-            this.logs.webhookIgnored(request.event, request.eventId, 'different_item');
-            return NO_DIRECTIVE;
-        }
-        if (latest.deletedAt !== null && latest.externalItemId !== null) {
-            this.logs.webhookIgnored(request.event, request.eventId, 'connection_deleted');
-            return NO_DIRECTIVE;
-        }
-        return this.dispatchAfterAdoptionRace(latest, request);
-    }
-
-    private async dispatchAfterAdoptionRace(latest: BankConnection, request: MalvoWebhookJobBody): Promise<WebhookDirective> {
-        if (!isOrphanDeletable(latest) && latest.externalItemId === null) {
             this.logs.webhookIgnored(request.event, request.eventId, 'stale_attempt');
             return NO_DIRECTIVE;
         }
-        const owned: OwnedItemRead = await this.readOwnedItem(latest, request);
-        if (owned.status === 'done') {
-            return owned.directive;
-        }
-        if (isOrphanDeletable(latest)) {
-            return this.deleteOrphanItem(latest.id, request, owned.item);
-        }
-        return this.handleBoundConnection(latest, request, owned.item);
+        await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
+        return this.deleteOrphanItem(connection.id, request, item);
     }
 
     private async handleBoundConnection(

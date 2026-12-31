@@ -330,7 +330,11 @@ export class InMemoryConnectionsRepository {
         const patch: Partial<BankConnection> = succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at };
         return Promise.resolve(
             this.mutate(
-                (row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER && matchesVersion(row, expectedVersion),
+                (row: BankConnection): boolean =>
+                    row.id === id &&
+                    row.provider === MALVO_PROVIDER &&
+                    (!succeeded || row.status === 'active' || row.status === 'needs_attention') &&
+                    matchesVersion(row, expectedVersion),
                 patch
             )[0] ?? null
         );
@@ -908,11 +912,11 @@ function webhookPartsOf(
     const webhookVerifier: MalvoWebhookVerifierService = new MalvoWebhookVerifierService(inputs.config);
     const webhookService: MalvoWebhookService = new MalvoWebhookService(
         inputs.stores.connectionDomain,
-        services.availability,
         services.authenticator,
         inputs.client,
         services.checker,
         services.syncPublisher,
+        services.locks,
         inputs.observability.logs
     );
     const webhookApplication: MalvoWebhookApplication = new MalvoWebhookApplication(
