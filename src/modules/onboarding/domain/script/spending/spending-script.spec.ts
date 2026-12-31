@@ -507,73 +507,116 @@ describe('extrato lido pelo modelo', () => {
 });
 
 describe('sincronização automática', () => {
-    it('Só gastos, com o Meu Pluggy: a credencial e o widget chegam como sinais, sem o valor da credencial', () => {
+    it('Só gastos, com sincronização automática: vai direto ao cartão de conectar banco, avisa que é só leitura e cita Celcoin', () => {
         const run: Run = play([
             { action: ONLY_SPENDING },
-            { action: { type: 'SPEND_PATH', path: 'pluggy' } },
-            { action: { type: 'CREDENTIALS_SAVED', saved: false } },
-            { action: { type: 'CREDENTIALS_SAVED', saved: true } },
-            { action: { type: 'PLUGGY_CONNECTED', connections: 2 } },
-            { action: { type: 'PLUGGY_RANGE' } },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'BANK_CONNECTED', connections: 2 } },
             { action: { type: 'GOAL', goalBps: 3000 } }
         ]);
 
-        expect(texts(run.log).slice(-13)).toEqual([
+        expect(texts(run.log).slice(-8)).toEqual([
             'person: Sincronização automática',
-            'vera: A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
-            'vera: Ainda não encontrei uma credencial que o Meu Pluggy aceite.',
-            'person: Credencial do Meu Pluggy salva',
-            'vera: Guardei a chave cifrada e testei: está funcionando.',
-            'system: A pessoa entrou no Meu Pluggy pela janela da Pluggy. A Vera recebeu 2 conexões.',
-            'vera: Recebi 2 conexões do Meu Pluggy.',
-            'person: Combinado',
-            'vera: As transações aparecem aqui conforme o banco responde, em alguns minutos.',
+            'vera: Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance. É só leitura: nada sai da sua conta.',
+            'system: Banco conectado pelo Open Finance.',
+            'vera: Banco conectado. Os gastos aparecem aqui assim que chegarem.',
             'vera: Última coisa dos gastos: quer uma meta de economia por mês?',
             'person: 30% da renda',
             'vera: Meta de guardar 30% da renda por mês. Eu acompanho no resumo do mês.',
             'vera: Pronto, sua conta está montada. Aqui está o que ficou:'
         ]);
-        const credentials: ScriptCard | undefined = cardOf(run.log[run.log.length - 12]);
-        expect(credentials).toMatchObject({
-            type: 'credentials',
-            provider: 'pluggy',
-            submit: 'PUT /spending/connections/credentials',
-            guide: { key: 'pluggy', checked: true }
+        const connectMessage: ScriptMessage | undefined = run.log.at(-7);
+        expect(connectMessage?.text).toContain('só leitura');
+        expect(connectMessage?.text).toContain('Celcoin');
+        expect(cardOf(connectMessage)).toEqual({
+            type: 'bankConnect',
+            institutions: 'GET /spending/connections/institutions',
+            start: 'POST /spending/connections',
+            check: 'POST /spending/connections/:id/check'
         });
-        expect(cardOf(run.log[run.log.length - 11])).toMatchObject({ type: 'credentials', retry: true });
-        expect(cardOf(run.log[run.log.length - 9])).toEqual({
-            type: 'pluggyConnect',
-            connector: 'MeuPluggy',
-            token: 'POST /spending/connections/connect-token',
-            result: 'POST /spending/connections/connect-result'
-        });
+        expect(chipIds(connectMessage)).toEqual(['spendPath.statement']);
         expect(run.effects.at(-1)).toEqual({ type: 'savingsGoal', goalBps: 3000 });
         expect(run.state.status).toBe('done');
     });
 
-    it('PLUGGY_CONNECTED sem nenhum banco recebido continua no widget, com a saída pelo extrato', () => {
+    it('BANK_CONNECTED sem conexão autorizada continua no cartão de conectar, com a saída pelo extrato', () => {
         const run: Run = play([
             { action: ONLY_SPENDING },
-            { action: { type: 'SPEND_PATH', path: 'pluggy' } },
-            { action: { type: 'CREDENTIALS_SAVED', saved: true } },
-            { action: { type: 'PLUGGY_CONNECTED', connections: 0 } },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'BANK_CONNECTED', connections: 0 } },
             { action: BY_STATEMENT }
         ]);
 
         expect(texts(run.log).slice(-3)).toEqual([
-            'vera: Ainda não recebi nenhum banco do Meu Pluggy. Abre a janela de novo e entra com a sua conta; se preferir, dá para mandar o extrato.',
-            'person: Mandar o extrato',
+            'vera: Ainda não recebi a autorização do banco. Conclua no app do banco e volte aqui; se preferir, dá para mandar o extrato.',
+            'person: Prefiro mandar o extrato',
             'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.'
         ]);
+        expect(cardOf(run.log.at(-3))).toEqual({
+            type: 'bankConnect',
+            institutions: 'GET /spending/connections/institutions',
+            start: 'POST /spending/connections',
+            check: 'POST /spending/connections/:id/check'
+        });
     });
 
-    it('"Prefiro mandar o extrato" sai do cartão da credencial para a escolha do banco', () => {
-        const run: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'pluggy' } }, { action: BY_STATEMENT }]);
+    it('"Prefiro mandar o extrato" sai do cartão de conectar para a escolha do banco', () => {
+        const run: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'bank' } }, { action: BY_STATEMENT }]);
 
         expect(texts(run.log.slice(-2))).toEqual([
             'person: Prefiro mandar o extrato',
             'vera: De qual banco é o extrato? Se tiver mais de um, começa pelo principal.'
         ]);
+    });
+
+    it('conversa salva em qualquer passo antigo da Pluggy continua dali sem erro e só avança com conexão válida', () => {
+        const base: ScriptState = play([{ action: ONLY_SPENDING }]).state;
+
+        const fromOldPath: ScriptTurn = ONBOARDING_SCRIPT.reduce(base, { type: 'SPEND_PATH', path: 'pluggy' });
+        expect(fromOldPath.state.step).toBe('bankConnect');
+        expect(cardOf(fromOldPath.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
+
+        const atSecret: ScriptState = { ...base, step: 'pluggySecret', plan: [] };
+        expect(ONBOARDING_SCRIPT.view(atSecret).step).toBe('bankConnect');
+        const secretRetry: ScriptTurn = ONBOARDING_SCRIPT.reduce(atSecret, { type: 'CREDENTIALS_SAVED', connections: 0 });
+        expect(secretRetry.state.step).toBe('bankConnect');
+        expect(cardOf(secretRetry.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
+        const secretDone: ScriptTurn = ONBOARDING_SCRIPT.reduce(atSecret, { type: 'BANK_CONNECTED', connections: 1 });
+        expect(secretDone.state.step).toBe('goal');
+        expect(ONBOARDING_SCRIPT.reduce(atSecret, BY_STATEMENT).state.step).toBe('statementBank');
+
+        const atWidget: ScriptState = { ...base, step: 'pluggyWidget', plan: [] };
+        expect(ONBOARDING_SCRIPT.view(atWidget).step).toBe('bankConnect');
+        const widgetDone: ScriptTurn = ONBOARDING_SCRIPT.reduce(atWidget, { type: 'PLUGGY_CONNECTED', connections: 1 });
+        expect(widgetDone.state.step).toBe('goal');
+
+        const atRange: ScriptState = { ...base, step: 'pluggyRange', plan: [], spending: { ...base.spending, connections: 1 } };
+        const rangeWithoutValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(atRange, { type: 'PLUGGY_RANGE', connections: 0 });
+        expect(rangeWithoutValid.state.step).toBe('bankConnect');
+        expect(cardOf(rangeWithoutValid.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
+        const rangeWithValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(atRange, { type: 'PLUGGY_RANGE', connections: 1 });
+        expect(rangeWithValid.state.step).toBe('goal');
+        expect(rangeWithValid.messages[1]?.text).toBe('Banco conectado. Os gastos aparecem aqui assim que chegarem.');
+
+        const resumedSecret: ScriptTurn = ONBOARDING_SCRIPT.reduce(
+            { ...base, status: 'paused', step: 'pluggySecret', plan: ['pluggySecret'] },
+            { type: 'RESUME' }
+        );
+        expect(resumedSecret.state.step).toBe('bankConnect');
+        expect(cardOf(resumedSecret.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
+
+        const resumedRangeWithoutValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(
+            { ...base, status: 'paused', step: 'pluggyRange', plan: ['pluggyRange'], spending: { ...base.spending, connections: 1 } },
+            { type: 'RESUME', authorizedConnections: 0 }
+        );
+        expect(resumedRangeWithoutValid.state.step).toBe('bankConnect');
+        expect(cardOf(resumedRangeWithoutValid.messages.at(-1))).toMatchObject({ type: 'bankConnect' });
+
+        const resumedRangeWithValid: ScriptTurn = ONBOARDING_SCRIPT.reduce(
+            { ...base, status: 'paused', step: 'pluggyRange', plan: ['pluggyRange'], spending: { ...base.spending, connections: 1 } },
+            { type: 'RESUME', authorizedConnections: 1 }
+        );
+        expect(resumedRangeWithValid.state.step).toBe('goal');
     });
 });
 

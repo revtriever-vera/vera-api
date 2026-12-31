@@ -52,7 +52,7 @@ interface StartedSync {
 }
 
 const NO_DIRECTIVE: SyncDirective = { retryAfterSeconds: null, failure: null };
-const LOCK_BUSY_RETRY_SECONDS: number = 1;
+const LOCK_BUSY_RETRY_SECONDS: number = 10;
 const LOCK_BUSY_DIRECTIVE: SyncDirective = { retryAfterSeconds: LOCK_BUSY_RETRY_SECONDS, failure: null };
 const MILLISECONDS: number = 1000;
 const TERMINAL_PULL_FAILURES: Partial<Record<DataPullOutcome, SyncFailureCode>> = {

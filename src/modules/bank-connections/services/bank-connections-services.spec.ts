@@ -75,6 +75,30 @@ describe('BankConnectionReaderService', () => {
         });
         expect(await reader.findByIdAcrossTenants('nope')).toBeNull();
     });
+
+    it('countAuthorized conta apenas conexões ativas da Malvo com consentimento válido', async () => {
+        const now: Date = new Date('2026-11-01T12:00:00.000Z');
+        const fixture: Fixture = buildFixture();
+        fixture.connections.seed({ externalItemId: 'item-valid-null', status: 'active', consentExpiresAt: null });
+        fixture.connections.seed({
+            externalItemId: 'item-valid-future',
+            status: 'active',
+            consentExpiresAt: new Date('2026-12-01T00:00:00.000Z')
+        });
+        fixture.connections.seed({
+            externalItemId: 'item-expired-consent',
+            status: 'active',
+            consentExpiresAt: new Date('2026-11-01T12:00:00.000Z')
+        });
+        fixture.connections.seed({ externalItemId: 'item-attention', status: 'needs_attention', consentExpiresAt: null });
+        fixture.connections.seed({ externalItemId: 'item-awaiting', status: 'awaiting_authorization', consentExpiresAt: null });
+        fixture.connections.seed({ externalItemId: 'item-expired', status: 'expired', consentExpiresAt: null });
+        fixture.connections.seed({ provider: 'pluggy', externalItemId: 'item-legacy', status: 'active', consentExpiresAt: null });
+        const reader: BankConnectionReaderService = new BankConnectionReaderService(fixture.connectionDomain);
+
+        expect(await reader.countConnected()).toBe(4);
+        expect(await reader.countAuthorized(now)).toBe(2);
+    });
 });
 
 describe('BankSyncPublisherService', () => {
@@ -135,15 +159,17 @@ describe('BankSyncPublisherService', () => {
             replaceExisting: true,
             retryFailed: false
         });
+        expect(queue.published[0]?.options?.delayMs).toBeUndefined();
         expect(queue.published[1]?.options).toMatchObject({
             attempts: SYNC_ATTEMPTS,
             backoffDelayMs: SYNC_BACKOFF_MS,
+            delayMs: 1000,
             replaceExisting: false,
             retryFailed: true
         });
         expect(queue.published[2]).toMatchObject({
             payload: { connectionId: 'c1', companyId: COMPANY_ID, trigger: 'webhook' },
-            options: { jobId: 'bank-sync-c1-webhook-evt-a', replaceExisting: false }
+            options: { jobId: 'bank-sync-c1-webhook-evt-a', delayMs: 1000, replaceExisting: false }
         });
         expect(queue.published[3]?.options?.jobId).toBe('bank-sync-c1-webhook-evt-b');
         expect(queue.published[4]?.options?.delayMs).toBe(0);

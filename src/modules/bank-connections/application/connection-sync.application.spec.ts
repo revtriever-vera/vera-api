@@ -833,7 +833,7 @@ describe('ConnectionSyncApplication', () => {
         }
     );
 
-    it('quando a trava da conexão está ocupada, a importação cede pela fila em 1s com failure null sem registrar execução falha', async () => {
+    it('quando a trava da conexão está ocupada, a importação cede pela fila em 10s com failure null sem registrar execução falha', async () => {
         const fixture: SyncFixture = seeded();
         const conn = connectionOf(fixture);
         const getItemSpy = vi.spyOn(fixture.client, 'getItem');
@@ -841,7 +841,7 @@ describe('ConnectionSyncApplication', () => {
 
         const busyDirective = await fixture.syncApplication.handle(payloadOf(fixture));
 
-        expect(busyDirective).toEqual({ retryAfterSeconds: 1, failure: null });
+        expect(busyDirective).toEqual({ retryAfterSeconds: 10, failure: null });
         expect(runsOf(fixture)).toHaveLength(0);
         expect(getItemSpy).not.toHaveBeenCalled();
 

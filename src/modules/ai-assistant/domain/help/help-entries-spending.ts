@@ -197,27 +197,27 @@ export const SPENDING_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'connect-bank',
         pt: {
             title: 'Conectar banco',
-            body: 'Os extratos chegam pelo Open Finance, usando a sua própria conta gratuita no Meu Pluggy. O passo a passo leva uns 10 a 15 minutos, uma vez só. A senha do banco nunca passa pela Vera nem pela Pluggy. Só o Dono da conta cadastra e troca as credenciais.',
-            steps: ['Abra Bancos, em Configurações.', 'Escolha Ver passo a passo.', 'Cole as credenciais e escolha Testar e conectar.']
+            body: 'Os gastos chegam pelo Open Finance. Você escolhe o banco, informa o CPF e autoriza no app do banco. É só leitura: a senha do banco nunca passa pela Vera e nada sai da sua conta. Na autorização, o banco mostra "Celcoin", que é a instituição que recebe a autorização. Só o Dono ou um Editor conecta e desconecta bancos.',
+            steps: ['Abra Bancos, em Configurações.', 'Escolha o banco e informe seu CPF.', 'Autorize no app do banco e volte para a Vera.']
         },
         en: {
             title: 'Connect a bank',
-            body: 'Statements arrive through Open Finance, using your own free Meu Pluggy account. The walkthrough takes about 10 to 15 minutes, once. The bank password never goes through Vera or Pluggy. Only the account Owner sets and changes the credentials.',
-            steps: ['Open Banks, in Settings.', 'Choose Show walkthrough.', 'Paste the credentials and choose Test and connect.']
+            body: 'Spending arrives through Open Finance. You choose your bank, enter your CPF and authorize in the bank app. It is read-only: your bank password never goes through Vera and nothing leaves your account. During authorization, the bank shows "Celcoin", the institution that receives the authorization. Only the Owner or an Editor connects and disconnects banks.',
+            steps: ['Open Banks, in Settings.', 'Choose your bank and enter your CPF.', 'Authorize in the bank app and return to Vera.']
         },
         screen: { path: '/settings/banks', pt: 'Bancos', en: 'Banks' },
-        minRole: 'owner',
-        keywords: ['conectar banco', 'connect bank', 'open finance', 'pluggy', 'meu pluggy', 'bancos', 'banks', 'conexão', 'connection'],
+        minRole: 'editor',
+        keywords: ['conectar banco', 'connect bank', 'open finance', 'bancos', 'banks', 'conexão', 'connection', 'celcoin'],
         synonyms: [
             'ligar o banco',
             'link bank account',
             'sincronizar banco',
             'sync bank',
-            'item id',
-            'client id',
-            'credenciais',
-            'credentials',
-            'integração com banco'
+            'sincronização automática',
+            'automatic sync',
+            'integração com banco',
+            'autorizar banco',
+            'authorize bank'
         ]
     }),
     helpEntry({

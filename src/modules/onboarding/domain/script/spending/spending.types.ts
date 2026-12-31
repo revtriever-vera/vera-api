@@ -3,17 +3,32 @@ import type { PendingItem } from '../script.types';
 
 export const SPENDING_STEPS = {
     spendPath: 'spendPath',
-    pluggySecret: 'pluggySecret',
-    pluggyWidget: 'pluggyWidget',
-    pluggyRange: 'pluggyRange',
+    bankConnect: 'bankConnect',
     statementBank: 'statementBank',
     statement: 'statement',
     goal: 'goal'
 } as const;
 export type SpendingStep = (typeof SPENDING_STEPS)[keyof typeof SPENDING_STEPS];
 
-export const SPEND_PATHS = ['pluggy', 'statement', 'later'] as const;
-export type SpendPath = (typeof SPEND_PATHS)[number];
+export const LEGACY_SPENDING_STEPS = {
+    pluggySecret: 'pluggySecret',
+    pluggyWidget: 'pluggyWidget',
+    pluggyRange: 'pluggyRange'
+} as const;
+export type LegacySpendingStep = (typeof LEGACY_SPENDING_STEPS)[keyof typeof LEGACY_SPENDING_STEPS];
+
+export const SPEND_PATHS = ['bank', 'statement', 'later'] as const;
+export const ACCEPTED_SPEND_PATHS = [...SPEND_PATHS, 'pluggy'] as const;
+export type SpendPath = (typeof ACCEPTED_SPEND_PATHS)[number];
+
+export type BankConnectCard = {
+    readonly type: 'bankConnect';
+    readonly institutions: 'GET /spending/connections/institutions';
+    readonly start: 'POST /spending/connections';
+    readonly check: 'POST /spending/connections/:id/check';
+};
+
+export type BankConnectedActionType = 'BANK_CONNECTED' | 'PLUGGY_CONNECTED' | 'CREDENTIALS_SAVED';
 
 export const BANKS = [
     { id: 'nubank', label: 'Nubank' },
@@ -75,8 +90,8 @@ export const INITIAL_SPENDING_STATE: SpendingScriptState = {
 export type SpendingAction =
     | { readonly type: 'SPEND_PATH'; readonly path: SpendPath }
     | { readonly type: 'PICK_BANK'; readonly bank: BankId }
-    | { readonly type: 'CREDENTIALS_SAVED'; readonly saved?: boolean }
-    | { readonly type: 'PLUGGY_CONNECTED'; readonly connections?: number }
+    | { readonly type: BankConnectedActionType; readonly connections?: number }
+    | { readonly type: 'PLUGGY_RANGE'; readonly connections?: number }
     | { readonly type: 'CONFIRM_STATEMENT'; readonly stale?: boolean; readonly saved?: StatementImported }
     | { readonly type: 'REVIEW_UNCATEGORIZED'; readonly now: boolean }
     | { readonly type: 'GOAL'; readonly goalBps: GoalBps | null };
