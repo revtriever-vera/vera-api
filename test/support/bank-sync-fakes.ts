@@ -198,6 +198,7 @@ function dataSyncOf(
         accountSyncOf(fixture, parts, observability),
         transactionSyncOf(fixture, parts, observability, config),
         timezone,
+        fixture.locks,
         observability.logs
     );
 }

@@ -578,7 +578,9 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
         const raceStaleItem: string = '00000000-0000-4000-8000-00000000f003';
         fixture.mockDriver.registerItem({ id: raceStaleItem, clientUserId: raceStale.id, status: 'UPDATED' });
         vi.spyOn(fixture.connectionDomain, 'adoptItemIfAwaiting').mockResolvedValueOnce(null);
-        await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-race-stale', itemId: raceStaleItem });
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-race-stale', itemId: raceStaleItem })
+        ).toEqual({ retryAfterSeconds: 10, failure: null });
         expect(fixture.connections.rows.find((row) => row.id === raceStale.id)?.externalItemId).toBeNull();
 
         const overdueStale = fixture.seedConnection({
@@ -589,7 +591,9 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
         const overdueStaleItem: string = '00000000-0000-4000-8000-00000000f007';
         fixture.mockDriver.registerItem({ id: overdueStaleItem, clientUserId: overdueStale.id, status: 'UPDATED' });
         vi.spyOn(fixture.connectionDomain, 'expireIfAwaitingWithoutItem').mockResolvedValueOnce(null);
-        await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-expire-stale', itemId: overdueStaleItem });
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-expire-stale', itemId: overdueStaleItem })
+        ).toEqual({ retryAfterSeconds: 10, failure: null });
         expect(fixture.mockDriver.deletedItemIds()).not.toContain(overdueStaleItem);
 
         const unboundActive = fixture.seedConnection({ externalItemId: null, status: 'active' });
@@ -720,6 +724,131 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
             status: 404
         });
         expect(cleanupFixture.mockDriver.deletedItemIds()).toContain(createdItemId.toLowerCase());
+    });
+
+    it('trava a conexão nova antes de gravar ou agendar: 409 na disputa de trava não deixa linha aguardando sem Item', async () => {
+        const fixture: Fixture = liveFixture();
+        const createSpy = vi.spyOn(fixture.client, 'createItem');
+        const originalAcquire = fixture.lockRedis.acquireLock.bind(fixture.lockRedis);
+        let contended: boolean = false;
+        vi.spyOn(fixture.lockRedis, 'acquireLock').mockImplementation(async (key: string, ttl: number, value: string) => {
+            if (!contended && key.startsWith('bank-auth:connection:')) {
+                contended = true;
+                await originalAcquire(key, ttl, 'check-de-outra-aba');
+                const acquired: boolean = await originalAcquire(key, ttl, value);
+                await fixture.lockRedis.releaseLock(key, 'check-de-outra-aba');
+                return acquired;
+            }
+            return originalAcquire(key, ttl, value);
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25')).rejects.toMatchObject({
+            code: 'connections.creation_in_progress',
+            status: 409
+        });
+        expect(fixture.connections.rows).toHaveLength(0);
+        expect(fixture.publisher.published).toHaveLength(0);
+        expect(createSpy).not.toHaveBeenCalled();
+
+        const started = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25');
+        expect(started.connection.status).toBe('awaiting_authorization');
+        expect(fixture.connections.rows[0]?.externalItemId).not.toBeNull();
+        expect(createSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('desconexão entre leitura e adoção ou expiração de conexão sem Item devolve aviso à fila e exclui órfão na reentrega', async () => {
+        const fixture: Fixture = liveFixture();
+        const awaiting = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date()
+        });
+        const awaitingItem: string = '00000000-0000-4000-8000-00000000d101';
+        fixture.mockDriver.registerItem({ id: awaitingItem, clientUserId: awaiting.id, status: 'UPDATED', executionStatus: 'SUCCESS' });
+        const originalAdopt = fixture.connectionDomain.adoptItemIfAwaiting.bind(fixture.connectionDomain);
+        vi.spyOn(fixture.connectionDomain, 'adoptItemIfAwaiting').mockImplementationOnce(async (id, item, current) => {
+            await fixture.connectionsApplication.disconnect(awaiting.id, false);
+            return originalAdopt(id, item, current);
+        });
+
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-disc-adopt-1', itemId: awaitingItem })
+        ).toEqual({ retryAfterSeconds: 10, failure: null });
+        expect(fixture.mockDriver.deletedItemIds()).toHaveLength(0);
+
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-disc-adopt-1', itemId: awaitingItem })
+        ).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(fixture.mockDriver.deletedItemIds()).toEqual([awaitingItem]);
+
+        const overdue = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date(Date.now() - 61 * 60_000)
+        });
+        const overdueItem: string = '00000000-0000-4000-8000-00000000d102';
+        fixture.mockDriver.registerItem({ id: overdueItem, clientUserId: overdue.id, status: 'UPDATED', executionStatus: 'SUCCESS' });
+        const originalExpire = fixture.connectionDomain.expireIfAwaitingWithoutItem.bind(fixture.connectionDomain);
+        vi.spyOn(fixture.connectionDomain, 'expireIfAwaitingWithoutItem').mockImplementationOnce(async (id, expectedVersion) => {
+            await fixture.connectionsApplication.disconnect(overdue.id, false);
+            return originalExpire(id, expectedVersion);
+        });
+
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-disc-expire-1', itemId: overdueItem })
+        ).toEqual({ retryAfterSeconds: 10, failure: null });
+        expect(fixture.mockDriver.deletedItemIds()).not.toContain(overdueItem);
+
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-disc-expire-1', itemId: overdueItem })
+        ).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(overdueItem);
+    });
+
+    it('se a trava vencer durante createItem e um aviso já adotar e concluir o mesmo Item, a limpeza devolve a conexão sem excluir o Item', async () => {
+        const fixture: Fixture = liveFixture({
+            config: { MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example' }
+        });
+        const authUrl: string = 'https://bank.example/oauth/ttl-expired';
+        fixture.mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
+            authorizationUrl: authUrl
+        });
+        const originalCreate = fixture.client.createItem.bind(fixture.client);
+        let createdItemId: string = '';
+        let removedAfterWebhook: number = 0;
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
+            const created = await originalCreate(session, input);
+            createdItemId = created.item.id;
+            fixture.lockRedis.held.delete(`bank-auth:connection:${input.clientUserId.toLowerCase()}`);
+            await fixture.webhookApplication.process({
+                event: 'item/updated',
+                eventId: `evt-ttl-${created.item.id}`,
+                itemId: created.item.id
+            });
+            removedAfterWebhook = fixture.publisher.removed.length;
+            return created;
+        });
+
+        const started = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25');
+
+        expect(started.authorizationUrl).toBe(authUrl);
+        expect(started.connection).toMatchObject({
+            status: 'active',
+            statusReason: null
+        });
+        expect(fixture.connections.rows[0]).toMatchObject({
+            id: started.connection.id,
+            externalItemId: createdItemId,
+            status: 'active',
+            statusReason: null,
+            deletedAt: null
+        });
+        expect(fixture.mockDriver.deletedItemIds()).toHaveLength(0);
+        expect(fixture.publisher.removed).toHaveLength(removedAfterWebhook);
     });
 
     it('relê o Item depois de ler a conexão e não aplica leitura velha a uma renovação nova', async () => {

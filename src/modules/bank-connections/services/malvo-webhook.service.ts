@@ -284,8 +284,7 @@ export class MalvoWebhookService {
         }
         const adopted: BankConnection | null = await this.connections.adoptItemIfAwaiting(connection.id, item, connection);
         if (adopted === null) {
-            this.logs.webhookIgnored(request.event, request.eventId, 'stale_attempt');
-            return NO_DIRECTIVE;
+            return LOCK_BUSY_DIRECTIVE;
         }
         return this.settleAwaiting(adopted, request, item);
     }
@@ -300,8 +299,7 @@ export class MalvoWebhookService {
             connection.authorizationRequestedAt
         );
         if (expired === null) {
-            this.logs.webhookIgnored(request.event, request.eventId, 'stale_attempt');
-            return NO_DIRECTIVE;
+            return LOCK_BUSY_DIRECTIVE;
         }
         await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
         return this.deleteOrphanItem(connection.id, request, item);

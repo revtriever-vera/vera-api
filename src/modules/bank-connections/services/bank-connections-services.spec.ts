@@ -266,7 +266,6 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         logs.syncAuthFailed('c1');
         logs.syncInvalidPayload();
         logs.syncAccountFailed('c1', 'Error');
-        logs.syncItemStateSaveFailed('c1', 'Error');
         logs.providerCall('auth', 200, null, null);
         logs.providerCall('item', 429, 'rate_limited', 60);
         logs.webhookRefused('stale');
@@ -308,18 +307,14 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         ]);
         expect(debug.mock.calls[0]?.[0]).toMatchObject({ identifier: 'bank-connections-provider' });
         expect(warn.mock.calls[2]?.[0]).toMatchObject({
-            identifier: 'bank-connections-sync',
-            meta: { connectionId: 'c1', reason: 'item_state_save_failed', errorName: 'Error' }
-        });
-        expect(warn.mock.calls[3]?.[0]).toMatchObject({
             meta: { endpoint: 'item', status: 429, reason: 'rate_limited', retryAfterSeconds: 60 }
         });
-        expect(warn.mock.calls[4]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'stale' } });
-        expect(warn.mock.calls[5]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'invalid_payload' } });
-        expect(warn.mock.calls[6]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-1' } });
-        expect(warn.mock.calls[7]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-3' } });
-        expect(warn.mock.calls[8]?.[0]).toMatchObject({ identifier: 'bank-connections-item', meta: { pendingId: 'p1', attempts: 1 } });
-        expect(warn.mock.calls[9]?.[0]).toMatchObject({ identifier: 'bank-connections-sync-publish', meta: { pendingId: 'p1' } });
+        expect(warn.mock.calls[3]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'stale' } });
+        expect(warn.mock.calls[4]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'invalid_payload' } });
+        expect(warn.mock.calls[5]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-1' } });
+        expect(warn.mock.calls[6]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-3' } });
+        expect(warn.mock.calls[7]?.[0]).toMatchObject({ identifier: 'bank-connections-item', meta: { pendingId: 'p1', attempts: 1 } });
+        expect(warn.mock.calls[8]?.[0]).toMatchObject({ identifier: 'bank-connections-sync-publish', meta: { pendingId: 'p1' } });
         expect(itemDeletionJobId('p1')).toBe('bank-item-delete-p1');
     });
 

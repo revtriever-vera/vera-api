@@ -377,26 +377,44 @@ describe('bank connections sync', () => {
         const authDirective: SyncDirective = await syncConnection(account, first.id, 'daily');
         authSpy.mockRestore();
 
-        mockDriver.registerItem({
-            ...PRESETS.nubank,
-            id: first.externalItemId,
-            clientUserId: first.id,
-            status: 'LOGIN_ERROR',
-            connectorName: 'Alterado'
-        });
         authenticator.invalidate();
-        const accountsSpy = vi.spyOn(client, 'listAccounts').mockRejectedValueOnce(new MalvoAuthRejectedError());
-        const accountsDirective: SyncDirective = await syncConnection(account, first.id, 'daily');
-        accountsSpy.mockRestore();
+        const itemSpy = vi.spyOn(client, 'getItem').mockRejectedValueOnce(new MalvoAuthRejectedError());
+        const itemDirective: SyncDirective = await syncConnection(account, first.id, 'daily');
+        itemSpy.mockRestore();
 
-        const afterRows = await harness.pg.query(
+        const afterAuthRows = await harness.pg.query(
             `SELECT "id", "status", "statusReason", "providerStatus", "connectorName", "lastSyncAt", "lastSuccessAt", "updatedAt"
                FROM "BankConnections" WHERE "companyId" = $1 ORDER BY "id"`,
             [account.company.id]
         );
         expect(authDirective.failure).toBeInstanceOf(MalvoAuthRejectedError);
+        expect(itemDirective.failure).toBeInstanceOf(MalvoAuthRejectedError);
+        expect(afterAuthRows.rows).toEqual(beforeRows.rows);
+
+        authenticator.invalidate();
+        const accountsSpy = vi.spyOn(client, 'listAccounts').mockRejectedValue(new MalvoAuthRejectedError());
+        const accountsDirective: SyncDirective = await syncConnection(account, first.id, 'daily');
+        accountsSpy.mockRestore();
+
+        const afterAccountsRows = await harness.pg.query<{
+            id: string;
+            status: string;
+            statusReason: string | null;
+            lastSyncAt: Date | null;
+            lastSuccessAt: Date | null;
+        }>(
+            `SELECT "id", "status", "statusReason", "lastSyncAt", "lastSuccessAt"
+               FROM "BankConnections" WHERE "companyId" = $1 ORDER BY "id"`,
+            [account.company.id]
+        );
         expect(accountsDirective.failure).toBeInstanceOf(MalvoAuthRejectedError);
-        expect(afterRows.rows).toEqual(beforeRows.rows);
+        expect(afterAccountsRows.rows.find((row) => row.id === first.id)).toEqual({
+            id: first.id,
+            status: 'active',
+            statusReason: null,
+            lastSyncAt: null,
+            lastSuccessAt: null
+        });
         expect((await overview(account))[0]?.lastRun).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
         expect(JSON.stringify(errorLog.mock.calls)).toContain('provider_auth_failed');
 
