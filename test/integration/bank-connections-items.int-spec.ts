@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MockMalvoClientDriver } from '../../src/modules/bank-connections/drivers/mock-malvo-client.driver';
 import { MalvoAvailabilityService } from '../../src/modules/bank-connections/services/malvo-availability.service';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
@@ -157,6 +158,9 @@ describe('bank connections items', () => {
         const first: string = await seedConnection(harness, account.company.id, 'malvo', NUBANK_ITEM, 'Nubank');
         const second: string = await seedConnection(harness, account.company.id, 'malvo', ITAU_ITEM, 'Itaú');
         const legacy: string = await seedConnection(harness, account.company.id, 'pluggy', LEGACY_ITEM, 'Legado');
+        const mockDriver: MockMalvoClientDriver = harness.app.get(MockMalvoClientDriver, { strict: false });
+        mockDriver.bindOwner(NUBANK_ITEM, first);
+        mockDriver.bindOwner(ITAU_ITEM, second);
         const accounts: FinancialAccountService = harness.app.get(FinancialAccountService, { strict: false });
         const keep = await harness.inCompany(account.company.id, async () =>
             accounts.upsertProviderAccount({ provider: 'malvo', externalId: 'malvo:k1', kind: 'checking', name: 'Fica', currency: 'BRL' })
@@ -185,6 +189,9 @@ describe('bank connections items', () => {
         );
         expect(states.rows.find((row) => row.id === keep.id)?.deletedAt).toBeNull();
         expect(states.rows.find((row) => row.id === purge.id)?.deletedAt).not.toBeNull();
+        expect(mockDriver.deletedItemIds()).toEqual(expect.arrayContaining([NUBANK_ITEM.toLowerCase(), ITAU_ITEM.toLowerCase()]));
+        const pendingAfterMock = await harness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+        expect(pendingAfterMock.rows[0]?.total).toBe(0);
         expect((await harness.call<OverviewBody>(account.token, 'GET', CONNECTIONS)).body.connections).toEqual([]);
     });
 
@@ -259,6 +266,18 @@ describe('bank connections com MALVO_DRIVER=off', () => {
         expect(listed.body.connections).toHaveLength(1);
 
         expect((await harness.call(owner.token, 'DELETE', `${CONNECTIONS}/${connectionId}`)).status).toBe(204);
+        const pendingAfterDisconnect = await harness.pg.query<{ connectionId: string; externalItemId: string; reason: string }>(
+            'SELECT "connectionId", "externalItemId", "reason" FROM "BankPendingItemDeletions" WHERE "connectionId" = $1',
+            [connectionId]
+        );
+        expect(pendingAfterDisconnect.rows).toEqual([{ connectionId, externalItemId: NUBANK_ITEM, reason: 'disconnected' }]);
+
         expect((await harness.call(owner.token, 'DELETE', '/account', { confirmEmail: owner.user.email })).status).toBe(204);
+        const pendingAfterAccountDelete = await harness.pg.query<{ connectionId: string; externalItemId: string; reason: string }>(
+            'SELECT "connectionId", "externalItemId", "reason" FROM "BankPendingItemDeletions" WHERE "connectionId" = $1',
+            [connectionId]
+        );
+        expect(pendingAfterAccountDelete.rows).toEqual([{ connectionId, externalItemId: NUBANK_ITEM, reason: 'account_deleted' }]);
+        expect(publisher.published).toHaveLength(0);
     });
 });
