@@ -5,13 +5,14 @@ import { IngestionResult, TransactionIngestionService } from '../../transactions
 import { bankConnectionsConfig } from '../config/bank-connections.config';
 import { EMPTY_SYNC_COUNTS, MAX_TRANSACTION_PAGES, SyncCounts } from '../domain/bank-connections.types';
 import { ConnectionLinkDomain } from '../domain/connection-link.domain';
-import { MappedTransactions, TransactionMappingContext, mapTransactions } from '../domain/pluggy-transaction.mapper';
+import { MappedTransactions, TransactionMappingContext, mapTransactions } from '../domain/malvo-transaction.mapper';
 import { errorNameOf, isFatalSyncError } from '../domain/sync-failure';
 import { SyncWindow, syncWindowOf } from '../domain/sync-window';
-import { PluggySession } from '../drivers/pluggy-session';
-import { PluggyClientPort, PluggyTransactionPage, PluggyTransactionQuery } from '../ports/pluggy-client.port';
+import { MalvoSession } from '../drivers/malvo-session';
+import { MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoClientPort, MalvoTransactionPage, MalvoTransactionQuery } from '../ports/malvo-client.port';
 import { BankConnectionsLogService } from './bank-connections-log.service';
-import { LinkedPluggyAccount } from './pluggy-account-sync.service';
+import { LinkedMalvoAccount } from './malvo-account-sync.service';
 
 export interface TransactionSyncOutcome {
     readonly counts: SyncCounts;
@@ -26,7 +27,7 @@ function dateOnlyOf(value: Date | string | null): string | null {
     return typeof value === 'string' ? value.slice(0, 10) : DateUtil.onlyLocalDateString(value);
 }
 
-function plus(counts: SyncCounts, page: PluggyTransactionPage, mapped: MappedTransactions, result: IngestionResult | null): SyncCounts {
+function plus(counts: SyncCounts, page: MalvoTransactionPage, mapped: MappedTransactions, result: IngestionResult | null): SyncCounts {
     return {
         accounts: counts.accounts,
         fetched: counts.fetched + page.items.length,
@@ -48,10 +49,21 @@ function merged(left: SyncCounts, right: SyncCounts): SyncCounts {
     };
 }
 
+function nextCursorOf(next: string | null, seen: Set<string>): string | null {
+    if (next === null) {
+        return null;
+    }
+    if (seen.has(next)) {
+        throw new MalvoUnavailableError('format_invalid', null, null);
+    }
+    seen.add(next);
+    return next;
+}
+
 @Injectable()
-export class PluggyTransactionSyncService {
+export class MalvoTransactionSyncService {
     public constructor(
-        private readonly client: PluggyClientPort,
+        private readonly client: MalvoClientPort,
         private readonly ingestion: TransactionIngestionService,
         private readonly links: ConnectionLinkDomain,
         private readonly logs: BankConnectionsLogService,
@@ -59,8 +71,8 @@ export class PluggyTransactionSyncService {
     ) {}
 
     public async syncAccounts(
-        session: PluggySession,
-        accounts: readonly LinkedPluggyAccount[],
+        session: MalvoSession,
+        accounts: readonly LinkedMalvoAccount[],
         today: string,
         connectionId: string
     ): Promise<TransactionSyncOutcome> {
@@ -75,8 +87,8 @@ export class PluggyTransactionSyncService {
     }
 
     private async syncSafely(
-        session: PluggySession,
-        account: LinkedPluggyAccount,
+        session: MalvoSession,
+        account: LinkedMalvoAccount,
         today: string,
         connectionId: string
     ): Promise<SyncCounts | null> {
@@ -91,36 +103,47 @@ export class PluggyTransactionSyncService {
         }
     }
 
-    private async syncAccount(session: PluggySession, account: LinkedPluggyAccount, today: string): Promise<SyncCounts> {
-        const window: SyncWindow = syncWindowOf(dateOnlyOf(account.link.syncedThrough), today, this.config.PLUGGY_INITIAL_HISTORY_DAYS);
+    private async syncAccount(session: MalvoSession, account: LinkedMalvoAccount, today: string): Promise<SyncCounts> {
+        const window: SyncWindow = syncWindowOf(dateOnlyOf(account.link.syncedThrough), today, this.config.MALVO_INITIAL_HISTORY_DAYS);
         const context: TransactionMappingContext = {
             currency: account.local.currency,
             credit: account.local.kind === 'credit_card',
-            shiftInstallmentDates: this.config.PLUGGY_SHIFT_INSTALLMENT_DATES
+            shiftInstallmentDates: this.config.MALVO_SHIFT_INSTALLMENT_DATES
         };
+        const counts: SyncCounts = await this.pullPages(session, account, window, context);
+        await this.links.advance(account.link.id, window.to);
+        return { ...counts, accounts: 1 };
+    }
+
+    private async pullPages(
+        session: MalvoSession,
+        account: LinkedMalvoAccount,
+        window: SyncWindow,
+        context: TransactionMappingContext
+    ): Promise<SyncCounts> {
+        const seen: Set<string> = new Set<string>();
         let counts: SyncCounts = EMPTY_SYNC_COUNTS;
         let cursor: string | null = null;
         let pages: number = 0;
         do {
-            const page: PluggyTransactionPage = await this.client.listTransactions(session, this.queryOf(account, window, cursor));
+            const page: MalvoTransactionPage = await this.client.listTransactions(session, this.queryOf(account, window, cursor));
             counts = await this.ingestPage(account, page, context, counts);
-            cursor = page.next;
+            cursor = nextCursorOf(page.next, seen);
             pages += 1;
         } while (cursor !== null && pages < MAX_TRANSACTION_PAGES);
         if (cursor !== null) {
             throw new RangeError('transaction_pagination_limit');
         }
-        await this.links.advance(account.link.id, window.to);
-        return { ...counts, accounts: 1 };
+        return counts;
     }
 
-    private queryOf(account: LinkedPluggyAccount, window: SyncWindow, cursor: string | null): PluggyTransactionQuery {
+    private queryOf(account: LinkedMalvoAccount, window: SyncWindow, cursor: string | null): MalvoTransactionQuery {
         return { accountId: account.account.id, from: window.from, to: window.to, cursor };
     }
 
     private async ingestPage(
-        account: LinkedPluggyAccount,
-        page: PluggyTransactionPage,
+        account: LinkedMalvoAccount,
+        page: MalvoTransactionPage,
         context: TransactionMappingContext,
         counts: SyncCounts
     ): Promise<SyncCounts> {
@@ -128,7 +151,7 @@ export class PluggyTransactionSyncService {
         const result: IngestionResult | null =
             mapped.items.length === 0
                 ? null
-                : await this.ingestion.ingest({ accountId: account.local.id, source: 'pluggy', items: mapped.items });
+                : await this.ingestion.ingest({ accountId: account.local.id, source: 'bank_connection', items: mapped.items });
         return plus(counts, page, mapped, result);
     }
 }

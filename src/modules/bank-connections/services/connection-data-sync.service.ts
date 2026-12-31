@@ -2,38 +2,78 @@ import { Injectable } from '@nestjs/common';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { BankConnection, EMPTY_SYNC_COUNTS, SyncCounts } from '../domain/bank-connections.types';
-import { PluggySession } from '../drivers/pluggy-session';
-import { PluggyClientPort, PluggyItem } from '../ports/pluggy-client.port';
-import { LinkedAccounts, PluggyAccountSyncService } from './pluggy-account-sync.service';
-import { PluggyTransactionSyncService, TransactionSyncOutcome } from './pluggy-transaction-sync.service';
+import { isInProgressItemStatus } from '../domain/connection-status';
+import { MalvoSession } from '../drivers/malvo-session';
+import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
+import { BankConnectionsLogService } from './bank-connections-log.service';
+import { LinkedAccounts, MalvoAccountSyncService } from './malvo-account-sync.service';
+import { MalvoTransactionSyncService, TransactionSyncOutcome } from './malvo-transaction-sync.service';
+
+export type DataPullOutcome = 'completed' | 'revoked' | 'owner_mismatch' | 'in_progress';
 
 export interface DataPull {
-    readonly revoked: boolean;
+    readonly outcome: DataPullOutcome;
+    readonly providerStatus: string | null;
     readonly counts: SyncCounts;
     readonly succeededAccounts: number;
     readonly failedAccounts: number;
 }
 
-const REVOKED_PULL: DataPull = { revoked: true, counts: EMPTY_SYNC_COUNTS, succeededAccounts: 0, failedAccounts: 0 };
+const REVOKED_PULL: DataPull = {
+    outcome: 'revoked',
+    providerStatus: null,
+    counts: EMPTY_SYNC_COUNTS,
+    succeededAccounts: 0,
+    failedAccounts: 0
+};
+
+const OWNER_MISMATCH_PULL: DataPull = {
+    outcome: 'owner_mismatch',
+    providerStatus: null,
+    counts: EMPTY_SYNC_COUNTS,
+    succeededAccounts: 0,
+    failedAccounts: 0
+};
+
+function inProgressPull(providerStatus: string): DataPull {
+    return { outcome: 'in_progress', providerStatus, counts: EMPTY_SYNC_COUNTS, succeededAccounts: 0, failedAccounts: 0 };
+}
 
 @Injectable()
 export class ConnectionDataSyncService {
     public constructor(
-        private readonly client: PluggyClientPort,
+        private readonly client: MalvoClientPort,
         private readonly connections: BankConnectionDomain,
-        private readonly accountSync: PluggyAccountSyncService,
-        private readonly transactionSync: PluggyTransactionSyncService,
-        private readonly timezone: CompanyTimezoneService
+        private readonly accountSync: MalvoAccountSyncService,
+        private readonly transactionSync: MalvoTransactionSyncService,
+        private readonly timezone: CompanyTimezoneService,
+        private readonly logs: BankConnectionsLogService
     ) {}
 
-    public async pull(connection: BankConnection, session: PluggySession): Promise<DataPull> {
-        const item: PluggyItem | null = await this.client.getItem(session, connection.externalItemId);
+    public async pull(connection: BankConnection, session: MalvoSession): Promise<DataPull> {
+        const item: MalvoItem | null = await this.client.getItem(session, connection.externalItemId);
         if (item === null) {
             await this.connections.revoke(connection.id);
             return REVOKED_PULL;
         }
-        const current: BankConnection = (await this.connections.applyItem(connection.id, item)) ?? connection;
-        const linked: LinkedAccounts = await this.accountSync.sync(current, session);
+        if (item.clientUserId === null || item.clientUserId !== connection.id) {
+            await this.connections.revokeOwnerMismatch(connection.id);
+            this.logs.syncItemOwnerMismatch(connection.id);
+            return OWNER_MISMATCH_PULL;
+        }
+        const current: BankConnection = (await this.connections.applyItem(connection.id, item, connection)) ?? connection;
+        if (isInProgressItemStatus(item.status)) {
+            return inProgressPull(item.status);
+        }
+        return this.syncAccountsAndTransactions(current, item.status, session);
+    }
+
+    private async syncAccountsAndTransactions(
+        connection: BankConnection,
+        providerStatus: string,
+        session: MalvoSession
+    ): Promise<DataPull> {
+        const linked: LinkedAccounts = await this.accountSync.sync(connection, session);
         const data: TransactionSyncOutcome = await this.transactionSync.syncAccounts(
             session,
             linked.linked,
@@ -41,7 +81,8 @@ export class ConnectionDataSyncService {
             connection.id
         );
         return {
-            revoked: false,
+            outcome: 'completed',
+            providerStatus,
             counts: { ...data.counts, accounts: linked.linked.length },
             succeededAccounts: data.succeeded,
             failedAccounts: linked.failed + data.failed

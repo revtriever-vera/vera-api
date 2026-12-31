@@ -2,38 +2,38 @@ import { Injectable } from '@nestjs/common';
 import { FinancialAccount, FinancialAccountService } from '../../transactions/services/financial-account.service';
 import { BankConnection, BankConnectionAccount } from '../domain/bank-connections.types';
 import { ConnectionLinkDomain } from '../domain/connection-link.domain';
-import { mapAccount } from '../domain/pluggy-account.mapper';
+import { mapAccount } from '../domain/malvo-account.mapper';
 import { errorNameOf, isFatalSyncError } from '../domain/sync-failure';
-import { PluggySession } from '../drivers/pluggy-session';
-import { PluggyAccount, PluggyClientPort } from '../ports/pluggy-client.port';
+import { MalvoSession } from '../drivers/malvo-session';
+import { MalvoAccount, MalvoClientPort } from '../ports/malvo-client.port';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 
-export interface LinkedPluggyAccount {
+export interface LinkedMalvoAccount {
     readonly link: BankConnectionAccount;
-    readonly account: PluggyAccount;
+    readonly account: MalvoAccount;
     readonly local: FinancialAccount;
 }
 
 export interface LinkedAccounts {
-    readonly linked: readonly LinkedPluggyAccount[];
+    readonly linked: readonly LinkedMalvoAccount[];
     readonly failed: number;
 }
 
 @Injectable()
-export class PluggyAccountSyncService {
+export class MalvoAccountSyncService {
     public constructor(
-        private readonly client: PluggyClientPort,
+        private readonly client: MalvoClientPort,
         private readonly accounts: FinancialAccountService,
         private readonly links: ConnectionLinkDomain,
         private readonly logs: BankConnectionsLogService
     ) {}
 
-    public async sync(connection: BankConnection, session: PluggySession): Promise<LinkedAccounts> {
-        const listed: readonly PluggyAccount[] = await this.client.listAccounts(session, connection.externalItemId);
-        const linked: LinkedPluggyAccount[] = [];
+    public async sync(connection: BankConnection, session: MalvoSession): Promise<LinkedAccounts> {
+        const listed: readonly MalvoAccount[] = await this.client.listAccounts(session, connection.externalItemId);
+        const linked: LinkedMalvoAccount[] = [];
         let failed: number = 0;
         for (const account of listed) {
-            const result: LinkedPluggyAccount | null = await this.linkOne(connection, account);
+            const result: LinkedMalvoAccount | null = await this.linkOne(connection, account);
             if (result === null) {
                 failed += 1;
                 continue;
@@ -43,7 +43,7 @@ export class PluggyAccountSyncService {
         return { linked, failed };
     }
 
-    private async linkOne(connection: BankConnection, account: PluggyAccount): Promise<LinkedPluggyAccount | null> {
+    private async linkOne(connection: BankConnection, account: MalvoAccount): Promise<LinkedMalvoAccount | null> {
         try {
             const local: FinancialAccount = await this.accounts.upsertProviderAccount(
                 mapAccount(account, connection.connectorName, connection.institutionLogoUrl)

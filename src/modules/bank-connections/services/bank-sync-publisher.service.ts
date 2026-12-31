@@ -4,7 +4,6 @@ import { MissingTenantContextError } from '../../../core/database/database.error
 import { PublishOptions, QueuePublisherPort } from '../../../core/queue/queue.types';
 import { MESSAGE_TYPES, QUEUES } from '../../../shared/constants/queues.constants';
 import { DateUtil } from '../../../shared/utils/date.util';
-import { BankConnectionsLogService } from './bank-connections-log.service';
 import {
     ConnectionIdentity,
     SYNC_ATTEMPTS,
@@ -13,17 +12,17 @@ import {
     SyncRequestedPayload,
     SyncTrigger
 } from '../domain/bank-connections.types';
+import { BankConnectionsLogService } from './bank-connections-log.service';
 
 const HOUR_STAMP_LENGTH: number = 10;
 const MINUTE_STAMP_LENGTH: number = 12;
-const MILLISECOND_STAMP_LENGTH: number = 17;
 const MANUAL_BUCKET_MINUTES: number = 10;
 const MINUTE_MS: number = 60_000;
 
 function compactIso(at: Date, length: number): string {
     return at
         .toISOString()
-        .replace(/[-T:.Z]/g, '')
+        .replaceAll(/[-T:.Z]/g, '')
         .slice(0, length);
 }
 
@@ -44,14 +43,11 @@ function stampOf(trigger: SyncTrigger, at: Date): string {
     if (trigger === SYNC_TRIGGERS.daily) {
         return dayStampOf(at);
     }
-    if (trigger === SYNC_TRIGGERS.manual) {
-        return manualStampOf(at);
-    }
-    return trigger === SYNC_TRIGGERS.credentialsRotated ? compactIso(at, MILLISECOND_STAMP_LENGTH) : hourStampOf(at);
+    return trigger === SYNC_TRIGGERS.manual ? manualStampOf(at) : hourStampOf(at);
 }
 
 export function syncJobId(connectionId: string, trigger: SyncTrigger, at: Date): string {
-    return `pluggy-sync-${connectionId}-${trigger}-${stampOf(trigger, at)}`;
+    return `bank-sync-${connectionId}-${trigger}-${stampOf(trigger, at)}`;
 }
 
 @Injectable()
