@@ -9,6 +9,7 @@ import {
     WEBHOOK_SENTINEL
 } from '../../../../test/support/bank-connections-fakes';
 import { MESSAGE_TYPES, QUEUES } from '../../../shared/constants/queues.constants';
+import { PENDING_DELETION_BATCH } from '../domain/bank-connections.types';
 import { MOCK_CONNECTOR_NUBANK } from '../drivers/mock-malvo-client.driver';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { BANK_CONNECTIONS_ERASE_AREA } from './bank-connections-account.eraser';
@@ -434,5 +435,153 @@ describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
         await mockFixture.connectionsApplication.disconnect(simulated.id, false);
         expect(mockFixture.mockDriver.deletedItemIds()).toContain(ITEM_NUBANK.toLowerCase());
         expect(mockFixture.pendingDeletions.rows).toHaveLength(0);
+    });
+
+    it('conta excluída durante a criação exclui ou guarda pendência pela resposta e ignora aviso sem prova de dono', async () => {
+        const fixture: Fixture = liveFixture();
+        const originalCreate = fixture.client.createItem.bind(fixture.client);
+
+        let deletedImmediatelyItem: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
+            const created = await originalCreate(session, input);
+            deletedImmediatelyItem = created.item.id;
+            expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(0);
+            fixture.connections.rows = [];
+            return created;
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.connection_not_found',
+            status: 404
+        });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(deletedImmediatelyItem.toLowerCase());
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+
+        let deferredOrphanItem: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
+            const created = await originalCreate(session, input);
+            deferredOrphanItem = created.item.id;
+            expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(0);
+            fixture.connections.rows = [];
+            return created;
+        });
+        const deleteSpy = vi
+            .spyOn(fixture.client, 'deleteItem')
+            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null));
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.connection_not_found',
+            status: 404
+        });
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        const pending = fixture.pendingDeletions.rows[0]!;
+        expect(pending).toMatchObject({ externalItemId: deferredOrphanItem, reason: 'orphan' });
+
+        deleteSpy.mockRestore();
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id });
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.mockDriver.deletedItemIds()).toContain(deferredOrphanItem.toLowerCase());
+
+        let lostCreationConnId: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce((_session, input) => {
+            lostCreationConnId = input.clientUserId;
+            return Promise.reject(new MalvoUnavailableError('timeout', null, null));
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.provider_unavailable',
+            status: 503
+        });
+        expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(0);
+        fixture.connections.rows = [];
+
+        const webhookOnlyItem: string = '00000000-0000-4000-8000-00000000e099';
+        fixture.mockDriver.registerItem({ id: webhookOnlyItem, clientUserId: lostCreationConnId, status: 'UPDATED' });
+        fixture.logCalls.length = 0;
+        const webhookDeleteSpy = vi.spyOn(fixture.client, 'deleteItem');
+
+        const directive = await fixture.webhookApplication.process({
+            event: 'item/created',
+            eventId: 'evt-deleted-account-no-proof',
+            itemId: webhookOnlyItem
+        });
+        expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(webhookDeleteSpy).not.toHaveBeenCalled();
+        expect(fixture.mockDriver.deletedItemIds()).not.toContain(webhookOnlyItem);
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.logCalls).toContainEqual({
+            message: 'malvo webhook event ignored',
+            identifier: 'bank-connections-webhook',
+            meta: { event: 'item/created', eventId: 'evt-deleted-account-no-proof', reason: 'connection_not_found' }
+        });
+        expect(JSON.stringify(fixture.logCalls)).not.toContain(webhookOnlyItem);
+    });
+
+    it('retomada prioriza pendências nunca tentadas e depois as de tentativa mais antiga, sem travar atrás de lote falho', async () => {
+        const fixture: Fixture = liveFixture();
+        const t0: Date = new Date('2026-12-01T10:00:00.000Z');
+        const t1: Date = new Date('2026-12-02T10:00:00.000Z');
+        const t2: Date = new Date('2026-12-03T10:00:00.000Z');
+        const t3: Date = new Date('2026-12-04T10:00:00.000Z');
+        const t4: Date = new Date('2026-12-05T10:00:00.000Z');
+        const t5: Date = new Date('2026-12-06T10:00:00.000Z');
+
+        const stuckIds: string[] = [];
+        for (let index = 0; index < PENDING_DELETION_BATCH; index += 1) {
+            const suffix: string = String(index + 1).padStart(12, '0');
+            const created = await fixture.pendingDeletionDomain.record({
+                connectionId: `00000000-0000-4000-8000-${suffix}`,
+                externalItemId: `00000000-0000-4000-9000-${suffix}`,
+                reason: 'disconnected',
+                expectedAuthorizationRequestedAt: null
+            });
+            stuckIds.push(created.id);
+            await fixture.pendingDeletionDomain.recordFailure(created.id, 5, 'provider_unavailable', t2);
+        }
+
+        const olderAttempt = await fixture.pendingDeletionDomain.record({
+            connectionId: '00000000-0000-4000-8000-00000000b001',
+            externalItemId: '00000000-0000-4000-9000-00000000b001',
+            reason: 'disconnected',
+            expectedAuthorizationRequestedAt: null
+        });
+        await fixture.pendingDeletionDomain.recordFailure(olderAttempt.id, 1, 'provider_unavailable', t1);
+
+        const neverFirst = await fixture.pendingDeletionDomain.record({
+            connectionId: '00000000-0000-4000-8000-00000000b002',
+            externalItemId: '00000000-0000-4000-9000-00000000b002',
+            reason: 'account_deleted',
+            expectedAuthorizationRequestedAt: null
+        });
+        const neverSecond = await fixture.pendingDeletionDomain.record({
+            connectionId: '00000000-0000-4000-8000-00000000b003',
+            externalItemId: '00000000-0000-4000-9000-00000000b003',
+            reason: 'orphan',
+            expectedAuthorizationRequestedAt: null
+        });
+
+        const stuckIndex: Map<string, number> = new Map<string, number>(stuckIds.map((id, idx) => [id, idx]));
+        const createdOverrides: Map<string, Date> = new Map<string, Date>([
+            [olderAttempt.id, t2],
+            [neverFirst.id, t3],
+            [neverSecond.id, t4]
+        ]);
+        fixture.pendingDeletions.rows = fixture.pendingDeletions.rows.map((row) => {
+            const idx: number | undefined = stuckIndex.get(row.id);
+            if (idx !== undefined) {
+                return { ...row, createdAt: new Date(t0.getTime() + idx * 1000) };
+            }
+            const override: Date | undefined = createdOverrides.get(row.id);
+            return override === undefined ? row : { ...row, createdAt: override };
+        });
+
+        expect(await fixture.connectionsApplication.resumePendingDeletions()).toBe(PENDING_DELETION_BATCH);
+        const publishedIds: string[] = fixture.publisher.published.map((entry) => (entry.payload as { pendingId: string }).pendingId);
+        expect(publishedIds.slice(0, 4)).toEqual([neverFirst.id, neverSecond.id, olderAttempt.id, stuckIds[0]]);
+
+        await fixture.pendingDeletionDomain.recordFailure(neverFirst.id, 1, 'provider_unavailable', t5);
+        await fixture.pendingDeletionDomain.recordFailure(neverSecond.id, 1, 'provider_unavailable', t5);
+        const rotated = await fixture.pendingDeletionDomain.listForRetry(3);
+        expect(rotated.map((row) => row.id)).toEqual([olderAttempt.id, stuckIds[0], stuckIds[1]]);
     });
 });

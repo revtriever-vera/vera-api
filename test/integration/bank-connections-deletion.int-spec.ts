@@ -3,7 +3,9 @@ import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { down, up } from '../../migrations/20261231110000_create-bank-pending-item-deletions';
 import { AppContext } from '../../src/core/context/app-context.port';
+import { LogService } from '../../src/core/observability/log.service';
 import { ConnectionsApplication } from '../../src/modules/bank-connections/application/connections.application';
+import { MalvoWebhookApplication } from '../../src/modules/bank-connections/application/malvo-webhook.application';
 import { SyncFanoutApplication } from '../../src/modules/bank-connections/application/sync-fanout.application';
 import { PendingItemDeletionDomain } from '../../src/modules/bank-connections/domain/pending-item-deletion.domain';
 import { MalvoSession } from '../../src/modules/bank-connections/drivers/malvo-session';
@@ -69,8 +71,10 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
     let harness: AllocationHarness;
     let client: MalvoClientPort;
     let connectionsApp: ConnectionsApplication;
+    let webhookApp: MalvoWebhookApplication;
     let fanoutApp: SyncFanoutApplication;
     let pendingDomain: PendingItemDeletionDomain;
+    let logService: LogService;
     let deleteSpy: MockInstance<MalvoClientPort['deleteItem']>;
     let failDeletes: MalvoUnavailableError | null = null;
     const liveItems: Map<string, MalvoItem> = new Map<string, MalvoItem>();
@@ -88,8 +92,10 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
         });
         client = harness.app.get(MalvoClientPort, { strict: false });
         connectionsApp = harness.app.get(ConnectionsApplication, { strict: false });
+        webhookApp = harness.app.get(MalvoWebhookApplication, { strict: false });
         fanoutApp = harness.app.get(SyncFanoutApplication, { strict: false });
         pendingDomain = harness.app.get(PendingItemDeletionDomain, { strict: false });
+        logService = harness.app.get(LogService, { strict: false });
 
         vi.spyOn(client, 'authenticate').mockResolvedValue(new MalvoSession('live-jwt'));
         vi.spyOn(client, 'listConnectors').mockResolvedValue([NUBANK_CONNECTOR]);
@@ -448,6 +454,186 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
         const left = await harness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
         expect(left.rows[0]?.total).toBe(0);
     });
+
+    it('conta excluída durante a criação exclui ou grava pendência pela resposta e ignora aviso sem prova', async () => {
+        const ownerUp: Account = await harness.signUp('del-acct-create-up');
+        const itemUp: string = crypto.randomUUID();
+        const createUpSpy = vi.spyOn(client, 'createItem').mockImplementationOnce(async (_session, input) => {
+            const item: MalvoItem = itemOf(itemUp, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING');
+            liveItems.set(itemUp, item);
+            const removed = await harness.call(ownerUp.token, 'DELETE', '/account', { confirmEmail: ownerUp.user.email });
+            expect(removed.status).toBe(204);
+            return { item, authorizationUrl: 'https://bank.example/never-up' };
+        });
+        try {
+            const response = await harness.call(ownerUp.token, 'POST', CONNECTIONS, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: VALID_CPF
+            });
+            expect(response.status).toBe(404);
+        } finally {
+            createUpSpy.mockRestore();
+        }
+        expect(liveItems.has(itemUp)).toBe(false);
+        expect(deletedItems).toContain(itemUp);
+        const pendingAfterUp = await harness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+        expect(pendingAfterUp.rows[0]?.total).toBe(0);
+
+        const ownerDown: Account = await harness.signUp('del-acct-create-down');
+        const itemDown: string = crypto.randomUUID();
+        const createDownSpy = vi.spyOn(client, 'createItem').mockImplementationOnce(async (_session, input) => {
+            const item: MalvoItem = itemOf(itemDown, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING');
+            liveItems.set(itemDown, item);
+            failDeletes = new MalvoUnavailableError('server_error', 503, null);
+            const removed = await harness.call(ownerDown.token, 'DELETE', '/account', { confirmEmail: ownerDown.user.email });
+            expect(removed.status).toBe(204);
+            return { item, authorizationUrl: 'https://bank.example/never-down' };
+        });
+        try {
+            const response = await harness.call(ownerDown.token, 'POST', CONNECTIONS, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: VALID_CPF
+            });
+            expect(response.status).toBe(404);
+        } finally {
+            createDownSpy.mockRestore();
+        }
+
+        const companyLeft = await harness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "Companies" WHERE "id" = $1', [
+            ownerDown.company.id
+        ]);
+        expect(companyLeft.rows[0]?.total).toBe(0);
+        const pendingAfterDown = await harness.pg.query<{ id: string; externalItemId: string; reason: string }>(
+            'SELECT "id", "externalItemId", "reason" FROM "BankPendingItemDeletions"'
+        );
+        expect(pendingAfterDown.rows).toEqual([{ id: expect.any(String), externalItemId: itemDown, reason: 'orphan' }]);
+
+        failDeletes = null;
+        publisher.published.length = 0;
+        await runAsWorker(async () => fanoutApp.handleTick());
+        const resumedJob: PublishedMessage | undefined = publisher.published.find(
+            (entry) => entry.type === MESSAGE_TYPES.bankConnectionsItemDeletionRequested
+        );
+        expect(resumedJob?.payload).toEqual({ pendingId: pendingAfterDown.rows[0]?.id });
+        await runAsWorker(async () => connectionsApp.handlePendingDeletion(resumedJob?.payload, false));
+        expect(liveItems.has(itemDown)).toBe(false);
+        expect(deletedItems).toContain(itemDown);
+        const pendingCleared = await harness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+        expect(pendingCleared.rows[0]?.total).toBe(0);
+
+        const ownerWebhook: Account = await harness.signUp('del-acct-create-webhook');
+        let lostConnId: string = '';
+        const createTimeoutSpy = vi.spyOn(client, 'createItem').mockImplementationOnce((_session, input) => {
+            lostConnId = input.clientUserId;
+            return Promise.reject(new MalvoUnavailableError('timeout', null, null));
+        });
+        try {
+            const response = await harness.call(ownerWebhook.token, 'POST', CONNECTIONS, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: VALID_CPF
+            });
+            expect(response.status).toBe(503);
+        } finally {
+            createTimeoutSpy.mockRestore();
+        }
+
+        expect((await harness.call(ownerWebhook.token, 'DELETE', '/account', { confirmEmail: ownerWebhook.user.email })).status).toBe(204);
+        const connLeft = await harness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankConnections" WHERE "id" = $1', [
+            lostConnId
+        ]);
+        expect(connLeft.rows[0]?.total).toBe(0);
+
+        const webhookItem: string = crypto.randomUUID();
+        liveItems.set(webhookItem, itemOf(webhookItem, lostConnId, 'UPDATED', 'SUCCESS'));
+        deleteSpy.mockClear();
+        const infoLog = vi.spyOn(logService, 'info');
+        try {
+            const directive = await runAsWorker(async () =>
+                webhookApp.process({ event: 'item/created', eventId: 'evt-deleted-account-no-proof', itemId: webhookItem })
+            );
+            expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
+            expect(deleteSpy).not.toHaveBeenCalled();
+            expect(liveItems.has(webhookItem)).toBe(true);
+            const pendingAfterWebhook = await harness.pg.query<{ total: number }>(
+                'SELECT count(*)::int AS total FROM "BankPendingItemDeletions"'
+            );
+            expect(pendingAfterWebhook.rows[0]?.total).toBe(0);
+            expect(infoLog).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: 'malvo webhook event ignored',
+                    identifier: 'bank-connections-webhook',
+                    meta: { event: 'item/created', eventId: 'evt-deleted-account-no-proof', reason: 'connection_not_found' }
+                })
+            );
+            expect(JSON.stringify(infoLog.mock.calls)).not.toContain(webhookItem);
+        } finally {
+            infoLog.mockRestore();
+        }
+    });
+
+    it('retomada ordena por última tentativa com nunca tentadas primeiro e rotaciona falhas no Postgres', async () => {
+        const oldestRecent = await pendingDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: crypto.randomUUID(),
+            reason: 'disconnected',
+            expectedAuthorizationRequestedAt: null
+        });
+        const middleOlder = await pendingDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: crypto.randomUUID(),
+            reason: 'disconnected',
+            expectedAuthorizationRequestedAt: null
+        });
+        const neverA = await pendingDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: crypto.randomUUID(),
+            reason: 'account_deleted',
+            expectedAuthorizationRequestedAt: null
+        });
+        const neverB = await pendingDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: crypto.randomUUID(),
+            reason: 'orphan',
+            expectedAuthorizationRequestedAt: null
+        });
+
+        await harness.pg.query('UPDATE "BankPendingItemDeletions" SET "createdAt" = $2 WHERE "id" = $1', [
+            oldestRecent.id,
+            new Date('2026-12-01T10:00:00.000Z')
+        ]);
+        await harness.pg.query('UPDATE "BankPendingItemDeletions" SET "createdAt" = $2 WHERE "id" = $1', [
+            middleOlder.id,
+            new Date('2026-12-02T10:00:00.000Z')
+        ]);
+        await harness.pg.query('UPDATE "BankPendingItemDeletions" SET "createdAt" = $2 WHERE "id" = $1', [
+            neverA.id,
+            new Date('2026-12-03T10:00:00.000Z')
+        ]);
+        await harness.pg.query('UPDATE "BankPendingItemDeletions" SET "createdAt" = $2 WHERE "id" = $1', [
+            neverB.id,
+            new Date('2026-12-04T10:00:00.000Z')
+        ]);
+
+        await pendingDomain.recordFailure(oldestRecent.id, 3, 'provider_unavailable', new Date('2026-12-03T10:00:00.000Z'));
+        await pendingDomain.recordFailure(middleOlder.id, 1, 'provider_unavailable', new Date('2026-12-02T12:00:00.000Z'));
+
+        const firstBatch = await pendingDomain.listForRetry(3);
+        expect(firstBatch.map((row) => row.id)).toEqual([neverA.id, neverB.id, middleOlder.id]);
+
+        const rotatedAt: Date = new Date('2026-12-05T10:00:00.000Z');
+        await pendingDomain.recordFailure(neverA.id, 1, 'provider_unavailable', rotatedAt);
+        await pendingDomain.recordFailure(neverB.id, 1, 'provider_unavailable', rotatedAt);
+
+        const secondBatch = await pendingDomain.listForRetry(3);
+        expect(secondBatch.map((row) => row.id)).toEqual([middleOlder.id, oldestRecent.id, neverA.id]);
+
+        publisher.published.length = 0;
+        await runAsWorker(async () => fanoutApp.handleTick());
+        const resumedIds: string[] = publisher.published
+            .filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsItemDeletionRequested)
+            .map((entry) => (entry.payload as { pendingId: string }).pendingId);
+        expect(resumedIds).toEqual([middleOlder.id, oldestRecent.id, neverA.id, neverB.id]);
+    });
 });
 
 describe('bank pending item deletions migration', () => {
@@ -479,6 +665,10 @@ describe('bank pending item deletions migration', () => {
         expect(gone.rows[0]?.exists).toBeNull();
 
         await db.transaction().execute((trx) => up(trx));
+        const indexes = await pg.query<{ indexname: string }>(
+            `SELECT indexname FROM pg_indexes WHERE tablename = 'BankPendingItemDeletions'`
+        );
+        expect(indexes.rows.map((row) => row.indexname)).toContain('BankPendingItemDeletions_lastAttemptAt_createdAt_idx');
         const id1: string = crypto.randomUUID();
         const connId: string = crypto.randomUUID();
         const itemId: string = crypto.randomUUID();
