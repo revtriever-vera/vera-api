@@ -35,6 +35,7 @@ export const STEP_ACTION_TYPES = [
     'BANK_FIXED',
     'TARGET',
     'SPEND_PATH',
+    'BANK_CONNECTED',
     'CREDENTIALS_SAVED',
     'PLUGGY_CONNECTED',
     'PLUGGY_RANGE',
@@ -55,12 +56,14 @@ export const SCRIPT_CARD_TYPES = [
     'review',
     'consent',
     'fixedIncome',
-    'credentials',
-    'pluggyConnect',
+    'bankConnect',
     'summary',
     'evolutionPreview'
 ] as const;
 export type ScriptCardType = (typeof SCRIPT_CARD_TYPES)[number];
+
+export const LEGACY_SCRIPT_CARD_TYPES = ['credentials', 'pluggyConnect'] as const;
+export type LegacyScriptCardType = (typeof LEGACY_SCRIPT_CARD_TYPES)[number];
 
 export const MAX_SCRIPT_TEXT_CHARS = 1000;
 
@@ -162,6 +165,7 @@ export type ScriptActionHandler = (turn: ScriptTurn, action: ScriptAction, flow:
 
 export interface ScriptStepDefinition {
     readonly key: string;
+    readonly aliasOf?: string;
     readonly label: string;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;

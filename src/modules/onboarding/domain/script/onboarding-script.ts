@@ -152,9 +152,10 @@ export class OnboardingScript implements ScriptFlow {
     }
 
     public view(state: ScriptState): ScriptView {
+        const activeStep: string = this.steps.get(state.step)?.aliasOf ?? state.step;
         return {
             status: state.status,
-            step: state.status === SCRIPT_STATUSES.done ? DONE_STEP : state.step,
+            step: state.status === SCRIPT_STATUSES.done ? DONE_STEP : activeStep,
             remainingSteps: new Set<string>(state.plan).size + (state.chosen ? 0 : 1),
             pending: state.pending
         };

@@ -30,7 +30,12 @@ export interface SustainMoment {
     readonly summary: boolean;
 }
 
-const DATA_ACTIONS: ReadonlySet<ScriptActionType> = new Set<ScriptActionType>(['CONFIRM_STATEMENT', 'BANK_FIXED', 'PLUGGY_CONNECTED']);
+const DATA_ACTIONS: ReadonlySet<ScriptActionType> = new Set<ScriptActionType>([
+    'CONFIRM_STATEMENT',
+    'BANK_FIXED',
+    'BANK_CONNECTED',
+    'PLUGGY_CONNECTED'
+]);
 
 export function wroteDataIn(action: ScriptAction, turn: ScriptTurn): boolean {
     return turn.effects.length > 0 || DATA_ACTIONS.has(action.type);
