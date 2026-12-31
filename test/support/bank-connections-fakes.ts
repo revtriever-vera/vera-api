@@ -455,7 +455,7 @@ export class InMemoryRunsRepository {
         return Promise.resolve(this.rows.filter((row: BankSyncRun): boolean => ids.includes(row.connectionId)));
     }
 
-    public begin(connectionId: string, trigger: string): Promise<BankSyncRun> {
+    public begin(connectionId: string, trigger: string, startedAt: Date = new Date()): Promise<BankSyncRun> {
         const run: BankSyncRun = {
             id: nextId(),
             companyId: COMPANY_ID,
@@ -468,10 +468,10 @@ export class InMemoryRunsRepository {
             updated: 0,
             duplicates: 0,
             failureCode: null,
-            startedAt: new Date(),
+            startedAt,
             finishedAt: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            createdAt: startedAt,
+            updatedAt: startedAt,
             deletedAt: null
         };
         this.rows = [...this.rows, run];

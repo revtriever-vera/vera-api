@@ -116,12 +116,14 @@ describe('BankSyncPublisherService', () => {
         expect(queue.published[0]?.options).toMatchObject({
             attempts: SYNC_ATTEMPTS,
             backoffDelayMs: SYNC_BACKOFF_MS,
-            replaceExisting: true
+            replaceExisting: true,
+            retryFailed: false
         });
         expect(queue.published[1]?.options).toMatchObject({
             attempts: SYNC_ATTEMPTS,
             backoffDelayMs: SYNC_BACKOFF_MS,
-            replaceExisting: false
+            replaceExisting: false,
+            retryFailed: true
         });
         expect(queue.published[2]?.options?.delayMs).toBe(0);
         expect(queue.published[3]?.options?.delayMs).toBe(2500);
@@ -534,20 +536,28 @@ describe('BankConnectionLockService', () => {
             configOf({ MALVO_HTTP_TIMEOUT_MS: 10_000 })
         );
 
-        const inside = await service.runForConnection('conn-1', async () => {
-            expect(await service.runForConnection('conn-1', () => Promise.resolve('nested'))).toEqual({ acquired: false });
-            expect(await redis.releaseLock('bank-auth:connection:conn-1', 'outro-dono')).toBe(false);
+        const lowerId: string = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+        const upperId: string = lowerId.toUpperCase();
+        const inside = await service.runForConnection(lowerId, async () => {
+            expect(await service.runForConnection(upperId, () => Promise.resolve('nested'))).toEqual({ acquired: false });
+            expect(await redis.releaseLock(`bank-auth:connection:${lowerId}`, 'outro-dono')).toBe(false);
             return 'ok';
         });
         expect(inside).toEqual({ acquired: true, value: 'ok' });
-        expect(acquireSpy.mock.calls[0]?.[0]).toBe('bank-auth:connection:conn-1');
-        expect(acquireSpy.mock.calls[0]?.[1]).toBeGreaterThan(60_000);
+        expect(acquireSpy.mock.calls[0]?.[0]).toBe(`bank-auth:connection:${lowerId}`);
+        expect(acquireSpy.mock.calls[0]?.[1]).toBe(175_000);
         expect(releaseSpy).toHaveBeenCalledTimes(2);
         expect(redis.held.size).toBe(0);
 
+        const upperCompanyService: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            { getOrNull: () => ({ companyId: COMPANY_ID.toUpperCase() }) } as unknown as AppContext,
+            logs,
+            configOf({ MALVO_HTTP_TIMEOUT_MS: 10_000 })
+        );
         await expect(
             service.runForConnector(612, async () => {
-                expect(await service.runForConnector(612, () => Promise.resolve('dup'))).toEqual({ acquired: false });
+                expect(await upperCompanyService.runForConnector(612, () => Promise.resolve('dup'))).toEqual({ acquired: false });
                 throw new Error('falha');
             })
         ).rejects.toThrow('falha');
