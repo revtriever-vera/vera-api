@@ -9,15 +9,13 @@ import { SyncController } from './sync.controller';
 
 function connectionRateLimitOf(method: 'start'): RateLimitOptions {
     const handler: object | undefined = Object.getOwnPropertyDescriptor(ConnectionsController.prototype, method)?.value as
-        | object
-        | undefined;
+        object | undefined;
     return Reflect.getMetadata(RATE_LIMIT_KEY, handler as object) as RateLimitOptions;
 }
 
 function requiredRoleOf(method: 'start' | 'check' | 'reauthorize' | 'disconnect'): string {
     const handler: object | undefined = Object.getOwnPropertyDescriptor(ConnectionsController.prototype, method)?.value as
-        | object
-        | undefined;
+        object | undefined;
     return Reflect.getMetadata(REQUIRED_ROLE_KEY, handler as object) as string;
 }
 

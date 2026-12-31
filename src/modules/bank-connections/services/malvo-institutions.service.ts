@@ -82,9 +82,7 @@ export class MalvoInstitutionsService {
     public async requireAvailable(connectorId: number): Promise<MalvoConnector> {
         this.availability.assertEnabled();
         const connectors: readonly MalvoConnector[] = await this.loadSupported();
-        const found: MalvoConnector | undefined = connectors.find(
-            (candidate: MalvoConnector): boolean => candidate.id === connectorId
-        );
+        const found: MalvoConnector | undefined = connectors.find((candidate: MalvoConnector): boolean => candidate.id === connectorId);
         if (found === undefined) {
             throw new InstitutionNotFoundError(connectorId);
         }
@@ -114,9 +112,8 @@ export class MalvoInstitutionsService {
 
     private async fetchConnectors(includeSandbox: boolean): Promise<readonly MalvoConnector[]> {
         try {
-            return await this.authenticator.withSession(
-                async (session: MalvoSession): Promise<readonly MalvoConnector[]> =>
-                    this.client.listConnectors(session, { includeSandbox })
+            return await this.authenticator.withSession(async (session: MalvoSession): Promise<readonly MalvoConnector[]> =>
+                this.client.listConnectors(session, { includeSandbox })
             );
         } catch (error: unknown) {
             if (error instanceof MalvoAuthRejectedError) {

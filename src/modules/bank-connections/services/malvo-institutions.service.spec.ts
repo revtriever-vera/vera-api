@@ -22,11 +22,7 @@ describe('MalvoInstitutionsService', () => {
 
         expect(listConnectors).toHaveBeenCalledTimes(1);
         expect(second).toEqual(first);
-        expect(first.institutions.map((entry) => entry.id)).toEqual([
-            MOCK_CONNECTOR_OFFLINE,
-            MOCK_CONNECTOR_ITAU,
-            MOCK_CONNECTOR_NUBANK
-        ]);
+        expect(first.institutions.map((entry) => entry.id)).toEqual([MOCK_CONNECTOR_OFFLINE, MOCK_CONNECTOR_ITAU, MOCK_CONNECTOR_NUBANK]);
         expect(first.institutions.find((entry) => entry.id === MOCK_CONNECTOR_NUBANK)).toEqual({
             id: MOCK_CONNECTOR_NUBANK,
             name: 'Nubank',

@@ -115,9 +115,8 @@ export class ConnectionAuthorizationService {
     ): Promise<MalvoItemWithAuthorization> {
         const redirectUri: string | null = this.availability.oauthRedirectUriFor(connection.id);
         try {
-            return await this.authenticator.withSession(
-                async (session: MalvoSession): Promise<MalvoItemWithAuthorization> =>
-                    this.client.createItem(session, { connectorId, cpf, clientUserId: connection.id, oauthRedirectUri: redirectUri })
+            return await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItemWithAuthorization> =>
+                this.client.createItem(session, { connectorId, cpf, clientUserId: connection.id, oauthRedirectUri: redirectUri })
             );
         } catch (error: unknown) {
             throw await this.handleStartError(error, connection, connectorId);
@@ -169,9 +168,8 @@ export class ConnectionAuthorizationService {
 
     private async requestReauthorization(connection: BankConnection, externalItemId: string): Promise<MalvoItemWithAuthorization> {
         try {
-            return await this.authenticator.withSession(
-                async (session: MalvoSession): Promise<MalvoItemWithAuthorization> =>
-                    this.verifyAndRenew(session, connection, externalItemId)
+            return await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItemWithAuthorization> =>
+                this.verifyAndRenew(session, connection, externalItemId)
             );
         } catch (error: unknown) {
             throw await this.handleReauthorizeError(error, connection);

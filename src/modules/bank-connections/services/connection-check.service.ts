@@ -115,8 +115,8 @@ export class ConnectionCheckService {
         mode: CheckMode
     ): Promise<AuthorizationCheckDirective> {
         try {
-            const item: MalvoItem | null = await this.authenticator.withSession(
-                async (session: MalvoSession): Promise<MalvoItem | null> => this.client.getItem(session, externalItemId)
+            const item: MalvoItem | null = await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItem | null> =>
+                this.client.getItem(session, externalItemId)
             );
             await this.applyOutcome(connection, item, mode);
             return NO_DIRECTIVE;
@@ -138,8 +138,8 @@ export class ConnectionCheckService {
 
     private async fetchItemForHttp(connectionId: string, externalItemId: string): Promise<MalvoItem | null> {
         try {
-            return await this.authenticator.withSession(
-                async (session: MalvoSession): Promise<MalvoItem | null> => this.client.getItem(session, externalItemId)
+            return await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItem | null> =>
+                this.client.getItem(session, externalItemId)
             );
         } catch (error: unknown) {
             if (error instanceof MalvoAuthRejectedError) {

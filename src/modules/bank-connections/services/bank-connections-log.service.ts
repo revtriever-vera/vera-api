@@ -23,14 +23,7 @@ export interface SyncLogFields {
 }
 
 export type ProviderEndpoint =
-    | 'auth'
-    | 'connectors'
-    | 'item'
-    | 'item_create'
-    | 'item_reauthorize'
-    | 'item_delete'
-    | 'accounts'
-    | 'transactions';
+    'auth' | 'connectors' | 'item' | 'item_create' | 'item_reauthorize' | 'item_delete' | 'accounts' | 'transactions';
 
 @Injectable()
 export class BankConnectionsLogService {
