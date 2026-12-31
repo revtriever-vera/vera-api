@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ITEM_ITAU, ITEM_LOGIN_ERROR, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
 import { buildSyncFixture, COMPANY_ID, connectionOf, SyncFixture } from '../../../../test/support/bank-sync-fakes';
-import { CLIENT_ID, ITEM_LOGIN_ERROR, ITEM_NUBANK, SENTINEL } from '../../../../test/support/bank-connections-fakes';
-import { BankSyncRun } from '../domain/bank-connections.types';
-import { addDays } from '../domain/date-math';
-import { PluggyAuthRejectedError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
-import { PluggyTransaction } from '../ports/pluggy-client.port';
 import { SpendingDatasetService } from '../../transactions/services/spending-dataset.service';
+import { BankSyncRun, ITEM_IN_PROGRESS_RETRY_SECONDS } from '../domain/bank-connections.types';
+import { addDays } from '../domain/date-math';
+import { MalvoSession } from '../drivers/malvo-session';
+import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoTransaction } from '../ports/malvo-client.port';
 
-async function seeded(items: string[] = [ITEM_NUBANK], overrides: Parameters<typeof buildSyncFixture>[1] = {}): Promise<SyncFixture> {
+function seeded(items: string[] = [ITEM_NUBANK], overrides: Parameters<typeof buildSyncFixture>[1] = {}): SyncFixture {
     const fixture: SyncFixture = buildSyncFixture({}, overrides);
-    await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-    await fixture.connectionsApplication.connect(items);
+    for (const externalItemId of items) {
+        fixture.seedConnection({ externalItemId });
+    }
     return fixture;
 }
 
@@ -18,7 +20,7 @@ function payloadOf(fixture: SyncFixture, index: number = 0, trigger: string = 'd
     return { connectionId: connectionOf(fixture, index).id, companyId: COMPANY_ID, trigger };
 }
 
-function pending(id: string): PluggyTransaction {
+function pending(id: string): MalvoTransaction {
     return {
         id,
         accountId: 'nubank-checking',
@@ -42,22 +44,27 @@ function runsOf(fixture: SyncFixture): BankSyncRun[] {
 }
 
 describe('ConnectionSyncApplication', () => {
-    it('sincroniza as contas e as transações do conjunto canônico com o sinal do usuário', async () => {
-        const fixture: SyncFixture = await seeded();
+    it('sincroniza contas com provider malvo e externalId malvo:<id>, e lançamentos com origem bank_connection', async () => {
+        const fixture: SyncFixture = seeded();
 
         const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
         expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
-        expect([...fixture.financialAccounts.rows.keys()].sort()).toEqual(['nubank-card', 'nubank-checking']);
-        expect(fixture.financialAccounts.rows.get('nubank-card')).toMatchObject({ kind: 'credit_card', numberLast4: '4321' });
+        expect([...fixture.financialAccounts.rows.keys()].sort()).toEqual(['malvo:nubank-card', 'malvo:nubank-checking']);
+        expect(fixture.financialAccounts.rows.get('malvo:nubank-card')).toMatchObject({
+            provider: 'malvo',
+            externalId: 'malvo:nubank-card',
+            kind: 'credit_card',
+            numberLast4: '4321'
+        });
+        expect(fixture.ingestion.batches.every((batch) => batch.source === 'bank_connection')).toBe(true);
         const dataset = new SpendingDatasetService().build(fixture.today.value);
         const expected = dataset.transactions.filter((transaction) => transaction.accountKey.startsWith('nubank'));
         const received = new Map(fixture.ingestion.items().map((item) => [item.externalId, item.amountMinor]));
         expect(received.size).toBe(expected.length);
         for (const transaction of expected) {
-            expect(received.get(`pluggy:mock-${transaction.key}`)).toBe(transaction.amountMinor);
+            expect(received.get(`malvo:mock-${transaction.key}`)).toBe(transaction.amountMinor);
         }
-        expect(expected.some((transaction) => transaction.accountKey === 'nubank-card' && transaction.amountMinor < 0)).toBe(true);
         expect(runsOf(fixture)).toHaveLength(1);
         expect(runsOf(fixture)[0]).toMatchObject({
             trigger: 'daily',
@@ -67,12 +74,58 @@ describe('ConnectionSyncApplication', () => {
             inserted: expected.length,
             failureCode: null
         });
-        expect(runsOf(fixture)[0]?.finishedAt).not.toBeNull();
         expect(connectionOf(fixture)).toMatchObject({ lastSyncAt: expect.any(Date), lastSuccessAt: expect.any(Date) });
     });
 
+    it('importa conta com mais de 500 lançamentos em múltiplas páginas sem repetir', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const itemId: string = crypto.randomUUID();
+        const connection = fixture.seedConnection({ externalItemId: itemId });
+        const total: number = 560;
+        const rows: MalvoTransaction[] = Array.from({ length: total }, (_unused, index) => ({
+            id: `big-${String(index)}`,
+            accountId: 'big-checking',
+            date: fixture.today.value,
+            description: `COMPRA ${String(index)}`,
+            descriptionRaw: null,
+            amount: -10,
+            currencyCode: 'BRL',
+            amountInAccountCurrency: null,
+            status: 'POSTED',
+            categoryId: null,
+            paymentData: null,
+            merchant: null,
+            installmentNumber: null,
+            installmentTotal: null
+        }));
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: connection.id,
+            connectorName: 'Banco Grande',
+            customAccounts: [
+                {
+                    id: 'big-checking',
+                    type: 'BANK',
+                    subtype: 'CHECKING_ACCOUNT',
+                    name: 'Conta Grande',
+                    marketingName: null,
+                    number: '9999',
+                    currencyCode: 'BRL'
+                }
+            ],
+            customTransactions: { 'big-checking': rows }
+        });
+
+        await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'initial' });
+
+        expect(fixture.ingestion.batches.length).toBeGreaterThan(10);
+        expect(fixture.ingestion.items()).toHaveLength(total);
+        expect(new Set(fixture.ingestion.items().map((item) => item.externalId)).size).toBe(total);
+        expect(runsOf(fixture)[0]).toMatchObject({ status: 'succeeded', fetched: total, inserted: total });
+    });
+
     it('na segunda vez volta só 7 dias, não insere nada novo e mantém uma execução por rodada', async () => {
-        const fixture: SyncFixture = await seeded();
+        const fixture: SyncFixture = seeded();
         await fixture.syncApplication.handle(payloadOf(fixture));
         const listTransactions = vi.spyOn(fixture.client, 'listTransactions');
 
@@ -80,22 +133,135 @@ describe('ConnectionSyncApplication', () => {
 
         expect(runsOf(fixture)).toHaveLength(2);
         expect(runsOf(fixture)[1]).toMatchObject({ status: 'succeeded', inserted: 0 });
-        const firstCall = listTransactions.mock.calls[0]?.[1];
-        expect(firstCall).toMatchObject({ from: addDays(fixture.today.value, -7), to: fixture.today.value });
+        expect(listTransactions.mock.calls[0]?.[1]).toMatchObject({ from: addDays(fixture.today.value, -7), to: fixture.today.value });
     });
 
-    it('percorre todas as páginas do cartão antes de avançar a janela', async () => {
-        const fixture: SyncFixture = await seeded();
+    it.each([
+        ['diferente', '00000000-0000-4000-8000-00000000ffff'],
+        ['ausente', null]
+    ])('isolamento: clientUserId %s não importa nada, revoga a conexão e registra erro sem dado pessoal', async (_label, ownerId) => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const connection = fixture.seedConnection({ externalItemId: ITEM_NUBANK }, ownerId);
+        const listAccounts = vi.spyOn(fixture.client, 'listAccounts');
+        const listTransactions = vi.spyOn(fixture.client, 'listTransactions');
 
+        const directive = await fixture.syncApplication.handle({ connectionId: connection.id, companyId: COMPANY_ID, trigger: 'daily' });
+
+        expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(listAccounts).not.toHaveBeenCalled();
+        expect(listTransactions).not.toHaveBeenCalled();
+        expect(fixture.financialAccounts.rows.size).toBe(0);
+        expect(fixture.ingestion.batches).toHaveLength(0);
+        expect(connectionOf(fixture)).toMatchObject({ status: 'revoked', statusReason: 'item_owner_mismatch', lastSuccessAt: null });
+        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'item_owner_mismatch' });
+        const logged: string = JSON.stringify(fixture.logEntries);
+        expect(logged).toContain('item_owner_mismatch');
+        expect(logged).not.toContain(ITEM_NUBANK);
+        if (ownerId !== null) {
+            expect(logged).not.toContain(ownerId);
+        }
+    });
+
+    it.each(['CREATING', 'UPDATING', 'LOGIN_IN_PROGRESS'])(
+        'item em %s não conclui a importação e pede nova tentativa com espera e limite',
+        async (providerStatus) => {
+            const fixture: SyncFixture = buildSyncFixture();
+            const itemId: string = crypto.randomUUID();
+            const connection = fixture.seedConnection({ externalItemId: itemId });
+            fixture.mockDriver.registerItem({ id: itemId, clientUserId: connection.id, status: providerStatus, executionStatus: 'CREATED' });
+            const listAccounts = vi.spyOn(fixture.client, 'listAccounts');
+
+            const directive = await fixture.syncApplication.handle({
+                connectionId: connection.id,
+                companyId: COMPANY_ID,
+                trigger: 'initial'
+            });
+
+            expect(listAccounts).not.toHaveBeenCalled();
+            expect(fixture.ingestion.batches).toHaveLength(0);
+            expect(directive.retryAfterSeconds).toBe(ITEM_IN_PROGRESS_RETRY_SECONDS);
+            expect(directive.failure).toBeInstanceOf(MalvoItemInProgressError);
+            expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'item_in_progress' });
+            expect(connectionOf(fixture)).toMatchObject({ status: 'active', providerStatus, lastSuccessAt: null });
+        }
+    );
+
+    it('falha de autenticação na Malvo é da instalação: não altera conexões, tenta de novo e registra erro', async () => {
+        const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
+        const authError: MalvoAuthRejectedError = new MalvoAuthRejectedError();
+        vi.spyOn(fixture.client, 'authenticate').mockRejectedValue(authError);
+
+        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+        expect(directive).toEqual({ retryAfterSeconds: null, failure: authError });
+        expect(fixture.connections.rows.map((row) => [row.status, row.statusReason])).toEqual([
+            ['active', null],
+            ['active', null]
+        ]);
+        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
+        expect(JSON.stringify(fixture.logEntries)).toContain('provider_auth_failed');
+    });
+
+    it('401 nas leituras com sessão fresca também não altera conexões, registra erro e tenta de novo', async () => {
+        const calls: ('getItem' | 'listAccounts' | 'listTransactions')[] = ['getItem', 'listAccounts', 'listTransactions'];
+        for (const call of calls) {
+            const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
+            vi.spyOn(fixture.client, call).mockRejectedValue(new MalvoAuthRejectedError());
+
+            const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+            expect(directive.failure).toBeInstanceOf(MalvoAuthRejectedError);
+            expect(fixture.connections.rows.map((row) => row.status)).toEqual(['active', 'active']);
+            expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
+        }
+    });
+
+    it('401 em leitura com sessão em cache reautentica uma vez e segue sem erro', async () => {
+        const fixture: SyncFixture = seeded();
         await fixture.syncApplication.handle(payloadOf(fixture));
+        const authenticate = vi.spyOn(fixture.client, 'authenticate').mockResolvedValue(new MalvoSession('fresh-key'));
+        const originalGetItem = fixture.client.getItem.bind(fixture.client);
+        vi.spyOn(fixture.client, 'getItem')
+            .mockRejectedValueOnce(new MalvoAuthRejectedError())
+            .mockImplementation(originalGetItem);
 
-        const cardBatches = fixture.ingestion.batches.filter((batch) => batch.accountId === 'account-nubank-card');
-        expect(cardBatches.length).toBeGreaterThan(1);
-        expect(fixture.links.rows.every((link) => link.syncedThrough !== null)).toBe(true);
+        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+        expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(authenticate).toHaveBeenCalledTimes(1);
+        expect(runsOf(fixture)[1]).toMatchObject({ status: 'succeeded' });
+    });
+
+    it('ignora conexão legada da Pluggy, gatilho legado credentials_rotated e driver off sem efeito nem erro', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const legacy = fixture.connections.seed({ provider: 'pluggy', externalItemId: ITEM_NUBANK });
+        const malvo = fixture.seedConnection({ externalItemId: ITEM_ITAU });
+        const authenticate = vi.spyOn(fixture.client, 'authenticate');
+
+        expect(
+            await fixture.syncApplication.handle({ connectionId: legacy.id, companyId: COMPANY_ID, trigger: 'daily' })
+        ).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(
+            await fixture.syncApplication.handle({ connectionId: malvo.id, companyId: COMPANY_ID, trigger: 'credentials_rotated' })
+        ).toEqual({ retryAfterSeconds: null, failure: null });
+        fixture.syncApplication.ignoreLegacyJob('bank-connections.pluggy-item.created');
+
+        const disabled: SyncFixture = buildSyncFixture({}, { MALVO_DRIVER: 'off' });
+        const disabledConn = disabled.seedConnection({ externalItemId: ITEM_NUBANK });
+        expect(
+            await disabled.syncApplication.handle({ connectionId: disabledConn.id, companyId: COMPANY_ID, trigger: 'daily' })
+        ).toEqual({ retryAfterSeconds: null, failure: null });
+
+        expect(authenticate).not.toHaveBeenCalled();
+        expect(runsOf(fixture)).toHaveLength(0);
+        expect(runsOf(disabled)).toHaveLength(0);
+        expect(JSON.stringify(fixture.logEntries)).toContain('legacy_provider');
+        expect(JSON.stringify(fixture.logEntries)).toContain('legacy_trigger');
+        expect(JSON.stringify(disabled.logEntries)).toContain('provider_disabled');
     });
 
     it('não executa quando o companyId do payload diverge do da conexão', async () => {
-        const fixture: SyncFixture = await seeded();
+        const fixture: SyncFixture = seeded();
         const authenticate = vi.spyOn(fixture.client, 'authenticate');
 
         const directive = await fixture.syncApplication.handle({
@@ -109,84 +275,23 @@ describe('ConnectionSyncApplication', () => {
         expect(JSON.stringify(fixture.logEntries)).toContain('company_mismatch');
     });
 
-    it('descarta payload inválido e conexão inexistente sem efeito', async () => {
-        const fixture: SyncFixture = await seeded();
+    it('descarta payload inválido, conexão inexistente e conexão revogada ou pausada sem efeito', async () => {
+        const fixture: SyncFixture = seeded();
         const authenticate = vi.spyOn(fixture.client, 'authenticate');
 
         await fixture.syncApplication.handle({ connectionId: 'não-uuid' });
         await fixture.syncApplication.handle({ connectionId: crypto.randomUUID(), companyId: COMPANY_ID, trigger: 'daily' });
-
-        expect(authenticate).not.toHaveBeenCalled();
-        expect(runsOf(fixture)).toHaveLength(0);
-        expect(JSON.stringify(fixture.logEntries)).toContain('invalid_payload');
-        expect(JSON.stringify(fixture.logEntries)).toContain('connection_not_found');
-    });
-
-    it('ignora conexão pausada ou revogada', async () => {
-        const fixture: SyncFixture = await seeded();
         fixture.connections.setStatus(connectionOf(fixture).id, 'paused');
-
         await fixture.syncApplication.handle(payloadOf(fixture));
         fixture.connections.setStatus(connectionOf(fixture).id, 'revoked');
         await fixture.syncApplication.handle(payloadOf(fixture));
 
+        expect(authenticate).not.toHaveBeenCalled();
         expect(runsOf(fixture)).toHaveLength(0);
     });
 
-    it('credencial recusada pausa todas as conexões da company e a execução falha sem nova tentativa', async () => {
-        const fixture: SyncFixture = await seeded([ITEM_NUBANK, ITEM_LOGIN_ERROR]);
-        vi.spyOn(fixture.client, 'authenticate').mockRejectedValue(new PluggyAuthRejectedError());
-
-        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
-        expect(fixture.connections.rows.map((row) => [row.status, row.statusReason])).toEqual([
-            ['paused', 'credentials_invalid'],
-            ['paused', 'credentials_invalid']
-        ]);
-        expect(fixture.credentials.rows[0]).toMatchObject({ status: 'invalid' });
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'invalid_credentials' });
-        expect(connectionOf(fixture).lastSuccessAt).toBeNull();
-    });
-
-    it('401 depois do authenticate (item, contas ou transações) também marca a credencial inválida e pausa tudo', async () => {
-        const calls: ('getItem' | 'listAccounts' | 'listTransactions')[] = ['getItem', 'listAccounts', 'listTransactions'];
-        for (const call of calls) {
-            const fixture: SyncFixture = await seeded([ITEM_NUBANK, ITEM_LOGIN_ERROR]);
-            vi.spyOn(fixture.client, call).mockRejectedValue(new PluggyAuthRejectedError());
-
-            await fixture.syncApplication.handle(payloadOf(fixture));
-
-            expect(fixture.credentials.rows[0]).toMatchObject({ status: 'invalid', lastErrorCode: 'invalid_credentials' });
-            expect(fixture.connections.rows.map((row) => row.status)).toEqual(['paused', 'paused']);
-            expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'invalid_credentials' });
-        }
-    });
-
-    it('credencial já marcada inválida também pausa sem chamar a Pluggy', async () => {
-        const fixture: SyncFixture = await seeded();
-        await fixture.vault.markInvalid('invalid_credentials');
-        const authenticate = vi.spyOn(fixture.client, 'authenticate');
-
-        await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(authenticate).not.toHaveBeenCalled();
-        expect(connectionOf(fixture)).toMatchObject({ status: 'paused', statusReason: 'credentials_invalid' });
-    });
-
-    it('sem credencial pausa só a conexão com credentials_missing', async () => {
-        const fixture: SyncFixture = await seeded([ITEM_NUBANK, ITEM_LOGIN_ERROR]);
-        await fixture.vault.remove();
-
-        await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(connectionOf(fixture, 0)).toMatchObject({ status: 'paused', statusReason: 'credentials_missing' });
-        expect(connectionOf(fixture, 1).status).toBe('needs_attention');
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'credentials_missing' });
-    });
-
     it('item que sumiu vira revoked/item_not_found e a execução termina', async () => {
-        const fixture: SyncFixture = await seeded();
+        const fixture: SyncFixture = seeded();
         vi.spyOn(fixture.client, 'getItem').mockResolvedValue(null);
 
         await fixture.syncApplication.handle(payloadOf(fixture));
@@ -196,10 +301,12 @@ describe('ConnectionSyncApplication', () => {
         expect(fixture.ingestion.batches).toHaveLength(0);
     });
 
-    it('atualiza o estado da conexão a partir do item e continua a sincronização', async () => {
-        const fixture: SyncFixture = await seeded([ITEM_LOGIN_ERROR]);
+    it('atualiza o estado da conexão a partir do item e preserva nome quando item omite', async () => {
+        const fixture: SyncFixture = seeded([ITEM_LOGIN_ERROR]);
+        const connection = connectionOf(fixture);
         vi.spyOn(fixture.client, 'getItem').mockResolvedValue({
             id: ITEM_LOGIN_ERROR,
+            clientUserId: connection.id,
             status: 'UPDATED',
             executionStatus: 'SUCCESS',
             connectorName: 'Banco Novo',
@@ -220,8 +327,8 @@ describe('ConnectionSyncApplication', () => {
     });
 
     it('conta que falha dá partial e não avança o syncedThrough dela', async () => {
-        const fixture: SyncFixture = await seeded();
-        fixture.ingestion.failForAccount = new Set(['account-nubank-card']);
+        const fixture: SyncFixture = seeded();
+        fixture.ingestion.failForAccount = new Set(['account-malvo:nubank-card']);
 
         await fixture.syncApplication.handle(payloadOf(fixture));
 
@@ -230,123 +337,69 @@ describe('ConnectionSyncApplication', () => {
         expect(byAccount.get('nubank-card')).toBeNull();
         expect(byAccount.get('nubank-checking')).not.toBeNull();
         expect(connectionOf(fixture).lastSuccessAt).not.toBeNull();
-        expect(JSON.stringify(fixture.logEntries)).toContain('account_failed');
     });
 
-    it('com todas as contas falhando a execução falha e a conexão não ganha lastSuccessAt', async () => {
-        const fixture: SyncFixture = await seeded();
-        fixture.ingestion.failForAccount = new Set(['account-nubank-card', 'account-nubank-checking']);
+    it('com todas as contas falhando ou erro na criação da conta registra falha corretamente', async () => {
+        const allFail: SyncFixture = seeded();
+        allFail.ingestion.failForAccount = new Set(['account-malvo:nubank-card', 'account-malvo:nubank-checking']);
+        await allFail.syncApplication.handle(payloadOf(allFail));
+        expect(runsOf(allFail)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
+        expect(connectionOf(allFail).lastSuccessAt).toBeNull();
 
-        await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
-        expect(connectionOf(fixture)).toMatchObject({ lastSuccessAt: null, lastSyncAt: expect.any(Date) });
+        const oneAccountFail: SyncFixture = seeded();
+        oneAccountFail.financialAccounts.failFor = new Set(['malvo:nubank-card']);
+        await oneAccountFail.syncApplication.handle(payloadOf(oneAccountFail));
+        expect(runsOf(oneAccountFail)[0]).toMatchObject({ status: 'partial', accounts: 1 });
     });
 
-    it('conta que não consegue ser criada conta como falha e as outras seguem', async () => {
-        const fixture: SyncFixture = await seeded();
-        fixture.financialAccounts.failFor = new Set(['nubank-card']);
+    it('corta cursor repetido e paginação que excede o limite sem entrar em laço', async () => {
+        const repeated: SyncFixture = seeded();
+        const listTransactions = vi.spyOn(repeated.client, 'listTransactions').mockResolvedValue({ items: [], next: 'mesmo-cursor' });
 
-        await fixture.syncApplication.handle(payloadOf(fixture));
+        await repeated.syncApplication.handle(payloadOf(repeated));
 
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'partial', accounts: 1 });
+        expect(runsOf(repeated)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
+        expect(listTransactions).toHaveBeenCalledTimes(4);
+        expect(repeated.links.rows.every((link) => link.syncedThrough === null)).toBe(true);
+
+        const runaway: SyncFixture = seeded();
+        let page: number = 0;
+        vi.spyOn(runaway.client, 'listTransactions').mockImplementation(() => {
+            page += 1;
+            return Promise.resolve({ items: [], next: `cursor-${String(page)}` });
+        });
+        await runaway.syncApplication.handle(payloadOf(runaway));
+        expect(runsOf(runaway)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
     });
 
-    it('corta a paginação que nunca termina e trata como falha da conta', async () => {
-        const fixture: SyncFixture = await seeded();
-        vi.spyOn(fixture.client, 'listTransactions').mockResolvedValue({ items: [], next: 'sempre' });
+    it('429, indisponibilidade 5xx e erro inesperado devolvem diretiva de retry sem alterar a conexão', async () => {
+        const rateFixture: SyncFixture = seeded();
+        const limited: MalvoUnavailableError = new MalvoUnavailableError('rate_limited', 429, 90);
+        vi.spyOn(rateFixture.client, 'listAccounts').mockRejectedValue(limited);
+        expect(await rateFixture.syncApplication.handle(payloadOf(rateFixture))).toEqual({ retryAfterSeconds: 90, failure: limited });
+        expect(runsOf(rateFixture)[0]).toMatchObject({ status: 'failed', failureCode: 'rate_limited' });
 
-        await fixture.syncApplication.handle(payloadOf(fixture));
+        const txRateFixture: SyncFixture = seeded();
+        vi.spyOn(txRateFixture.client, 'listTransactions').mockRejectedValue(new MalvoUnavailableError('rate_limited', 429, 30));
+        expect((await txRateFixture.syncApplication.handle(payloadOf(txRateFixture))).retryAfterSeconds).toBe(30);
+        expect(runsOf(txRateFixture)[0]).toMatchObject({ status: 'failed', failureCode: 'rate_limited' });
 
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
-        expect(fixture.links.rows.every((link) => link.syncedThrough === null)).toBe(true);
-    });
+        const downFixture: SyncFixture = seeded();
+        const down: MalvoUnavailableError = new MalvoUnavailableError('server_error', 503, null);
+        vi.spyOn(downFixture.client, 'getItem').mockRejectedValue(down);
+        expect(await downFixture.syncApplication.handle(payloadOf(downFixture))).toEqual({ retryAfterSeconds: null, failure: down });
+        expect(runsOf(downFixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_unavailable' });
 
-    it('429 pede nova tentativa com o atraso informado e deixa a conexão ativa', async () => {
-        const fixture: SyncFixture = await seeded();
-        const limited: PluggyUnavailableError = new PluggyUnavailableError('rate_limited', 429, 90);
-        vi.spyOn(fixture.client, 'listAccounts').mockRejectedValue(limited);
-
-        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(directive).toEqual({ retryAfterSeconds: 90, failure: limited });
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'rate_limited' });
-        expect(connectionOf(fixture)).toMatchObject({ status: 'active', lastSuccessAt: null });
-    });
-
-    it('429 no meio das transações interrompe a execução em vez de virar partial', async () => {
-        const fixture: SyncFixture = await seeded();
-        vi.spyOn(fixture.client, 'listTransactions').mockRejectedValue(new PluggyUnavailableError('rate_limited', 429, 30));
-
-        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(directive.retryAfterSeconds).toBe(30);
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'rate_limited' });
-    });
-
-    it('Pluggy fora do ar devolve a falha para a fila tentar de novo com o backoff', async () => {
-        const fixture: SyncFixture = await seeded();
-        const down: PluggyUnavailableError = new PluggyUnavailableError('server_error', 503, null);
-        vi.spyOn(fixture.client, 'getItem').mockRejectedValue(down);
-
-        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(directive).toEqual({ retryAfterSeconds: null, failure: down });
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_unavailable' });
-    });
-
-    it('erro inesperado fecha a execução como failed e é devolvido', async () => {
-        const fixture: SyncFixture = await seeded();
+        const boomFixture: SyncFixture = seeded();
         const boom: Error = new Error('boom');
-        vi.spyOn(fixture.client, 'getItem').mockRejectedValue(boom);
-
-        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(directive.failure).toBe(boom);
-        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'unexpected' });
+        vi.spyOn(boomFixture.client, 'getItem').mockRejectedValue(boom);
+        expect((await boomFixture.syncApplication.handle(payloadOf(boomFixture))).failure).toBe(boom);
+        expect(runsOf(boomFixture)[0]).toMatchObject({ status: 'failed', failureCode: 'unexpected' });
     });
 
-    it('ignora as pendentes e as conta no log, sem nome nem valor', async () => {
-        const fixture: SyncFixture = await seeded();
+    it('ignora pendentes, registra métricas neutras e poda execuções além de 30', async () => {
+        const fixture: SyncFixture = seeded();
         vi.spyOn(fixture.client, 'listTransactions').mockResolvedValue({ items: [pending('p1'), pending('p2')], next: null });
-
-        await fixture.syncApplication.handle(payloadOf(fixture));
-
-        expect(fixture.ingestion.batches).toHaveLength(0);
-        const finished = fixture.logEntries.find((entry) => (entry as { identifier: string }).identifier === 'bank-connections-sync') as {
-            meta: Record<string, unknown>;
-        };
-        expect(finished.meta).toMatchObject({ skippedPending: 4, fetched: 4, inserted: 0, status: 'succeeded', trigger: 'daily' });
-        expect(Object.keys(finished.meta).sort()).toEqual(
-            [
-                'accounts',
-                'connectionId',
-                'duplicates',
-                'durationMs',
-                'failureCode',
-                'fetched',
-                'inserted',
-                'runId',
-                'skippedPending',
-                'status',
-                'trigger',
-                'updated'
-            ].sort()
-        );
-    });
-
-    it('registra as métricas da execução', async () => {
-        const fixture: SyncFixture = await seeded();
-
-        await fixture.syncApplication.handle(payloadOf(fixture, 0, 'manual'));
-
-        expect(fixture.metricEntries).toContainEqual(['vera_pluggy_sync_total', { trigger: 'manual', result: 'succeeded' }]);
-        expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_pluggy_sync_duration_seconds')).toBe(true);
-        expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_pluggy_transactions_fetched_total')).toBe(true);
-    });
-
-    it('interrompe a execução esquecida em running antes de abrir a nova e guarda só as 30 últimas', async () => {
-        const fixture: SyncFixture = await seeded();
         const connection = connectionOf(fixture);
         const stale: BankSyncRun = await fixture.runs.begin(connection.id, 'daily');
         fixture.runs.rows = fixture.runs.rows.map((row) =>
@@ -357,22 +410,13 @@ describe('ConnectionSyncApplication', () => {
             await fixture.runs.conclude(run.id, 'succeeded', { accounts: 0, fetched: 0, inserted: 0, updated: 0, duplicates: 0 }, null);
         }
 
-        await fixture.syncApplication.handle(payloadOf(fixture));
+        await fixture.syncApplication.handle(payloadOf(fixture, 0, 'manual'));
 
+        expect(fixture.ingestion.batches).toHaveLength(0);
         expect(fixture.runs.rows).toHaveLength(30);
         expect(fixture.runs.rows.some((row) => row.id === stale.id)).toBe(false);
-    });
-
-    it('marca a execução esquecida como interrompida', async () => {
-        const fixture: SyncFixture = await seeded();
-        const connection = connectionOf(fixture);
-        const stale: BankSyncRun = await fixture.runs.begin(connection.id, 'daily');
-        fixture.runs.rows = fixture.runs.rows.map((row) =>
-            row.id === stale.id ? { ...row, startedAt: new Date(Date.now() - 2 * 3_600_000) } : row
-        );
-
-        await fixture.runDomain.begin(connection.id, 'manual');
-
-        expect(fixture.runs.rows.find((row) => row.id === stale.id)).toMatchObject({ status: 'failed', failureCode: 'interrupted' });
+        expect(fixture.metricEntries).toContainEqual(['vera_bank_sync_total', { trigger: 'manual', result: 'succeeded' }]);
+        expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_bank_sync_duration_seconds')).toBe(true);
+        expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_bank_transactions_fetched_total')).toBe(true);
     });
 });

@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { CLIENT_ID, COMPANY_ID, ITEM_ITAU, ITEM_LOGIN_ERROR, ITEM_NUBANK, SENTINEL } from '../../../../test/support/bank-connections-fakes';
+import { COMPANY_ID, ITEM_ITAU, ITEM_LOGIN_ERROR, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
 import { buildSyncFixture, connectionOf, SyncFixture } from '../../../../test/support/bank-sync-fakes';
 
-async function seeded(): Promise<SyncFixture> {
-    const fixture: SyncFixture = buildSyncFixture();
-    await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-    await fixture.connectionsApplication.connect([ITEM_NUBANK, ITEM_ITAU, ITEM_LOGIN_ERROR]);
-    fixture.publisher.published.length = 0;
+function seeded(overrides: Parameters<typeof buildSyncFixture>[1] = {}): SyncFixture {
+    const fixture: SyncFixture = buildSyncFixture({}, overrides);
+    fixture.seedConnection({ externalItemId: ITEM_NUBANK, status: 'active' });
+    fixture.seedConnection({ externalItemId: ITEM_ITAU, status: 'active' });
+    fixture.seedConnection({ externalItemId: ITEM_LOGIN_ERROR, status: 'needs_attention', statusReason: 'login_error' });
     return fixture;
 }
 
 describe('SyncFanoutApplication', () => {
-    it('publica um job por conexão sincronizável, com atraso crescente e só ids no payload', async () => {
-        const fixture: SyncFixture = await seeded();
+    it('publica um job por conexão Malvo sincronizável, ignorando legadas da Pluggy, com atraso crescente', async () => {
+        const fixture: SyncFixture = seeded();
+        fixture.connections.seed({ provider: 'pluggy', externalItemId: 'legacy-1', status: 'active' });
         fixture.connections.setStatus(connectionOf(fixture, 1).id, 'revoked');
 
         const queued: number = await fixture.fanoutApplication.handleTick();
@@ -24,11 +25,19 @@ describe('SyncFanoutApplication', () => {
         ]);
         expect(fixture.publisher.published.map((entry) => entry.options?.delayMs)).toEqual([0, 2000]);
         expect(fixture.publisher.published.every((entry) => entry.queue === 'vera-bank-connections')).toBe(true);
-        expect(fixture.publisher.published[0]?.options).toMatchObject({ attempts: 3, backoffDelayMs: 60_000 });
+        expect(fixture.publisher.published[0]?.options).toMatchObject({ attempts: 5, backoffDelayMs: 60_000 });
+    });
+
+    it('em off não publica nada mas ainda atualiza o gauge', async () => {
+        const fixture: SyncFixture = seeded({ MALVO_DRIVER: 'off' });
+
+        expect(await fixture.fanoutApplication.handleTick()).toBe(0);
+        expect(fixture.publisher.published).toHaveLength(0);
+        expect(fixture.metricEntries.some((entry) => (entry as unknown[])[0] === 'vera_bank_connections')).toBe(true);
     });
 
     it('não publica conexão pausada, revogada nem desconectada', async () => {
-        const fixture: SyncFixture = await seeded();
+        const fixture: SyncFixture = seeded();
         fixture.connections.setStatus(connectionOf(fixture, 0).id, 'paused');
         fixture.connections.setStatus(connectionOf(fixture, 1).id, 'revoked');
         await fixture.connectionsApplication.disconnect(connectionOf(fixture, 2).id, false);
@@ -38,10 +47,9 @@ describe('SyncFanoutApplication', () => {
     });
 
     it('usa o mesmo jobId no mesmo dia e respeita o espaçamento configurado', async () => {
-        const fixture: SyncFixture = buildSyncFixture({}, { PLUGGY_SYNC_SPACING_MS: 500 });
-        await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-        await fixture.connectionsApplication.connect([ITEM_NUBANK, ITEM_ITAU]);
-        fixture.publisher.published.length = 0;
+        const fixture: SyncFixture = buildSyncFixture({}, { MALVO_SYNC_SPACING_MS: 500 });
+        fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        fixture.seedConnection({ externalItemId: ITEM_ITAU });
 
         await fixture.fanoutApplication.handleTick();
         await fixture.fanoutApplication.handleTick();
@@ -50,13 +58,14 @@ describe('SyncFanoutApplication', () => {
         expect(ids[0]).toBe(ids[2]);
         expect(ids[1]).toBe(ids[3]);
         expect(ids[0]).not.toBe(ids[1]);
-        expect(ids[0]).toMatch(/^pluggy-sync-[0-9a-f-]+-daily-\d{8}$/);
+        expect(ids[0]).toMatch(/^bank-sync-[0-9a-f-]+-daily-\d{8}$/);
         expect(ids.every((id) => !(id ?? '').includes(':'))).toBe(true);
         expect(fixture.publisher.published[1]?.options?.delayMs).toBe(500);
     });
 
-    it('atualiza o gauge vera_bank_connections por status, zerando os que não existem', async () => {
-        const fixture: SyncFixture = await seeded();
+    it('atualiza o gauge vera_bank_connections por status, contando só conexões da Malvo', async () => {
+        const fixture: SyncFixture = seeded();
+        fixture.connections.seed({ provider: 'pluggy', externalItemId: 'legacy-1', status: 'active' });
         fixture.connections.setStatus(connectionOf(fixture, 0).id, 'paused');
 
         await fixture.fanoutApplication.handleTick();
@@ -74,7 +83,7 @@ describe('SyncFanoutApplication', () => {
     });
 
     it('registra quantas conexões foram enfileiradas sem listar ids', async () => {
-        const fixture: SyncFixture = await seeded();
+        const fixture: SyncFixture = seeded();
 
         await fixture.fanoutApplication.handleTick();
 

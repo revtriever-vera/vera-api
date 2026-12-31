@@ -4,111 +4,70 @@ import { MetricsService } from '../../../core/observability/metrics.service';
 import {
     buildFixture,
     CLIENT_ID,
+    COMPANY_ID,
     configOf,
     Fixture,
     ITEM_ITAU,
     ITEM_NUBANK,
-    SENTINEL,
-    COMPANY_ID
+    RecordingPublisher,
+    SENTINEL
 } from '../../../../test/support/bank-connections-fakes';
-import { PluggyCredentialsPlain } from '../drivers/pluggy-session';
+import { SYNC_ATTEMPTS, SYNC_BACKOFF_MS } from '../domain/bank-connections.types';
+import { MalvoCredentialsPlain, MalvoSession } from '../drivers/malvo-session';
+import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { BankConnectionReaderService } from './bank-connection-reader.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankConnectionsMetricsService, statusClassOf } from './bank-connections-metrics.service';
 import { BankSyncPublisherService, hourStampOf, manualStampOf, syncJobId } from './bank-sync-publisher.service';
-import { PluggyAvailabilityService } from './pluggy-availability.service';
-import { PluggyCredentialsResealer } from './pluggy-credentials.resealer';
+import { MalvoAuthenticatorService } from './malvo-authenticator.service';
+import { MalvoAvailabilityService } from './malvo-availability.service';
 
-async function withConnections(): Promise<Fixture> {
+function withConnections(): Fixture {
     const fixture: Fixture = buildFixture();
-    await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-    await fixture.connectionsApplication.connect([ITEM_NUBANK, ITEM_ITAU]);
+    fixture.seedConnection({ externalItemId: ITEM_NUBANK, connectorName: 'Nubank' });
+    fixture.seedConnection({ externalItemId: ITEM_ITAU, connectorName: 'Itaú' });
     return fixture;
 }
 
-describe('CredentialsVaultService', () => {
-    it('abre o par selado com o contexto da company', async () => {
-        const fixture: Fixture = buildFixture();
-        await fixture.vault.store(await fixture.vault.seal(new PluggyCredentialsPlain(CLIENT_ID, SENTINEL)));
-
-        const opened: PluggyCredentialsPlain = await fixture.vault.openForCurrentCompany();
-
-        expect(opened.pair()).toEqual({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-    });
-
-    it('lança credentials_missing quando não há credencial', async () => {
-        const fixture: Fixture = buildFixture();
-
-        await expect(fixture.vault.openForCurrentCompany()).rejects.toMatchObject({ code: 'connections.credentials_missing' });
-        await expect(fixture.vault.openStored()).rejects.toMatchObject({ code: 'connections.credentials_missing' });
-    });
-
-    it('recusa abrir a credencial marcada inválida, mas openStored ainda abre para o reteste', async () => {
-        const fixture: Fixture = buildFixture();
-        await fixture.vault.store(await fixture.vault.seal(new PluggyCredentialsPlain(CLIENT_ID, SENTINEL)));
-        await fixture.vault.markInvalid('invalid_credentials');
-
-        await expect(fixture.vault.openForCurrentCompany()).rejects.toMatchObject({ code: 'connections.invalid_credentials' });
-        expect((await fixture.vault.openStored()).clientIdValue).toBe(CLIENT_ID);
-    });
-
-    it('trata selado que não abre mais como credencial inválida e a marca', async () => {
-        const fixture: Fixture = buildFixture();
-        await fixture.vault.store({ sealed: 'lixo', sealerDriver: 'local', clientIdHint: 'abcd…wxyz', verifiedWith: 'mock' });
-
-        await expect(fixture.vault.openForCurrentCompany()).rejects.toMatchObject({ code: 'connections.invalid_credentials' });
-
-        expect(fixture.credentials.rows[0]).toMatchObject({ status: 'invalid', lastErrorCode: 'secret_unreadable' });
-    });
-
-    it('propaga falha do cofre que não seja de abertura', async () => {
-        const fixture: Fixture = buildFixture();
-        await fixture.vault.store(await fixture.vault.seal(new PluggyCredentialsPlain(CLIENT_ID, SENTINEL)));
-        vi.spyOn(fixture.sealer, 'open').mockRejectedValue(new Error('kms fora'));
-
-        await expect(fixture.vault.openForCurrentCompany()).rejects.toThrow('kms fora');
-    });
-
-    it('marcar inválida sem credencial não faz nada', async () => {
-        const fixture: Fixture = buildFixture();
-
-        await expect(fixture.vault.markInvalid('x')).resolves.toBeUndefined();
-    });
-});
-
 describe('BankConnectionReaderService', () => {
-    it('conta as conexões e devolve só id e companyId para o fan-out', async () => {
-        const fixture: Fixture = await withConnections();
+    it('conta conexões da Malvo, ignora legadas no fan-out e informa o provider em findByIdAcrossTenants', async () => {
+        const fixture: Fixture = withConnections();
+        const legacy = fixture.connections.seed({ provider: 'pluggy', externalItemId: ITEM_NUBANK, status: 'active' });
         fixture.connections.setStatus(fixture.connections.rows[1]?.id ?? '', 'paused');
         const reader: BankConnectionReaderService = new BankConnectionReaderService(fixture.connectionDomain);
 
         expect(await reader.countActive()).toBe(2);
-        expect(await reader.listActiveAcrossTenants()).toEqual([{ id: fixture.connections.rows[0]?.id, companyId: COMPANY_ID }]);
+        expect(await reader.countConnected()).toBe(1);
+        expect(await reader.listActiveAcrossTenants()).toEqual([
+            { id: fixture.connections.rows[0]?.id, companyId: COMPANY_ID, provider: 'malvo' }
+        ]);
+        expect(await reader.countByStatusAcrossTenants()).toEqual([
+            { status: 'active', total: 1 },
+            { status: 'paused', total: 1 }
+        ]);
         expect(await reader.findByIdAcrossTenants(fixture.connections.rows[0]?.id ?? '')).toEqual({
             id: fixture.connections.rows[0]?.id,
-            companyId: COMPANY_ID
+            companyId: COMPANY_ID,
+            provider: 'malvo'
+        });
+        expect(await reader.findByIdAcrossTenants(legacy.id)).toEqual({
+            id: legacy.id,
+            companyId: COMPANY_ID,
+            provider: 'pluggy'
         });
         expect(await reader.findByIdAcrossTenants('nope')).toBeNull();
     });
 });
 
 describe('BankSyncPublisherService', () => {
-    it('monta o job id determinístico pelo que distingue duas execuções legítimas de cada gatilho', () => {
+    it('monta o job id neutro e determinístico para cada gatilho', () => {
         const at: Date = new Date('2026-10-11T09:45:12.345Z');
 
         expect(hourStampOf(at)).toBe('2026101109');
         expect(manualStampOf(at)).toBe('202610110940');
-        expect(syncJobId('c1', 'initial', at)).toBe('pluggy-sync-c1-initial-2026101109');
-        expect(syncJobId('c1', 'daily', at)).toBe('pluggy-sync-c1-daily-20261011');
-        expect(syncJobId('c1', 'manual', at)).toBe('pluggy-sync-c1-manual-202610110940');
-        expect(syncJobId('c1', 'credentials_rotated', at)).toBe('pluggy-sync-c1-credentials_rotated-20261011094512345');
-    });
-
-    it('duas rotações de credencial na mesma hora não colidem no job id', () => {
-        const first: string = syncJobId('c1', 'credentials_rotated', new Date('2026-10-11T09:10:00.000Z'));
-        const second: string = syncJobId('c1', 'credentials_rotated', new Date('2026-10-11T09:50:30.100Z'));
-
-        expect(first).not.toBe(second);
+        expect(syncJobId('c1', 'initial', at)).toBe('bank-sync-c1-initial-2026101109');
+        expect(syncJobId('c1', 'daily', at)).toBe('bank-sync-c1-daily-20261011');
+        expect(syncJobId('c1', 'manual', at)).toBe('bank-sync-c1-manual-202610110940');
     });
 
     it('o daily usa o dia de São Paulo e duas execuções do mesmo dia compartilham o job id', () => {
@@ -118,6 +77,39 @@ describe('BankSyncPublisherService', () => {
 
         expect(evening).toBe(morning);
         expect(next).not.toBe(morning);
+    });
+
+    it('publica com tentativas e backoff configurados, replaceExisting no manual e espaçamento no daily', async () => {
+        const queue: RecordingPublisher = new RecordingPublisher();
+        const logs: BankConnectionsLogService = new BankConnectionsLogService({ warn: vi.fn() } as unknown as LogService);
+        const publisher: BankSyncPublisherService = new BankSyncPublisherService(
+            queue,
+            { getOrNull: () => ({ companyId: COMPANY_ID }) } as never,
+            logs
+        );
+
+        expect(await publisher.publishAll(['c1'], 'manual')).toBe(1);
+        expect(await publisher.publishAll(['c1'], 'initial')).toBe(1);
+        await publisher.publishDaily(
+            [
+                { id: 'c1', companyId: COMPANY_ID, provider: 'malvo' },
+                { id: 'c2', companyId: COMPANY_ID, provider: 'malvo' }
+            ],
+            2500
+        );
+
+        expect(queue.published[0]?.options).toMatchObject({
+            attempts: SYNC_ATTEMPTS,
+            backoffDelayMs: SYNC_BACKOFF_MS,
+            replaceExisting: true
+        });
+        expect(queue.published[1]?.options).toMatchObject({
+            attempts: SYNC_ATTEMPTS,
+            backoffDelayMs: SYNC_BACKOFF_MS,
+            replaceExisting: false
+        });
+        expect(queue.published[2]?.options?.delayMs).toBe(0);
+        expect(queue.published[3]?.options?.delayMs).toBe(2500);
     });
 
     it('falha de fila depois do commit vira warn e não derruba a chamada', async () => {
@@ -149,18 +141,19 @@ describe('BankSyncPublisherService', () => {
     });
 });
 
-describe('PluggyCredentialsEraser e exportação', () => {
-    it('apaga as credenciais da company e é idempotente', async () => {
+describe('PluggyCredentialsEraser e BankConnectionsExporter', () => {
+    it('mantém o eraser das credenciais legadas da Pluggy e é idempotente', async () => {
         const fixture: Fixture = buildFixture();
-        await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
+        fixture.credentials.seed(COMPANY_ID);
 
         expect(fixture.eraser.area).toBe('pluggy_credentials');
         expect(await fixture.eraser.eraseAll(COMPANY_ID)).toBe(1);
         expect(await fixture.eraser.eraseAll(COMPANY_ID)).toBe(0);
     });
 
-    it('exporta dica, status e conexões sem selado, client id nem item id inteiro', async () => {
-        const fixture: Fixture = await withConnections();
+    it('exporta credentials null e apenas conexões da Malvo com itemIdHint', async () => {
+        const fixture: Fixture = withConnections();
+        fixture.connections.seed({ provider: 'pluggy', externalItemId: '00000000-0000-4000-8000-00000000bbbb', connectorName: 'Legado' });
         fixture.connections.rows[0] = {
             ...(fixture.connections.rows[0] as NonNullable<(typeof fixture.connections.rows)[0]>),
             lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
@@ -169,7 +162,7 @@ describe('PluggyCredentialsEraser e exportação', () => {
         const exported = await fixture.exporter.exportAll(COMPANY_ID);
 
         expect(fixture.exporter.area).toBe('bank_connections');
-        expect(exported.credentials).toEqual({ configured: true, clientIdHint: '3f9a…a5b6', status: 'valid' });
+        expect(exported.credentials).toBeNull();
         expect(exported.connections).toEqual([
             expect.objectContaining({
                 connectorName: 'Nubank',
@@ -180,74 +173,105 @@ describe('PluggyCredentialsEraser e exportação', () => {
             expect.objectContaining({ connectorName: 'Itaú', itemIdHint: '0000…a002', lastSuccessAt: null })
         ]);
         const text: string = JSON.stringify(exported);
-        expect(text).not.toContain(SENTINEL);
-        expect(text).not.toContain(CLIENT_ID);
         expect(text).not.toContain(ITEM_NUBANK);
-        expect(text).not.toContain(fixture.credentials.rows[0]?.sealed ?? 'x');
+        expect(text).not.toContain('Legado');
     });
 
-    it('exporta null quando não há credencial', async () => {
+    it('exporta lista vazia quando não há conexões', async () => {
         const fixture: Fixture = buildFixture();
 
         expect(await fixture.exporter.exportAll(COMPANY_ID)).toEqual({ credentials: null, connections: [] });
     });
 });
 
-describe('PluggyCredentialsResealer', () => {
-    it('lista o selado da company e troca por um novo com o driver atual', async () => {
-        const fixture: Fixture = buildFixture();
-        await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-        const resealer: PluggyCredentialsResealer = new PluggyCredentialsResealer(fixture.credentialsDomain, fixture.sealer);
-        const [record] = await resealer.listSealed(COMPANY_ID);
-
-        await resealer.replaceSealed(COMPANY_ID, record?.id ?? '', 'novo-selado');
-
-        expect(resealer.purpose).toBe('pluggy-credentials');
-        expect(await resealer.listCompanyIds()).toEqual([COMPANY_ID]);
-        expect(fixture.credentials.rows[0]).toMatchObject({ sealed: 'novo-selado', sealerDriver: 'local' });
-    });
-
-    it('não lista nada quando não há credencial', async () => {
-        const fixture: Fixture = buildFixture();
-        const resealer: PluggyCredentialsResealer = new PluggyCredentialsResealer(fixture.credentialsDomain, fixture.sealer);
-
-        expect(await resealer.listSealed(COMPANY_ID)).toEqual([]);
-    });
-});
-
 describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
-    it('registra os identificadores do card sem credencial nem item completo', () => {
+    it('registra os identificadores de sync e provedor com níveis esperados', () => {
         const info: ReturnType<typeof vi.fn> = vi.fn();
         const warn: ReturnType<typeof vi.fn> = vi.fn();
+        const error: ReturnType<typeof vi.fn> = vi.fn();
         const debug: ReturnType<typeof vi.fn> = vi.fn();
-        const logs: BankConnectionsLogService = new BankConnectionsLogService({ info, warn, debug } as unknown as LogService);
+        const logs: BankConnectionsLogService = new BankConnectionsLogService({ info, warn, error, debug } as unknown as LogService);
 
-        logs.credentials('saved', 'valid');
-        logs.item('c1', 'connected', 'UPDATED');
+        logs.syncFanout(2);
+        logs.syncSkipped('c1', 'provider_disabled');
+        logs.legacyJobIgnored('bank-connections.pluggy-item.created');
+        logs.syncFinished({
+            connectionId: 'c1',
+            runId: 'r1',
+            trigger: 'daily',
+            status: 'succeeded',
+            accounts: 1,
+            fetched: 5,
+            inserted: 5,
+            updated: 0,
+            duplicates: 0,
+            skippedPending: 0,
+            durationMs: 120,
+            failureCode: null
+        });
+        logs.syncFinished({
+            connectionId: 'c1',
+            runId: 'r2',
+            trigger: 'daily',
+            status: 'failed',
+            accounts: 0,
+            fetched: 0,
+            inserted: 0,
+            updated: 0,
+            duplicates: 0,
+            skippedPending: 0,
+            durationMs: 80,
+            failureCode: 'provider_unavailable'
+        });
+        logs.syncCompanyMismatch('c1');
+        logs.syncItemOwnerMismatch('c1');
+        logs.syncAuthFailed('c1');
+        logs.syncInvalidPayload();
+        logs.syncAccountFailed('c1', 'Error');
         logs.providerCall('auth', 200, null, null);
         logs.providerCall('item', 429, 'rate_limited', 60);
 
         expect(info.mock.calls.map((call: unknown[]) => (call[0] as { identifier: string }).identifier)).toEqual([
-            'bank-connections-credentials',
-            'bank-connections-item'
+            'bank-connections-sync-fanout',
+            'bank-connections-sync',
+            'bank-connections-sync',
+            'bank-connections-sync'
+        ]);
+        expect(error.mock.calls.map((call: unknown[]) => (call[0] as { meta: { reason: string } }).meta.reason)).toEqual([
+            'company_mismatch',
+            'item_owner_mismatch',
+            'provider_auth_failed',
+            'invalid_payload'
         ]);
         expect(debug.mock.calls[0]?.[0]).toMatchObject({ identifier: 'bank-connections-provider' });
-        expect(warn.mock.calls[0]?.[0]).toMatchObject({
+        expect(warn.mock.calls[2]?.[0]).toMatchObject({
             meta: { endpoint: 'item', status: 429, reason: 'rate_limited', retryAfterSeconds: 60 }
         });
     });
 
-    it('conta as chamadas à Pluggy por classe de status e as credenciais por ação', () => {
+    it('emite métricas neutras do provedor e da sincronização', () => {
         const count: ReturnType<typeof vi.fn> = vi.fn();
-        const metrics: BankConnectionsMetricsService = new BankConnectionsMetricsService({ count } as unknown as MetricsService);
+        const observe: ReturnType<typeof vi.fn> = vi.fn();
+        const gauge: ReturnType<typeof vi.fn> = vi.fn();
+        const metrics: BankConnectionsMetricsService = new BankConnectionsMetricsService({
+            count,
+            observe,
+            gauge
+        } as unknown as MetricsService);
 
         metrics.providerRequest('auth', 200);
-        metrics.credentials('rotated', 'ok');
+        metrics.syncFinished('manual', 'succeeded', 1.5);
+        metrics.transactionsFetched(0);
+        metrics.transactionsFetched(12);
+        metrics.connections('active', 3);
 
         expect(count.mock.calls).toEqual([
-            ['vera_pluggy_requests_total', { endpoint: 'auth', status: '2xx' }],
-            ['vera_pluggy_credentials_total', { action: 'rotated', result: 'ok' }]
+            ['vera_bank_provider_requests_total', { endpoint: 'auth', status: '2xx' }],
+            ['vera_bank_sync_total', { trigger: 'manual', result: 'succeeded' }],
+            ['vera_bank_transactions_fetched_total', {}, 12]
         ]);
+        expect(observe).toHaveBeenCalledWith('vera_bank_sync_duration_seconds', 1.5);
+        expect(gauge).toHaveBeenCalledWith('vera_bank_connections', 3, { status: 'active' });
     });
 
     it.each([
@@ -263,54 +287,93 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
     });
 });
 
-describe('PluggyAvailabilityService e driver verificado', () => {
-    it('bloqueia o mock fora do ambiente local e libera no local ou com o live', () => {
-        const blocked: PluggyAvailabilityService = new PluggyAvailabilityService(configOf({ PLUGGY_ENABLED: false }));
+describe('MalvoAvailabilityService e MalvoAuthenticatorService', () => {
+    it('bloqueia quando MALVO_DRIVER=off e libera em mock ou live', () => {
+        const blocked: MalvoAvailabilityService = new MalvoAvailabilityService(configOf({ MALVO_DRIVER: 'off' }));
+        const mock: MalvoAvailabilityService = new MalvoAvailabilityService(configOf({ MALVO_DRIVER: 'mock' }));
+        const live: MalvoAvailabilityService = new MalvoAvailabilityService(configOf({ MALVO_DRIVER: 'live' }));
 
+        expect(blocked.driver).toBe('off');
+        expect(blocked.enabled).toBe(false);
         expect(() => {
             blocked.assertEnabled();
         }).toThrowError('connections.provider_disabled');
+        expect(mock.enabled).toBe(true);
         expect(() => {
-            new PluggyAvailabilityService(configOf()).assertEnabled();
+            mock.assertEnabled();
         }).not.toThrow();
+        expect(live.enabled).toBe(true);
         expect(() => {
-            new PluggyAvailabilityService(configOf({ PLUGGY_DRIVER: 'live', PLUGGY_ENABLED: true })).assertEnabled();
+            live.assertEnabled();
         }).not.toThrow();
-        expect(blocked.driver).toBe('mock');
     });
 
-    it('grava com qual driver a credencial foi verificada', async () => {
-        const fixture: Fixture = buildFixture();
+    it('reutiliza a sessão em cache e reautentica uma única vez quando a sessão em cache toma 401', async () => {
+        const authenticate = vi
+            .fn<(credentials: MalvoCredentialsPlain) => Promise<MalvoSession>>()
+            .mockResolvedValueOnce(new MalvoSession('token-1'))
+            .mockResolvedValueOnce(new MalvoSession('token-2'));
+        const config = configOf({ MALVO_DRIVER: 'live', MALVO_CLIENT_ID: CLIENT_ID, MALVO_CLIENT_SECRET: SENTINEL });
+        const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(
+            { authenticate } as never,
+            new MalvoAvailabilityService(config),
+            config
+        );
 
-        await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
+        const first: string = await authenticator.withSession((session: MalvoSession) => Promise.resolve(session.apiKey()));
+        const second: string = await authenticator.withSession((session: MalvoSession) => Promise.resolve(session.apiKey()));
+        expect(first).toBe('token-1');
+        expect(second).toBe('token-1');
+        expect(authenticate).toHaveBeenCalledTimes(1);
+        expect(authenticate.mock.calls[0]?.[0].pair()).toEqual({ clientId: CLIENT_ID, clientSecret: SENTINEL });
 
-        expect(fixture.credentials.rows[0]?.verifiedWith).toBe('mock');
+        const seen: string[] = [];
+        const retried: string = await authenticator.withSession((session: MalvoSession) => {
+            seen.push(session.apiKey());
+            if (session.apiKey() === 'token-1') {
+                return Promise.reject(new MalvoAuthRejectedError());
+            }
+            return Promise.resolve('ok');
+        });
+        expect(retried).toBe('ok');
+        expect(seen).toEqual(['token-1', 'token-2']);
+        expect(authenticate).toHaveBeenCalledTimes(2);
     });
 
-    it('credencial verificada com outro driver exige novo teste e o teste a revalida', async () => {
-        const fixture: Fixture = buildFixture();
-        await fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL });
-        const live: Fixture = buildFixture({ config: { PLUGGY_DRIVER: 'live' } });
-        live.credentials.rows = fixture.credentials.rows;
+    it('não repete quando sessão fresca toma 401, propaga erro comum sem invalidar e bloqueia em off', async () => {
+        const authenticate = vi.fn().mockResolvedValue(new MalvoSession('token-fresh'));
+        const config = configOf({ MALVO_CLIENT_ID: null, MALVO_CLIENT_SECRET: null });
+        const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(
+            { authenticate } as never,
+            new MalvoAvailabilityService(config),
+            config
+        );
 
-        await expect(live.vault.openForCurrentCompany()).rejects.toMatchObject({ code: 'connections.invalid_credentials' });
-        expect(live.credentials.rows[0]).toMatchObject({ status: 'invalid', lastErrorCode: 'driver_changed' });
-        await expect(live.connectionsApplication.connect([ITEM_NUBANK])).rejects.toMatchObject({ code: 'connections.invalid_credentials' });
-        await live.vault.markValid();
-        expect(live.credentials.rows[0]).toMatchObject({ status: 'valid', verifiedWith: 'live' });
-    });
+        await expect(authenticator.withSession(() => Promise.reject(new MalvoAuthRejectedError()))).rejects.toBeInstanceOf(
+            MalvoAuthRejectedError
+        );
+        expect(authenticate).toHaveBeenCalledTimes(1);
 
-    it('as rotas de credencial e de conexão respondem provider_disabled com o mock fora do local', async () => {
-        const fixture: Fixture = buildFixture({ config: { PLUGGY_ENABLED: false } });
+        await expect(
+            authenticator.withSession(() => Promise.reject(new MalvoUnavailableError('server_error', 503, null)))
+        ).rejects.toBeInstanceOf(MalvoUnavailableError);
+        await authenticator.withSession(() => Promise.resolve('cached'));
+        expect(authenticate).toHaveBeenCalledTimes(2);
 
-        await expect(fixture.credentialsApplication.save({ clientId: CLIENT_ID, clientSecret: SENTINEL })).rejects.toMatchObject({
+        authenticator.invalidate();
+        await authenticator.withSession(() => Promise.resolve('refreshed'));
+        expect(authenticate).toHaveBeenCalledTimes(3);
+
+        const offConfig = configOf({ MALVO_DRIVER: 'off' });
+        const offAuth: MalvoAuthenticatorService = new MalvoAuthenticatorService(
+            { authenticate: vi.fn() } as never,
+            new MalvoAvailabilityService(offConfig),
+            offConfig
+        );
+        expect(offAuth.enabled).toBe(false);
+        await expect(offAuth.withSession(() => Promise.resolve('never'))).rejects.toMatchObject({
             code: 'connections.provider_disabled',
             status: 503
         });
-        await expect(fixture.credentialsApplication.test()).rejects.toMatchObject({ code: 'connections.provider_disabled' });
-        await expect(fixture.connectionsApplication.connect([ITEM_NUBANK])).rejects.toMatchObject({
-            code: 'connections.provider_disabled'
-        });
-        expect(fixture.credentials.rows).toEqual([]);
     });
 });
