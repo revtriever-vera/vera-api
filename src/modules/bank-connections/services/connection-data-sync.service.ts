@@ -73,7 +73,7 @@ export class ConnectionDataSyncService {
             return OWNER_MISMATCH_PULL;
         }
         if (isInProgressItemStatus(item.status)) {
-            await this.connections.applyItem(connection.id, item, connection);
+            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
             return inProgressPull(item.status);
         }
         return this.syncAccountsAndTransactions(connection, item, session);
@@ -89,13 +89,13 @@ export class ConnectionDataSyncService {
             }
             throw error;
         }
-        await this.connections.applyItem(connection.id, item, connection);
+        await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
         return pull;
     }
 
     private async saveItemAfterError(connection: BankConnection, item: MalvoItem): Promise<void> {
         try {
-            await this.connections.applyItem(connection.id, item, connection);
+            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
         } catch (error: unknown) {
             this.logs.syncItemStateSaveFailed(connection.id, errorNameOf(error));
         }
