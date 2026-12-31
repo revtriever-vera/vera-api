@@ -51,6 +51,10 @@ describe('bank connection source and malvo provider migration', () => {
         await isolated.drop();
     });
 
+    async function revert(): Promise<void> {
+        await db.transaction().execute((trx) => down(trx));
+    }
+
     async function insertTransaction(source: string, externalId: string): Promise<string> {
         const id = crypto.randomUUID();
         await pg.query(
@@ -125,7 +129,7 @@ describe('bank connection source and malvo provider migration', () => {
         const txId = await insertTransaction('bank_connection', 'malvo:abort-tx');
 
         try {
-            await expect(down(db)).rejects.toThrow(/bank_connection/);
+            await expect(revert()).rejects.toThrow(/bank_connection/);
             const row = await pg.query<{ source: string }>('SELECT "source" FROM "Transactions" WHERE "id" = $1', [txId]);
             expect(row.rows[0]?.source).toBe('bank_connection');
         } finally {
@@ -137,7 +141,7 @@ describe('bank connection source and malvo provider migration', () => {
         const connId = await insertConnection('malvo', 'item-abort-conn');
 
         try {
-            await expect(down(db)).rejects.toThrow(/malvo/);
+            await expect(revert()).rejects.toThrow(/malvo/);
             const row = await pg.query<{ provider: string }>('SELECT "provider" FROM "BankConnections" WHERE "id" = $1', [connId]);
             expect(row.rows[0]?.provider).toBe('malvo');
         } finally {
@@ -146,7 +150,7 @@ describe('bank connection source and malvo provider migration', () => {
     });
 
     it('reverte e reaplica os checks com linhas antigas proprias, preservando os dados antes e depois do up', async () => {
-        await down(db);
+        await revert();
         const createdTx: string[] = [];
         const createdConn: string[] = [];
 

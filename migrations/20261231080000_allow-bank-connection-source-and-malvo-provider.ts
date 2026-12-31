@@ -16,6 +16,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 }
 
 export async function down(db: Kysely<unknown>): Promise<void> {
+    await sql`LOCK TABLE "Transactions", "BankConnections" IN SHARE ROW EXCLUSIVE MODE`.execute(db);
     const transactions = await sql<{ exists: boolean }>`
         SELECT EXISTS (SELECT 1 FROM "Transactions" WHERE "source" = 'bank_connection') AS "exists"
     `.execute(db);
