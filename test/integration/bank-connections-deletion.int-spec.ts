@@ -12,12 +12,22 @@ import { MalvoWebhookApplication } from '../../src/modules/bank-connections/appl
 import { SyncFanoutApplication } from '../../src/modules/bank-connections/application/sync-fanout.application';
 import { bankConnectionsConfig } from '../../src/modules/bank-connections/config/bank-connections.config';
 import { BankConnectionDomain } from '../../src/modules/bank-connections/domain/bank-connection.domain';
-import { ACCOUNT_DELETION_ENQUEUE_DELAY_MS } from '../../src/modules/bank-connections/domain/bank-connections.types';
+import {
+    ACCOUNT_DELETION_ENQUEUE_DELAY_MS,
+    AUTHORIZATION_CHECK_MINUTES
+} from '../../src/modules/bank-connections/domain/bank-connections.types';
 import { PendingItemDeletionDomain } from '../../src/modules/bank-connections/domain/pending-item-deletion.domain';
 import { MalvoSession } from '../../src/modules/bank-connections/drivers/malvo-session';
 import { MalvoUnavailableError } from '../../src/modules/bank-connections/ports/malvo-client.errors';
 import { MalvoClientPort, MalvoConnector, MalvoItem } from '../../src/modules/bank-connections/ports/malvo-client.port';
+import {
+    authorizationCheckJobId,
+    AuthorizationCheckPublisherService
+} from '../../src/modules/bank-connections/services/authorization-check-publisher.service';
+import { BankConnectionsAccountEraser } from '../../src/modules/bank-connections/services/bank-connections-account.eraser';
 import { itemDeletionJobId } from '../../src/modules/bank-connections/services/malvo-item-deletion.service';
+import { PluggyCredentialsEraser } from '../../src/modules/bank-connections/services/pluggy-credentials.eraser';
+import { CompanyDomain } from '../../src/modules/identity/domain/company.domain';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
 import { AccountEmptinessService } from '../../src/modules/identity/services/account-emptiness.service';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
@@ -73,6 +83,25 @@ function itemOf(
         lastUpdatedAt: new Date(),
         consentExpiresAt: new Date(Date.now() + 90 * 86_400_000)
     };
+}
+
+async function waitForPostgresLock(pg: Client, queryPattern: string): Promise<void> {
+    await vi.waitFor(
+        async () => {
+            const waiting = await pg.query<{ total: number }>(
+                `SELECT count(*)::int AS total
+                   FROM pg_locks l
+                   JOIN pg_stat_activity a ON a.pid = l.pid
+                  WHERE a.datname = current_database()
+                    AND NOT l.granted
+                    AND a.pid <> pg_backend_pid()
+                    AND a.query ILIKE $1`,
+                [queryPattern]
+            );
+            expect(waiting.rows[0]?.total).toBeGreaterThan(0);
+        },
+        { timeout: 5000, interval: 20 }
+    );
 }
 
 describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
@@ -765,7 +794,7 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
         const lockSpy = vi.spyOn(connectionDomain, 'lockAllIncludingDeleted').mockImplementationOnce(async () => {
             const lockedRows = await originalLock();
             releaseCreate();
-            await new Promise<void>((resolve) => setTimeout(resolve, 100));
+            await waitForPostgresLock(harness.pg, '%update "BankConnections"%');
             return lockedRows;
         });
 
@@ -801,27 +830,46 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
         const ownerAbort: Account = await harness.signUp('del-abort-eraser');
         const abortItem: string = crypto.randomUUID();
         const abortConn: string = await seedConnection(ownerAbort.company.id, abortItem);
+        const awaitingAt: Date = new Date();
+        const awaitingConn: string = await seedConnection(ownerAbort.company.id, crypto.randomUUID(), {
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: awaitingAt,
+            connectorId: 201
+        });
+        await harness.pg.query('UPDATE "BankConnections" SET "externalItemId" = NULL WHERE "id" = $1', [awaitingConn]);
         liveItems.set(abortItem, itemOf(abortItem, abortConn));
         deleteSpy.mockClear();
+        publisher.removed.length = 0;
 
         const registry: AccountDataRegistry = harness.app.get(AccountDataRegistry, { strict: false });
-        const erasers = (registry as unknown as { erasers: () => { area: string; eraseAll: (id: string) => Promise<number> }[] }).erasers();
-        const otherEraser = erasers.find((eraser) => eraser.area !== 'bank_connections')!;
-        const failingEraser = vi.spyOn(otherEraser, 'eraseAll').mockRejectedValueOnce(new Error('area fora do ar'));
+        const areas: string[] = registry.eraseAreas();
+        expect(areas.indexOf('pluggy_credentials')).toBeGreaterThan(areas.indexOf('bank_connections'));
+        const bankEraser: BankConnectionsAccountEraser = harness.app.get(BankConnectionsAccountEraser, { strict: false });
+        const bankEraseSpy = vi.spyOn(bankEraser, 'eraseAll');
+        const pluggyEraser: PluggyCredentialsEraser = harness.app.get(PluggyCredentialsEraser, { strict: false });
+        const failingEraser = vi.spyOn(pluggyEraser, 'eraseAll').mockRejectedValueOnce(new Error('area fora do ar'));
         try {
             const aborted = await harness.call(ownerAbort.token, 'DELETE', '/account', { confirmEmail: ownerAbort.user.email });
             expect(aborted.status).toBe(500);
         } finally {
             failingEraser.mockRestore();
+            expect(bankEraseSpy).toHaveBeenCalledTimes(1);
+            bankEraseSpy.mockRestore();
         }
 
         const keptConn = await harness.pg.query<{ status: string; deletedAt: Date | null }>(
             'SELECT "status", "deletedAt" FROM "BankConnections" WHERE "id" = $1',
             [abortConn]
         );
+        const keptAwaiting = await harness.pg.query<{ status: string; deletedAt: Date | null }>(
+            'SELECT "status", "deletedAt" FROM "BankConnections" WHERE "id" = $1',
+            [awaitingConn]
+        );
         expect(keptConn.rows[0]).toEqual({ status: 'active', deletedAt: null });
+        expect(keptAwaiting.rows[0]).toEqual({ status: 'awaiting_authorization', deletedAt: null });
         expect(liveItems.has(abortItem)).toBe(true);
         expect(deleteSpy).not.toHaveBeenCalled();
+        expect(publisher.removed).toHaveLength(0);
         const pendingAfterAbort = await harness.pg.query<{ total: number }>(
             'SELECT count(*)::int AS total FROM "BankPendingItemDeletions"'
         );
@@ -881,7 +929,7 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
                 [promoRow.id]
             );
             const discardPromise = pendingDomain.resolveIfExpiredVersion(promoRow.id, v1);
-            await new Promise<void>((resolve) => setTimeout(resolve, 100));
+            await waitForPostgresLock(harness.pg, '%delete from "BankPendingItemDeletions"%');
             await harness.pg.query('COMMIT');
             await discardPromise;
         } catch (error: unknown) {
@@ -921,10 +969,14 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
 describe('bank pending item deletions real queue (ephemeral resumption)', () => {
     const savedEnv: Map<string, string | undefined> = new Map<string, string | undefined>();
     let realHarness: AllocationHarness;
+    let realDbUrl: string;
     let client: MalvoClientPort;
     let fanoutApp: SyncFanoutApplication;
+    let webhookApp: MalvoWebhookApplication;
     let pendingDomain: PendingItemDeletionDomain;
     let connectionDomain: BankConnectionDomain;
+    let companyDomain: CompanyDomain;
+    let checkPublisher: AuthorizationCheckPublisherService;
     let queue: Queue;
     let availabilityConfig: { MALVO_DRIVER: string; MALVO_ENABLED: boolean };
     const liveItems: Map<string, MalvoItem> = new Map<string, MalvoItem>();
@@ -940,10 +992,14 @@ describe('bank pending item deletions real queue (ephemeral resumption)', () => 
             MALVO_CLIENT_SECRET: 'live-client-secret-placeholder',
             MALVO_WEBHOOK_SECRET: 'whsec_test_real_queue_secret'
         });
+        realDbUrl = process.env['DATABASE_URL'] ?? '';
         client = realHarness.app.get(MalvoClientPort, { strict: false });
         fanoutApp = realHarness.app.get(SyncFanoutApplication, { strict: false });
+        webhookApp = realHarness.app.get(MalvoWebhookApplication, { strict: false });
         pendingDomain = realHarness.app.get(PendingItemDeletionDomain, { strict: false });
         connectionDomain = realHarness.app.get(BankConnectionDomain, { strict: false });
+        companyDomain = realHarness.app.get(CompanyDomain, { strict: false });
+        checkPublisher = realHarness.app.get(AuthorizationCheckPublisherService, { strict: false });
         availabilityConfig = realHarness.app.get<{ MALVO_DRIVER: string; MALVO_ENABLED: boolean }>(bankConnectionsConfig.KEY, {
             strict: false
         });
@@ -985,13 +1041,19 @@ describe('bank pending item deletions real queue (ephemeral resumption)', () => 
         return realHarness.app.get(AppContext).run({ requestId: 'worker-real-queue', locale: 'pt-BR' }, work);
     }
 
-    async function seedReal(companyId: string, itemId: string, status: string = 'active', at: Date = new Date()): Promise<string> {
+    async function seedReal(
+        companyId: string,
+        itemId: string | null,
+        status: string = 'active',
+        at: Date = new Date(),
+        connectorId: number = 612
+    ): Promise<string> {
         const id: string = crypto.randomUUID();
         await realHarness.pg.query(
             `INSERT INTO "BankConnections"
                ("id", "companyId", "provider", "externalItemId", "connectorId", "connectorName", "status", "providerStatus", "authorizationRequestedAt")
-             VALUES ($1, $2, 'malvo', $3, 612, 'Nubank', $4, 'UPDATED', $5)`,
-            [id, companyId, itemId, status, at]
+             VALUES ($1, $2, 'malvo', $3, $4, 'Nubank', $5, 'UPDATED', $6)`,
+            [id, companyId, itemId, connectorId, status, at]
         );
         return id;
     }
@@ -1073,6 +1135,215 @@ describe('bank pending item deletions real queue (ephemeral resumption)', () => 
             },
             { timeout: 10_000, interval: 100 }
         );
+    });
+
+    it('falha após a captura desfaz pendências, não publica trabalho e preserva verificações agendadas na fila real', async () => {
+        const owner: Account = await realHarness.signUp('rq-rollback-capture');
+        const activeItem: string = crypto.randomUUID();
+        const activeConn: string = await seedReal(owner.company.id, activeItem);
+        const checkAt: Date = new Date();
+        const awaitingConn: string = await seedReal(owner.company.id, null, 'awaiting_authorization', checkAt, 201);
+        liveItems.set(activeItem, itemOf(activeItem, activeConn));
+
+        await realHarness.inCompany(owner.company.id, async () => checkPublisher.schedule(awaitingConn, owner.company.id, checkAt));
+        const checkIds: string[] = AUTHORIZATION_CHECK_MINUTES.map((step: number) => authorizationCheckJobId(awaitingConn, checkAt, step));
+        for (const checkId of checkIds) {
+            expect(await queue.getJobState(checkId)).toBe('delayed');
+        }
+
+        const eraseSpy = vi.spyOn(companyDomain, 'eraseCompany').mockRejectedValueOnce(new Error('falha depois da captura'));
+        try {
+            const failed = await realHarness.call(owner.token, 'DELETE', '/account', { confirmEmail: owner.user.email });
+            expect(failed.status).toBe(500);
+        } finally {
+            eraseSpy.mockRestore();
+        }
+
+        const pendingAfterFail = await realHarness.pg.query<{ total: number }>(
+            'SELECT count(*)::int AS total FROM "BankPendingItemDeletions"'
+        );
+        expect(pendingAfterFail.rows[0]?.total).toBe(0);
+        const activeRow = await realHarness.pg.query<{ status: string; deletedAt: Date | null }>(
+            'SELECT "status", "deletedAt" FROM "BankConnections" WHERE "id" = $1',
+            [activeConn]
+        );
+        expect(activeRow.rows[0]).toEqual({ status: 'active', deletedAt: null });
+        expect(liveItems.has(activeItem)).toBe(true);
+        const deletionJobs = (await queue.getJobs(['delayed', 'waiting', 'active'])).filter(
+            (job) => job.name === MESSAGE_TYPES.bankConnectionsItemDeletionRequested
+        );
+        expect(deletionJobs).toHaveLength(0);
+        for (const checkId of checkIds) {
+            expect(await queue.getJobState(checkId)).toBe('delayed');
+        }
+
+        expect((await realHarness.call(owner.token, 'DELETE', '/account', { confirmEmail: owner.user.email })).status).toBe(204);
+        await vi.waitFor(
+            async () => {
+                expect(liveItems.has(activeItem)).toBe(false);
+                const left = await realHarness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+                expect(left.rows[0]?.total).toBe(0);
+                for (const checkId of checkIds) {
+                    expect(await queue.getJobState(checkId)).toBe('unknown');
+                }
+            },
+            { timeout: 10_000, interval: 100 }
+        );
+    });
+
+    it('bloqueio da company impede vazamento em criação concorrente, evita impasse com coleta e aviso trata conexão apagada', async () => {
+        const ownerGap: Account = await realHarness.signUp('rq-company-gap');
+        const gapItem: string = crypto.randomUUID();
+        const createGapSpy = vi.spyOn(client, 'createItem').mockImplementationOnce((_session, input) => {
+            const created: MalvoItem = itemOf(gapItem, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING');
+            liveItems.set(gapItem, created);
+            return Promise.resolve({ item: created, authorizationUrl: 'https://bank.example/gap' });
+        });
+        await realHarness.pg.query('BEGIN');
+        let gapDeleting: Promise<{ status: number; body: unknown }> | null = null;
+        let gapCreating: Promise<{ status: number; body: unknown }> | null = null;
+        try {
+            await realHarness.pg.query('SELECT 1 FROM "Companies" WHERE "id" = $1 FOR KEY SHARE', [ownerGap.company.id]);
+            gapDeleting = realHarness.call(ownerGap.token, 'DELETE', '/account', { confirmEmail: ownerGap.user.email });
+            await waitForPostgresLock(realHarness.pg, '%from "Companies"%');
+            gapCreating = realHarness.call(ownerGap.token, 'POST', CONNECTIONS, { connectorId: 612, cpf: VALID_CPF });
+            let creatingFinished: boolean = false;
+            void gapCreating.finally(() => {
+                creatingFinished = true;
+            });
+            await vi.waitFor(
+                async () => {
+                    if (creatingFinished) {
+                        return;
+                    }
+                    const waiting = await realHarness.pg.query<{ total: number }>(
+                        `SELECT count(*)::int AS total
+                           FROM pg_locks l
+                           JOIN pg_stat_activity a ON a.pid = l.pid
+                          WHERE a.datname = current_database()
+                            AND NOT l.granted
+                            AND a.pid <> pg_backend_pid()
+                            AND a.query ILIKE '%insert into "BankConnections"%'`
+                    );
+                    expect(waiting.rows[0]?.total).toBeGreaterThan(0);
+                },
+                { timeout: 5000, interval: 20 }
+            );
+            await realHarness.pg.query('COMMIT');
+        } catch (error: unknown) {
+            await realHarness.pg.query('ROLLBACK');
+            throw error;
+        } finally {
+            createGapSpy.mockRestore();
+        }
+        const [gapDeleted] = await Promise.all([gapDeleting, gapCreating]);
+        expect(gapDeleted.status).toBe(204);
+        await vi.waitFor(
+            async () => {
+                expect(liveItems.has(gapItem)).toBe(false);
+                const left = await realHarness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+                expect(left.rows[0]?.total).toBe(0);
+            },
+            { timeout: 10_000, interval: 100 }
+        );
+
+        const ownerSync: Account = await realHarness.signUp('rq-no-deadlock');
+        const syncItem: string = crypto.randomUUID();
+        const syncConn: string = await seedReal(ownerSync.company.id, syncItem);
+        liveItems.set(syncItem, itemOf(syncItem, syncConn));
+        const syncPg: Client = new Client({ connectionString: realDbUrl });
+        await syncPg.connect();
+        const originalLock = connectionDomain.lockAllIncludingDeleted.bind(connectionDomain);
+        let insertDone: Promise<unknown> = Promise.resolve(null);
+        const syncLockSpy = vi.spyOn(connectionDomain, 'lockAllIncludingDeleted').mockImplementationOnce(async () => {
+            const locked = await originalLock();
+            insertDone = syncPg
+                .query(
+                    `INSERT INTO "BankSyncRuns" ("id", "companyId", "connectionId", "trigger", "status")
+                     VALUES ($1, $2, $3, 'manual', 'running')`,
+                    [crypto.randomUUID(), ownerSync.company.id, syncConn]
+                )
+                .then(() => null)
+                .catch((error: unknown) => error);
+            await waitForPostgresLock(realHarness.pg, '%insert into "BankSyncRuns"%');
+            return locked;
+        });
+        try {
+            const syncDeleted = await realHarness.call(ownerSync.token, 'DELETE', '/account', { confirmEmail: ownerSync.user.email });
+            const insertError: unknown = await insertDone;
+            expect(syncDeleted.status).toBe(204);
+            expect(insertError).toMatchObject({ code: '23503' });
+        } finally {
+            syncLockSpy.mockRestore();
+            await syncPg.end();
+        }
+        await vi.waitFor(
+            async () => {
+                expect(liveItems.has(syncItem)).toBe(false);
+                const left = await realHarness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+                expect(left.rows[0]?.total).toBe(0);
+            },
+            { timeout: 10_000, interval: 100 }
+        );
+
+        const ownerHook: Account = await realHarness.signUp('rq-webhook-cascade');
+        const hookConn: string = await seedReal(ownerHook.company.id, null, 'awaiting_authorization', new Date());
+        const hookItem: string = crypto.randomUUID();
+        liveItems.set(hookItem, itemOf(hookItem, hookConn, 'UPDATED', 'SUCCESS'));
+        let enteredAdopt: () => void = () => undefined;
+        const atAdopt: Promise<void> = new Promise<void>((resolve) => {
+            enteredAdopt = resolve;
+        });
+        let releaseAdopt: () => void = () => undefined;
+        const adoptGate: Promise<void> = new Promise<void>((resolve) => {
+            releaseAdopt = resolve;
+        });
+        const originalAdopt = connectionDomain.adoptItemIfAwaiting.bind(connectionDomain);
+        const adoptSpy = vi.spyOn(connectionDomain, 'adoptItemIfAwaiting').mockImplementationOnce(async (id, item, current) => {
+            enteredAdopt();
+            await adoptGate;
+            return originalAdopt(id, item, current);
+        });
+        const hookLockSpy = vi.spyOn(connectionDomain, 'lockAllIncludingDeleted').mockImplementationOnce(async () => {
+            const locked = await originalLock();
+            releaseAdopt();
+            await waitForPostgresLock(realHarness.pg, '%update "BankConnections"%');
+            return locked;
+        });
+        try {
+            const hookPromise = runAsWorker(async () =>
+                webhookApp.process({ event: 'item/updated', eventId: 'evt-adopt-cascade', itemId: hookItem })
+            );
+            await atAdopt;
+            const hookDeleted = await realHarness.call(ownerHook.token, 'DELETE', '/account', { confirmEmail: ownerHook.user.email });
+            const directive = await hookPromise;
+            expect(hookDeleted.status).toBe(204);
+            expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
+        } finally {
+            releaseAdopt();
+            adoptSpy.mockRestore();
+            hookLockSpy.mockRestore();
+        }
+        await vi.waitFor(
+            async () => {
+                expect(liveItems.has(hookItem)).toBe(false);
+                const left = await realHarness.pg.query<{ total: number }>('SELECT count(*)::int AS total FROM "BankPendingItemDeletions"');
+                expect(left.rows[0]?.total).toBe(0);
+            },
+            { timeout: 10_000, interval: 100 }
+        );
+
+        const foreignItem: string = crypto.randomUUID();
+        liveItems.set(foreignItem, itemOf(foreignItem, crypto.randomUUID(), 'UPDATED', 'SUCCESS'));
+        const foreignDirective = await runAsWorker(async () =>
+            webhookApp.process({ event: 'item/created', eventId: 'evt-other-install', itemId: foreignItem })
+        );
+        expect(foreignDirective).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(liveItems.has(foreignItem)).toBe(true);
+        const pendingForeign = await realHarness.pg.query<{ total: number }>(
+            'SELECT count(*)::int AS total FROM "BankPendingItemDeletions"'
+        );
+        expect(pendingForeign.rows[0]?.total).toBe(0);
     });
 });
 
