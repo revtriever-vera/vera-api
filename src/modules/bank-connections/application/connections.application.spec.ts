@@ -456,7 +456,7 @@ describe('ConnectionsApplication', () => {
         const originalReauth = reauthFixture.client.reauthorizeItem.bind(reauthFixture.client);
         vi.spyOn(reauthFixture.client, 'reauthorizeItem').mockImplementationOnce(async (session, itemId, redirect) => {
             const result = await originalReauth(session, itemId, redirect);
-            await reauthFixture.connectionsApplication.disconnect(expired.id, false);
+            await reauthFixture.connectionDomain.disconnect(expired.id);
             return result;
         });
 

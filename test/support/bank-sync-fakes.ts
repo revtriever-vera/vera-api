@@ -235,7 +235,15 @@ function applicationsOf(
         reader,
         authenticator,
         syncApplication: syncAppOf(fixture, parts, observability, config, reader, authenticator),
-        fanoutApplication: new SyncFanoutApplication(reader, publisher, availability, observability.logs, observability.metrics, config),
+        fanoutApplication: new SyncFanoutApplication(
+            reader,
+            publisher,
+            availability,
+            fixture.itemDeletion,
+            observability.logs,
+            observability.metrics,
+            config
+        ),
         manualApplication: new ManualSyncApplication(availability, fixture.connectionDomain, parts.runDomain, publisher)
     };
 }

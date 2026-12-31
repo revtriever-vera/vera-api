@@ -34,6 +34,7 @@ import {
 } from './bank-sync-publisher.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
 import { MalvoAvailabilityService } from './malvo-availability.service';
+import { itemDeletionJobId } from './malvo-item-deletion.service';
 
 function withConnections(): Fixture {
     const fixture: Fixture = buildFixture();
@@ -268,6 +269,14 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         logs.webhookIgnored('item/login_succeeded', 'evt-2', 'unhandled_event');
         logs.webhookProcessed('item/updated', 'evt-1', 'c1', 'sync_queued');
         logs.webhookOrphanDeleteFailed('item/created', 'evt-3', 'c1', new Error('503'));
+        logs.itemDeletionOwnerMismatch('c1');
+        logs.itemDeletionSettled('p1', 'c1', 'disconnected', 'deleted');
+        logs.itemDeletionSkipped('p1', 'c1', 'provider_disabled');
+        logs.itemDeletionRetryScheduled('p1', 'c1', 'disconnected', 1, 'provider_unavailable', new Error('503'));
+        logs.itemDeletionExhausted('p1', 'c1', 'disconnected', 5, 'provider_unavailable', new Error('503'));
+        logs.itemDeletionPublishFailed('p1', 'c1', new Error('redis'));
+        logs.itemDeletionInvalidPayload();
+        logs.itemDeletionResumed(2);
 
         expect(info.mock.calls.map((call: unknown[]) => (call[0] as { identifier: string }).identifier)).toEqual([
             'bank-connections-sync-fanout',
@@ -276,12 +285,18 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
             'bank-connections-sync',
             'bank-connections-webhook',
             'bank-connections-webhook',
-            'bank-connections-webhook'
+            'bank-connections-webhook',
+            'bank-connections-item',
+            'bank-connections-item',
+            'bank-connections-item'
         ]);
-        expect(error.mock.calls.map((call: unknown[]) => (call[0] as { meta: { reason: string } }).meta.reason)).toEqual([
+        expect(error.mock.calls.map((call: unknown[]) => (call[0] as { meta: { reason?: string } }).meta.reason)).toEqual([
             'company_mismatch',
             'item_owner_mismatch',
             'provider_auth_failed',
+            'invalid_payload',
+            'item_owner_mismatch',
+            'disconnected',
             'invalid_payload'
         ]);
         expect(debug.mock.calls[0]?.[0]).toMatchObject({ identifier: 'bank-connections-provider' });
@@ -292,6 +307,9 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         expect(warn.mock.calls[4]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'invalid_payload' } });
         expect(warn.mock.calls[5]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-1' } });
         expect(warn.mock.calls[6]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-3' } });
+        expect(warn.mock.calls[7]?.[0]).toMatchObject({ identifier: 'bank-connections-item', meta: { pendingId: 'p1', attempts: 1 } });
+        expect(warn.mock.calls[8]?.[0]).toMatchObject({ identifier: 'bank-connections-sync-publish', meta: { pendingId: 'p1' } });
+        expect(itemDeletionJobId('p1')).toBe('bank-item-delete-p1');
     });
 
     it('emite métricas neutras do provedor e da sincronização', () => {

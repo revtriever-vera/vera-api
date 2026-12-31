@@ -15,18 +15,23 @@ import {
     AWAITING_CONNECTION_UNIQUE_CONSTRAINT,
     BankConnection,
     BankConnectionAccount,
+    BankPendingItemDeletion,
     BankSyncRun,
     ConnectionIdentity,
     MALVO_PROVIDER,
-    NewAwaitingConnection
+    NewAwaitingConnection,
+    NewPendingItemDeletion,
+    PENDING_DELETION_REASONS
 } from '../../src/modules/bank-connections/domain/bank-connections.types';
+import { sameTimestamp } from '../../src/modules/bank-connections/domain/connection-status';
+import { PendingItemDeletionDomain } from '../../src/modules/bank-connections/domain/pending-item-deletion.domain';
 import { PluggyCredentialsDomain } from '../../src/modules/bank-connections/domain/pluggy-credentials.domain';
 import { DisabledMalvoClientDriver } from '../../src/modules/bank-connections/drivers/disabled-malvo-client.driver';
 import { MockMalvoClientDriver } from '../../src/modules/bank-connections/drivers/mock-malvo-client.driver';
 import { ObservedMalvoClient } from '../../src/modules/bank-connections/drivers/observed-malvo-client';
 import { MalvoClientPort } from '../../src/modules/bank-connections/ports/malvo-client.port';
 import { AuthorizationCheckPublisherService } from '../../src/modules/bank-connections/services/authorization-check-publisher.service';
-import { BankConnectionReaderService } from '../../src/modules/bank-connections/services/bank-connection-reader.service';
+import { BankConnectionsAccountEraser } from '../../src/modules/bank-connections/services/bank-connections-account.eraser';
 import { BankConnectionsExporter } from '../../src/modules/bank-connections/services/bank-connections.exporter';
 import { BankConnectionsLogService } from '../../src/modules/bank-connections/services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../../src/modules/bank-connections/services/bank-connections-metrics.service';
@@ -37,6 +42,7 @@ import { ConnectionViewService } from '../../src/modules/bank-connections/servic
 import { MalvoAuthenticatorService } from '../../src/modules/bank-connections/services/malvo-authenticator.service';
 import { MalvoAvailabilityService } from '../../src/modules/bank-connections/services/malvo-availability.service';
 import { MalvoInstitutionsService } from '../../src/modules/bank-connections/services/malvo-institutions.service';
+import { MalvoItemDeletionService } from '../../src/modules/bank-connections/services/malvo-item-deletion.service';
 import { MalvoWebhookVerifierService } from '../../src/modules/bank-connections/services/malvo-webhook-verifier.service';
 import { MalvoWebhookService } from '../../src/modules/bank-connections/services/malvo-webhook.service';
 import { PluggyCredentialsEraser } from '../../src/modules/bank-connections/services/pluggy-credentials.eraser';
@@ -160,12 +166,20 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(this.activeMalvo());
     }
 
+    public listAllIncludingDeleted(): Promise<BankConnection[]> {
+        return Promise.resolve(this.rows.filter((row: BankConnection): boolean => row.provider === MALVO_PROVIDER));
+    }
+
     public findById(id: string): Promise<BankConnection | null> {
         return Promise.resolve(this.activeMalvo().find((row: BankConnection): boolean => row.id === id) ?? null);
     }
 
     public findByIdIncludingDeleted(id: string): Promise<BankConnection | null> {
         return Promise.resolve(this.rows.find((row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER) ?? null);
+    }
+
+    public findByIdIncludingDeletedAcrossTenants(id: string): Promise<BankConnection | null> {
+        return this.findByIdIncludingDeleted(id);
     }
 
     public countAll(): Promise<number> {
@@ -357,12 +371,12 @@ export class InMemoryConnectionsRepository {
         );
     }
 
-    public expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
+    public expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<BankConnection[]> {
         const changed: BankConnection[] = this.mutate((row: BankConnection): boolean => isStaleAwaitingRow(row, cutoff), {
             status: 'expired',
             statusReason: 'authorization_expired'
         });
-        return Promise.resolve(changed.length);
+        return Promise.resolve(changed);
     }
 
     public countByStatusAcrossTenants(): Promise<{ status: string; total: number }[]> {
@@ -576,6 +590,122 @@ export class InMemoryRunsRepository {
     }
 }
 
+export class InMemoryPendingItemDeletionsRepository {
+    public rows: BankPendingItemDeletion[] = [];
+
+    public record(input: NewPendingItemDeletion): Promise<BankPendingItemDeletion> {
+        const existing: BankPendingItemDeletion | undefined = this.rows.find(
+            (row: BankPendingItemDeletion): boolean =>
+                row.connectionId === input.connectionId && row.externalItemId === input.externalItemId
+        );
+        if (existing === undefined) {
+            const now: Date = new Date();
+            const created: BankPendingItemDeletion = {
+                id: nextId(),
+                connectionId: input.connectionId,
+                externalItemId: input.externalItemId,
+                reason: input.reason,
+                expectedAuthorizationRequestedAt: input.expectedAuthorizationRequestedAt,
+                attempts: 0,
+                lastAttemptAt: null,
+                lastFailureReason: null,
+                createdAt: now,
+                updatedAt: now
+            };
+            this.rows = [...this.rows, created];
+            return Promise.resolve(created);
+        }
+        if (input.reason === PENDING_DELETION_REASONS.expired) {
+            if (existing.reason !== PENDING_DELETION_REASONS.expired) {
+                return Promise.resolve(existing);
+            }
+            return Promise.resolve(
+                this.replace(existing.id, {
+                    expectedAuthorizationRequestedAt: input.expectedAuthorizationRequestedAt,
+                    updatedAt: new Date()
+                })
+            );
+        }
+        return Promise.resolve(
+            this.replace(existing.id, {
+                reason: input.reason,
+                expectedAuthorizationRequestedAt: null,
+                updatedAt: new Date()
+            })
+        );
+    }
+
+    public findById(id: string): Promise<BankPendingItemDeletion | null> {
+        return Promise.resolve(this.rows.find((row: BankPendingItemDeletion): boolean => row.id === id) ?? null);
+    }
+
+    public findByPair(connectionId: string, externalItemId: string): Promise<BankPendingItemDeletion | null> {
+        return Promise.resolve(
+            this.rows.find(
+                (row: BankPendingItemDeletion): boolean => row.connectionId === connectionId && row.externalItemId === externalItemId
+            ) ?? null
+        );
+    }
+
+    public listOldest(limit: number): Promise<BankPendingItemDeletion[]> {
+        return Promise.resolve(
+            [...this.rows]
+                .sort(
+                    (left: BankPendingItemDeletion, right: BankPendingItemDeletion): number =>
+                        left.createdAt.getTime() - right.createdAt.getTime()
+                )
+                .slice(0, limit)
+        );
+    }
+
+    public recordFailure(id: string, attempts: number, failureReason: string, at: Date): Promise<BankPendingItemDeletion | null> {
+        const existing: BankPendingItemDeletion | undefined = this.rows.find((row: BankPendingItemDeletion): boolean => row.id === id);
+        if (existing === undefined) {
+            return Promise.resolve(null);
+        }
+        return Promise.resolve(this.replace(id, { attempts, lastAttemptAt: at, lastFailureReason: failureReason, updatedAt: at }));
+    }
+
+    public resolve(id: string): Promise<void> {
+        this.rows = this.rows.filter((row: BankPendingItemDeletion): boolean => row.id !== id);
+        return Promise.resolve();
+    }
+
+    public resolveByPair(connectionId: string, externalItemId: string): Promise<void> {
+        this.rows = this.rows.filter(
+            (row: BankPendingItemDeletion): boolean => !(row.connectionId === connectionId && row.externalItemId === externalItemId)
+        );
+        return Promise.resolve();
+    }
+
+    public resolveIfExpiredVersion(id: string, expectedAuthorizationRequestedAt: Date | null): Promise<void> {
+        this.rows = this.rows.filter(
+            (row: BankPendingItemDeletion): boolean =>
+                !(
+                    row.id === id &&
+                    row.reason === PENDING_DELETION_REASONS.expired &&
+                    sameTimestamp(row.expectedAuthorizationRequestedAt, expectedAuthorizationRequestedAt)
+                )
+        );
+        return Promise.resolve();
+    }
+
+    private replace(id: string, patch: Partial<BankPendingItemDeletion>): BankPendingItemDeletion {
+        let updated: BankPendingItemDeletion | null = null;
+        this.rows = this.rows.map((row: BankPendingItemDeletion): BankPendingItemDeletion => {
+            if (row.id !== id) {
+                return row;
+            }
+            updated = { ...row, ...patch };
+            return updated;
+        });
+        if (updated === null) {
+            throw new Error('pending item deletion not found');
+        }
+        return updated;
+    }
+}
+
 export class RecordingPublisher extends QueuePublisherPort {
     public readonly published: { queue: QueueName; type: string; payload: unknown; options: PublishOptions | undefined }[] = [];
     public readonly removed: { queue: QueueName; jobId: string }[] = [];
@@ -650,6 +780,7 @@ export interface Fixture {
     readonly connections: InMemoryConnectionsRepository;
     readonly links: InMemoryLinksRepository;
     readonly runs: InMemoryRunsRepository;
+    readonly pendingDeletions: InMemoryPendingItemDeletionsRepository;
     readonly publisher: RecordingPublisher;
     readonly logCalls: unknown[];
     readonly metricCalls: unknown[];
@@ -658,14 +789,17 @@ export interface Fixture {
     readonly client: MalvoClientPort;
     readonly availability: MalvoAvailabilityService;
     readonly institutions: MalvoInstitutionsService;
+    readonly itemDeletion: MalvoItemDeletionService;
     readonly connectionsApplication: ConnectionsApplication;
     readonly webhookVerifier: MalvoWebhookVerifierService;
     readonly webhookService: MalvoWebhookService;
     readonly webhookApplication: MalvoWebhookApplication;
     readonly eraser: PluggyCredentialsEraser;
+    readonly connectionsEraser: BankConnectionsAccountEraser;
     readonly exporter: BankConnectionsExporter;
     readonly credentialsDomain: PluggyCredentialsDomain;
     readonly connectionDomain: BankConnectionDomain;
+    readonly pendingDeletionDomain: PendingItemDeletionDomain;
     readonly seedConnection: (input: ConnectionSeed, ownerId?: string | null) => BankConnection;
 }
 
@@ -736,8 +870,10 @@ interface Stores {
     readonly connections: InMemoryConnectionsRepository;
     readonly links: InMemoryLinksRepository;
     readonly runs: InMemoryRunsRepository;
+    readonly pendingDeletions: InMemoryPendingItemDeletionsRepository;
     readonly credentialsDomain: PluggyCredentialsDomain;
     readonly connectionDomain: BankConnectionDomain;
+    readonly pendingDeletionDomain: PendingItemDeletionDomain;
 }
 
 function newStores(): Stores {
@@ -745,13 +881,16 @@ function newStores(): Stores {
     const connections: InMemoryConnectionsRepository = new InMemoryConnectionsRepository();
     const links: InMemoryLinksRepository = new InMemoryLinksRepository();
     const runs: InMemoryRunsRepository = new InMemoryRunsRepository();
+    const pendingDeletions: InMemoryPendingItemDeletionsRepository = new InMemoryPendingItemDeletionsRepository();
     return {
         credentials,
         connections,
         links,
         runs,
+        pendingDeletions,
         credentialsDomain: new PluggyCredentialsDomain(credentials as never),
-        connectionDomain: new BankConnectionDomain(connections as never, links as never, runs as never)
+        connectionDomain: new BankConnectionDomain(connections as never, links as never, runs as never),
+        pendingDeletionDomain: new PendingItemDeletionDomain(pendingDeletions as never)
     };
 }
 
@@ -788,6 +927,7 @@ interface AuthServices {
     readonly availability: MalvoAvailabilityService;
     readonly authenticator: MalvoAuthenticatorService;
     readonly institutions: MalvoInstitutionsService;
+    readonly itemDeletion: MalvoItemDeletionService;
     readonly authorization: ConnectionAuthorizationService;
     readonly checker: ConnectionCheckService;
     readonly syncPublisher: BankSyncPublisherService;
@@ -815,17 +955,26 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
     const availability: MalvoAvailabilityService = new MalvoAvailabilityService(inputs.config);
     const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(inputs.client, availability, inputs.config);
     const institutions: MalvoInstitutionsService = institutionsOf(inputs, authenticator, availability);
+    const itemDeletion: MalvoItemDeletionService = new MalvoItemDeletionService(
+        inputs.stores.pendingDeletionDomain,
+        inputs.stores.connectionDomain,
+        authenticator,
+        inputs.client,
+        inputs.publisher,
+        inputs.observability.logs
+    );
     const syncPublisher: BankSyncPublisherService = new BankSyncPublisherService(
         inputs.publisher,
         inputs.context,
         inputs.observability.logs
     );
-    const checker: ConnectionCheckService = checkerOf(inputs, authenticator, syncPublisher);
+    const checker: ConnectionCheckService = checkerOf(inputs, authenticator, syncPublisher, itemDeletion);
     return {
         availability,
         authenticator,
         institutions,
-        authorization: authorizationOf(inputs, institutions, authenticator, availability, checker),
+        itemDeletion,
+        authorization: authorizationOf(inputs, institutions, authenticator, checker, itemDeletion),
         checker,
         syncPublisher
     };
@@ -835,16 +984,16 @@ function authorizationOf(
     inputs: ServiceInputs,
     institutions: MalvoInstitutionsService,
     authenticator: MalvoAuthenticatorService,
-    availability: MalvoAvailabilityService,
-    checker: ConnectionCheckService
+    checker: ConnectionCheckService,
+    itemDeletion: MalvoItemDeletionService
 ): ConnectionAuthorizationService {
     return new ConnectionAuthorizationService(
         inputs.stores.connectionDomain,
         institutions,
         authenticator,
-        availability,
         inputs.client,
         checker,
+        itemDeletion,
         inputs.observability.logs
     );
 }
@@ -852,19 +1001,20 @@ function authorizationOf(
 function checkerOf(
     inputs: ServiceInputs,
     authenticator: MalvoAuthenticatorService,
-    syncPublisher: BankSyncPublisherService
+    syncPublisher: BankSyncPublisherService,
+    itemDeletion: MalvoItemDeletionService
 ): ConnectionCheckService {
     const checkPublisher: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
         inputs.publisher,
         inputs.observability.logs
     );
     return new ConnectionCheckService(
-        new BankConnectionReaderService(inputs.stores.connectionDomain),
         inputs.stores.connectionDomain,
         authenticator,
         inputs.client,
         syncPublisher,
         checkPublisher,
+        itemDeletion,
         inputs.observability.logs
     );
 }
@@ -876,11 +1026,11 @@ function webhookPartsOf(
     const webhookVerifier: MalvoWebhookVerifierService = new MalvoWebhookVerifierService(inputs.config);
     const webhookService: MalvoWebhookService = new MalvoWebhookService(
         inputs.stores.connectionDomain,
-        services.availability,
         services.authenticator,
         inputs.client,
         services.checker,
         services.syncPublisher,
+        services.itemDeletion,
         inputs.observability.logs
     );
     const webhookApplication: MalvoWebhookApplication = new MalvoWebhookApplication(
@@ -905,7 +1055,8 @@ function connectionsAppOf(
         accountService as unknown as FinancialAccountService,
         services.institutions,
         services.authorization,
-        services.checker
+        services.checker,
+        services.itemDeletion
     );
 }
 
@@ -921,9 +1072,11 @@ function assembleFixture(inputs: ServiceInputs, mockDriver: MockMalvoClientDrive
         client: inputs.client,
         availability: services.availability,
         institutions: services.institutions,
+        itemDeletion: services.itemDeletion,
         connectionsApplication: connectionsAppOf(inputs.stores, accountService, inputs.logos, services),
         ...webhookPartsOf(inputs, services),
         eraser: new PluggyCredentialsEraser(inputs.stores.credentialsDomain),
+        connectionsEraser: new BankConnectionsAccountEraser(inputs.stores.connectionDomain, services.checker, services.itemDeletion),
         exporter: new BankConnectionsExporter(inputs.stores.connectionDomain),
         seedConnection: seederOf(inputs.stores.connections, mockDriver)
     };

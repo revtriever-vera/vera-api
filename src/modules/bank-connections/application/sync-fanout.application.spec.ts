@@ -125,4 +125,44 @@ describe('SyncFanoutApplication', () => {
         expect(gauges.get('expired')).toBe(1);
         expect(gauges.get('awaiting_authorization')).toBe(1);
     });
+
+    it('na rotina diária grava pendência para vencidas sem histórico, preserva com histórico e retoma pendências gravadas', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const staleAt: Date = new Date(Date.now() - 25 * 60 * 60_000);
+        const staleNoHistory = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: staleAt
+        });
+        const staleWithAccount = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: staleAt
+        });
+        fixture.links.link(staleWithAccount.id, 'acc-hist');
+        const staleWithSuccess = fixture.seedConnection({
+            externalItemId: ITEM_LOGIN_ERROR,
+            connectorId: 202,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: staleAt,
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
+        });
+        const preExisting = await fixture.pendingDeletionDomain.record({
+            connectionId: crypto.randomUUID(),
+            externalItemId: '00000000-0000-4000-8000-00000000e555',
+            reason: 'account_deleted',
+            expectedAuthorizationRequestedAt: null
+        });
+
+        await fixture.fanoutApplication.handleTick();
+
+        expect(fixture.pendingDeletions.rows.map((row) => row.connectionId)).toEqual([preExisting.connectionId, staleNoHistory.id]);
+        expect(fixture.pendingDeletions.rows.some((row) => row.connectionId === staleWithAccount.id)).toBe(false);
+        expect(fixture.pendingDeletions.rows.some((row) => row.connectionId === staleWithSuccess.id)).toBe(false);
+        const deletionJobs = fixture.publisher.published.filter((entry) => entry.type === 'bank-connections.item-deletion.requested');
+        expect(deletionJobs).toHaveLength(2);
+        expect(deletionJobs.every((entry) => entry.options?.retryFailed === true)).toBe(true);
+    });
 });

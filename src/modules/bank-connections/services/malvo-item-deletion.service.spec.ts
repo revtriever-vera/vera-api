@@ -1,0 +1,438 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+    buildFixture,
+    COMPANY_ID,
+    Fixture,
+    ITEM_ITAU,
+    ITEM_MISSING,
+    ITEM_NUBANK,
+    WEBHOOK_SENTINEL
+} from '../../../../test/support/bank-connections-fakes';
+import { MESSAGE_TYPES, QUEUES } from '../../../shared/constants/queues.constants';
+import { MOCK_CONNECTOR_NUBANK } from '../drivers/mock-malvo-client.driver';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { BANK_CONNECTIONS_ERASE_AREA } from './bank-connections-account.eraser';
+import { itemDeletionJobId } from './malvo-item-deletion.service';
+
+const VALID_CPF: string = '529.982.247-25';
+const FOREIGN_OWNER: string = '00000000-0000-4000-8000-00000000dead';
+
+function liveFixture(overrides: Parameters<typeof buildFixture>[0] = {}): Fixture {
+    return buildFixture({
+        ...overrides,
+        config: { MALVO_DRIVER: 'live', MALVO_WEBHOOK_SECRET: WEBHOOK_SENTINEL, ...overrides.config }
+    });
+}
+
+describe('MalvoItemDeletionService e fluxos de exclusão de Item', () => {
+    it('desconectar confere clientUserId, exclui o Item na Malvo, encerra pendência e trata 404 (no GET ou DELETE) como encerrado', async () => {
+        const fixture: Fixture = buildFixture();
+        const owned = fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        const goneOnGet = fixture.seedConnection({ externalItemId: ITEM_MISSING });
+        const goneOnDelete = fixture.seedConnection({ externalItemId: ITEM_ITAU });
+        const getSpy = vi.spyOn(fixture.client, 'getItem');
+        const deleteSpy = vi.spyOn(fixture.client, 'deleteItem');
+
+        await fixture.connectionsApplication.disconnect(owned.id, false);
+        expect(getSpy).toHaveBeenCalledWith(expect.anything(), ITEM_NUBANK);
+        expect(deleteSpy).toHaveBeenCalledWith(expect.anything(), ITEM_NUBANK);
+        expect(fixture.mockDriver.deletedItemIds()).toContain(ITEM_NUBANK.toLowerCase());
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+
+        deleteSpy.mockClear();
+        await fixture.connectionsApplication.disconnect(goneOnGet.id, false);
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+
+        deleteSpy.mockRejectedValueOnce(new MalvoNotFoundError());
+        await fixture.connectionsApplication.disconnect(goneOnDelete.id, false);
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.publisher.published).toHaveLength(0);
+    });
+
+    it('dono diferente (clientUserId divergente, nulo ou id diferente) nunca chama DELETE, registra erro e encerra a pendência', async () => {
+        const fixture: Fixture = buildFixture();
+        const foreign = fixture.seedConnection({ externalItemId: ITEM_NUBANK }, FOREIGN_OWNER);
+        const nullOwner = fixture.seedConnection({ externalItemId: ITEM_ITAU }, null);
+        const deleteSpy = vi.spyOn(fixture.client, 'deleteItem');
+
+        await fixture.connectionsApplication.disconnect(foreign.id, false);
+        await fixture.connectionsApplication.disconnect(nullOwner.id, false);
+
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(fixture.mockDriver.deletedItemIds()).toHaveLength(0);
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        const mismatchLogs = fixture.logCalls.filter(
+            (entry) => (entry as { meta?: { reason?: string } }).meta?.reason === 'item_owner_mismatch'
+        );
+        expect(mismatchLogs).toHaveLength(2);
+    });
+
+    it('Malvo fora do ar não impede a desconexão, grava pendência, enfileira com espera e retry ou retomada conclui depois', async () => {
+        const fixture: Fixture = liveFixture();
+        const connection = fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        const deleteSpy = vi
+            .spyOn(fixture.client, 'deleteItem')
+            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null))
+            .mockRejectedValueOnce(new MalvoUnavailableError('rate_limited', 429, 30))
+            .mockRejectedValueOnce(new MalvoAuthRejectedError())
+            .mockRejectedValueOnce(new MalvoAuthRejectedError())
+            .mockRejectedValueOnce(new MalvoRequestRejectedError(422))
+            .mockRejectedValueOnce(new Error('network reset'));
+
+        await expect(fixture.connectionsApplication.disconnect(connection.id, false)).resolves.toBeUndefined();
+
+        expect(fixture.connections.rows[0]?.status).toBe('disconnected');
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        const pending = fixture.pendingDeletions.rows[0]!;
+        expect(pending).toMatchObject({
+            connectionId: connection.id,
+            externalItemId: ITEM_NUBANK,
+            reason: 'disconnected',
+            attempts: 1,
+            lastFailureReason: 'provider_unavailable'
+        });
+        expect(fixture.publisher.published).toHaveLength(1);
+        expect(fixture.publisher.published[0]).toMatchObject({
+            queue: QUEUES.bankConnections,
+            type: MESSAGE_TYPES.bankConnectionsItemDeletionRequested,
+            payload: { pendingId: pending.id },
+            options: {
+                jobId: itemDeletionJobId(pending.id),
+                delayMs: 60_000,
+                attempts: 5,
+                backoffDelayMs: 60_000,
+                replaceExisting: false,
+                retryFailed: true
+            }
+        });
+        expect(fixture.publisher.published[0]?.options?.jobId).not.toContain(':');
+
+        const rateLimited = await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id }, false);
+        expect(rateLimited.retryAfterSeconds).toBe(30);
+        expect(fixture.pendingDeletions.rows[0]).toMatchObject({ attempts: 2, lastFailureReason: 'rate_limited' });
+
+        const authFail = await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id }, false);
+        expect(authFail.failure).toBeInstanceOf(MalvoAuthRejectedError);
+        expect(fixture.pendingDeletions.rows[0]).toMatchObject({ attempts: 3, lastFailureReason: 'provider_auth_failed' });
+
+        const rejected = await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id }, false);
+        expect(rejected.failure).toBeInstanceOf(MalvoRequestRejectedError);
+        expect(fixture.pendingDeletions.rows[0]).toMatchObject({ attempts: 4, lastFailureReason: 'request_rejected' });
+
+        const exhausted = await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id }, true);
+        expect(exhausted.failure).toBeInstanceOf(Error);
+        expect(fixture.pendingDeletions.rows[0]).toMatchObject({ attempts: 5, lastFailureReason: 'unexpected' });
+        const exhaustedLogs = fixture.logCalls.filter(
+            (entry) => (entry as { message?: string }).message === 'bank item deletion exhausted retries; pending row kept for resumption'
+        );
+        expect(exhaustedLogs).toHaveLength(1);
+
+        deleteSpy.mockRestore();
+        expect(await fixture.connectionsApplication.resumePendingDeletions()).toBe(1);
+        const resumedJob = fixture.publisher.published.at(-1);
+        expect(resumedJob?.options).toMatchObject({ jobId: itemDeletionJobId(pending.id), delayMs: undefined, retryFailed: true });
+
+        expect(await fixture.connectionsApplication.handlePendingDeletion(resumedJob?.payload, false)).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.mockDriver.deletedItemIds()).toContain(ITEM_NUBANK.toLowerCase());
+        expect(await fixture.connectionsApplication.handlePendingDeletion(resumedJob?.payload, false)).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
+    });
+
+    it('ignora payload inválido na fila e tolera indisponibilidade do Redis ao enfileirar sem perder a pendência gravada', async () => {
+        const fixture: Fixture = buildFixture();
+        expect(await fixture.connectionsApplication.handlePendingDeletion({ pendingId: 'nao-e-uuid' })).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
+        expect(fixture.logCalls.some((entry) => (entry as { message?: string }).message === 'bank item deletion payload is invalid')).toBe(
+            true
+        );
+
+        const connection = fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        vi.spyOn(fixture.client, 'deleteItem').mockRejectedValueOnce(new MalvoUnavailableError('rate_limited', 429, 15));
+        vi.spyOn(fixture.publisher, 'publish').mockRejectedValueOnce(new Error('redis down'));
+
+        await expect(fixture.connectionsApplication.disconnect(connection.id, false)).resolves.toBeUndefined();
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        expect(
+            fixture.logCalls.some((entry) => (entry as { message?: string }).message === 'bank item deletion job could not be queued')
+        ).toBe(true);
+
+        expect(await fixture.connectionsApplication.resumePendingDeletions()).toBe(1);
+    });
+
+    it('vencimento exclui o Item só de conexão sem histórico; com conta vinculada ou lastSuccessAt mantém o Item', async () => {
+        const fixture: Fixture = buildFixture();
+        const overdueAt: Date = new Date(Date.now() - 61 * 60_000);
+        const noHistory = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt
+        });
+        const withAccount = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt
+        });
+        fixture.links.link(withAccount.id, 'acc-1');
+        const withSuccessItem: string = '00000000-0000-4000-8000-00000000a033';
+        const withSuccess = fixture.seedConnection({
+            externalItemId: withSuccessItem,
+            connectorId: 202,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt,
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
+        });
+
+        for (const [id, connId] of [
+            [ITEM_NUBANK, noHistory.id],
+            [ITEM_ITAU, withAccount.id],
+            [withSuccessItem, withSuccess.id]
+        ] as const) {
+            fixture.mockDriver.registerItem({
+                id,
+                clientUserId: connId,
+                status: 'LOGIN_IN_PROGRESS',
+                executionStatus: 'USER_AUTHORIZATION_PENDING'
+            });
+        }
+
+        await fixture.connectionsApplication.check(noHistory.id);
+        await fixture.connectionsApplication.check(withAccount.id);
+        await fixture.connectionsApplication.check(withSuccess.id);
+
+        expect(fixture.mockDriver.deletedItemIds()).toEqual([ITEM_NUBANK.toLowerCase()]);
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.connections.rows.every((row) => row.status === 'expired')).toBe(true);
+    });
+
+    it('vencimento na última tentativa agendada com falha grava pendência só se sem histórico', async () => {
+        const fixture: Fixture = buildFixture();
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const noHistory = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+        const withHistory = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1,
+            lastSuccessAt: new Date('2026-10-01T10:00:00.000Z')
+        });
+        vi.spyOn(fixture.client, 'getItem')
+            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null))
+            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null));
+
+        await fixture.connectionsApplication.handleScheduledCheck(
+            { connectionId: noHistory.id, companyId: COMPANY_ID, authorizationRequestedAt: t1.toISOString(), stepMinutes: 60, final: true },
+            true
+        );
+        await fixture.connectionsApplication.handleScheduledCheck(
+            {
+                connectionId: withHistory.id,
+                companyId: COMPANY_ID,
+                authorizationRequestedAt: t1.toISOString(),
+                stepMinutes: 60,
+                final: true
+            },
+            true
+        );
+
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        expect(fixture.pendingDeletions.rows[0]).toMatchObject({
+            connectionId: noHistory.id,
+            externalItemId: ITEM_NUBANK,
+            reason: 'expired',
+            expectedAuthorizationRequestedAt: t1
+        });
+    });
+
+    it('vencimento concorrendo com renovação, reativação ou leitura em andamento nunca exclui Item de tentativa mais nova', async () => {
+        const fixture: Fixture = buildFixture();
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const t2: Date = new Date('2026-12-31T11:00:00.000Z');
+        const renewed = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t2
+        });
+        const active = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            status: 'active',
+            authorizationRequestedAt: t1
+        });
+        const racingItem: string = '00000000-0000-4000-8000-00000000a044';
+        const racing = fixture.seedConnection({
+            externalItemId: racingItem,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            authorizationRequestedAt: t1
+        });
+        fixture.mockDriver.registerItem({ id: racingItem, clientUserId: racing.id, status: 'LOGIN_IN_PROGRESS' });
+
+        const pRenewed = await fixture.pendingDeletionDomain.record({
+            connectionId: renewed.id,
+            externalItemId: ITEM_NUBANK,
+            reason: 'expired',
+            expectedAuthorizationRequestedAt: t1
+        });
+        const pActive = await fixture.pendingDeletionDomain.record({
+            connectionId: active.id,
+            externalItemId: ITEM_ITAU,
+            reason: 'expired',
+            expectedAuthorizationRequestedAt: t1
+        });
+        const pRacing = await fixture.pendingDeletionDomain.record({
+            connectionId: racing.id,
+            externalItemId: racingItem,
+            reason: 'expired',
+            expectedAuthorizationRequestedAt: t1
+        });
+
+        const deleteSpy = vi.spyOn(fixture.client, 'deleteItem');
+        const originalGet = fixture.client.getItem.bind(fixture.client);
+        vi.spyOn(fixture.client, 'getItem').mockImplementationOnce(async (session, itemId) => {
+            const item = await originalGet(session, itemId);
+            fixture.connections.rows = fixture.connections.rows.map((row) =>
+                row.id === racing.id ? { ...row, status: 'awaiting_authorization', authorizationRequestedAt: t2 } : row
+            );
+            return item;
+        });
+
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pRenewed.id });
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pActive.id });
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pRacing.id });
+
+        expect(deleteSpy).not.toHaveBeenCalled();
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+    });
+
+    it('desconexão durante a criação grava pendência na resposta ou no aviso quando a Malvo falha e conclui mesmo sem a linha da conexão', async () => {
+        const fixture: Fixture = liveFixture();
+        const originalCreate = fixture.client.createItem.bind(fixture.client);
+        let orphanFromResponse: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (session, input) => {
+            const created = await originalCreate(session, input);
+            orphanFromResponse = created.item.id;
+            await fixture.connectionsApplication.disconnect(input.clientUserId, false);
+            return created;
+        });
+        const deleteSpy = vi
+            .spyOn(fixture.client, 'deleteItem')
+            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null));
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.connection_not_found',
+            status: 404
+        });
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        const orphanPending = fixture.pendingDeletions.rows[0]!;
+        expect(orphanPending).toMatchObject({ externalItemId: orphanFromResponse, reason: 'orphan' });
+
+        fixture.connections.rows = [];
+        deleteSpy.mockRestore();
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: orphanPending.id });
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.mockDriver.deletedItemIds()).toContain(orphanFromResponse.toLowerCase());
+
+        const disconnectedWithoutItem = fixture.seedConnection({ externalItemId: null, status: 'awaiting_authorization' });
+        await fixture.connectionsApplication.disconnect(disconnectedWithoutItem.id, false);
+        const lateWebhookItem: string = '00000000-0000-4000-8000-00000000e077';
+        fixture.mockDriver.registerItem({ id: lateWebhookItem, clientUserId: disconnectedWithoutItem.id, status: 'UPDATED' });
+        vi.spyOn(fixture.client, 'deleteItem').mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, 20));
+
+        const directive = await fixture.webhookApplication.process({
+            event: 'item/created',
+            eventId: 'evt-late-orphan',
+            itemId: lateWebhookItem
+        });
+        expect(directive.retryAfterSeconds).toBe(20);
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+        const webhookPending = fixture.pendingDeletions.rows[0]!;
+        fixture.connections.rows = [];
+        await fixture.connectionsApplication.handlePendingDeletion({ pendingId: webhookPending.id });
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.mockDriver.deletedItemIds()).toContain(lateWebhookItem);
+    });
+
+    it('apagador da conta encerra conexões ativas e já desconectadas mesmo com a Malvo fora do ar e retomada após a exclusão da empresa', async () => {
+        const fixture: Fixture = liveFixture();
+        const active = fixture.seedConnection({ externalItemId: ITEM_NUBANK, status: 'active' });
+        const failedDisconnect = fixture.seedConnection({ externalItemId: ITEM_ITAU, status: 'active' });
+        const awaitingNoItem = fixture.seedConnection({
+            externalItemId: null,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date('2026-12-31T09:00:00.000Z')
+        });
+        fixture.connections.seed({ provider: 'pluggy', externalItemId: 'legacy-item', status: 'active' });
+        fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a088',
+            status: 'revoked',
+            statusReason: 'item_owner_mismatch'
+        });
+
+        const deleteSpy = vi.spyOn(fixture.client, 'deleteItem').mockRejectedValue(new MalvoUnavailableError('server_error', 503, null));
+        await fixture.connectionsApplication.disconnect(failedDisconnect.id, false);
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+
+        expect(fixture.connectionsEraser.area).toBe(BANK_CONNECTIONS_ERASE_AREA);
+        expect(await fixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(2);
+        expect(fixture.pendingDeletions.rows).toHaveLength(2);
+        expect(fixture.pendingDeletions.rows.every((row) => row.reason === 'account_deleted')).toBe(true);
+        expect(fixture.publisher.removed.some((entry) => entry.jobId.includes(awaitingNoItem.id))).toBe(true);
+
+        fixture.connections.rows = [];
+        deleteSpy.mockRestore();
+
+        expect(await fixture.connectionsApplication.resumePendingDeletions()).toBe(2);
+        for (const pending of [...fixture.pendingDeletions.rows]) {
+            await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id });
+        }
+
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.mockDriver.deletedItemIds()).toEqual(expect.arrayContaining([ITEM_NUBANK.toLowerCase(), ITEM_ITAU.toLowerCase()]));
+        expect(active.id).not.toBe(failedDisconnect.id);
+    });
+
+    it('em MALVO_DRIVER=off nada chama a Malvo e a pendência fica gravada; em mock a do banco simulado se encerra sem rede', async () => {
+        const offFixture: Fixture = buildFixture({ config: { MALVO_DRIVER: 'off' } });
+        const realConn = offFixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        const getOff = vi.spyOn(offFixture.client, 'getItem');
+        const deleteOff = vi.spyOn(offFixture.client, 'deleteItem');
+
+        await offFixture.connectionsApplication.disconnect(realConn.id, false);
+        expect(getOff).not.toHaveBeenCalled();
+        expect(deleteOff).not.toHaveBeenCalled();
+        expect(offFixture.pendingDeletions.rows).toHaveLength(1);
+        expect(offFixture.publisher.published).toHaveLength(0);
+
+        const pendingId: string = offFixture.pendingDeletions.rows[0]!.id;
+        expect(await offFixture.connectionsApplication.handlePendingDeletion({ pendingId })).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
+        expect(await offFixture.connectionsApplication.resumePendingDeletions()).toBe(0);
+        expect(offFixture.pendingDeletions.rows).toHaveLength(1);
+        expect(await offFixture.connectionsEraser.eraseAll(COMPANY_ID)).toBe(1);
+        expect(offFixture.pendingDeletions.rows).toHaveLength(1);
+        expect(offFixture.pendingDeletions.rows[0]?.reason).toBe('account_deleted');
+        expect(getOff).not.toHaveBeenCalled();
+        expect(deleteOff).not.toHaveBeenCalled();
+
+        const mockFixture: Fixture = buildFixture({ config: { MALVO_DRIVER: 'mock' } });
+        const simulated = mockFixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        await mockFixture.connectionsApplication.disconnect(simulated.id, false);
+        expect(mockFixture.mockDriver.deletedItemIds()).toContain(ITEM_NUBANK.toLowerCase());
+        expect(mockFixture.pendingDeletions.rows).toHaveLength(0);
+    });
+});
