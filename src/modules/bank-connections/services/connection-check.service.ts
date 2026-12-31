@@ -28,7 +28,7 @@ export interface AuthorizationCheckDirective {
 
 type CheckMode = 'inspect' | 'expire';
 
-interface OutcomeResult {
+export interface OutcomeResult {
     readonly connection: BankConnection;
     readonly syncQueueFailed: boolean;
 }
@@ -70,6 +70,11 @@ export class ConnectionCheckService {
 
     public async cancelChecks(connectionId: string, requestedAt: Date | null): Promise<void> {
         await this.checkPublisher.cancel(connectionId, requestedAt);
+    }
+
+    public async settleAwaitingFromItem(connection: BankConnection, item: MalvoItem | null): Promise<OutcomeResult> {
+        const mode: CheckMode = isAuthorizationExpired(connection) ? 'expire' : 'inspect';
+        return this.applyOutcome(connection, item, mode);
     }
 
     public async handleScheduled(payload: unknown, lastAttempt: boolean = false): Promise<AuthorizationCheckDirective> {

@@ -84,6 +84,10 @@ export class BankConnectionDomain {
         return this.connections.findById(id);
     }
 
+    public async findIncludingDeleted(id: string): Promise<BankConnection | null> {
+        return this.connections.findByIdIncludingDeleted(id);
+    }
+
     public async require(id: string): Promise<BankConnection> {
         const connection: BankConnection | null = await this.connections.findById(id);
         if (connection === null) {
@@ -134,6 +138,24 @@ export class BankConnectionDomain {
             },
             current.authorizationRequestedAt
         );
+    }
+
+    public async adoptItemIfAwaiting(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
+        return this.connections.adoptItemIfAwaiting(
+            id,
+            {
+                externalItemId: item.id,
+                providerStatus: item.status,
+                connectorName: item.connectorName ?? current.connectorName,
+                institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
+                consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
+            },
+            current.authorizationRequestedAt
+        );
+    }
+
+    public async expireIfAwaitingWithoutItem(id: string, expectedVersion: Date | null): Promise<BankConnection | null> {
+        return this.connections.expireIfAwaitingWithoutItem(id, expectedVersion);
     }
 
     public async applyAwaitingItem(
@@ -224,6 +246,18 @@ export class BankConnectionDomain {
         );
     }
 
+    public async applyItemIfStatusMatches(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
+        const derived: DerivedStatus = statusOfItem(item.status);
+        return this.connections.applyStateIfMatches(id, current.status, current.authorizationRequestedAt, {
+            status: derived.status,
+            statusReason: derived.statusReason,
+            providerStatus: item.status,
+            connectorName: item.connectorName ?? current.connectorName,
+            institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
+            consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
+        });
+    }
+
     public async revoke(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
         return this.connections.applyState(id, { status: REVOKED.status, statusReason: REVOKED.statusReason }, expectedVersion);
     }
@@ -254,6 +288,14 @@ export class BankConnectionDomain {
 
     public async findIdentityAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         return this.connections.findIdentityAcrossTenants(id);
+    }
+
+    public async findIdentityWithDeletedAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
+        return this.connections.findIdentityWithDeletedAcrossTenants(id);
+    }
+
+    public async findIdentitiesByExternalItemAcrossTenants(externalItemId: string): Promise<ConnectionIdentity[]> {
+        return this.connections.findIdentitiesByExternalItemAcrossTenants(externalItemId);
     }
 
     public async countAll(): Promise<number> {

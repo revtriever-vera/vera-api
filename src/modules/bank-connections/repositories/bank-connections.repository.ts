@@ -44,6 +44,11 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return this.findOne({ id, provider: MALVO_PROVIDER });
     }
 
+    public async findByIdIncludingDeleted(id: string): Promise<BankConnection | null> {
+        const rows: BankConnection[] = await this.findManyWithDeleted({ id, provider: MALVO_PROVIDER }, 1);
+        return rows[0] ?? null;
+    }
+
     public async listAll(): Promise<BankConnection[]> {
         return this.findMany(
             { provider: MALVO_PROVIDER },
@@ -103,6 +108,20 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         expectedVersion?: Date | null
     ): Promise<BankConnection | null> {
         const [updated] = await this.updateManyRows(awaitingWhere(id, expectedVersion), state);
+        return updated ?? null;
+    }
+
+    public async adoptItemIfAwaiting(
+        id: string,
+        state: ConnectionStatePatch,
+        expectedVersion: Date | null
+    ): Promise<BankConnection | null> {
+        const [updated] = await this.updateManyRows({ ...awaitingWhere(id, expectedVersion), externalItemId: null }, state);
+        return updated ?? null;
+    }
+
+    public async expireIfAwaitingWithoutItem(id: string, expectedVersion: Date | null): Promise<BankConnection | null> {
+        const [updated] = await this.updateManyRows({ ...awaitingWhere(id, expectedVersion), externalItemId: null }, EXPIRED_PATCH);
         return updated ?? null;
     }
 
@@ -189,5 +208,23 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     public async findIdentityAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         const row: BankConnection | null = await this.findOneSkipConstraint({ id });
         return row === null ? null : { id: row.id, companyId: row.companyId, provider: row.provider };
+    }
+
+    public async findIdentityWithDeletedAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
+        const row: ConnectionIdentity | undefined = await this.selectSkipConstraint()
+            .select(['id', 'companyId', 'provider'])
+            .where('id', '=', id)
+            .executeTakeFirst();
+        return row ?? null;
+    }
+
+    public async findIdentitiesByExternalItemAcrossTenants(externalItemId: string): Promise<ConnectionIdentity[]> {
+        const rows: { id: string; companyId: string; provider: string }[] = await this.selectSkipConstraint()
+            .select(['id', 'companyId', 'provider'])
+            .where('deletedAt', 'is', null)
+            .where('provider', '=', MALVO_PROVIDER)
+            .where('externalItemId', '=', externalItemId)
+            .execute();
+        return rows;
     }
 }
