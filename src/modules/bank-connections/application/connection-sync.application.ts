@@ -26,7 +26,7 @@ import { LockOutcome } from '../services/bank-connection-lock.service';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
-import { ConnectionDataSyncService, DataPull, ItemInspection } from '../services/connection-data-sync.service';
+import { ConnectionDataSyncService, DataPull, DataPullOutcome, ItemInspection } from '../services/connection-data-sync.service';
 import { MalvoAuthenticatorService } from '../services/malvo-authenticator.service';
 import { SyncRequestedBody, syncRequestedPayloadSchema } from '../validation/bank-connections.schemas';
 
@@ -52,9 +52,14 @@ interface StartedSync {
 }
 
 const NO_DIRECTIVE: SyncDirective = { retryAfterSeconds: null, failure: null };
-const LOCK_BUSY_RETRY_SECONDS: number = 10;
+const LOCK_BUSY_RETRY_SECONDS: number = 1;
 const LOCK_BUSY_DIRECTIVE: SyncDirective = { retryAfterSeconds: LOCK_BUSY_RETRY_SECONDS, failure: null };
 const MILLISECONDS: number = 1000;
+const TERMINAL_PULL_FAILURES: Partial<Record<DataPullOutcome, SyncFailureCode>> = {
+    revoked: SYNC_FAILURE_CODES.itemNotFound,
+    owner_mismatch: SYNC_FAILURE_CODES.itemOwnerMismatch,
+    interrupted: SYNC_FAILURE_CODES.interrupted
+};
 
 function isSyncable(connection: BankConnection): boolean {
     return (SYNCABLE_CONNECTION_STATUSES as readonly string[]).includes(connection.status);
@@ -79,11 +84,9 @@ function accountFailureDirective(pull: DataPull): SyncDirective {
 }
 
 function outcomeOfPull(pull: DataPull): SyncOutcome {
-    if (pull.outcome === 'revoked') {
-        return failed(SYNC_FAILURE_CODES.itemNotFound);
-    }
-    if (pull.outcome === 'owner_mismatch') {
-        return failed(SYNC_FAILURE_CODES.itemOwnerMismatch);
+    const terminalCode: SyncFailureCode | undefined = TERMINAL_PULL_FAILURES[pull.outcome];
+    if (terminalCode !== undefined) {
+        return failed(terminalCode);
     }
     if (pull.outcome === 'in_progress') {
         return failed(SYNC_FAILURE_CODES.itemInProgress, {
@@ -233,7 +236,7 @@ export class ConnectionSyncApplication {
         durationMs: number
     ): Promise<void> {
         await this.runs.conclude(run.id, outcome.status, outcome.counts, outcome.failureCode);
-        if (outcome.failureCode !== SYNC_FAILURE_CODES.providerAuthFailed) {
+        if (outcome.failureCode !== SYNC_FAILURE_CODES.providerAuthFailed && outcome.failureCode !== SYNC_FAILURE_CODES.interrupted) {
             await this.connections.recordSync(
                 connection.id,
                 outcome.status !== SYNC_RUN_STATUSES.failed,

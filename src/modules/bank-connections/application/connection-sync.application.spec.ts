@@ -207,7 +207,7 @@ describe('ConnectionSyncApplication', () => {
         expect(JSON.stringify(fixture.logEntries)).toContain('provider_auth_failed');
     });
 
-    it('401/403 em getItem, listAccounts ou listTransactions não altera estado nem lastSyncAt da conexão', async () => {
+    it('401/403 em getItem ou em listAccounts/listTransactions com Item UPDATED mantém a conexão ativa sem alterar lastSyncAt', async () => {
         const calls: ('getItem' | 'listAccounts' | 'listTransactions')[] = ['getItem', 'listAccounts', 'listTransactions'];
         for (const call of calls) {
             const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
@@ -229,6 +229,36 @@ describe('ConnectionSyncApplication', () => {
             expect(fixture.connections.rows[1]).toEqual(before[1]);
             expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
         }
+    });
+
+    it('com Item lido em LOGIN_ERROR e 401 em listAccounts, grava needs_attention da leitura do Item sem alterar lastSyncAt', async () => {
+        const fixture: SyncFixture = seeded([ITEM_NUBANK, ITEM_ITAU]);
+        const connection = connectionOf(fixture);
+        const secondBefore = structuredClone(fixture.connections.rows[1]);
+        vi.spyOn(fixture.client, 'getItem').mockResolvedValue({
+            id: ITEM_NUBANK,
+            clientUserId: connection.id,
+            status: 'LOGIN_ERROR',
+            executionStatus: 'LOGIN_ERROR',
+            connectorName: 'Nubank',
+            institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+            lastUpdatedAt: new Date(),
+            consentExpiresAt: null
+        });
+        vi.spyOn(fixture.client, 'listAccounts').mockRejectedValue(new MalvoAuthRejectedError());
+
+        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+        expect(directive.failure).toBeInstanceOf(MalvoAuthRejectedError);
+        expect(connectionOf(fixture)).toMatchObject({
+            status: 'needs_attention',
+            statusReason: 'login_error',
+            providerStatus: 'LOGIN_ERROR',
+            lastSyncAt: null,
+            lastSuccessAt: null
+        });
+        expect(fixture.connections.rows[1]).toEqual(secondBefore);
+        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'provider_auth_failed' });
     });
 
     it('401 em leitura com sessão em cache reautentica uma vez e segue sem erro', async () => {
@@ -803,7 +833,7 @@ describe('ConnectionSyncApplication', () => {
         }
     );
 
-    it('quando a trava da conexão está ocupada, a importação cede pela fila com failure null sem registrar execução falha', async () => {
+    it('quando a trava da conexão está ocupada, a importação cede pela fila em 1s com failure null sem registrar execução falha', async () => {
         const fixture: SyncFixture = seeded();
         const conn = connectionOf(fixture);
         const getItemSpy = vi.spyOn(fixture.client, 'getItem');
@@ -811,7 +841,7 @@ describe('ConnectionSyncApplication', () => {
 
         const busyDirective = await fixture.syncApplication.handle(payloadOf(fixture));
 
-        expect(busyDirective).toEqual({ retryAfterSeconds: 10, failure: null });
+        expect(busyDirective).toEqual({ retryAfterSeconds: 1, failure: null });
         expect(runsOf(fixture)).toHaveLength(0);
         expect(getItemSpy).not.toHaveBeenCalled();
 
@@ -822,6 +852,35 @@ describe('ConnectionSyncApplication', () => {
         expect(runsOf(fixture)).toHaveLength(1);
         expect(runsOf(fixture)[0]?.status).toBe('succeeded');
     });
+
+    it.each(['disconnected', 'revoked'] as const)(
+        'se a conexão muda durante getItem (%s) e applyItemIfStatusMatches devolve nulo, interrompe sem coletar nem tentar de novo',
+        async (mutation) => {
+            const fixture: SyncFixture = seeded();
+            const conn = connectionOf(fixture);
+            const originalGetItem = fixture.client.getItem.bind(fixture.client);
+            const listAccountsSpy = vi.spyOn(fixture.client, 'listAccounts');
+            const listTransactionsSpy = vi.spyOn(fixture.client, 'listTransactions');
+            vi.spyOn(fixture.client, 'getItem').mockImplementationOnce(async (session: MalvoSession, itemId: string) => {
+                const item = await originalGetItem(session, itemId);
+                if (mutation === 'disconnected') {
+                    await fixture.connectionsApplication.disconnect(conn.id, false);
+                }
+                if (mutation === 'revoked') {
+                    fixture.connections.setStatus(conn.id, 'revoked', 'item_not_found');
+                }
+                return item;
+            });
+
+            const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+            expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
+            expect(listAccountsSpy).not.toHaveBeenCalled();
+            expect(listTransactionsSpy).not.toHaveBeenCalled();
+            expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'interrupted' });
+            expect(connectionOf(fixture)).toMatchObject({ lastSyncAt: null, lastSuccessAt: null });
+        }
+    );
 
     it('importação que termina depois de item/deleted não reativa conexão revogada nem grava lastSuccessAt, mas recupera needs_attention', async () => {
         const fixture: SyncFixture = buildSyncFixture({
