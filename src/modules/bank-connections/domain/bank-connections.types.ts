@@ -59,6 +59,14 @@ export type ConnectionStatus = (typeof CONNECTION_STATUSES)[keyof typeof CONNECT
 
 export const SYNCABLE_CONNECTION_STATUSES: readonly ConnectionStatus[] = [CONNECTION_STATUSES.active, CONNECTION_STATUSES.needsAttention];
 
+export const REAUTHORIZABLE_DB_STATUSES: readonly ConnectionStatus[] = [
+    CONNECTION_STATUSES.awaitingAuthorization,
+    CONNECTION_STATUSES.active,
+    CONNECTION_STATUSES.needsAttention,
+    CONNECTION_STATUSES.paused,
+    CONNECTION_STATUSES.expired
+];
+
 export const STATUS_REASONS = {
     loginError: 'login_error',
     outdated: 'outdated',
@@ -199,9 +207,10 @@ export interface NewAwaitingConnection {
     readonly authorizationRequestedAt: Date;
 }
 
-export interface ReplacingAwaiting {
+export interface StaleAwaitingConnection {
     readonly id: string;
-    readonly version: Date | null;
+    readonly companyId: string;
+    readonly authorizationRequestedAt: Date;
 }
 
 export interface CredentialsView {

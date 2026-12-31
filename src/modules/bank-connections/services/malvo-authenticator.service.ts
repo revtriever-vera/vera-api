@@ -38,6 +38,22 @@ export class MalvoAuthenticatorService {
         return this.availability.enabled;
     }
 
+    public get driver(): MalvoDriver {
+        return this.availability.driver;
+    }
+
+    public assertEnabled(): void {
+        this.availability.assertEnabled();
+    }
+
+    public oauthRedirectUriFor(connectionId: string): string | null {
+        return this.availability.oauthRedirectUriFor(connectionId);
+    }
+
+    public webhookUrl(): string | null {
+        return this.availability.webhookUrl();
+    }
+
     public async withSession<T>(work: (session: MalvoSession) => Promise<T>): Promise<T> {
         this.availability.assertEnabled();
         const acquired: AcquiredSession = await this.acquire();

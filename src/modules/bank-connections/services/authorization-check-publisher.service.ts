@@ -5,7 +5,8 @@ import {
     AUTHORIZATION_CHECK_ATTEMPTS,
     AUTHORIZATION_CHECK_BACKOFF_MS,
     AUTHORIZATION_CHECK_MINUTES,
-    AuthorizationCheckPayload
+    AuthorizationCheckPayload,
+    StaleAwaitingConnection
 } from '../domain/bank-connections.types';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 
@@ -28,12 +29,15 @@ export class AuthorizationCheckPublisherService {
 
     public async schedule(connectionId: string, companyId: string, requestedAt: Date): Promise<void> {
         const lastStep: number | undefined = AUTHORIZATION_CHECK_MINUTES.at(-1);
-        const requestedIso: string = requestedAt.toISOString();
         for (const stepMinutes of AUTHORIZATION_CHECK_MINUTES) {
-            await this.publishStep(
-                { connectionId, companyId, authorizationRequestedAt: requestedIso, stepMinutes, final: stepMinutes === lastStep },
-                requestedAt
-            );
+            await this.publishStep(connectionId, companyId, requestedAt, stepMinutes, stepMinutes === lastStep);
+        }
+    }
+
+    public async publishFinalNow(connections: readonly StaleAwaitingConnection[]): Promise<void> {
+        const lastStep: number = AUTHORIZATION_CHECK_MINUTES.at(-1) ?? 60;
+        for (const entry of connections) {
+            await this.publishStep(entry.id, entry.companyId, entry.authorizationRequestedAt, lastStep, true, 0);
         }
     }
 
@@ -46,17 +50,31 @@ export class AuthorizationCheckPublisherService {
         }
     }
 
-    private async publishStep(payload: AuthorizationCheckPayload, requestedAt: Date): Promise<void> {
+    private async publishStep(
+        connectionId: string,
+        companyId: string,
+        requestedAt: Date,
+        stepMinutes: number,
+        final: boolean,
+        delayMs: number = stepMinutes * MINUTE_MS
+    ): Promise<void> {
+        const payload: AuthorizationCheckPayload = {
+            connectionId,
+            companyId,
+            authorizationRequestedAt: requestedAt.toISOString(),
+            stepMinutes,
+            final
+        };
         try {
             await this.publisher.publish(QUEUES.bankConnections, MESSAGE_TYPES.bankConnectionsAuthorizationCheckRequested, payload, {
-                jobId: authorizationCheckJobId(payload.connectionId, requestedAt, payload.stepMinutes),
-                delayMs: payload.stepMinutes * MINUTE_MS,
+                jobId: authorizationCheckJobId(connectionId, requestedAt, stepMinutes),
+                delayMs,
                 attempts: AUTHORIZATION_CHECK_ATTEMPTS,
                 backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
                 replaceExisting: true
             });
         } catch (error: unknown) {
-            this.logs.authorizationCheckPublishFailed(payload.connectionId, payload.stepMinutes, error);
+            this.logs.authorizationCheckPublishFailed(connectionId, stepMinutes, error);
         }
     }
 }

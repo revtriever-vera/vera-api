@@ -13,6 +13,7 @@ import { MockMalvoClientDriver } from '../drivers/mock-malvo-client.driver';
 import { ObservedMalvoClient } from '../drivers/observed-malvo-client';
 import { MalvoClientPort } from '../ports/malvo-client.port';
 import { AuthorizationCheckPublisherService } from '../services/authorization-check-publisher.service';
+import { BankConnectionLockService } from '../services/bank-connection-lock.service';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
 import { BankConnectionsAccountEraser } from '../services/bank-connections-account.eraser';
 import { BankConnectionsExporter } from '../services/bank-connections.exporter';
@@ -81,6 +82,7 @@ function malvoClientOf(
         MalvoInstitutionsService,
         MalvoItemDeletionService,
         AuthorizationCheckPublisherService,
+        BankConnectionLockService,
         ConnectionAuthorizationService,
         ConnectionCheckService,
         BankSyncPublisherService,
@@ -112,6 +114,7 @@ function malvoClientOf(
         SyncFanoutApplication,
         ManualSyncApplication,
         MalvoWebhookApplication,
+        BankConnectionLockService,
         BankConnectionReaderService,
         MalvoClientPort
     ]
