@@ -1,32 +1,63 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PluggyCredentialsEraser } from '../../src/modules/bank-connections/services/pluggy-credentials.eraser';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { Account, AllocationHarness } from './support/allocation-harness';
-import { CapturingPublisher, PublishedMessage } from './support/queue';
+import { CapturingPublisher } from './support/queue';
 
-const CLIENT_ID: string = '3f9a1b2c-4d5e-4f60-8a9b-c2e1d3f4a5b6';
-const SECRET: string = 'vera-sentinel-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
-const CREDENTIALS: string = '/spending/connections/credentials';
 const CONNECTIONS: string = '/spending/connections';
-const NUBANK: string = '00000000-0000-4000-8000-00000000a001';
-const ITAU: string = '00000000-0000-4000-8000-00000000a002';
-const MISSING: string = '00000000-0000-4000-8000-00000000a404';
-const LOGIN_ERROR: string = '00000000-0000-4000-8000-00000000a409';
+const NUBANK_ITEM: string = '00000000-0000-4000-8000-00000000a001';
+const ITAU_ITEM: string = '00000000-0000-4000-8000-00000000a002';
+const LEGACY_ITEM: string = '00000000-0000-4000-8000-00000000b001';
 
 interface ConnectionBody {
     readonly id: string;
+    readonly itemIdHint: string;
     readonly status: string;
     readonly statusReason: string | null;
     readonly connectorName: string | null;
-    readonly accounts: { accountId: string; name: string }[];
-}
-
-interface ResultsBody {
-    readonly results: { outcome: string; connection: ConnectionBody | null }[];
+    readonly institutionLogoUrl: string | null;
+    readonly syncing: boolean;
+    readonly accounts: { accountId: string; name: string; kind: string; numberLast4: string | null }[];
+    readonly lastRun: { trigger: string; status: string; inserted: number } | null;
 }
 
 interface OverviewBody {
-    readonly credentials: { configured: boolean };
+    readonly credentials: {
+        readonly configured: boolean;
+        readonly clientIdHint: string | null;
+        readonly status: string | null;
+        readonly lastVerifiedAt: string | null;
+        readonly updatedAt: string | null;
+    };
     readonly connections: ConnectionBody[];
+}
+
+interface ProblemBody {
+    readonly type: string;
+}
+
+function restoreDriver(previous: string | undefined): void {
+    if (previous === undefined) {
+        delete process.env['MALVO_DRIVER'];
+        return;
+    }
+    process.env['MALVO_DRIVER'] = previous;
+}
+
+async function seedConnection(
+    harness: AllocationHarness,
+    companyId: string,
+    provider: 'malvo' | 'pluggy',
+    externalItemId: string,
+    connectorName: string = 'Nubank'
+): Promise<string> {
+    const id: string = crypto.randomUUID();
+    await harness.pg.query(
+        `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "institutionLogoUrl", "status", "providerStatus")
+         VALUES ($1, $2, $3, $4, $5, $6, 'active', 'UPDATED')`,
+        [id, companyId, provider, externalItemId, connectorName, 'https://logos.example/connectors/nubank.png']
+    );
+    return id;
 }
 
 describe('bank connections items', () => {
@@ -41,92 +72,30 @@ describe('bank connections items', () => {
         await harness.stop();
     });
 
-    function messageOf(connectionId: string, trigger: string): PublishedMessage | undefined {
-        return publisher.published.find((message) => {
-            const payload: { connectionId?: string; trigger?: string } = message.payload as { connectionId?: string; trigger?: string };
-            return payload.connectionId === connectionId && payload.trigger === trigger;
-        });
-    }
-
-    async function withCredentials(label: string): Promise<Account> {
-        const account: Account = await harness.signUp(label);
-        await harness.call(account.token, 'PUT', CREDENTIALS, { clientId: CLIENT_ID, clientSecret: SECRET });
-        return account;
-    }
-
-    it('exige sessão', async () => {
+    it('exige sessão e não expõe mais as rotas legadas de credenciais, colagem, connect-token nem webhook da Pluggy', async () => {
+        const account: Account = await harness.signUp('rotas');
         const id: string = crypto.randomUUID();
 
         expect((await harness.call(null, 'GET', CONNECTIONS)).status).toBe(401);
-        expect((await harness.call(null, 'POST', CONNECTIONS, {})).status).toBe(401);
         expect((await harness.call(null, 'DELETE', `${CONNECTIONS}/${id}`)).status).toBe(401);
+        expect((await harness.call(null, 'POST', `${CONNECTIONS}/sync`)).status).toBe(401);
+        expect((await harness.call(null, 'POST', `${CONNECTIONS}/${id}/sync`)).status).toBe(401);
+
+        expect((await harness.call(account.token, 'PUT', `${CONNECTIONS}/credentials`, {})).status).toBe(404);
+        expect((await harness.call(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK_ITEM] })).status).toBe(404);
+        expect((await harness.call(account.token, 'POST', `${CONNECTIONS}/connect-token`, {})).status).toBe(404);
+        expect((await harness.call(null, 'POST', '/webhooks/pluggy/qualquer-token', {})).status).toBe(404);
     });
 
-    it('sem credencial devolve credentials_missing', async () => {
-        const account: Account = await harness.signUp('semcred');
-
-        const response = await harness.call<{ type: string }>(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK] });
-
-        expect(response).toMatchObject({ status: 422, body: { type: 'connections.credentials_missing' } });
-    });
-
-    it('conecta os itens, deduplica, publica as sincronizações e responde already_connected no reenvio', async () => {
-        const account: Account = await withCredentials('itens');
-
-        const first = await harness.call<ResultsBody>(account.token, 'POST', CONNECTIONS, {
-            itemIds: [NUBANK, ITAU, MISSING, NUBANK.toUpperCase()]
-        });
-
-        expect(first.status).toBe(200);
-        expect(first.body.results.map((result) => result.outcome)).toEqual(['connected', 'connected', 'not_found']);
-        expect(JSON.stringify(first.body)).not.toContain(NUBANK);
-        const again = await harness.call<ResultsBody>(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK] });
-        expect(again.body.results.map((result) => result.outcome)).toEqual(['already_connected']);
-
-        const connectionId: string = first.body.results[0]?.connection?.id ?? '';
-        const message: PublishedMessage | undefined = messageOf(connectionId, 'initial');
-        expect(message).toMatchObject({
-            queue: 'vera-bank-connections',
-            type: 'bank-connections.sync.requested',
-            payload: { connectionId, companyId: account.company.id, trigger: 'initial' }
-        });
-        expect(message?.options?.jobId).toBe(
-            `pluggy-sync-${connectionId}-initial-${new Date().toISOString().replace(/[-T:]/g, '').slice(0, 10)}`
-        );
-        expect(publisher.published.length).toBeGreaterThanOrEqual(2);
-    });
-
-    it('cria o item com LOGIN_ERROR como needs_attention', async () => {
-        const account: Account = await withCredentials('login');
-
-        const response = await harness.call<ResultsBody>(account.token, 'POST', CONNECTIONS, { itemIds: [LOGIN_ERROR] });
-
-        expect(response.body.results[0]?.connection).toMatchObject({
-            status: 'needs_attention',
-            statusReason: 'login_error',
-            connectorName: 'Banco Teste',
-            institutionLogoUrl: expect.stringMatching(/^\/spending\/institution-logos\/[\w-]+\.[0-9a-f]{64}$/) as string
-        });
-    });
-
-    it('recusa o segredo colado no campo de itens com 400 e sem eco', async () => {
-        const account: Account = await withCredentials('campo');
-
-        const response = await harness.call<{ type: string }>(account.token, 'POST', CONNECTIONS, { itemIds: [SECRET] });
-
-        expect(response.status).toBe(400);
-        expect(JSON.stringify(response.body)).not.toContain('sentinel');
-    });
-
-    it('lista credencial, conexões e contas vinculadas lendo só o banco', async () => {
-        const account: Account = await withCredentials('lista');
-        const connected = await harness.call<ResultsBody>(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK] });
-        const connectionId: string = connected.body.results[0]?.connection?.id ?? '';
+    it('lista conexões da Malvo com credentials.configured=false e oculta conexões legadas da Pluggy', async () => {
+        const account: Account = await harness.signUp('lista');
+        const malvoId: string = await seedConnection(harness, account.company.id, 'malvo', NUBANK_ITEM, 'Nubank');
+        await seedConnection(harness, account.company.id, 'pluggy', LEGACY_ITEM, 'Legado Pluggy');
         const accounts: FinancialAccountService = harness.app.get(FinancialAccountService, { strict: false });
         const linked = await harness.inCompany(account.company.id, async () =>
             accounts.upsertProviderAccount({
-                provider: 'pluggy',
-                externalId: 'nubank-card',
+                provider: 'malvo',
+                externalId: 'malvo:nubank-card',
                 kind: 'credit_card',
                 name: 'Nubank Cartão',
                 numberLast4: '4321',
@@ -135,37 +104,48 @@ describe('bank connections items', () => {
         );
         await harness.pg.query(
             'INSERT INTO "BankConnectionAccounts" ("id","companyId","connectionId","accountId","externalAccountId") VALUES (gen_random_uuid(),$1,$2,$3,$4)',
-            [account.company.id, connectionId, linked.id, 'nubank-card']
+            [account.company.id, malvoId, linked.id, 'nubank-card']
         );
         await harness.pg.query(
             `INSERT INTO "BankSyncRuns" ("id","companyId","connectionId","trigger","status","inserted") VALUES (gen_random_uuid(),$1,$2,'initial','running',5)`,
-            [account.company.id, connectionId]
+            [account.company.id, malvoId]
         );
 
         const overview = await harness.call<OverviewBody>(account.token, 'GET', CONNECTIONS);
 
-        expect(overview.body.credentials.configured).toBe(true);
+        expect(overview.status).toBe(200);
+        expect(overview.body.credentials).toEqual({
+            configured: false,
+            clientIdHint: null,
+            status: null,
+            lastVerifiedAt: null,
+            updatedAt: null
+        });
         expect(overview.body.connections).toHaveLength(1);
         expect(overview.body.connections[0]).toMatchObject({
+            id: malvoId,
+            itemIdHint: '0000…a001',
             connectorName: 'Nubank',
             institutionLogoUrl: expect.stringMatching(/^\/spending\/institution-logos\/[\w-]+\.[0-9a-f]{64}$/) as string,
             syncing: true,
             accounts: [{ accountId: linked.id, name: 'Nubank Cartão', kind: 'credit_card', numberLast4: '4321' }],
             lastRun: { trigger: 'initial', status: 'running', inserted: 5 }
         });
+        expect(JSON.stringify(overview.body)).not.toContain(NUBANK_ITEM);
+        expect(JSON.stringify(overview.body)).not.toContain('Legado Pluggy');
     });
 
-    it('desconecta sem apagar o histórico e com purge apaga as contas e as transações', async () => {
-        const account: Account = await withCredentials('remover');
-        const connected = await harness.call<ResultsBody>(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK, ITAU] });
-        const first: string = connected.body.results[0]?.connection?.id ?? '';
-        const second: string = connected.body.results[1]?.connection?.id ?? '';
+    it('desconecta sem apagar o histórico, com purge apaga as contas e recusa conexão legada da Pluggy', async () => {
+        const account: Account = await harness.signUp('remover');
+        const first: string = await seedConnection(harness, account.company.id, 'malvo', NUBANK_ITEM, 'Nubank');
+        const second: string = await seedConnection(harness, account.company.id, 'malvo', ITAU_ITEM, 'Itaú');
+        const legacy: string = await seedConnection(harness, account.company.id, 'pluggy', LEGACY_ITEM, 'Legado');
         const accounts: FinancialAccountService = harness.app.get(FinancialAccountService, { strict: false });
         const keep = await harness.inCompany(account.company.id, async () =>
-            accounts.upsertProviderAccount({ provider: 'pluggy', externalId: 'k1', kind: 'checking', name: 'Fica', currency: 'BRL' })
+            accounts.upsertProviderAccount({ provider: 'malvo', externalId: 'malvo:k1', kind: 'checking', name: 'Fica', currency: 'BRL' })
         );
         const purge = await harness.inCompany(account.company.id, async () =>
-            accounts.upsertProviderAccount({ provider: 'pluggy', externalId: 'p1', kind: 'checking', name: 'Some', currency: 'BRL' })
+            accounts.upsertProviderAccount({ provider: 'malvo', externalId: 'malvo:p1', kind: 'checking', name: 'Some', currency: 'BRL' })
         );
         for (const [connectionId, accountId, externalId] of [
             [first, keep.id, 'k1'],
@@ -179,6 +159,7 @@ describe('bank connections items', () => {
 
         expect((await harness.call(account.token, 'DELETE', `${CONNECTIONS}/${first}`)).status).toBe(204);
         expect((await harness.call(account.token, 'DELETE', `${CONNECTIONS}/${first}`)).status).toBe(404);
+        expect((await harness.call(account.token, 'DELETE', `${CONNECTIONS}/${legacy}`)).status).toBe(404);
         expect((await harness.call(account.token, 'DELETE', `${CONNECTIONS}/${second}?purgeTransactions=true`)).status).toBe(204);
 
         const states = await harness.pg.query<{ id: string; deletedAt: Date | null }>(
@@ -190,55 +171,68 @@ describe('bank connections items', () => {
         expect((await harness.call<OverviewBody>(account.token, 'GET', CONNECTIONS)).body.connections).toEqual([]);
     });
 
-    it('remover a credencial desconecta tudo e mantém o histórico por padrão', async () => {
-        const account: Account = await withCredentials('credremove');
-        await harness.call(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK] });
-        const accounts: FinancialAccountService = harness.app.get(FinancialAccountService, { strict: false });
-        const kept = await harness.inCompany(account.company.id, async () =>
-            accounts.upsertProviderAccount({ provider: 'pluggy', externalId: 'c1', kind: 'checking', name: 'Histórico', currency: 'BRL' })
-        );
-        const connectionRow = await harness.pg.query<{ id: string }>('SELECT "id" FROM "BankConnections" WHERE "companyId" = $1', [
-            account.company.id
-        ]);
-        await harness.pg.query(
-            'INSERT INTO "BankConnectionAccounts" ("id","companyId","connectionId","accountId","externalAccountId") VALUES (gen_random_uuid(),$1,$2,$3,$4)',
-            [account.company.id, connectionRow.rows[0]?.id, kept.id, 'c1']
-        );
-
-        expect((await harness.call(account.token, 'DELETE', CREDENTIALS)).status).toBe(204);
-
-        const overview = await harness.call<OverviewBody>(account.token, 'GET', CONNECTIONS);
-        expect(overview.body).toMatchObject({ credentials: { configured: false }, connections: [] });
-        const remaining = await harness.pg.query('SELECT 1 FROM "FinancialAccounts" WHERE "id" = $1 AND "deletedAt" IS NULL', [kept.id]);
-        expect(remaining.rowCount).toBe(1);
-    });
-
-    it('reativa as conexões pausadas ao trocar a credencial e publica credentials_rotated', async () => {
-        const account: Account = await withCredentials('rotacao');
-        const connected = await harness.call<ResultsBody>(account.token, 'POST', CONNECTIONS, { itemIds: [ITAU] });
-        const connectionId: string = connected.body.results[0]?.connection?.id ?? '';
-        await harness.pg.query(`UPDATE "BankConnections" SET "status" = 'paused', "statusReason" = 'credentials_invalid' WHERE "id" = $1`, [
-            connectionId
-        ]);
-
-        await harness.call(account.token, 'PUT', CREDENTIALS, { clientId: CLIENT_ID, clientSecret: `${SECRET}-novo` });
-
-        const overview = await harness.call<OverviewBody>(account.token, 'GET', CONNECTIONS);
-        expect(overview.body.connections[0]).toMatchObject({ status: 'active', statusReason: null });
-        expect(messageOf(connectionId, 'credentials_rotated')?.payload).toMatchObject({ connectionId, trigger: 'credentials_rotated' });
-    });
-
-    it('isola as companies: B não vê nem remove as conexões de A', async () => {
-        const owner: Account = await withCredentials('dona');
+    it('isola as companies: B não vê nem remove as conexões de A e o eraser da tabela legada segue funcionando', async () => {
+        const owner: Account = await harness.signUp('dona');
         const outsider: Account = await harness.signUp('intrusa');
-        const connected = await harness.call<ResultsBody>(owner.token, 'POST', CONNECTIONS, { itemIds: [NUBANK] });
-        const connectionId: string = connected.body.results[0]?.connection?.id ?? '';
+        const connectionId: string = await seedConnection(harness, owner.company.id, 'malvo', NUBANK_ITEM, 'Nubank');
+        await harness.pg.query(
+            `INSERT INTO "PluggyCredentials" ("id", "companyId", "sealed", "sealerDriver", "clientIdHint", "status", "lastVerifiedAt")
+             VALUES (gen_random_uuid(), $1, 'legacy-sealed', 'local', '3f9a…a5b6', 'valid', now()),
+                    (gen_random_uuid(), $2, 'legacy-sealed-b', 'local', '1111…2222', 'valid', now())`,
+            [owner.company.id, outsider.company.id]
+        );
 
         const seen = await harness.call<OverviewBody>(outsider.token, 'GET', CONNECTIONS);
-        const removed = await harness.call<{ type: string }>(outsider.token, 'DELETE', `${CONNECTIONS}/${connectionId}`);
+        const removed = await harness.call<ProblemBody>(outsider.token, 'DELETE', `${CONNECTIONS}/${connectionId}`);
 
         expect(seen.body.connections).toEqual([]);
         expect(removed).toMatchObject({ status: 404, body: { type: 'connections.connection_not_found' } });
         expect((await harness.call<OverviewBody>(owner.token, 'GET', CONNECTIONS)).body.connections).toHaveLength(1);
+
+        const eraser: PluggyCredentialsEraser = harness.app.get(PluggyCredentialsEraser, { strict: false });
+        expect(await eraser.eraseAll(owner.company.id)).toBe(1);
+        const leftOwner = await harness.pg.query('SELECT 1 FROM "PluggyCredentials" WHERE "companyId" = $1', [owner.company.id]);
+        const leftOutsider = await harness.pg.query('SELECT 1 FROM "PluggyCredentials" WHERE "companyId" = $1', [outsider.company.id]);
+        expect(leftOwner.rowCount).toBe(0);
+        expect(leftOutsider.rowCount).toBe(1);
+    });
+});
+
+describe('bank connections com MALVO_DRIVER=off', () => {
+    const publisher: CapturingPublisher = new CapturingPublisher();
+    let harness: AllocationHarness;
+    let previousDriver: string | undefined;
+
+    beforeAll(async () => {
+        previousDriver = process.env['MALVO_DRIVER'];
+        process.env['MALVO_DRIVER'] = 'off';
+        harness = await AllocationHarness.start('bank_items_off', publisher);
+    });
+
+    afterAll(async () => {
+        try {
+            await harness.stop();
+        } finally {
+            restoreDriver(previousDriver);
+        }
+    });
+
+    it('sincronizar responde 503 provider_disabled, mas listar, desconectar e excluir conta seguem funcionando', async () => {
+        const owner: Account = await harness.signUp('off-mode');
+        const connectionId: string = await seedConnection(harness, owner.company.id, 'malvo', NUBANK_ITEM, 'Nubank');
+
+        const syncAll = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/sync`);
+        const syncOne = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/${connectionId}/sync`);
+        expect(syncAll).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
+        expect(syncOne).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
+        expect(publisher.published).toHaveLength(0);
+
+        const listed = await harness.call<OverviewBody>(owner.token, 'GET', CONNECTIONS);
+        expect(listed.status).toBe(200);
+        expect(listed.body.credentials.configured).toBe(false);
+        expect(listed.body.connections).toHaveLength(1);
+
+        expect((await harness.call(owner.token, 'DELETE', `${CONNECTIONS}/${connectionId}`)).status).toBe(204);
+        expect((await harness.call(owner.token, 'DELETE', '/account', { confirmEmail: owner.user.email })).status).toBe(204);
     });
 });

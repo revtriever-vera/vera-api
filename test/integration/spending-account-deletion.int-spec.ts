@@ -5,8 +5,6 @@ import { fixture } from '../support/statement-fixtures';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher } from './support/queue';
 
-const CLIENT_ID: string = '3f9a1b2c-4d5e-4f60-8a9b-c2e1d3f4a5b6';
-const SECRET: string = 'vera-sentinel-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const NUBANK_ITEM: string = '00000000-0000-4000-8000-00000000a001';
 const SPENDING_TABLES: readonly string[] = [
     'BankConnectionAccounts',
@@ -36,8 +34,16 @@ describe('spending account deletion', () => {
     });
 
     async function populate(owner: Account): Promise<void> {
-        await harness.call(owner.token, 'PUT', '/spending/connections/credentials', { clientId: CLIENT_ID, clientSecret: SECRET });
-        await harness.call(owner.token, 'POST', '/spending/connections', { itemIds: [NUBANK_ITEM] });
+        await harness.pg.query(
+            `INSERT INTO "PluggyCredentials" ("id", "companyId", "sealed", "sealerDriver", "clientIdHint", "status", "lastVerifiedAt")
+             VALUES (gen_random_uuid(), $1, 'legacy-sealed-payload', 'local', '3f9a…a5b6', 'valid', now())`,
+            [owner.company.id]
+        );
+        await harness.pg.query(
+            `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "status")
+             VALUES (gen_random_uuid(), $1, 'malvo', $2, 'Nubank', 'active')`,
+            [owner.company.id, NUBANK_ITEM]
+        );
         await harness.call(owner.token, 'PUT', '/spending/settings', { savingsGoalBps: 1500 });
         const form: FormData = new FormData();
         form.append('format', 'ofx');

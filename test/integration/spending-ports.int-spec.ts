@@ -8,8 +8,6 @@ import { fixture } from '../support/statement-fixtures';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher } from './support/queue';
 
-const CLIENT_ID: string = '3f9a1b2c-4d5e-4f60-8a9b-c2e1d3f4a5b6';
-const SECRET: string = 'vera-sentinel-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const NUBANK_ITEM: string = '00000000-0000-4000-8000-00000000a001';
 const DATASET_SIZE: number = new SpendingDatasetService().build(DateUtil.todayInBrazil()).transactions.length;
 
@@ -100,9 +98,11 @@ describe('spending ports', () => {
             breakdown: { connections: 0, imports: 0 }
         });
 
-        await harness.call(owner.token, 'PUT', '/spending/connections/credentials', { clientId: CLIENT_ID, clientSecret: SECRET });
-        const connected = await harness.call(owner.token, 'POST', '/spending/connections', { itemIds: [NUBANK_ITEM] });
-        expect(connected.status).toBe(200);
+        await harness.pg.query(
+            `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "status")
+             VALUES (gen_random_uuid(), $1, 'malvo', $2, 'Nubank', 'active')`,
+            [owner.company.id, NUBANK_ITEM]
+        );
         expect(await importOfx(owner, 'nubank-cartao-1.02.ofx')).toBe(201);
 
         expect((await onboarding(owner)).banks).toEqual({
@@ -212,8 +212,11 @@ describe('spending ports', () => {
     it('exportação traz as quatro seções, só do que é real, sem segredo, hash nem marca de exemplo', async () => {
         const owner: Account = await harness.signUp('export');
         const other: Account = await harness.signUp('export-other');
-        await harness.call(owner.token, 'PUT', '/spending/connections/credentials', { clientId: CLIENT_ID, clientSecret: SECRET });
-        await harness.call(owner.token, 'POST', '/spending/connections', { itemIds: [NUBANK_ITEM] });
+        await harness.pg.query(
+            `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "status")
+             VALUES (gen_random_uuid(), $1, 'malvo', $2, 'Nubank', 'active')`,
+            [owner.company.id, NUBANK_ITEM]
+        );
         await harness.call(owner.token, 'PUT', '/spending/settings', { savingsGoalBps: 1500 });
         expect(await importOfx(owner, 'nubank-cartao-1.02.ofx')).toBe(201);
         expect(await importOfx(other, 'itau-conta-1.02.ofx')).toBe(201);
@@ -245,9 +248,12 @@ describe('spending ports', () => {
         expect(exported.accounts).toHaveLength(1);
         expect(exported.transactions).toHaveLength(4);
         expect(exported.imports).toHaveLength(1);
+        const bankExport = sections['bank_connections'] as { credentials: unknown; connections: { itemIdHint: string }[] };
+        expect(bankExport.credentials).toBeNull();
+        expect(bankExport.connections).toHaveLength(1);
+        expect(bankExport.connections[0]?.itemIdHint).toBe('0000…a001');
         const text: string = JSON.stringify(response.body);
-        expect(text).not.toContain(SECRET);
-        expect(text).not.toContain(CLIENT_ID);
+        expect(text).not.toContain(NUBANK_ITEM);
         expect(text).not.toMatch(/[0-9a-f]{64}/);
         expect(text).not.toContain('isSample');
         expect(text).not.toContain(other.company.id);

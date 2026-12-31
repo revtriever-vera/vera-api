@@ -20,7 +20,7 @@ const EDITOR_WRITES: readonly [string, string][] = [
 ];
 
 const OWNER_ONLY: readonly [string, string][] = [
-    ['PUT', '/spending/connections/credentials'],
+    ['POST', '/members/invites'],
     ['DELETE', '/account'],
     ['GET', '/account/export']
 ];
@@ -65,7 +65,7 @@ describe('papéis Dono, Editor e Leitura', () => {
     });
 
     it('o Dono passa pelo guard em tudo, e exporta a conta', async () => {
-        const writes: readonly [string, string][] = [...EDITOR_WRITES, ['PUT', '/spending/connections/credentials']];
+        const writes: readonly [string, string][] = [...EDITOR_WRITES, ['POST', '/members/invites']];
         for (const [method, path] of writes) {
             expect((await harness.call(owner.token, method, path, {})).status, `${method} ${path}`).not.toBe(403);
         }
