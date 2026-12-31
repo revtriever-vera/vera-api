@@ -1321,4 +1321,127 @@ describe('bank connections authorization — fila real (BullMQ)', () => {
         );
         expect(expiredRow.rows[0]).toEqual({ status: 'expired', statusReason: 'authorization_expired' });
     });
+
+    it('todas as contas com 503 na primeira vez fazem a fila repetir sozinha e concluir a importação', async () => {
+        const owner: Account = await realHarness.signUp('fila-real-contas-503');
+        mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING'
+        });
+        const started = await realHarness.call<AuthorizationBody>(owner.token, 'POST', CONNECTIONS, {
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            cpf: VALID_CPF
+        });
+        const connId: string = started.body.connection.id;
+        const stored = await realHarness.pg.query<{ externalItemId: string; authorizationRequestedAt: Date }>(
+            'SELECT "externalItemId", "authorizationRequestedAt" FROM "BankConnections" WHERE "id" = $1',
+            [connId]
+        );
+        const itemId: string = stored.rows[0]?.externalItemId ?? '';
+        const requestedAt: Date = stored.rows[0]?.authorizationRequestedAt ?? new Date();
+        const syncId: string = `bank-sync-${connId}-initial-${String(requestedAt.getTime())}`;
+        const acc1: MalvoAccount = {
+            id: 'retry-all-acc-1',
+            type: 'BANK',
+            subtype: 'CHECKING_ACCOUNT',
+            name: 'Conta 1',
+            marketingName: null,
+            number: '1111',
+            currencyCode: 'BRL'
+        };
+        const acc2: MalvoAccount = {
+            id: 'retry-all-acc-2',
+            type: 'CREDIT',
+            subtype: 'CREDIT_CARD',
+            name: 'Cartão 2',
+            marketingName: null,
+            number: '2222',
+            currencyCode: 'BRL'
+        };
+        const tx1: MalvoTransaction = {
+            id: 'retry-all-tx-1',
+            accountId: acc1.id,
+            date: DateUtil.todayInBrazil(),
+            description: 'COMPRA CONTA 1',
+            descriptionRaw: null,
+            amount: -45,
+            currencyCode: 'BRL',
+            amountInAccountCurrency: null,
+            status: 'POSTED',
+            categoryId: null,
+            paymentData: null,
+            merchant: null,
+            installmentNumber: null,
+            installmentTotal: null
+        };
+        const tx2: MalvoTransaction = {
+            id: 'retry-all-tx-2',
+            accountId: acc2.id,
+            date: DateUtil.todayInBrazil(),
+            description: 'COMPRA CARTAO 2',
+            descriptionRaw: null,
+            amount: 80,
+            currencyCode: 'BRL',
+            amountInAccountCurrency: null,
+            status: 'POSTED',
+            categoryId: null,
+            paymentData: null,
+            merchant: null,
+            installmentNumber: null,
+            installmentTotal: null
+        };
+        mockDriver.registerItem({
+            id: itemId,
+            clientUserId: connId,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
+            customAccounts: [acc1, acc2],
+            customTransactions: { [acc1.id]: [tx1], [acc2.id]: [tx2] }
+        });
+
+        const originalListTx = client.listTransactions.bind(client);
+        const failedFirstAttempt: Set<string> = new Set<string>();
+        const listTxSpy = vi.spyOn(client, 'listTransactions').mockImplementation(async (session, query) => {
+            if ((query.accountId === acc1.id || query.accountId === acc2.id) && !failedFirstAttempt.has(query.accountId)) {
+                failedFirstAttempt.add(query.accountId);
+                throw new MalvoUnavailableError('server_error', 503, 0.05);
+            }
+            return originalListTx(session, query);
+        });
+        try {
+            const checked = await realHarness.call<CheckBody>(owner.token, 'POST', `${CONNECTIONS}/${connId}/check`);
+            expect(checked.status).toBe(200);
+            expect(checked.body.connection.status).toBe('active');
+
+            await vi.waitFor(
+                async () => {
+                    const row = await realHarness.pg.query<{ lastSuccessAt: Date | null }>(
+                        'SELECT "lastSuccessAt" FROM "BankConnections" WHERE "id" = $1',
+                        [connId]
+                    );
+                    expect(row.rows[0]?.lastSuccessAt).not.toBeNull();
+                },
+                { timeout: 15_000, interval: 50 }
+            );
+        } finally {
+            listTxSpy.mockRestore();
+        }
+
+        expect([...failedFirstAttempt].sort()).toEqual([acc1.id, acc2.id]);
+        const runs = await realHarness.pg.query<{ status: string; failureCode: string | null }>(
+            'SELECT "status", "failureCode" FROM "BankSyncRuns" WHERE "connectionId" = $1 ORDER BY "startedAt" ASC',
+            [connId]
+        );
+        expect(runs.rows).toEqual([
+            { status: 'failed', failureCode: 'account_failed' },
+            { status: 'succeeded', failureCode: null }
+        ]);
+        const txCount = await realHarness.pg.query<{ total: number }>(
+            `SELECT count(*)::int AS total FROM "Transactions" WHERE "companyId" = $1 AND "deletedAt" IS NULL`,
+            [owner.company.id]
+        );
+        expect(txCount.rows[0]?.total).toBe(2);
+        const completedJob = await queue.getJob(syncId);
+        expect(await completedJob?.getState()).toBe('completed');
+    });
 });

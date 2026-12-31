@@ -18,6 +18,24 @@ export interface TransactionSyncOutcome {
     readonly counts: SyncCounts;
     readonly succeeded: number;
     readonly failed: number;
+    readonly failure: unknown;
+    readonly retryAfterSeconds: number | null;
+}
+
+type AccountSyncResult = { readonly ok: true; readonly counts: SyncCounts } | { readonly ok: false; readonly error: unknown };
+
+function retryAfterOf(error: unknown): number | null {
+    return error instanceof MalvoUnavailableError ? error.retryAfterSeconds : null;
+}
+
+function maxRetryAfter(left: number | null, right: number | null): number | null {
+    if (left === null) {
+        return right;
+    }
+    if (right === null) {
+        return left;
+    }
+    return Math.max(left, right);
 }
 
 function dateOnlyOf(value: Date | string | null): string | null {
@@ -79,12 +97,19 @@ export class MalvoTransactionSyncService {
     ): Promise<TransactionSyncOutcome> {
         let counts: SyncCounts = EMPTY_SYNC_COUNTS;
         let succeeded: number = 0;
+        let failure: unknown = null;
+        let retryAfterSeconds: number | null = null;
         for (const account of accounts) {
-            const synced: SyncCounts | null = await this.syncSafely(session, account, today, connectionId, advanceWatermark);
-            counts = synced === null ? counts : merged(counts, synced);
-            succeeded += synced === null ? 0 : 1;
+            const result: AccountSyncResult = await this.syncSafely(session, account, today, connectionId, advanceWatermark);
+            if (!result.ok) {
+                failure = failure ?? result.error;
+                retryAfterSeconds = maxRetryAfter(retryAfterSeconds, retryAfterOf(result.error));
+                continue;
+            }
+            counts = merged(counts, result.counts);
+            succeeded += 1;
         }
-        return { counts, succeeded, failed: accounts.length - succeeded };
+        return { counts, succeeded, failed: accounts.length - succeeded, failure, retryAfterSeconds };
     }
 
     private async syncSafely(
@@ -93,15 +118,15 @@ export class MalvoTransactionSyncService {
         today: string,
         connectionId: string,
         advanceWatermark: boolean
-    ): Promise<SyncCounts | null> {
+    ): Promise<AccountSyncResult> {
         try {
-            return await this.syncAccount(session, account, today, advanceWatermark);
+            return { ok: true, counts: await this.syncAccount(session, account, today, advanceWatermark) };
         } catch (error: unknown) {
             if (isFatalSyncError(error)) {
                 throw error;
             }
             this.logs.syncAccountFailed(connectionId, errorNameOf(error));
-            return null;
+            return { ok: false, error };
         }
     }
 

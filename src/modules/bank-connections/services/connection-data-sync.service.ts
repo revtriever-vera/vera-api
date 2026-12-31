@@ -19,6 +19,8 @@ export interface DataPull {
     readonly counts: SyncCounts;
     readonly succeededAccounts: number;
     readonly failedAccounts: number;
+    readonly failure: unknown;
+    readonly retryAfterSeconds: number | null;
 }
 
 const REVOKED_PULL: DataPull = {
@@ -26,7 +28,9 @@ const REVOKED_PULL: DataPull = {
     providerStatus: null,
     counts: EMPTY_SYNC_COUNTS,
     succeededAccounts: 0,
-    failedAccounts: 0
+    failedAccounts: 0,
+    failure: null,
+    retryAfterSeconds: null
 };
 
 const OWNER_MISMATCH_PULL: DataPull = {
@@ -34,11 +38,21 @@ const OWNER_MISMATCH_PULL: DataPull = {
     providerStatus: null,
     counts: EMPTY_SYNC_COUNTS,
     succeededAccounts: 0,
-    failedAccounts: 0
+    failedAccounts: 0,
+    failure: null,
+    retryAfterSeconds: null
 };
 
 function inProgressPull(providerStatus: string): DataPull {
-    return { outcome: 'in_progress', providerStatus, counts: EMPTY_SYNC_COUNTS, succeededAccounts: 0, failedAccounts: 0 };
+    return {
+        outcome: 'in_progress',
+        providerStatus,
+        counts: EMPTY_SYNC_COUNTS,
+        succeededAccounts: 0,
+        failedAccounts: 0,
+        failure: null,
+        retryAfterSeconds: null
+    };
 }
 
 function projectedConnection(connection: BankConnection, item: MalvoItem): BankConnection {
@@ -115,7 +129,9 @@ export class ConnectionDataSyncService {
             providerStatus: item.status,
             counts: { ...data.counts, accounts: linked.linked.length },
             succeededAccounts: data.succeeded,
-            failedAccounts: linked.failed + data.failed
+            failedAccounts: linked.failed + data.failed,
+            failure: data.failure ?? linked.failure,
+            retryAfterSeconds: data.retryAfterSeconds
         };
     }
 }

@@ -358,16 +358,58 @@ describe('ConnectionSyncApplication', () => {
         expect(connectionOf(fixture).lastSuccessAt).not.toBeNull();
     });
 
-    it('com todas as contas falhando ou erro na criação da conta registra falha corretamente', async () => {
-        const allFail: SyncFixture = seeded();
-        allFail.ingestion.failForAccount = new Set(['account-malvo:nubank-card', 'account-malvo:nubank-checking']);
-        await allFail.syncApplication.handle(payloadOf(allFail));
-        expect(runsOf(allFail)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
-        expect(connectionOf(allFail).lastSuccessAt).toBeNull();
+    it('com todas as contas falhando devolve diretiva de retry (respeitando retryAfterSeconds); partial, succeeded, revoked e owner_mismatch seguem sem diretiva', async () => {
+        const succeeded: SyncFixture = seeded();
+        expect(await succeeded.syncApplication.handle(payloadOf(succeeded))).toEqual({ retryAfterSeconds: null, failure: null });
+
+        const partial: SyncFixture = seeded();
+        const originalPartialTx = partial.client.listTransactions.bind(partial.client);
+        vi.spyOn(partial.client, 'listTransactions').mockImplementation(async (session, query) => {
+            if (query.accountId === 'nubank-card') {
+                throw new MalvoUnavailableError('server_error', 503, 20);
+            }
+            return originalPartialTx(session, query);
+        });
+        expect(await partial.syncApplication.handle(payloadOf(partial))).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(runsOf(partial)[0]).toMatchObject({ status: 'partial', failureCode: 'account_failed' });
+
+        const allDown: SyncFixture = seeded();
+        const error503: MalvoUnavailableError = new MalvoUnavailableError('server_error', 503, null);
+        vi.spyOn(allDown.client, 'listTransactions').mockRejectedValue(error503);
+        expect(await allDown.syncApplication.handle(payloadOf(allDown))).toEqual({ retryAfterSeconds: null, failure: error503 });
+        expect(runsOf(allDown)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
+        expect(connectionOf(allDown).lastSuccessAt).toBeNull();
+
+        const allDownWithRetry: SyncFixture = seeded();
+        vi.spyOn(allDownWithRetry.client, 'listTransactions').mockImplementation((_session, query) =>
+            Promise.reject(new MalvoUnavailableError('server_error', 503, query.accountId === 'nubank-card' ? 45 : 15))
+        );
+        const retryDirective = await allDownWithRetry.syncApplication.handle(payloadOf(allDownWithRetry));
+        expect(retryDirective.retryAfterSeconds).toBe(45);
+        expect(retryDirective.failure).toBeInstanceOf(MalvoUnavailableError);
+        expect(runsOf(allDownWithRetry)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
+
+        const allAccountCreateFail: SyncFixture = seeded();
+        allAccountCreateFail.financialAccounts.failFor = new Set(['malvo:nubank-card', 'malvo:nubank-checking']);
+        const createFailDirective = await allAccountCreateFail.syncApplication.handle(payloadOf(allAccountCreateFail));
+        expect(createFailDirective.retryAfterSeconds).toBeNull();
+        expect(createFailDirective.failure).toBeInstanceOf(Error);
+        expect(runsOf(allAccountCreateFail)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
+
+        const revoked: SyncFixture = seeded();
+        vi.spyOn(revoked.client, 'getItem').mockResolvedValue(null);
+        expect(await revoked.syncApplication.handle(payloadOf(revoked))).toEqual({ retryAfterSeconds: null, failure: null });
+
+        const mismatch: SyncFixture = buildSyncFixture();
+        const mismatchConn = mismatch.seedConnection({ externalItemId: ITEM_NUBANK }, '00000000-0000-4000-8000-00000000ffff');
+        expect(await mismatch.syncApplication.handle({ connectionId: mismatchConn.id, companyId: COMPANY_ID, trigger: 'daily' })).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
 
         const oneAccountFail: SyncFixture = seeded();
         oneAccountFail.financialAccounts.failFor = new Set(['malvo:nubank-card']);
-        await oneAccountFail.syncApplication.handle(payloadOf(oneAccountFail));
+        expect(await oneAccountFail.syncApplication.handle(payloadOf(oneAccountFail))).toEqual({ retryAfterSeconds: null, failure: null });
         expect(runsOf(oneAccountFail)[0]).toMatchObject({ status: 'partial', accounts: 1 });
     });
 
