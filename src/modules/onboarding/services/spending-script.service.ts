@@ -20,15 +20,10 @@ function reviewToCommit(state: ScriptState): SpendingReview | null {
     return atStatement ? state.spending.review : null;
 }
 
-function isBankConnectionCheck(
+function isBankConnectedAction(
     action: ScriptAction
-): action is Extract<SpendingAction, { type: 'BANK_CONNECTED' | 'PLUGGY_CONNECTED' | 'CREDENTIALS_SAVED' | 'PLUGGY_RANGE' }> {
-    return (
-        action.type === 'BANK_CONNECTED' ||
-        action.type === 'PLUGGY_CONNECTED' ||
-        action.type === 'CREDENTIALS_SAVED' ||
-        action.type === 'PLUGGY_RANGE'
-    );
+): action is Extract<SpendingAction, { type: 'BANK_CONNECTED' | 'PLUGGY_CONNECTED' | 'CREDENTIALS_SAVED' }> {
+    return action.type === 'BANK_CONNECTED' || action.type === 'PLUGGY_CONNECTED' || action.type === 'CREDENTIALS_SAVED';
 }
 
 function resumesLegacyRange(state: ScriptState, action: ScriptAction): boolean {
@@ -52,8 +47,11 @@ export class SpendingScriptService {
     }
 
     public async prepared(state: ScriptState, action: ScriptAction): Promise<ScriptAction> {
-        if (isBankConnectionCheck(action)) {
+        if (isBankConnectedAction(action)) {
             return { type: action.type, connections: await this.connections.countAuthorized() };
+        }
+        if (action.type === 'PLUGGY_RANGE') {
+            return { type: 'PLUGGY_RANGE', connections: await this.connections.countAuthorized() };
         }
         if (resumesLegacyRange(state, action)) {
             return { type: 'RESUME', authorizedConnections: await this.connections.countAuthorized() };

@@ -29,7 +29,6 @@ export type BankConnectCard = {
 };
 
 export type BankConnectedActionType = 'BANK_CONNECTED' | 'PLUGGY_CONNECTED' | 'CREDENTIALS_SAVED';
-export type BankConnectionCheckActionType = BankConnectedActionType | 'PLUGGY_RANGE';
 
 export const BANKS = [
     { id: 'nubank', label: 'Nubank' },
@@ -91,7 +90,8 @@ export const INITIAL_SPENDING_STATE: SpendingScriptState = {
 export type SpendingAction =
     | { readonly type: 'SPEND_PATH'; readonly path: SpendPath }
     | { readonly type: 'PICK_BANK'; readonly bank: BankId }
-    | { readonly type: BankConnectionCheckActionType; readonly connections?: number }
+    | { readonly type: BankConnectedActionType; readonly connections?: number }
+    | { readonly type: 'PLUGGY_RANGE'; readonly connections?: number }
     | { readonly type: 'CONFIRM_STATEMENT'; readonly stale?: boolean; readonly saved?: StatementImported }
     | { readonly type: 'REVIEW_UNCATEGORIZED'; readonly now: boolean }
     | { readonly type: 'GOAL'; readonly goalBps: GoalBps | null };

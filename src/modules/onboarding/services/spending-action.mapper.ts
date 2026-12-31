@@ -6,8 +6,9 @@ function signalOf(body: ConversationActionBody): SpendingAction | null {
         case 'BANK_CONNECTED':
         case 'CREDENTIALS_SAVED':
         case 'PLUGGY_CONNECTED':
-        case 'PLUGGY_RANGE':
             return { type: body.type };
+        case 'PLUGGY_RANGE':
+            return { type: 'PLUGGY_RANGE' };
         case 'CONFIRM_STATEMENT':
             return { type: 'CONFIRM_STATEMENT' };
         default:
