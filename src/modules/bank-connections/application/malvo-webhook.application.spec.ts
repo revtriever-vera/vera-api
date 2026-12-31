@@ -536,4 +536,93 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
             status: 'active'
         });
     });
+
+    it('cobre ramos de corrida na adoção, fila de sync inicial, dono divergente antes da exclusão de órfão e erro inesperado', async () => {
+        const fixture: Fixture = liveFixture();
+
+        const awaitingForQueueFail = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: new Date()
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: awaitingForQueueFail.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS'
+        });
+        vi.spyOn(fixture.publisher, 'publish').mockRejectedValueOnce(new Error('redis down'));
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-init-qfail', itemId: ITEM_NUBANK })
+        ).toMatchObject({ failure: expect.objectContaining({ code: 'connections.sync_unavailable' }) });
+
+        const raceDeleted = fixture.seedConnection({ externalItemId: null, status: 'awaiting_authorization' });
+        const raceDeletedItem: string = '00000000-0000-4000-8000-00000000f001';
+        fixture.mockDriver.registerItem({ id: raceDeletedItem, clientUserId: raceDeleted.id, status: 'UPDATED' });
+        vi.spyOn(fixture.connectionDomain, 'adoptItemIfAwaiting').mockImplementationOnce(async (id) => {
+            await fixture.connectionDomain.disconnect(id);
+            return null;
+        });
+        await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-race-del', itemId: raceDeletedItem });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(raceDeletedItem);
+
+        const raceOther = fixture.seedConnection({ externalItemId: null, status: 'awaiting_authorization' });
+        const raceOtherItem: string = '00000000-0000-4000-8000-00000000f002';
+        fixture.mockDriver.registerItem({ id: raceOtherItem, clientUserId: raceOther.id, status: 'UPDATED' });
+        vi.spyOn(fixture.connectionDomain, 'adoptItemIfAwaiting').mockImplementationOnce(async (id, item, current) => {
+            await fixture.connectionDomain.bindItem(id, { ...item, id: ITEM_ITAU }, current);
+            return null;
+        });
+        await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-race-other', itemId: raceOtherItem });
+        expect(fixture.connections.rows.find((row) => row.id === raceOther.id)?.externalItemId).toBe(ITEM_ITAU);
+
+        const raceStale = fixture.seedConnection({ externalItemId: null, status: 'awaiting_authorization' });
+        const raceStaleItem: string = '00000000-0000-4000-8000-00000000f003';
+        fixture.mockDriver.registerItem({ id: raceStaleItem, clientUserId: raceStale.id, status: 'UPDATED' });
+        vi.spyOn(fixture.connectionDomain, 'adoptItemIfAwaiting').mockResolvedValueOnce(null);
+        await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-race-stale', itemId: raceStaleItem });
+        expect(fixture.connections.rows.find((row) => row.id === raceStale.id)?.externalItemId).toBeNull();
+
+        const unboundActive = fixture.seedConnection({ externalItemId: null, status: 'active' });
+        const unboundActiveItem: string = '00000000-0000-4000-8000-00000000f004';
+        fixture.mockDriver.registerItem({ id: unboundActiveItem, clientUserId: unboundActive.id, status: 'UPDATED' });
+        await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-unbound-active', itemId: unboundActiveItem });
+        expect(fixture.connections.rows.find((row) => row.id === unboundActive.id)?.externalItemId).toBeNull();
+
+        const expiredOwnerFlip = fixture.seedConnection({ externalItemId: null, status: 'expired' });
+        const ownerFlipItem: string = '00000000-0000-4000-8000-00000000f005';
+        fixture.mockDriver.registerItem({ id: ownerFlipItem, clientUserId: expiredOwnerFlip.id, status: 'UPDATED' });
+        const originalGet = fixture.client.getItem.bind(fixture.client);
+        const deleteSpy = vi.spyOn(fixture.client, 'deleteItem');
+        vi.spyOn(fixture.client, 'getItem')
+            .mockImplementationOnce(async (session, id) => originalGet(session, id))
+            .mockResolvedValueOnce({
+                id: ownerFlipItem,
+                clientUserId: '00000000-0000-4000-8000-000000009998',
+                status: 'UPDATED',
+                executionStatus: 'SUCCESS',
+                connectorName: 'Nubank',
+                institutionLogoUrl: null,
+                lastUpdatedAt: null,
+                consentExpiresAt: null
+            });
+        await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-owner-flip', itemId: ownerFlipItem });
+        expect(deleteSpy).not.toHaveBeenCalledWith(expect.anything(), ownerFlipItem);
+
+        const unexpected: Error = new Error('boom');
+        vi.spyOn(fixture.client, 'getItem').mockRejectedValueOnce(unexpected);
+        expect(await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-boom', itemId: ITEM_NUBANK })).toEqual({
+            retryAfterSeconds: null,
+            failure: unexpected
+        });
+
+        const staleDelete = fixture.seedConnection({ externalItemId: '00000000-0000-4000-8000-00000000f006', status: 'active' });
+        vi.spyOn(fixture.connectionDomain, 'revoke').mockResolvedValueOnce(null);
+        await fixture.webhookApplication.process({
+            event: 'item/deleted',
+            eventId: 'evt-del-stale',
+            itemId: '00000000-0000-4000-8000-00000000f006'
+        });
+        expect(fixture.connections.rows.find((row) => row.id === staleDelete.id)?.status).toBe('active');
+    });
 });

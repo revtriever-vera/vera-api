@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { Kysely, PostgresDialect } from 'kysely';
 import { Client, Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { down, up } from '../../migrations/20261231100000_allow-webhook-trigger-on-bank-sync-runs';
 import { AppContext } from '../../src/core/context/app-context.port';
 import { ConnectionSyncApplication } from '../../src/modules/bank-connections/application/connection-sync.application';
@@ -69,7 +69,7 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
     let syncApp: ConnectionSyncApplication;
     let verifier: MalvoWebhookVerifierService;
     let connectionDomain: BankConnectionDomain;
-    let getItemSpy: ReturnType<typeof vi.spyOn>;
+    let getItemSpy: MockInstance<MalvoClientPort['getItem']>;
     const liveItems: Map<string, MalvoItem> = new Map<string, MalvoItem>();
     const deletedItems: string[] = [];
     const accountsByItem: Map<string, readonly MalvoAccount[]> = new Map<string, readonly MalvoAccount[]>();
