@@ -324,16 +324,30 @@ describe('bank connections authorization', () => {
             (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_OFFLINE, cpf: VALID_CPF }))
                 .status
         ).toBe(503);
+        const unsupportedOwner: Account = await harness.signUp('conectores-rejeitados');
         expect(
-            (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_PASSWORD, cpf: VALID_CPF }))
-                .status
+            (
+                await harness.call<ProblemBody>(unsupportedOwner.token, 'POST', CONNECTIONS, {
+                    connectorId: MOCK_CONNECTOR_PASSWORD,
+                    cpf: VALID_CPF
+                })
+            ).status
         ).toBe(404);
         expect(
-            (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_PJ, cpf: VALID_CPF })).status
+            (
+                await harness.call<ProblemBody>(unsupportedOwner.token, 'POST', CONNECTIONS, {
+                    connectorId: MOCK_CONNECTOR_PJ,
+                    cpf: VALID_CPF
+                })
+            ).status
         ).toBe(404);
         expect(
-            (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_SANDBOX, cpf: VALID_CPF }))
-                .status
+            (
+                await harness.call<ProblemBody>(unsupportedOwner.token, 'POST', CONNECTIONS, {
+                    connectorId: MOCK_CONNECTOR_SANDBOX,
+                    cpf: VALID_CPF
+                })
+            ).status
         ).toBe(404);
 
         const rateOwner: Account = await harness.signUp('limite-inicio');
