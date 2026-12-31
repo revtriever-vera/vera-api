@@ -1,24 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PluggyAuthRejectedError, PluggyNotFoundError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
-import { PluggyHttp } from './pluggy-http';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoHttp } from './malvo-http';
 
 function respond(status: number, body: unknown = {}, headers: Record<string, string> = {}): Response {
     return new Response(status === 204 ? null : JSON.stringify(body), { status, headers });
 }
 
-describe('PluggyHttp', () => {
-    const http: PluggyHttp = new PluggyHttp('https://pluggy.invalid', '/auth', 500);
+describe('MalvoHttp', () => {
+    const http: MalvoHttp = new MalvoHttp('https://malvo.invalid', '/auth', 500);
 
     afterEach(() => {
         vi.unstubAllGlobals();
     });
 
-    it('expõe só postAuth, postConnectToken e get, nenhum método de escrita de dados', () => {
-        const methods: string[] = Object.getOwnPropertyNames(PluggyHttp.prototype).filter(
-            (name: string): boolean => name !== 'constructor'
-        );
+    it('expõe só postAuth e get, sem rotas de escrita de dados neste card', () => {
+        const methods: string[] = Object.getOwnPropertyNames(MalvoHttp.prototype).filter((name: string): boolean => name !== 'constructor');
 
-        expect(methods.sort()).toEqual(['get', 'postAuth', 'postConnectToken']);
+        expect(methods.sort()).toEqual(['get', 'postAuth']);
     });
 
     it('envia o JSON das credenciais em POST /auth e o X-API-KEY nas leituras', async () => {
@@ -29,11 +27,11 @@ describe('PluggyHttp', () => {
         await http.get('/items/abc', 'key-1');
 
         const [authUrl, authInit] = fetchMock.mock.calls[0] as [string, RequestInit];
-        expect(authUrl).toBe('https://pluggy.invalid/auth');
+        expect(authUrl).toBe('https://malvo.invalid/auth');
         expect(authInit.method).toBe('POST');
         expect(JSON.parse(authInit.body as string)).toEqual({ clientId: 'id', clientSecret: 'secret' });
         const [itemUrl, itemInit] = fetchMock.mock.calls[1] as [string, RequestInit];
-        expect(itemUrl).toBe('https://pluggy.invalid/items/abc');
+        expect(itemUrl).toBe('https://malvo.invalid/items/abc');
         expect(itemInit.method).toBe('GET');
         expect(itemInit.headers).toMatchObject({ 'X-API-KEY': 'key-1' });
         expect(itemInit.body).toBeUndefined();
@@ -42,7 +40,7 @@ describe('PluggyHttp', () => {
     it.each([400, 401, 403])('trata %i em /auth como credencial recusada', async (status) => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(status, { message: 'corpo-que-nao-pode-vazar' })));
 
-        await expect(http.postAuth({ clientId: 'id', clientSecret: 's' })).rejects.toBeInstanceOf(PluggyAuthRejectedError);
+        await expect(http.postAuth({ clientId: 'id', clientSecret: 's' })).rejects.toBeInstanceOf(MalvoAuthRejectedError);
     });
 
     it('trata 401 numa leitura como chave recusada e 404 e 403 como não encontrado', async () => {
@@ -51,9 +49,9 @@ describe('PluggyHttp', () => {
             vi.fn().mockResolvedValueOnce(respond(401)).mockResolvedValueOnce(respond(404)).mockResolvedValueOnce(respond(403))
         );
 
-        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(PluggyAuthRejectedError);
-        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(PluggyNotFoundError);
-        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(PluggyNotFoundError);
+        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(MalvoAuthRejectedError);
+        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(MalvoNotFoundError);
+        await expect(http.get('/items/x', 'k')).rejects.toBeInstanceOf(MalvoNotFoundError);
     });
 
     it('lê o Retry-After do 429 e usa 60 quando falta', async () => {
@@ -82,7 +80,7 @@ describe('PluggyHttp', () => {
         );
 
         const server: unknown = await http.get('/x', 'k').catch((error: unknown) => error);
-        expect(server).toBeInstanceOf(PluggyUnavailableError);
+        expect(server).toBeInstanceOf(MalvoUnavailableError);
         expect(server).toMatchObject({ reason: 'server_error', httpStatus: 503, retryAfterSeconds: 5 });
         expect(JSON.stringify(server)).not.toContain('corpo-que-nao-pode-vazar');
         expect((server as Error).message).not.toContain('corpo-que-nao-pode-vazar');
@@ -94,7 +92,7 @@ describe('PluggyHttp', () => {
         const timeout: Error = Object.assign(new Error('aborted'), { name: 'TimeoutError' });
         vi.stubGlobal(
             'fetch',
-            vi.fn().mockRejectedValueOnce(timeout).mockRejectedValueOnce(new Error('connect ECONNREFUSED https://pluggy.invalid/x?token=1'))
+            vi.fn().mockRejectedValueOnce(timeout).mockRejectedValueOnce(new Error('connect ECONNREFUSED https://malvo.invalid/x?token=1'))
         );
 
         await expect(http.get('/x', 'k')).rejects.toMatchObject({ reason: 'timeout', httpStatus: null });

@@ -1,15 +1,8 @@
-import {
-    PluggyAccount,
-    PluggyClientPort,
-    PluggyConnectTokenRequest,
-    PluggyItem,
-    PluggyTransactionPage,
-    PluggyTransactionQuery
-} from '../ports/pluggy-client.port';
-import { PluggyAuthRejectedError, PluggyNotFoundError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoAccount, MalvoClientPort, MalvoItem, MalvoTransactionPage, MalvoTransactionQuery } from '../ports/malvo-client.port';
 import { BankConnectionsLogService, ProviderEndpoint } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
-import { PluggyConnectToken, PluggyCredentialsPlain, PluggySession } from './pluggy-session';
+import { MalvoCredentialsPlain, MalvoSession } from './malvo-session';
 
 const HTTP_OK: number = 200;
 const HTTP_UNAUTHORIZED: number = 401;
@@ -22,44 +15,40 @@ interface CallOutcome {
 }
 
 function outcomeOf(error: unknown): CallOutcome {
-    if (error instanceof PluggyAuthRejectedError) {
+    if (error instanceof MalvoAuthRejectedError) {
         return { status: HTTP_UNAUTHORIZED, reason: 'auth_rejected', retryAfterSeconds: null };
     }
-    if (error instanceof PluggyNotFoundError) {
+    if (error instanceof MalvoNotFoundError) {
         return { status: HTTP_NOT_FOUND, reason: 'not_found', retryAfterSeconds: null };
     }
-    if (error instanceof PluggyUnavailableError) {
+    if (error instanceof MalvoUnavailableError) {
         return { status: error.httpStatus, reason: error.reason, retryAfterSeconds: error.retryAfterSeconds };
     }
     return { status: null, reason: 'unexpected', retryAfterSeconds: null };
 }
 
-export class ObservedPluggyClient extends PluggyClientPort {
+export class ObservedMalvoClient extends MalvoClientPort {
     public constructor(
-        private readonly inner: PluggyClientPort,
+        private readonly inner: MalvoClientPort,
         private readonly logs: BankConnectionsLogService,
         private readonly metrics: BankConnectionsMetricsService
     ) {
         super();
     }
 
-    public async authenticate(credentials: PluggyCredentialsPlain): Promise<PluggySession> {
+    public async authenticate(credentials: MalvoCredentialsPlain): Promise<MalvoSession> {
         return this.track('auth', async () => this.inner.authenticate(credentials));
     }
 
-    public async createConnectToken(session: PluggySession, request: PluggyConnectTokenRequest): Promise<PluggyConnectToken> {
-        return this.track('connect_token', async () => this.inner.createConnectToken(session, request));
-    }
-
-    public async getItem(session: PluggySession, itemId: string): Promise<PluggyItem | null> {
+    public async getItem(session: MalvoSession, itemId: string): Promise<MalvoItem | null> {
         return this.track('item', async () => this.inner.getItem(session, itemId));
     }
 
-    public async listAccounts(session: PluggySession, itemId: string): Promise<readonly PluggyAccount[]> {
+    public async listAccounts(session: MalvoSession, itemId: string): Promise<readonly MalvoAccount[]> {
         return this.track('accounts', async () => this.inner.listAccounts(session, itemId));
     }
 
-    public async listTransactions(session: PluggySession, query: PluggyTransactionQuery): Promise<PluggyTransactionPage> {
+    public async listTransactions(session: MalvoSession, query: MalvoTransactionQuery): Promise<MalvoTransactionPage> {
         return this.track('transactions', async () => this.inner.listTransactions(session, query));
     }
 
