@@ -602,16 +602,16 @@ describe('bank connections authorization', () => {
             reauthorizeStatus: 'LOGIN_IN_PROGRESS',
             reauthorizeUrl: 'https://bank.example/reauth-race'
         });
-        const originalGetItem = client.getItem.bind(client);
-        const getSpy = vi.spyOn(client, 'getItem').mockImplementationOnce(async (session, targetItemId) => {
-            const item = await originalGetItem(session, targetItemId);
+        const originalListAccounts = client.listAccounts.bind(client);
+        const accountsSpy = vi.spyOn(client, 'listAccounts').mockImplementationOnce(async (session, targetItemId) => {
+            const accounts = await originalListAccounts(session, targetItemId);
             await harness.call(owner.token, 'POST', `${CONNECTIONS}/${connId}/reauthorize`);
-            return item;
+            return accounts;
         });
         try {
             await runAsWorker(async () => syncApplication.handle({ connectionId: connId, companyId: owner.company.id, trigger: 'manual' }));
         } finally {
-            getSpy.mockRestore();
+            accountsSpy.mockRestore();
         }
         const afterOldSync = await harness.pg.query<{ status: string; statusReason: string | null }>(
             'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
@@ -1064,9 +1064,13 @@ describe('bank connections authorization', () => {
             reauthorizeUrl: 'https://bank.example/reauth-f'
         });
         const originalReauthF = client.reauthorizeItem.bind(client);
+        let busySyncDirective: unknown = null;
         const reauthFSpy = vi.spyOn(client, 'reauthorizeItem').mockImplementationOnce(async (session, targetItemId, redirect) => {
             const renewed = await originalReauthF(session, targetItemId, redirect);
-            await runAsWorker(async () => syncApplication.handle({ connectionId: connF, companyId: ownerF.company.id, trigger: 'manual' }));
+            busySyncDirective = await runAsWorker(async () =>
+                syncApplication.handle({ connectionId: connF, companyId: ownerF.company.id, trigger: 'manual' })
+            );
+            await harness.pg.query(`UPDATE "BankConnections" SET "status" = 'active', "statusReason" = NULL WHERE "id" = $1`, [connF]);
             const duringPatch = await harness.pg.query<{ status: string }>('SELECT "status" FROM "BankConnections" WHERE "id" = $1', [
                 connF
             ]);
@@ -1075,12 +1079,18 @@ describe('bank connections authorization', () => {
         });
         try {
             const renewedF = await harness.call<AuthorizationBody>(ownerF.token, 'POST', `${CONNECTIONS}/${connF}/reauthorize`);
+            expect(busySyncDirective).toEqual({ retryAfterSeconds: 10, failure: null });
             expect(renewedF.status).toBe(200);
             expect(renewedF.body.authorizationUrl).toBe('https://bank.example/reauth-f');
             expect(renewedF.body.connection.status).toBe('awaiting_authorization');
         } finally {
             reauthFSpy.mockRestore();
         }
+        const syncRunsF = await harness.pg.query<{ total: number }>(
+            'SELECT count(*)::int AS total FROM "BankSyncRuns" WHERE "connectionId" = $1',
+            [connF]
+        );
+        expect(syncRunsF.rows[0]?.total).toBe(0);
         const afterF = await harness.pg.query<{ status: string; statusReason: string | null }>(
             'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
             [connF]

@@ -529,72 +529,79 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
         });
     });
 
-    it('importação que termina depois de aviso item/error no meio não sobrescreve needs_attention', async () => {
-        const owner: Account = await harness.signUp('webhook-sync-error');
-        const activeId: string = crypto.randomUUID();
-        const activeItemId: string = crypto.randomUUID();
-        const activeAccountId: string = `acc-${crypto.randomUUID()}`;
-        const requestedAt: Date = new Date('2026-12-31T08:00:00.000Z');
+    it.each([
+        ['active', null],
+        ['needs_attention', 'outdated'],
+        ['needs_attention', 'login_error']
+    ] as const)(
+        'importação iniciada em %s/%s que lê UPDATED grava o estado antes de coletar e não sobrescreve item/error no meio',
+        async (initialStatus, initialReason) => {
+            const owner: Account = await harness.signUp(`webhook-sync-err-${initialStatus}-${String(initialReason)}`.replaceAll('_', '-'));
+            const connId: string = crypto.randomUUID();
+            const itemId: string = crypto.randomUUID();
+            const accountId: string = `acc-${crypto.randomUUID()}`;
+            const requestedAt: Date = new Date('2026-12-31T08:00:00.000Z');
 
-        await harness.pg.query(
-            `INSERT INTO "BankConnections"
-               ("id", "companyId", "provider", "externalItemId", "connectorId", "connectorName", "status", "statusReason", "authorizationRequestedAt")
-             VALUES ($1, $2, 'malvo', $3, 612, 'Nubank', 'active', NULL, $4)`,
-            [activeId, owner.company.id, activeItemId, requestedAt]
-        );
-        liveItems.set(activeItemId, itemOf(activeItemId, activeId, 'UPDATED', 'SUCCESS'));
-        accountsByItem.set(activeItemId, [
-            {
-                id: activeAccountId,
-                type: 'BANK',
-                subtype: 'CHECKING_ACCOUNT',
-                name: 'Conta Corrente',
-                marketingName: null,
-                number: '4321',
-                currencyCode: 'BRL'
-            }
-        ]);
-        transactionsByAccount.set(activeAccountId, [
-            {
-                id: 'tx-mid-err-1',
-                accountId: activeAccountId,
-                date: DateUtil.todayInBrazil(),
-                description: 'MERCADO ERRO',
-                descriptionRaw: null,
-                amount: -12.5,
-                currencyCode: 'BRL',
-                amountInAccountCurrency: null,
-                status: 'POSTED',
-                categoryId: null,
-                paymentData: null,
-                merchant: null,
-                installmentNumber: null,
-                installmentTotal: null
-            }
-        ]);
-
-        listAccountsSpy.mockImplementationOnce(async (_session, targetItemId) => {
-            const accounts = accountsByItem.get(targetItemId) ?? [];
-            liveItems.set(targetItemId, itemOf(targetItemId, activeId, 'LOGIN_ERROR', 'LOGIN_ERROR'));
-            await runAsWorker(async () =>
-                webhookApp.process({ event: 'item/error', eventId: 'evt-err-mid-sync-int', itemId: targetItemId })
+            await harness.pg.query(
+                `INSERT INTO "BankConnections"
+                   ("id", "companyId", "provider", "externalItemId", "connectorId", "connectorName", "status", "statusReason", "authorizationRequestedAt")
+                 VALUES ($1, $2, 'malvo', $3, 612, 'Nubank', $4, $5, $6)`,
+                [connId, owner.company.id, itemId, initialStatus, initialReason, requestedAt]
             );
-            return accounts;
-        });
+            liveItems.set(itemId, itemOf(itemId, connId, 'UPDATED', 'SUCCESS'));
+            accountsByItem.set(itemId, [
+                {
+                    id: accountId,
+                    type: 'BANK',
+                    subtype: 'CHECKING_ACCOUNT',
+                    name: 'Conta Corrente',
+                    marketingName: null,
+                    number: '4321',
+                    currencyCode: 'BRL'
+                }
+            ]);
+            transactionsByAccount.set(accountId, [
+                {
+                    id: `tx-mid-err-${connId}`,
+                    accountId,
+                    date: DateUtil.todayInBrazil(),
+                    description: 'MERCADO ERRO',
+                    descriptionRaw: null,
+                    amount: -12.5,
+                    currencyCode: 'BRL',
+                    amountInAccountCurrency: null,
+                    status: 'POSTED',
+                    categoryId: null,
+                    paymentData: null,
+                    merchant: null,
+                    installmentNumber: null,
+                    installmentTotal: null
+                }
+            ]);
 
-        await runAsWorker(async () => syncApp.handle({ connectionId: activeId, companyId: owner.company.id, trigger: 'daily' }));
+            listAccountsSpy.mockImplementationOnce(async (_session, targetItemId) => {
+                const accounts = accountsByItem.get(targetItemId) ?? [];
+                liveItems.set(targetItemId, itemOf(targetItemId, connId, 'LOGIN_ERROR', 'LOGIN_ERROR'));
+                await runAsWorker(async () =>
+                    webhookApp.process({ event: 'item/error', eventId: `evt-err-mid-${connId}`, itemId: targetItemId })
+                );
+                return accounts;
+            });
 
-        const row = await harness.pg.query<{
-            status: string;
-            statusReason: string | null;
-            providerStatus: string | null;
-        }>('SELECT "status", "statusReason", "providerStatus" FROM "BankConnections" WHERE "id" = $1', [activeId]);
-        expect(row.rows[0]).toEqual({
-            status: 'needs_attention',
-            statusReason: 'login_error',
-            providerStatus: 'LOGIN_ERROR'
-        });
-    });
+            await runAsWorker(async () => syncApp.handle({ connectionId: connId, companyId: owner.company.id, trigger: 'webhook' }));
+
+            const row = await harness.pg.query<{
+                status: string;
+                statusReason: string | null;
+                providerStatus: string | null;
+            }>('SELECT "status", "statusReason", "providerStatus" FROM "BankConnections" WHERE "id" = $1', [connId]);
+            expect(row.rows[0]).toEqual({
+                status: 'needs_attention',
+                statusReason: 'login_error',
+                providerStatus: 'LOGIN_ERROR'
+            });
+        }
+    );
 });
 
 describe('bank sync runs webhook trigger migration', () => {
