@@ -52,3 +52,57 @@ export class ItemNotFoundError extends AppError {
         });
     }
 }
+
+export class InvalidCpfError extends AppError {
+    public constructor() {
+        super({
+            code: 'connections.invalid_cpf',
+            status: 400,
+            detail: 'The provided CPF is not valid.'
+        });
+    }
+}
+
+export class InstitutionNotFoundError extends AppError {
+    public constructor(connectorId: number) {
+        super({
+            code: 'connections.institution_not_found',
+            status: 404,
+            detail: 'The selected bank institution is not supported.',
+            meta: { connectorId }
+        });
+    }
+}
+
+export class InstitutionUnavailableError extends AppError {
+    public constructor(connectorId: number) {
+        super({
+            code: 'connections.institution_unavailable',
+            status: 503,
+            detail: 'The selected bank institution is currently unavailable.',
+            meta: { connectorId }
+        });
+    }
+}
+
+export class ConnectionCreationInProgressError extends AppError {
+    public constructor(connectorId: number) {
+        super({
+            code: 'connections.creation_in_progress',
+            status: 409,
+            detail: 'A connection for this bank is already being created.',
+            meta: { connectorId }
+        });
+    }
+}
+
+export class ProviderUnavailableError extends AppError {
+    public constructor(retryAfterSeconds?: number) {
+        super({
+            code: 'connections.provider_unavailable',
+            status: 503,
+            detail: 'The bank provider is temporarily unavailable. Try again shortly.',
+            retryAfterSeconds
+        });
+    }
+}

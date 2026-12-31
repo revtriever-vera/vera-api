@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInProgressItemStatus, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
+import { authorizationOutcomeOf, EXPIRED, isInProgressItemStatus, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
 
 describe('statusOfItem', () => {
     it.each([
@@ -26,8 +26,27 @@ describe('statusOfItem', () => {
         expect(isInProgressItemStatus('OUTDATED')).toBe(false);
     });
 
-    it('expõe os estados revogados', () => {
+    it('expõe os estados revogados e expirado', () => {
         expect(REVOKED).toEqual({ status: 'revoked', statusReason: 'item_not_found' });
         expect(OWNER_MISMATCH_REVOKED).toEqual({ status: 'revoked', statusReason: 'item_owner_mismatch' });
+        expect(EXPIRED).toEqual({ status: 'expired', statusReason: 'authorization_expired' });
+    });
+
+    it.each([
+        ['UPDATED', 'SUCCESS', 'authorized'],
+        ['UPDATED', null, 'authorized'],
+        ['UPDATING', 'ACCOUNTS_IN_PROGRESS', 'authorized'],
+        ['UPDATING', 'TRANSACTIONS_IN_PROGRESS', 'authorized'],
+        ['UPDATING', 'MERGING', 'authorized'],
+        ['UPDATING', 'LOGIN_IN_PROGRESS', 'awaiting'],
+        ['UPDATING', null, 'awaiting'],
+        ['CREATING', 'CREATED', 'awaiting'],
+        ['LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING', 'awaiting'],
+        ['WAITING_USER_INPUT', 'WAITING_USER_INPUT', 'awaiting'],
+        ['WAITING_USER_ACTION', null, 'awaiting'],
+        ['LOGIN_ERROR', 'INVALID_CREDENTIALS', 'failed'],
+        ['OUTDATED', 'USER_AUTHORIZATION_REVOKED', 'failed']
+    ])('classifica o desfecho da autorização para %s / %s como %s', (itemStatus, executionStatus, expected) => {
+        expect(authorizationOutcomeOf(itemStatus, executionStatus)).toBe(expected);
     });
 });

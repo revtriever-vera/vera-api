@@ -1,22 +1,32 @@
 import { Injectable } from '@nestjs/common';
+import { isUniqueViolationError } from '../../../core/database/database.errors';
+import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { MalvoItem } from '../ports/malvo-client.port';
 import { BankConnectionAccountsRepository } from '../repositories/bank-connection-accounts.repository';
 import { BankConnectionsRepository } from '../repositories/bank-connections.repository';
 import { BankSyncRunsRepository } from '../repositories/bank-sync-runs.repository';
-import { ConnectionNotFoundError } from './bank-connections.errors';
+import { ConnectionCreationInProgressError, ConnectionNotFoundError } from './bank-connections.errors';
 import {
+    AWAITING_CONNECTION_UNIQUE_CONSTRAINT,
     BankConnection,
     BankConnectionAccount,
     BankSyncRun,
+    CONNECTION_STATUSES,
     ConnectionDetails,
     ConnectionIdentity,
+    NewAwaitingConnection,
     StatusCount
 } from './bank-connections.types';
-import { DerivedStatus, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
+import { DerivedStatus, EXPIRED, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
 
 export interface Disconnection {
     readonly connections: readonly BankConnection[];
     readonly accountIds: readonly string[];
+}
+
+export interface PreparedAwaitingConnection {
+    readonly connection: BankConnection;
+    readonly replaced: BankConnection | null;
 }
 
 function groupByConnection(links: readonly BankConnectionAccount[]): Map<string, BankConnectionAccount[]> {
@@ -76,6 +86,85 @@ export class BankConnectionDomain {
         return this.connections.listSyncable();
     }
 
+    public async findAwaitingByConnector(connectorId: number): Promise<BankConnection | null> {
+        return this.connections.findAwaitingByConnector(connectorId);
+    }
+
+    @UsingTransaction()
+    public async prepareAwaiting(input: NewAwaitingConnection): Promise<PreparedAwaitingConnection> {
+        const existing: BankConnection | null = await this.connections.findAwaitingByConnector(input.connectorId);
+        const replaced: BankConnection | null = await this.replaceExistingAwaiting(existing, input.connectorId);
+        const connection: BankConnection = await this.insertAwaiting(input);
+        return { connection, replaced };
+    }
+
+    public async bindItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
+        return this.connections.applyStateIfAwaiting(id, {
+            externalItemId: item.id,
+            providerStatus: item.status,
+            connectorName: item.connectorName ?? current.connectorName,
+            institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
+            consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
+        });
+    }
+
+    public async applyAwaitingItem(
+        id: string,
+        item: MalvoItem,
+        current: BankConnection,
+        derived: DerivedStatus
+    ): Promise<BankConnection | null> {
+        return this.connections.applyStateIfAwaiting(id, {
+            status: derived.status,
+            statusReason: derived.statusReason,
+            providerStatus: item.status,
+            connectorName: item.connectorName ?? current.connectorName,
+            institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
+            consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
+        });
+    }
+
+    public async revokeIfAwaiting(id: string): Promise<BankConnection | null> {
+        return this.connections.applyStateIfAwaiting(id, { status: REVOKED.status, statusReason: REVOKED.statusReason });
+    }
+
+    public async revokeOwnerMismatchIfAwaiting(id: string): Promise<BankConnection | null> {
+        return this.connections.applyStateIfAwaiting(id, {
+            status: OWNER_MISMATCH_REVOKED.status,
+            statusReason: OWNER_MISMATCH_REVOKED.statusReason
+        });
+    }
+
+    public async expireIfAwaiting(id: string, providerStatus: string | null): Promise<BankConnection | null> {
+        return this.connections.applyStateIfAwaiting(id, {
+            status: EXPIRED.status,
+            statusReason: EXPIRED.statusReason,
+            providerStatus
+        });
+    }
+
+    public async discardAwaiting(id: string): Promise<void> {
+        await this.connections.disconnectIfAwaiting(id);
+    }
+
+    public async markReauthorizing(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
+        try {
+            return await this.connections.applyState(id, {
+                status: CONNECTION_STATUSES.awaitingAuthorization,
+                statusReason: null,
+                providerStatus: item.status,
+                connectorName: item.connectorName ?? current.connectorName,
+                institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
+                consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
+            });
+        } catch (error: unknown) {
+            if (isUniqueViolationError(error, AWAITING_CONNECTION_UNIQUE_CONSTRAINT)) {
+                throw new ConnectionCreationInProgressError(current.connectorId ?? 0);
+            }
+            throw error;
+        }
+    }
+
     public async applyItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
         const derived: DerivedStatus = statusOfItem(item.status);
         return this.connections.applyState(id, {
@@ -121,6 +210,31 @@ export class BankConnectionDomain {
 
     public async countConnected(): Promise<number> {
         return this.connections.countConnected();
+    }
+
+    private async replaceExistingAwaiting(existing: BankConnection | null, connectorId: number): Promise<BankConnection | null> {
+        if (existing === null) {
+            return null;
+        }
+        if (existing.externalItemId === null) {
+            throw new ConnectionCreationInProgressError(connectorId);
+        }
+        const replaced: BankConnection | null = await this.connections.disconnectIfAwaiting(existing.id);
+        if (replaced === null) {
+            throw new ConnectionCreationInProgressError(connectorId);
+        }
+        return replaced;
+    }
+
+    private async insertAwaiting(input: NewAwaitingConnection): Promise<BankConnection> {
+        try {
+            return await this.connections.createAwaiting(input);
+        } catch (error: unknown) {
+            if (isUniqueViolationError(error, AWAITING_CONNECTION_UNIQUE_CONSTRAINT)) {
+                throw new ConnectionCreationInProgressError(input.connectorId);
+            }
+            throw error;
+        }
     }
 
     private async unlinkAfter(connections: readonly BankConnection[]): Promise<Disconnection> {

@@ -9,6 +9,7 @@ import {
     ConnectionIdentity,
     ConnectionStatePatch,
     MALVO_PROVIDER,
+    NewAwaitingConnection,
     StatusCount,
     SYNCABLE_CONNECTION_STATUSES
 } from '../domain/bank-connections.types';
@@ -47,6 +48,41 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
             .where('status', 'in', [...SYNCABLE_CONNECTION_STATUSES])
             .executeTakeFirst();
         return Number(row?.total ?? 0);
+    }
+
+    public async findAwaitingByConnector(connectorId: number): Promise<BankConnection | null> {
+        return this.findOne({ provider: MALVO_PROVIDER, connectorId, status: CONNECTION_STATUSES.awaitingAuthorization });
+    }
+
+    public async createAwaiting(input: NewAwaitingConnection): Promise<BankConnection> {
+        return this.createRow({
+            id: input.id,
+            companyId: this.companyId,
+            provider: MALVO_PROVIDER,
+            externalItemId: null,
+            connectorId: input.connectorId,
+            connectorName: input.connectorName,
+            institutionLogoUrl: input.institutionLogoUrl,
+            status: CONNECTION_STATUSES.awaitingAuthorization,
+            statusReason: null,
+            providerStatus: null
+        });
+    }
+
+    public async disconnectIfAwaiting(id: string): Promise<BankConnection | null> {
+        const [disconnected] = await this.updateManyRows(
+            { id, provider: MALVO_PROVIDER, status: CONNECTION_STATUSES.awaitingAuthorization },
+            { status: CONNECTION_STATUSES.disconnected, statusReason: null, deletedAt: new Date() }
+        );
+        return disconnected ?? null;
+    }
+
+    public async applyStateIfAwaiting(id: string, state: ConnectionStatePatch): Promise<BankConnection | null> {
+        const [updated] = await this.updateManyRows(
+            { id, provider: MALVO_PROVIDER, status: CONNECTION_STATUSES.awaitingAuthorization },
+            state
+        );
+        return updated ?? null;
     }
 
     public async disconnectOne(id: string): Promise<BankConnection | null> {

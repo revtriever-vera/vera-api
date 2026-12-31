@@ -10,6 +10,10 @@ export const CONNECTION_LIST_LIMIT: number = 100;
 export const HINT_EDGE_LENGTH: number = 4;
 export const SYNC_ATTEMPTS: number = 5;
 export const SYNC_BACKOFF_MS: number = 60_000;
+export const AUTHORIZATION_CHECK_MINUTES: readonly number[] = [2, 10, 30, 60];
+export const AUTHORIZATION_CHECK_ATTEMPTS: number = 3;
+export const AUTHORIZATION_CHECK_BACKOFF_MS: number = 30_000;
+export const AWAITING_CONNECTION_UNIQUE_CONSTRAINT: string = 'BankConnections_companyId_provider_connectorId_awaiting_unique';
 export const ITEM_IN_PROGRESS_RETRY_SECONDS: number = 60;
 export const KEPT_SYNC_RUNS: number = 30;
 export const RECENT_RUN_MINUTES: number = 15;
@@ -25,10 +29,12 @@ export const CREDENTIAL_STATUSES = {
 export type CredentialStatus = (typeof CREDENTIAL_STATUSES)[keyof typeof CREDENTIAL_STATUSES];
 
 export const CONNECTION_STATUSES = {
+    awaitingAuthorization: 'awaiting_authorization',
     active: 'active',
     needsAttention: 'needs_attention',
     revoked: 'revoked',
     paused: 'paused',
+    expired: 'expired',
     disconnected: 'disconnected'
 } as const;
 
@@ -42,10 +48,19 @@ export const STATUS_REASONS = {
     waitingUserInput: 'waiting_user_input',
     waitingUserAction: 'waiting_user_action',
     itemNotFound: 'item_not_found',
-    itemOwnerMismatch: 'item_owner_mismatch'
+    itemOwnerMismatch: 'item_owner_mismatch',
+    authorizationExpired: 'authorization_expired'
 } as const;
 
 export type StatusReason = (typeof STATUS_REASONS)[keyof typeof STATUS_REASONS];
+
+export const INSTITUTION_AVAILABILITIES = {
+    online: 'online',
+    unstable: 'unstable',
+    offline: 'offline'
+} as const;
+
+export type InstitutionAvailability = (typeof INSTITUTION_AVAILABILITIES)[keyof typeof INSTITUTION_AVAILABILITIES];
 
 export const SYNC_TRIGGERS = {
     initial: 'initial',
@@ -99,6 +114,36 @@ export interface SyncRequestedPayload {
     readonly trigger: SyncTrigger;
 }
 
+export interface AuthorizationCheckPayload {
+    readonly connectionId: string;
+    readonly companyId: string;
+    readonly stepMinutes: number;
+    readonly final: boolean;
+}
+
+export interface InstitutionView {
+    readonly id: number;
+    readonly name: string;
+    readonly logoUrl: string | null;
+    readonly availability: InstitutionAvailability;
+}
+
+export interface InstitutionsList {
+    readonly institutions: readonly InstitutionView[];
+}
+
+export interface ConnectionAuthorizationResult {
+    readonly connection: ConnectionView;
+    readonly authorizationUrl: string | null;
+}
+
+export interface NewAwaitingConnection {
+    readonly id: string;
+    readonly connectorId: number;
+    readonly connectorName: string;
+    readonly institutionLogoUrl: string | null;
+}
+
 export interface CredentialsView {
     readonly configured: boolean;
     readonly clientIdHint: string | null;
@@ -146,7 +191,7 @@ export interface ConnectionIdentity {
 
 export type ConnectionStatePatch = Pick<
     Updateable<BankConnections>,
-    'status' | 'statusReason' | 'providerStatus' | 'connectorName' | 'institutionLogoUrl' | 'consentExpiresAt'
+    'externalItemId' | 'status' | 'statusReason' | 'providerStatus' | 'connectorName' | 'institutionLogoUrl' | 'consentExpiresAt'
 >;
 
 export interface StatusCount {
