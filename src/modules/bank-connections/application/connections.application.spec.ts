@@ -790,4 +790,74 @@ describe('ConnectionsApplication', () => {
             status: 503
         });
     });
+
+    it('novo início devolve 409 sem chamar createItem quando tentativa vencida já está autorizada e publica importação inicial', async () => {
+        const fixture: Fixture = buildFixture();
+        const overdueAt: Date = new Date(Date.now() - 61 * 60_000);
+        const overdue = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: overdue.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS'
+        });
+        const createSpy = vi.spyOn(fixture.client, 'createItem');
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.creation_in_progress',
+            status: 409
+        });
+
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(fixture.connections.rows).toHaveLength(1);
+        expect(fixture.connections.rows[0]?.status).toBe('active');
+        expect(
+            fixture.publisher.published
+                .filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)
+                .map((entry) => entry.payload)
+        ).toEqual([{ connectionId: overdue.id, companyId: COMPANY_ID, trigger: 'initial' }]);
+    });
+
+    it('reauthorize devolve 409 sem chamar reauthorizeItem quando outra tentativa vencida do mesmo banco já está autorizada e publica importação inicial', async () => {
+        const fixture: Fixture = buildFixture();
+        const overdueAt: Date = new Date(Date.now() - 61 * 60_000);
+        const expired = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+        const overdueBlocker = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_ITAU,
+            clientUserId: overdueBlocker.id,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS'
+        });
+        const reauthSpy = vi.spyOn(fixture.client, 'reauthorizeItem');
+
+        await expect(fixture.connectionsApplication.reauthorize(expired.id)).rejects.toMatchObject({
+            code: 'connections.creation_in_progress',
+            status: 409
+        });
+
+        expect(reauthSpy).not.toHaveBeenCalled();
+        expect(fixture.connections.rows.find((row) => row.id === expired.id)?.status).toBe('expired');
+        expect(fixture.connections.rows.find((row) => row.id === overdueBlocker.id)?.status).toBe('active');
+        expect(
+            fixture.publisher.published
+                .filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)
+                .map((entry) => entry.payload)
+        ).toEqual([{ connectionId: overdueBlocker.id, companyId: COMPANY_ID, trigger: 'initial' }]);
+    });
 });
