@@ -100,9 +100,7 @@ export interface BankConnectionsSettings {
     readonly MALVO_ENABLED: boolean;
     readonly MALVO_CLIENT_ID: string | null;
     readonly MALVO_CLIENT_SECRET: string | null;
-    /** Segredo HMAC-SHA256 da aplicação (`whsec_...`) usado para validar `Malvo-Signature` em `POST /webhooks/malvo`. */
     readonly MALVO_WEBHOOK_SECRET: string | null;
-    /** URL pública da API, em https (sem localhost), para enviar `webhookUrl` na criação do Item. Nula omite o campo. */
     readonly MALVO_WEBHOOK_BASE_URL: string | null;
     readonly MALVO_BASE_URL: string;
     readonly APP_URL: string;
