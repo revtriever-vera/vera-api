@@ -9,10 +9,12 @@ import { BankSyncPublisherService } from '../services/bank-sync-publisher.servic
 import { MalvoAvailabilityService } from '../services/malvo-availability.service';
 
 const GAUGED_STATUSES: readonly string[] = [
+    CONNECTION_STATUSES.awaitingAuthorization,
     CONNECTION_STATUSES.active,
     CONNECTION_STATUSES.needsAttention,
     CONNECTION_STATUSES.paused,
-    CONNECTION_STATUSES.revoked
+    CONNECTION_STATUSES.revoked,
+    CONNECTION_STATUSES.expired
 ];
 
 @Injectable()

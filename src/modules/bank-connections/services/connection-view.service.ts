@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
+import { ConnectionNotFoundError } from '../domain/bank-connections.errors';
 import { BankConnection, BankConnectionAccount, ConnectionDetails, ConnectionView } from '../domain/bank-connections.types';
 import { LinkedAccountSource, toConnectionView } from '../domain/connection.mapper';
 import { FinancialAccountService } from '../../transactions/services/financial-account.service';
@@ -19,6 +20,14 @@ export class ConnectionViewService {
 
     public async viewsOf(connections: readonly BankConnection[]): Promise<ConnectionView[]> {
         return this.render(await this.connections.detailsOf(connections));
+    }
+
+    public async viewOf(connection: BankConnection): Promise<ConnectionView> {
+        const [view] = await this.viewsOf([connection]);
+        if (view === undefined) {
+            throw new ConnectionNotFoundError(connection.id);
+        }
+        return view;
     }
 
     private async render(details: readonly ConnectionDetails[]): Promise<ConnectionView[]> {

@@ -1,6 +1,12 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { CONNECTION_STATUSES, CREDENTIAL_STATUSES, LEGACY_SYNC_TRIGGERS, SYNC_TRIGGERS } from '../domain/bank-connections.types';
+import {
+    CONNECTION_STATUSES,
+    CREDENTIAL_STATUSES,
+    INSTITUTION_AVAILABILITIES,
+    LEGACY_SYNC_TRIGGERS,
+    SYNC_TRIGGERS
+} from '../domain/bank-connections.types';
 
 export const purgeQuerySchema = z.object({
     purgeTransactions: z
@@ -56,13 +62,20 @@ export const connectionViewSchema = z.object({
             'API-relative path of the bank logo, served and cached by the API (the browser never loads a third-party image); null when unknown, the client falls back to initials'
         ),
     status: z
-        .enum([CONNECTION_STATUSES.active, CONNECTION_STATUSES.needsAttention, CONNECTION_STATUSES.revoked, CONNECTION_STATUSES.paused])
+        .enum([
+            CONNECTION_STATUSES.awaitingAuthorization,
+            CONNECTION_STATUSES.active,
+            CONNECTION_STATUSES.needsAttention,
+            CONNECTION_STATUSES.revoked,
+            CONNECTION_STATUSES.paused,
+            CONNECTION_STATUSES.expired
+        ])
         .describe('Connection status'),
     statusReason: z
         .string()
         .nullable()
         .describe(
-            'Why the status is not active: login_error, outdated, waiting_user_input, waiting_user_action, item_not_found or item_owner_mismatch'
+            'Why the status is not active: login_error, outdated, waiting_user_input, waiting_user_action, item_not_found, item_owner_mismatch or authorization_expired'
         ),
     consentExpiresAt: z.string().datetime().nullable().describe('When the bank consent expires'),
     lastSyncAt: z.string().datetime().nullable().describe('Last synchronization attempt'),
@@ -76,6 +89,53 @@ export const connectionsOverviewSchema = z.object({
     credentials: credentialsViewSchema,
     connections: z.array(connectionViewSchema).describe('Active bank connections, oldest first')
 });
+
+export const institutionViewSchema = z.object({
+    id: z.number().int().positive().describe('Institution identifier'),
+    name: z.string().describe('Institution display name'),
+    logoUrl: z
+        .string()
+        .max(800)
+        .startsWith('/spending/institution-logos/')
+        .nullable()
+        .describe('API-relative path of the institution logo served and cached by the API; null when unavailable'),
+    availability: z
+        .enum([INSTITUTION_AVAILABILITIES.online, INSTITUTION_AVAILABILITIES.unstable, INSTITUTION_AVAILABILITIES.offline])
+        .describe('Operational availability of the institution: online, unstable or offline')
+});
+
+export const institutionsListSchema = z.object({
+    institutions: z.array(institutionViewSchema).describe('Brazilian personal banks available to connect, sorted by name')
+});
+
+export const startConnectionSchema = z.object({
+    connectorId: z.number().int().positive().describe('Identifier of the bank institution selected from the institutions list'),
+    cpf: z.string().trim().min(1).max(32).describe('Brazilian taxpayer ID (CPF), with or without punctuation; never stored or logged')
+});
+
+export class StartConnectionDto extends createZodDto(startConnectionSchema) {}
+
+export const connectionAuthorizationResponseSchema = z.object({
+    connection: connectionViewSchema.describe('Created or updated bank connection'),
+    authorizationUrl: z
+        .string()
+        .url()
+        .nullable()
+        .describe('Single-use bank authorization URL to redirect the user to; null when no external redirect is needed')
+});
+
+export const connectionCheckResponseSchema = z.object({
+    connection: connectionViewSchema.describe('Current state of the bank connection after checking the authorization')
+});
+
+export const authorizationCheckPayloadSchema = z.object({
+    connectionId: z.string().uuid(),
+    companyId: z.string().uuid(),
+    stepMinutes: z.number().int().positive(),
+    final: z.boolean()
+});
+
+export type AuthorizationCheckBody = z.infer<typeof authorizationCheckPayloadSchema>;
 
 const syncPayloadTriggerSchema = z.enum([
     SYNC_TRIGGERS.initial,

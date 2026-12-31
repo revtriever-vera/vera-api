@@ -12,17 +12,21 @@ import { LiveMalvoClientDriver } from '../drivers/live-malvo-client.driver';
 import { MockMalvoClientDriver } from '../drivers/mock-malvo-client.driver';
 import { ObservedMalvoClient } from '../drivers/observed-malvo-client';
 import { MalvoClientPort } from '../ports/malvo-client.port';
+import { AuthorizationCheckPublisherService } from '../services/authorization-check-publisher.service';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
 import { BankConnectionsExporter } from '../services/bank-connections.exporter';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
 import { BankSyncPublisherService } from '../services/bank-sync-publisher.service';
 import { BanksOnboardingSummary } from '../services/banks-onboarding.summary';
+import { ConnectionAuthorizationService } from '../services/connection-authorization.service';
+import { ConnectionCheckService } from '../services/connection-check.service';
 import { ConnectionDataSyncService } from '../services/connection-data-sync.service';
 import { ConnectionViewService } from '../services/connection-view.service';
 import { MalvoAccountSyncService } from '../services/malvo-account-sync.service';
 import { MalvoAuthenticatorService } from '../services/malvo-authenticator.service';
 import { MalvoAvailabilityService } from '../services/malvo-availability.service';
+import { MalvoInstitutionsService } from '../services/malvo-institutions.service';
 import { MalvoTransactionSyncService } from '../services/malvo-transaction-sync.service';
 import { PluggyCredentialsEraser } from '../services/pluggy-credentials.eraser';
 import { ConnectionSyncApplication } from './connection-sync.application';
@@ -66,6 +70,10 @@ function malvoClientOf(
         BankConnectionsMetricsService,
         MalvoAuthenticatorService,
         MalvoAvailabilityService,
+        MalvoInstitutionsService,
+        AuthorizationCheckPublisherService,
+        ConnectionAuthorizationService,
+        ConnectionCheckService,
         BankSyncPublisherService,
         ConnectionViewService,
         BankConnectionReaderService,
