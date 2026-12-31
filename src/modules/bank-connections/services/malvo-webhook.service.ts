@@ -202,15 +202,21 @@ export class MalvoWebhookService {
             this.logs.webhookIgnored(request.event, request.eventId, 'legacy_provider');
             return NO_DIRECTIVE;
         }
-        return this.runLocked(identity.id, async (): Promise<WebhookDirective> => this.processAs(identity.companyId, identity.id, request));
+        return this.runLocked(identity.id, async (): Promise<WebhookDirective> =>
+            this.processAs(identity.companyId, identity.id, request, item)
+        );
     }
 
     @AsCompany()
-    private async processAs(_companyId: string, connectionId: string, request: MalvoWebhookJobBody): Promise<WebhookDirective> {
+    private async processAs(
+        _companyId: string,
+        connectionId: string,
+        request: MalvoWebhookJobBody,
+        item: MalvoItem
+    ): Promise<WebhookDirective> {
         const connection: BankConnection | null = await this.connections.findIncludingDeleted(connectionId);
         if (connection === null) {
-            this.logs.webhookIgnored(request.event, request.eventId, 'connection_not_found');
-            return NO_DIRECTIVE;
+            return this.queueRemovedConnection(connectionId, request, item);
         }
         return this.reloadAndDispatch(connection, request);
     }
@@ -284,7 +290,7 @@ export class MalvoWebhookService {
         }
         const adopted: BankConnection | null = await this.connections.adoptItemIfAwaiting(connection.id, item, connection);
         if (adopted === null) {
-            return LOCK_BUSY_DIRECTIVE;
+            return this.retryOrQueueRemovedConnection(connection.id, request, item);
         }
         return this.settleAwaiting(adopted, request, item);
     }
@@ -299,10 +305,31 @@ export class MalvoWebhookService {
             connection.authorizationRequestedAt
         );
         if (expired === null) {
-            return LOCK_BUSY_DIRECTIVE;
+            return this.retryOrQueueRemovedConnection(connection.id, request, item);
         }
         await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
         return this.deleteOrphanItem(connection.id, request, item);
+    }
+
+    private async retryOrQueueRemovedConnection(
+        connectionId: string,
+        request: MalvoWebhookJobBody,
+        item: MalvoItem
+    ): Promise<WebhookDirective> {
+        if ((await this.connections.findIncludingDeleted(connectionId)) !== null) {
+            return LOCK_BUSY_DIRECTIVE;
+        }
+        return this.queueRemovedConnection(connectionId, request, item);
+    }
+
+    private async queueRemovedConnection(
+        connectionId: string,
+        request: MalvoWebhookJobBody,
+        item: MalvoItem
+    ): Promise<WebhookDirective> {
+        await this.itemDeletion.recordAndEnqueueForAccountDeletion(connectionId, item.id);
+        this.logs.webhookProcessed(request.event, request.eventId, connectionId, 'orphan_queued');
+        return NO_DIRECTIVE;
     }
 
     private async handleBoundConnection(
