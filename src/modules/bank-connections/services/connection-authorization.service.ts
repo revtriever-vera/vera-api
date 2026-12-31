@@ -132,25 +132,23 @@ export class ConnectionAuthorizationService {
             throw new ConnectionCreationInProgressError(connectorId);
         }
         await this.checker.cancelChecks(existing.id, existing.authorizationRequestedAt);
-        await this.deleteReservedPreviousItem(reserved, externalItemId);
+        await this.deleteReservedPreviousItem(reserved, externalItemId, reservedVersion);
         return { id: reserved.id, version: reserved.authorizationRequestedAt };
     }
 
-    private async deleteReservedPreviousItem(reserved: BankConnection, externalItemId: string): Promise<void> {
+    private async deleteReservedPreviousItem(reserved: BankConnection, externalItemId: string, reservedVersion: Date): Promise<void> {
         let result: DeleteOwnedResult;
         try {
             result = await this.authenticator.withSession(async (session: MalvoSession): Promise<DeleteOwnedResult> =>
                 this.deleteOwnedItem(session, reserved.id, externalItemId)
             );
         } catch (error: unknown) {
-            if (reserved.authorizationRequestedAt !== null) {
-                await this.checker.scheduleChecks(reserved.id, reserved.companyId, reserved.authorizationRequestedAt);
-            }
+            await this.checker.scheduleChecks(reserved.id, reserved.companyId, reservedVersion);
             this.logs.previousItemDeleteFailed(reserved.id, error);
             throw this.translateDeleteError(error, reserved.id);
         }
         if (result === 'owner_mismatch') {
-            await this.connections.revokeOwnerMismatchIfAwaiting(reserved.id, reserved.authorizationRequestedAt);
+            await this.connections.revokeOwnerMismatchIfAwaiting(reserved.id, reservedVersion);
             throw new ProviderUnavailableError();
         }
     }
@@ -180,9 +178,6 @@ export class ConnectionAuthorizationService {
     }
 
     private translateDeleteError(error: unknown, connectionId: string): Error {
-        if (error instanceof ProviderUnavailableError) {
-            return error;
-        }
         if (error instanceof MalvoAuthRejectedError) {
             this.logs.providerAuthFailed(connectionId);
             return new ProviderUnavailableError();

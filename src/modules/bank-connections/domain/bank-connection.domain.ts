@@ -31,10 +31,11 @@ export interface PreparedAwaitingConnection {
 }
 
 function matchesReservedAwaiting(current: BankConnection | null, replacing: ReplacingAwaiting): current is BankConnection {
+    if (current === null) {
+        return false;
+    }
     return (
-        current?.id === replacing.id &&
-        current.externalItemId !== null &&
-        sameTimestamp(current.authorizationRequestedAt, replacing.version)
+        current.id === replacing.id && current.externalItemId !== null && sameTimestamp(current.authorizationRequestedAt, replacing.version)
     );
 }
 
