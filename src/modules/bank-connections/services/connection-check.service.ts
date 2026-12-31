@@ -1,9 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { AsCompany } from '../../../core/context/as-company.decorator';
+import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { ProviderUnavailableError, SyncQueueUnavailableError } from '../domain/bank-connections.errors';
-import { BankConnection, CONNECTION_STATUSES, ConnectionIdentity, MALVO_PROVIDER, SYNC_TRIGGERS } from '../domain/bank-connections.types';
+import {
+    BankConnection,
+    BankPendingItemDeletion,
+    CONNECTION_STATUSES,
+    ConnectionIdentity,
+    MALVO_PROVIDER,
+    SYNC_TRIGGERS
+} from '../domain/bank-connections.types';
 import { AuthorizationOutcome, authorizationOutcomeOf, isAuthorizationExpired, sameTimestamp } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
@@ -29,6 +37,11 @@ export interface OutcomeResult {
     readonly connection: BankConnection;
     readonly syncQueueFailed: boolean;
     readonly outcome: SettleOutcome;
+}
+
+interface CommittedExpiration {
+    readonly expired: BankConnection;
+    readonly pending: BankPendingItemDeletion | null;
 }
 
 const NO_DIRECTIVE: AuthorizationCheckDirective = { retryAfterSeconds: null, failure: null };
@@ -202,18 +215,29 @@ export class ConnectionCheckService {
         alreadyFailed: boolean = false,
         error?: unknown
     ): Promise<OutcomeResult> {
+        const committed: CommittedExpiration | null = await this.commitExpiration(connection, providerStatus);
+        if (committed === null) {
+            return this.unchangedOf(connection);
+        }
+        await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
+        if (committed.pending !== null) {
+            await this.itemDeletion.executeExpiredLocked(committed.pending, alreadyFailed, error);
+        }
+        this.logs.authorizationChecked(connection.id, 'expired', providerStatus);
+        return { connection: committed.expired, syncQueueFailed: false, outcome: 'settled' };
+    }
+
+    @UsingTransaction()
+    private async commitExpiration(connection: BankConnection, providerStatus: string | null): Promise<CommittedExpiration | null> {
         const expired: BankConnection | null = await this.connections.expireIfAwaiting(
             connection.id,
             providerStatus,
             connection.authorizationRequestedAt
         );
         if (expired === null) {
-            return this.unchangedOf(connection);
+            return null;
         }
-        await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
-        await this.itemDeletion.deleteExpiredLocked(expired, alreadyFailed, error);
-        this.logs.authorizationChecked(connection.id, 'expired', providerStatus);
-        return { connection: expired, syncQueueFailed: false, outcome: 'settled' };
+        return { expired, pending: await this.itemDeletion.recordExpiredPending(expired) };
     }
 
     private async fetchItem(externalItemId: string): Promise<MalvoItem | null> {

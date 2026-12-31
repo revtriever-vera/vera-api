@@ -133,12 +133,7 @@ export class MalvoItemDeletionService {
     }
 
     public async recordAndExecuteLocked(input: NewPendingItemDeletion): Promise<void> {
-        const row: BankPendingItemDeletion = await this.pending.record(input);
-        if (!this.authenticator.enabled) {
-            this.logs.itemDeletionSkipped(row.id, row.connectionId, 'provider_disabled');
-            return;
-        }
-        await this.attemptOrRecordInline(row);
+        await this.executeLocked(await this.pending.record(input));
     }
 
     public async recordFailedAndEnqueue(input: NewPendingItemDeletion, error: unknown): Promise<void> {
@@ -146,16 +141,19 @@ export class MalvoItemDeletionService {
         await this.recordInlineFailure(row, error);
     }
 
-    public async deleteExpiredLocked(connection: BankConnection, alreadyFailed: boolean = false, error?: unknown): Promise<void> {
+    public async recordExpiredPending(connection: BankConnection): Promise<BankPendingItemDeletion | null> {
         if (connection.externalItemId === null || (await this.connections.hasHistory(connection))) {
-            return;
+            return null;
         }
-        const input: NewPendingItemDeletion = expiredInputOf(connection, connection.externalItemId);
+        return this.pending.record(expiredInputOf(connection, connection.externalItemId));
+    }
+
+    public async executeExpiredLocked(row: BankPendingItemDeletion, alreadyFailed: boolean = false, error?: unknown): Promise<void> {
         if (alreadyFailed) {
-            await this.recordFailedAndEnqueue(input, error);
+            await this.recordInlineFailure(row, error);
             return;
         }
-        await this.recordAndExecuteLocked(input);
+        await this.executeLocked(row);
     }
 
     public async handlePendingJob(payload: unknown, lastAttempt: boolean = false): Promise<ItemDeletionDirective> {
@@ -194,6 +192,14 @@ export class MalvoItemDeletionService {
             this.logs.itemDeletionResumed(queued);
         }
         return queued;
+    }
+
+    private async executeLocked(row: BankPendingItemDeletion): Promise<void> {
+        if (!this.authenticator.enabled) {
+            this.logs.itemDeletionSkipped(row.id, row.connectionId, 'provider_disabled');
+            return;
+        }
+        await this.attemptOrRecordInline(row);
     }
 
     private async executeFreshInline(pendingId: string): Promise<void> {
