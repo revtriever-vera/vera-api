@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+    authorizationCheckPayloadSchema,
+    connectionAuthorizationResponseSchema,
     connectionIdParamsSchema,
     connectionsOverviewSchema,
+    institutionsListSchema,
     purgeQuerySchema,
+    startConnectionSchema,
     syncRequestedPayloadSchema
 } from './bank-connections.schemas';
 
@@ -43,7 +47,7 @@ describe('syncRequestedPayloadSchema', () => {
 });
 
 describe('connectionsOverviewSchema', () => {
-    it('mantém credentials compatível com o front publicado e aceita conexões da Malvo', () => {
+    it('mantém credentials compatível com o front publicado e aceita estados awaiting_authorization e expired', () => {
         const parsed = connectionsOverviewSchema.parse({
             credentials: {
                 configured: false,
@@ -58,10 +62,24 @@ describe('connectionsOverviewSchema', () => {
                     itemIdHint: '0000…a001',
                     connectorName: 'Nubank',
                     institutionLogoUrl: '/spending/institution-logos/sig-1',
-                    status: 'revoked',
-                    statusReason: 'item_owner_mismatch',
+                    status: 'awaiting_authorization',
+                    statusReason: null,
                     consentExpiresAt: null,
                     lastSyncAt: '2026-10-10T10:00:00.000Z',
+                    lastSuccessAt: null,
+                    syncing: false,
+                    accounts: [],
+                    lastRun: null
+                },
+                {
+                    id: UUID_TWO,
+                    itemIdHint: '…',
+                    connectorName: 'Itaú',
+                    institutionLogoUrl: null,
+                    status: 'expired',
+                    statusReason: 'authorization_expired',
+                    consentExpiresAt: null,
+                    lastSyncAt: null,
                     lastSuccessAt: null,
                     syncing: false,
                     accounts: [],
@@ -71,6 +89,70 @@ describe('connectionsOverviewSchema', () => {
         });
 
         expect(parsed.credentials.configured).toBe(false);
-        expect(parsed.connections[0]?.statusReason).toBe('item_owner_mismatch');
+        expect(parsed.connections.map((entry) => entry.status)).toEqual(['awaiting_authorization', 'expired']);
+    });
+});
+
+describe('novos schemas de instituições, autorização e verificação', () => {
+    it('valida startConnectionSchema, institutionsListSchema, authorizationCheckPayloadSchema e resposta de autorização', () => {
+        expect(startConnectionSchema.parse({ connectorId: 612, cpf: '529.982.247-25' })).toEqual({
+            connectorId: 612,
+            cpf: '529.982.247-25'
+        });
+        expect(startConnectionSchema.safeParse({ connectorId: 0, cpf: '52998224725' }).success).toBe(false);
+        expect(startConnectionSchema.safeParse({ itemIds: [UUID_ONE] }).success).toBe(false);
+
+        const list = institutionsListSchema.parse({
+            institutions: [{ id: 612, name: 'Nubank', logoUrl: '/spending/institution-logos/a.b', availability: 'online' }]
+        });
+        expect(list.institutions).toHaveLength(1);
+
+        const requestedAt: string = '2026-12-31T10:00:00.000Z';
+        expect(
+            authorizationCheckPayloadSchema.parse({
+                connectionId: UUID_ONE,
+                companyId: UUID_TWO,
+                authorizationRequestedAt: requestedAt,
+                stepMinutes: 60,
+                final: true
+            })
+        ).toEqual({
+            connectionId: UUID_ONE,
+            companyId: UUID_TWO,
+            authorizationRequestedAt: requestedAt,
+            stepMinutes: 60,
+            final: true
+        });
+        expect(
+            authorizationCheckPayloadSchema.safeParse({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true }).success
+        ).toBe(false);
+        expect(
+            authorizationCheckPayloadSchema.safeParse({
+                connectionId: 'bad',
+                companyId: UUID_TWO,
+                authorizationRequestedAt: requestedAt,
+                stepMinutes: 2,
+                final: false
+            }).success
+        ).toBe(false);
+
+        const response = connectionAuthorizationResponseSchema.parse({
+            connection: {
+                id: UUID_ONE,
+                itemIdHint: '0000…a001',
+                connectorName: 'Nubank',
+                institutionLogoUrl: null,
+                status: 'awaiting_authorization',
+                statusReason: null,
+                consentExpiresAt: null,
+                lastSyncAt: null,
+                lastSuccessAt: null,
+                syncing: false,
+                accounts: [],
+                lastRun: null
+            },
+            authorizationUrl: null
+        });
+        expect(response.authorizationUrl).toBeNull();
     });
 });

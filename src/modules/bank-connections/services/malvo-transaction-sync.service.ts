@@ -6,7 +6,7 @@ import { bankConnectionsConfig } from '../config/bank-connections.config';
 import { EMPTY_SYNC_COUNTS, MAX_TRANSACTION_PAGES, SyncCounts } from '../domain/bank-connections.types';
 import { ConnectionLinkDomain } from '../domain/connection-link.domain';
 import { MappedTransactions, TransactionMappingContext, mapTransactions } from '../domain/malvo-transaction.mapper';
-import { errorNameOf, isFatalSyncError } from '../domain/sync-failure';
+import { errorNameOf, isFatalSyncError, isRateLimited } from '../domain/sync-failure';
 import { SyncWindow, syncWindowOf } from '../domain/sync-window';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoUnavailableError } from '../ports/malvo-client.errors';
@@ -18,6 +18,49 @@ export interface TransactionSyncOutcome {
     readonly counts: SyncCounts;
     readonly succeeded: number;
     readonly failed: number;
+    readonly failure: unknown;
+    readonly retryAfterSeconds: number | null;
+}
+
+type AccountSyncResult = { readonly ok: true; readonly counts: SyncCounts } | { readonly ok: false; readonly error: unknown };
+
+interface SyncBatchState {
+    counts: SyncCounts;
+    succeeded: number;
+    failure: unknown;
+    retryAfterSeconds: number | null;
+}
+
+function recordResult(state: SyncBatchState, result: AccountSyncResult): void {
+    if (!result.ok) {
+        state.failure = state.failure ?? result.error;
+        state.retryAfterSeconds = maxRetryAfter(state.retryAfterSeconds, retryAfterOf(result.error));
+        return;
+    }
+    state.counts = merged(state.counts, result.counts);
+    state.succeeded += 1;
+}
+
+function retryAfterOf(error: unknown): number | null {
+    return error instanceof MalvoUnavailableError ? error.retryAfterSeconds : null;
+}
+
+function maxRetryAfter(left: number | null, right: number | null): number | null {
+    if (left === null) {
+        return right;
+    }
+    if (right === null) {
+        return left;
+    }
+    return Math.max(left, right);
+}
+
+function fatalWithWait(error: unknown, accumulatedRetryAfter: number | null): unknown {
+    if (!isRateLimited(error)) {
+        return error;
+    }
+    const wait: number | null = maxRetryAfter(accumulatedRetryAfter, error.retryAfterSeconds);
+    return wait === error.retryAfterSeconds ? error : new MalvoUnavailableError(error.reason, error.httpStatus, wait);
 }
 
 function dateOnlyOf(value: Date | string | null): string | null {
@@ -77,14 +120,11 @@ export class MalvoTransactionSyncService {
         connectionId: string,
         advanceWatermark: boolean
     ): Promise<TransactionSyncOutcome> {
-        let counts: SyncCounts = EMPTY_SYNC_COUNTS;
-        let succeeded: number = 0;
+        const state: SyncBatchState = { counts: EMPTY_SYNC_COUNTS, succeeded: 0, failure: null, retryAfterSeconds: null };
         for (const account of accounts) {
-            const synced: SyncCounts | null = await this.syncSafely(session, account, today, connectionId, advanceWatermark);
-            counts = synced === null ? counts : merged(counts, synced);
-            succeeded += synced === null ? 0 : 1;
+            recordResult(state, await this.syncSafely(session, account, today, connectionId, advanceWatermark, state.retryAfterSeconds));
         }
-        return { counts, succeeded, failed: accounts.length - succeeded };
+        return { ...state, failed: accounts.length - state.succeeded };
     }
 
     private async syncSafely(
@@ -92,16 +132,17 @@ export class MalvoTransactionSyncService {
         account: LinkedMalvoAccount,
         today: string,
         connectionId: string,
-        advanceWatermark: boolean
-    ): Promise<SyncCounts | null> {
+        advanceWatermark: boolean,
+        accumulatedRetryAfter: number | null
+    ): Promise<AccountSyncResult> {
         try {
-            return await this.syncAccount(session, account, today, advanceWatermark);
+            return { ok: true, counts: await this.syncAccount(session, account, today, advanceWatermark) };
         } catch (error: unknown) {
             if (isFatalSyncError(error)) {
-                throw error;
+                throw fatalWithWait(error, accumulatedRetryAfter);
             }
             this.logs.syncAccountFailed(connectionId, errorNameOf(error));
-            return null;
+            return { ok: false, error };
         }
     }
 

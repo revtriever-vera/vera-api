@@ -17,7 +17,10 @@ export interface LinkedMalvoAccount {
 export interface LinkedAccounts {
     readonly linked: readonly LinkedMalvoAccount[];
     readonly failed: number;
+    readonly failure: unknown;
 }
+
+type LinkResult = { readonly ok: true; readonly account: LinkedMalvoAccount } | { readonly ok: false; readonly error: unknown };
 
 @Injectable()
 export class MalvoAccountSyncService {
@@ -29,33 +32,38 @@ export class MalvoAccountSyncService {
     ) {}
 
     public async sync(connection: BankConnection, session: MalvoSession): Promise<LinkedAccounts> {
+        if (connection.externalItemId === null) {
+            return { linked: [], failed: 0, failure: null };
+        }
         const listed: readonly MalvoAccount[] = await this.client.listAccounts(session, connection.externalItemId);
         const linked: LinkedMalvoAccount[] = [];
         let failed: number = 0;
+        let failure: unknown = null;
         for (const account of listed) {
-            const result: LinkedMalvoAccount | null = await this.linkOne(connection, account);
-            if (result === null) {
+            const result: LinkResult = await this.linkOne(connection, account);
+            if (!result.ok) {
                 failed += 1;
+                failure = failure ?? result.error;
                 continue;
             }
-            linked.push(result);
+            linked.push(result.account);
         }
-        return { linked, failed };
+        return { linked, failed, failure };
     }
 
-    private async linkOne(connection: BankConnection, account: MalvoAccount): Promise<LinkedMalvoAccount | null> {
+    private async linkOne(connection: BankConnection, account: MalvoAccount): Promise<LinkResult> {
         try {
             const local: FinancialAccount = await this.accounts.upsertProviderAccount(
                 mapAccount(account, connection.connectorName, connection.institutionLogoUrl)
             );
             const link: BankConnectionAccount = await this.links.link(connection.id, local.id, account.id);
-            return { link, account, local };
+            return { ok: true, account: { link, account, local } };
         } catch (error: unknown) {
             if (isFatalSyncError(error)) {
                 throw error;
             }
             this.logs.syncAccountFailed(connection.id, errorNameOf(error));
-            return null;
+            return { ok: false, error };
         }
     }
 }

@@ -29,7 +29,7 @@ describe('sigilo da sincronização', () => {
         fixture.seedConnection({ externalItemId: ITEM_NUBANK });
         const foreignConnection = fixture.seedConnection({ externalItemId: '00000000-0000-4000-8000-00000000a099' }, FOREIGN_OWNER);
         fixture.mockDriver.registerItem({
-            id: foreignConnection.externalItemId,
+            id: foreignConnection.externalItemId ?? '',
             clientUserId: FOREIGN_OWNER,
             status: 'UPDATED'
         });

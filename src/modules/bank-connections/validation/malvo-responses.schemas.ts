@@ -11,12 +11,35 @@ export const malvoItemResponseSchema = z.object({
     clientUserId: optionalText,
     status: z.string().min(1),
     executionStatus: optionalText,
-    connector: z.object({ name: optionalText, imageUrl: optionalText }).nullish(),
+    connector: z.object({ name: optionalText, imageUrl: optionalText, oauthUrl: optionalText }).nullish(),
     lastUpdatedAt: optionalText,
     consentExpiresAt: optionalText
 });
 
 export type MalvoItemResponse = z.infer<typeof malvoItemResponseSchema>;
+
+const malvoConnectorCredentialSchema = z.object({
+    name: optionalText
+});
+
+export const malvoConnectorSchema = z.object({
+    id: z.number().int().nonnegative(),
+    name: z.string().min(1),
+    imageUrl: optionalText,
+    country: optionalText,
+    type: optionalText,
+    credentials: z.array(malvoConnectorCredentialSchema).nullish(),
+    isSandbox: z.boolean().nullish(),
+    health: z.object({ status: optionalText }).nullish()
+});
+
+export const malvoConnectorsPageSchema = z.object({
+    results: z.array(malvoConnectorSchema),
+    page: z.number().int().positive().nullish(),
+    totalPages: z.number().int().nonnegative().nullish()
+});
+
+export type MalvoConnectorResponse = z.infer<typeof malvoConnectorSchema>;
 
 const partySchema = z.object({
     name: optionalText,

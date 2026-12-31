@@ -19,6 +19,8 @@ export interface DataPull {
     readonly counts: SyncCounts;
     readonly succeededAccounts: number;
     readonly failedAccounts: number;
+    readonly failure: unknown;
+    readonly retryAfterSeconds: number | null;
 }
 
 const REVOKED_PULL: DataPull = {
@@ -26,7 +28,9 @@ const REVOKED_PULL: DataPull = {
     providerStatus: null,
     counts: EMPTY_SYNC_COUNTS,
     succeededAccounts: 0,
-    failedAccounts: 0
+    failedAccounts: 0,
+    failure: null,
+    retryAfterSeconds: null
 };
 
 const OWNER_MISMATCH_PULL: DataPull = {
@@ -34,11 +38,21 @@ const OWNER_MISMATCH_PULL: DataPull = {
     providerStatus: null,
     counts: EMPTY_SYNC_COUNTS,
     succeededAccounts: 0,
-    failedAccounts: 0
+    failedAccounts: 0,
+    failure: null,
+    retryAfterSeconds: null
 };
 
 function inProgressPull(providerStatus: string): DataPull {
-    return { outcome: 'in_progress', providerStatus, counts: EMPTY_SYNC_COUNTS, succeededAccounts: 0, failedAccounts: 0 };
+    return {
+        outcome: 'in_progress',
+        providerStatus,
+        counts: EMPTY_SYNC_COUNTS,
+        succeededAccounts: 0,
+        failedAccounts: 0,
+        failure: null,
+        retryAfterSeconds: null
+    };
 }
 
 function projectedConnection(connection: BankConnection, item: MalvoItem): BankConnection {
@@ -61,18 +75,19 @@ export class ConnectionDataSyncService {
     ) {}
 
     public async pull(connection: BankConnection, session: MalvoSession): Promise<DataPull> {
-        const item: MalvoItem | null = await this.client.getItem(session, connection.externalItemId);
+        const item: MalvoItem | null =
+            connection.externalItemId === null ? null : await this.client.getItem(session, connection.externalItemId);
         if (item === null) {
-            await this.connections.revoke(connection.id);
+            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
             return REVOKED_PULL;
         }
         if (item.clientUserId === null || item.clientUserId !== connection.id) {
-            await this.connections.revokeOwnerMismatch(connection.id);
+            await this.connections.revokeOwnerMismatch(connection.id, connection.authorizationRequestedAt);
             this.logs.syncItemOwnerMismatch(connection.id);
             return OWNER_MISMATCH_PULL;
         }
         if (isInProgressItemStatus(item.status)) {
-            await this.connections.applyItem(connection.id, item, connection);
+            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
             return inProgressPull(item.status);
         }
         return this.syncAccountsAndTransactions(connection, item, session);
@@ -88,13 +103,17 @@ export class ConnectionDataSyncService {
             }
             throw error;
         }
-        await this.connections.applyItem(connection.id, item, connection);
+        if (pull.failedAccounts > 0 && pull.succeededAccounts === 0) {
+            await this.saveItemAfterError(connection, item);
+            return pull;
+        }
+        await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
         return pull;
     }
 
     private async saveItemAfterError(connection: BankConnection, item: MalvoItem): Promise<void> {
         try {
-            await this.connections.applyItem(connection.id, item, connection);
+            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
         } catch (error: unknown) {
             this.logs.syncItemStateSaveFailed(connection.id, errorNameOf(error));
         }
@@ -114,7 +133,9 @@ export class ConnectionDataSyncService {
             providerStatus: item.status,
             counts: { ...data.counts, accounts: linked.linked.length },
             succeededAccounts: data.succeeded,
-            failedAccounts: linked.failed + data.failed
+            failedAccounts: linked.failed + data.failed,
+            failure: data.failure ?? linked.failure,
+            retryAfterSeconds: data.retryAfterSeconds
         };
     }
 }

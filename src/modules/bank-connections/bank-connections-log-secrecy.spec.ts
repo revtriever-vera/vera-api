@@ -16,6 +16,7 @@ import {
     WEBHOOK_SENTINEL
 } from '../../../test/support/bank-connections-fakes';
 import { parseBankConnectionsConfig } from './config/bank-connections.config';
+import { MOCK_CONNECTOR_NUBANK } from './drivers/mock-malvo-client.driver';
 import { MalvoUnavailableError } from './ports/malvo-client.errors';
 import { MalvoAuthenticatorService } from './services/malvo-authenticator.service';
 
@@ -79,6 +80,10 @@ describe('sigilo das credenciais da Malvo', () => {
         const down: Fixture = buildFixture({
             client: {
                 authenticate: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
+                listConnectors: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
+                createItem: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
+                reauthorizeItem: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
+                deleteItem: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
                 getItem: () => Promise.reject(new MalvoUnavailableError('server_error', 503, null)),
                 listAccounts: () => Promise.resolve([]),
                 listTransactions: () => Promise.resolve({ items: [], next: null })
@@ -129,5 +134,58 @@ describe('sigilo das credenciais da Malvo', () => {
         expect(message).not.toContain(SENTINEL);
         expect(message).not.toContain(WEBHOOK_SENTINEL);
         expect(message).not.toContain('vera-sentinel');
+    });
+
+    it('CPF e authorizationUrl nunca aparecem no banco, em log, fila, métrica, export ou erro', async () => {
+        const cpfFormatted: string = '529.982.247-25';
+        const cpfDigits: string = '52998224725';
+        const authUrl: string = 'https://bank.example/oauth/authorize?oneTime=secret-token-778899';
+        const reauthUrl: string = 'https://bank.example/oauth/reauthorize?oneTime=secret-reauth-445566';
+        const capture: Capture = captureFilter();
+        const fixture: Fixture = buildFixture({ config: { APP_URL: 'https://app.vera.example' } });
+        fixture.mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING',
+            authorizationUrl: authUrl
+        });
+
+        const started = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, cpfFormatted);
+        expect(started.authorizationUrl).toBe(authUrl);
+        expect(JSON.stringify(started)).not.toContain(cpfFormatted);
+        expect(JSON.stringify(started)).not.toContain(cpfDigits);
+
+        const itemId: string = fixture.connections.rows[0]?.externalItemId ?? '';
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: started.connection.id,
+            status: 'OUTDATED',
+            reauthorizeUrl: reauthUrl,
+            reauthorizeStatus: 'LOGIN_IN_PROGRESS'
+        });
+        await fixture.connectionsApplication.check(started.connection.id);
+        const renewed = await fixture.connectionsApplication.reauthorize(started.connection.id);
+        expect(renewed.authorizationUrl).toBe(reauthUrl);
+
+        await attempt(capture, () => fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-26'));
+        const overview = await fixture.connectionsApplication.overview();
+        const exported = await fixture.exporter.exportAll(COMPANY_ID);
+
+        const persistedAndObserved: string = JSON.stringify({
+            rows: fixture.connections.rows,
+            overview,
+            exported,
+            logs: fixture.logCalls,
+            metrics: fixture.metricCalls,
+            published: fixture.publisher.published,
+            filterLines: capture.lines,
+            filterBodies: capture.bodies
+        });
+        expect(persistedAndObserved).not.toContain(cpfFormatted);
+        expect(persistedAndObserved).not.toContain(cpfDigits);
+        expect(persistedAndObserved).not.toContain('529.982.247-26');
+        expect(persistedAndObserved).not.toContain('secret-token-778899');
+        expect(persistedAndObserved).not.toContain('secret-reauth-445566');
+        expect(persistedAndObserved).not.toContain(authUrl);
+        expect(persistedAndObserved).not.toContain(reauthUrl);
     });
 });

@@ -28,7 +28,7 @@ export function JobMutex(config: JobMutexConfig) {
             }
             const { lockKey, lockValue, ttlMs } = lockContextOf(config, envelope, job);
             if (!(await redis.acquireLock(lockKey, ttlMs, lockValue))) {
-                await job?.moveToDelayed(Date.now() + (config.delayMs ?? DEFAULT_DELAY_MS));
+                await job?.yieldToDelayed(Date.now() + (config.delayMs ?? DEFAULT_DELAY_MS));
                 throw new DelayedError(`outro worker já processa ${lockKey}`);
             }
             return runWithLock(original, this, { redis, lockKey, lockValue }, envelope, job, rest);

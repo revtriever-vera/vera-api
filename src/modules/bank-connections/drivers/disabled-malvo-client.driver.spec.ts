@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TaxpayerCpf } from '../domain/cpf';
 import { DisabledMalvoClientDriver } from './disabled-malvo-client.driver';
 import { MalvoCredentialsPlain, MalvoSession } from './malvo-session';
 
@@ -8,6 +9,26 @@ describe('DisabledMalvoClientDriver', () => {
 
     it('recusa qualquer chamada com connections.provider_disabled (503)', async () => {
         await expect(driver.authenticate(new MalvoCredentialsPlain('id', 'secret'))).rejects.toMatchObject({
+            code: 'connections.provider_disabled',
+            status: 503
+        });
+        await expect(driver.listConnectors(session, { includeSandbox: false })).rejects.toMatchObject({
+            code: 'connections.provider_disabled',
+            status: 503
+        });
+        await expect(
+            driver.createItem(session, {
+                connectorId: 612,
+                cpf: TaxpayerCpf.parse('52998224725'),
+                clientUserId: 'conn-1',
+                oauthRedirectUri: null
+            })
+        ).rejects.toMatchObject({ code: 'connections.provider_disabled', status: 503 });
+        await expect(driver.reauthorizeItem(session, 'item-1', null)).rejects.toMatchObject({
+            code: 'connections.provider_disabled',
+            status: 503
+        });
+        await expect(driver.deleteItem(session, 'item-1')).rejects.toMatchObject({
             code: 'connections.provider_disabled',
             status: 503
         });

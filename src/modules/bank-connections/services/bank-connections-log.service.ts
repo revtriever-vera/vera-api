@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { LogEntry, LogService } from '../../../core/observability/log.service';
 
 const PROVIDER: string = 'bank-connections-provider';
+const ITEM: string = 'bank-connections-item';
 const SYNC_PUBLISH: string = 'bank-connections-sync-publish';
 const SYNC_FANOUT: string = 'bank-connections-sync-fanout';
 const SYNC: string = 'bank-connections-sync';
@@ -21,7 +22,8 @@ export interface SyncLogFields {
     readonly failureCode: string | null;
 }
 
-export type ProviderEndpoint = 'auth' | 'item' | 'accounts' | 'transactions';
+export type ProviderEndpoint =
+    'auth' | 'connectors' | 'item' | 'item_create' | 'item_reauthorize' | 'item_delete' | 'accounts' | 'transactions';
 
 @Injectable()
 export class BankConnectionsLogService {
@@ -120,5 +122,87 @@ export class BankConnectionsLogService {
             return;
         }
         this.logService.warn(entry);
+    }
+
+    public connectionStarted(connectionId: string, connectorId: number, hasRedirect: boolean): void {
+        this.logService.info({
+            message: 'bank connection authorization started',
+            identifier: ITEM,
+            meta: { connectionId, connectorId, hasRedirect }
+        });
+    }
+
+    public connectionStartUncertain(connectionId: string, connectorId: number, outcome: string): void {
+        this.logService.warn({
+            message: 'bank connection creation outcome uncertain; kept awaiting confirmation',
+            identifier: ITEM,
+            meta: { connectionId, connectorId, outcome }
+        });
+    }
+
+    public connectionReauthorized(connectionId: string, hasRedirect: boolean): void {
+        this.logService.info({
+            message: 'bank connection reauthorization started',
+            identifier: ITEM,
+            meta: { connectionId, hasRedirect }
+        });
+    }
+
+    public previousItemDeleteFailed(connectionId: string, error: unknown): void {
+        this.logService.warn({
+            message: 'previous bank item could not be deleted on restart',
+            identifier: ITEM,
+            meta: { connectionId, outcome: 'previous_delete_failed' },
+            error
+        });
+    }
+
+    public authorizationChecked(connectionId: string, outcome: string, providerStatus: string | null): void {
+        this.logService.info({
+            message: 'bank connection authorization checked',
+            identifier: ITEM,
+            meta: { connectionId, outcome, providerStatus }
+        });
+    }
+
+    public authorizationCheckSkipped(connectionId: string, reason: string): void {
+        this.logService.info({
+            message: 'bank authorization check skipped',
+            identifier: ITEM,
+            meta: { connectionId, reason }
+        });
+    }
+
+    public authorizationCheckPublishFailed(connectionId: string, stepMinutes: number, error: unknown): void {
+        this.logService.warn({
+            message: 'bank authorization check could not be queued',
+            identifier: SYNC_PUBLISH,
+            meta: { connectionId, stepMinutes },
+            error
+        });
+    }
+
+    public authorizationCheckInvalidPayload(): void {
+        this.logService.error({
+            message: 'bank authorization check payload is invalid',
+            identifier: ITEM,
+            meta: { reason: 'invalid_payload' }
+        });
+    }
+
+    public providerAuthFailed(connectionId: string | null): void {
+        this.logService.error({
+            message: 'malvo installation authentication rejected',
+            identifier: ITEM,
+            meta: { connectionId, reason: 'provider_auth_failed' }
+        });
+    }
+
+    public lockReleaseFailed(errorName: string): void {
+        this.logService.warn({
+            message: 'bank connection lock could not be released',
+            identifier: ITEM,
+            meta: { reason: 'lock_release_failed', errorName }
+        });
     }
 }

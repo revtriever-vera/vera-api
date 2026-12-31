@@ -1,8 +1,10 @@
+import { sanitizeLogoUrl } from '../domain/institution-logo-url';
 import { MalvoUnavailableError } from '../ports/malvo-client.errors';
-import { MalvoAccount, MalvoMerchant, MalvoParty, MalvoPaymentData, MalvoTransaction } from '../ports/malvo-client.port';
-import { MalvoAccountResponse, MalvoTransactionResponse } from '../validation/malvo-responses.schemas';
+import { MalvoAccount, MalvoConnector, MalvoMerchant, MalvoParty, MalvoPaymentData, MalvoTransaction } from '../ports/malvo-client.port';
+import { MalvoAccountResponse, MalvoConnectorResponse, MalvoTransactionResponse } from '../validation/malvo-responses.schemas';
 
 type PartyResponse = NonNullable<NonNullable<MalvoTransactionResponse['paymentData']>['payer']>;
+type ConnectorCredentialResponse = NonNullable<MalvoConnectorResponse['credentials']>[number];
 
 const DEFAULT_STATUS: string = 'POSTED';
 const DEFAULT_CURRENCY: string = 'BRL';
@@ -29,6 +31,23 @@ export function extractAfterCursor(next: string | null | undefined): string | nu
         throw new MalvoUnavailableError('format_invalid', null, null);
     }
     return after;
+}
+
+function credentialNamesOf(credentials: MalvoConnectorResponse['credentials']): readonly string[] {
+    return (credentials ?? []).map((credential: ConnectorCredentialResponse): string => (credential.name ?? '').trim().toLowerCase());
+}
+
+export function toConnector(entry: MalvoConnectorResponse): MalvoConnector {
+    return {
+        id: entry.id,
+        name: entry.name,
+        institutionLogoUrl: sanitizeLogoUrl(entry.imageUrl),
+        country: (entry.country ?? '').trim().toUpperCase(),
+        type: (entry.type ?? '').trim(),
+        credentialNames: credentialNamesOf(entry.credentials),
+        isSandbox: entry.isSandbox === true,
+        healthStatus: entry.health?.status ?? null
+    };
 }
 
 export function toAccount(account: MalvoAccountResponse): MalvoAccount {

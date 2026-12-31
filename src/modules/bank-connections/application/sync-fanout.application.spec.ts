@@ -91,4 +91,61 @@ describe('SyncFanoutApplication', () => {
             expect.objectContaining({ identifier: 'bank-connections-sync-fanout', meta: { connections: 3 } })
         );
     });
+
+    it('vence direto só tentativa sem Item após 24h e agenda verificação final para tentativa com Item antes de atualizar o gauge', async () => {
+        const fixture: SyncFixture = buildSyncFixture();
+        const staleAt: Date = new Date(Date.now() - 25 * 60 * 60_000);
+        const recentOverdueAt: Date = new Date(Date.now() - 2 * 60 * 60_000);
+        const staleWithoutItem = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: staleAt
+        });
+        const staleWithItem = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 202,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: staleAt
+        });
+        const recentOverdue = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: recentOverdueAt
+        });
+
+        await fixture.fanoutApplication.handleTick();
+
+        expect(fixture.connections.rows.find((row) => row.id === staleWithoutItem.id)).toMatchObject({
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+        expect(fixture.connections.rows.find((row) => row.id === staleWithItem.id)?.status).toBe('awaiting_authorization');
+        expect(fixture.connections.rows.find((row) => row.id === recentOverdue.id)?.status).toBe('awaiting_authorization');
+        expect(
+            fixture.publisher.published
+                .filter((entry) => entry.type === 'bank-connections.authorization-check.requested')
+                .map((entry) => ({ payload: entry.payload, delayMs: entry.options?.delayMs }))
+        ).toEqual([
+            {
+                payload: {
+                    connectionId: staleWithItem.id,
+                    companyId: COMPANY_ID,
+                    authorizationRequestedAt: staleAt.toISOString(),
+                    stepMinutes: 60,
+                    final: true
+                },
+                delayMs: 0
+            }
+        ]);
+        const gauges = new Map(
+            fixture.metricEntries
+                .map((entry) => entry as [string, number, { status: string }])
+                .filter((entry) => entry[0] === 'vera_bank_connections')
+                .map((entry) => [entry[2].status, entry[1]])
+        );
+        expect(gauges.get('expired')).toBe(1);
+        expect(gauges.get('awaiting_authorization')).toBe(2);
+    });
 });

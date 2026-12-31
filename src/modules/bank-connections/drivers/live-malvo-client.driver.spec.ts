@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BankConnectionsSettings, parseBankConnectionsConfig } from '../config/bank-connections.config';
+import { TaxpayerCpf } from '../domain/cpf';
 import { LiveMalvoClientDriver } from './live-malvo-client.driver';
 import { MalvoCredentialsPlain, MalvoSession } from './malvo-session';
 
@@ -310,6 +311,196 @@ describe('LiveMalvoClientDriver', () => {
         await expect(
             driver.listTransactions(new MalvoSession('k'), { accountId: 'a', from: 'x', to: 'y', cursor: null })
         ).rejects.toMatchObject({ reason: 'rate_limited', retryAfterSeconds: 30 });
+    });
+
+    it('lista conectores paginados com credenciais normalizadas, sem exigir isOpenFinance e só enviando sandbox quando ligado', async () => {
+        const fetchMock: ReturnType<typeof vi.fn> = vi
+            .fn()
+            .mockResolvedValueOnce(
+                json(200, {
+                    results: [
+                        {
+                            id: 612,
+                            name: 'Nubank',
+                            imageUrl: 'https://logos.example/nubank.png',
+                            country: 'BR',
+                            type: 'PERSONAL_BANK',
+                            isOpenFinance: true,
+                            credentials: [{ name: 'cpf', label: 'CPF' }],
+                            isSandbox: false,
+                            health: { status: 'ONLINE' }
+                        }
+                    ],
+                    page: 1,
+                    totalPages: 2
+                })
+            )
+            .mockResolvedValueOnce(
+                json(200, {
+                    results: [
+                        {
+                            id: 10,
+                            name: 'Itaú Sandbox',
+                            imageUrl: 'http://inseguro.example/logo.png',
+                            country: 'BR',
+                            type: 'PERSONAL_BANK',
+                            isOpenFinance: false,
+                            credentials: [{ name: ' CPF ' }],
+                            isSandbox: true,
+                            health: null
+                        },
+                        {
+                            id: 0,
+                            name: 'Malvo Bank',
+                            imageUrl: null,
+                            country: 'BR',
+                            type: 'PERSONAL_BANK',
+                            isOpenFinance: false,
+                            credentials: [{ name: 'user' }, { name: 'password' }],
+                            isSandbox: true,
+                            health: null
+                        }
+                    ],
+                    page: 2,
+                    totalPages: 2
+                })
+            )
+            .mockResolvedValueOnce(json(200, { results: [] }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        const withSandbox = await driver.listConnectors(new MalvoSession('k'), { includeSandbox: true });
+        await driver.listConnectors(new MalvoSession('k'), { includeSandbox: false });
+
+        expect(withSandbox).toEqual([
+            {
+                id: 612,
+                name: 'Nubank',
+                institutionLogoUrl: 'https://logos.example/nubank.png',
+                country: 'BR',
+                type: 'PERSONAL_BANK',
+                credentialNames: ['cpf'],
+                isSandbox: false,
+                healthStatus: 'ONLINE'
+            },
+            {
+                id: 10,
+                name: 'Itaú Sandbox',
+                institutionLogoUrl: null,
+                country: 'BR',
+                type: 'PERSONAL_BANK',
+                credentialNames: ['cpf'],
+                isSandbox: true,
+                healthStatus: null
+            },
+            {
+                id: 0,
+                name: 'Malvo Bank',
+                institutionLogoUrl: null,
+                country: 'BR',
+                type: 'PERSONAL_BANK',
+                credentialNames: ['user', 'password'],
+                isSandbox: true,
+                healthStatus: null
+            }
+        ]);
+        const firstUrl: URL = new URL((fetchMock.mock.calls[0] as [string])[0]);
+        expect(Object.fromEntries(firstUrl.searchParams)).toEqual({
+            countries: 'BR',
+            types: 'PERSONAL_BANK',
+            page: '1',
+            sandbox: 'true'
+        });
+        expect(firstUrl.searchParams.has('isOpenFinance')).toBe(false);
+        const thirdUrl: URL = new URL((fetchMock.mock.calls[2] as [string])[0]);
+        expect(thirdUrl.searchParams.has('sandbox')).toBe(false);
+        expect(thirdUrl.searchParams.has('isOpenFinance')).toBe(false);
+    });
+
+    it('cria Item sem avoidDuplicates, inclui oauthRedirectUri só quando informado e devolve authorizationUrl sanitizada', async () => {
+        const fetchMock: ReturnType<typeof vi.fn> = vi
+            .fn()
+            .mockResolvedValueOnce(
+                json(201, {
+                    ...ITEM_BODY,
+                    status: 'CREATING',
+                    connector: { name: 'Nubank', imageUrl: 'https://logos.example/nubank.png', oauthUrl: 'https://bank.example/auth?x=1' }
+                })
+            )
+            .mockResolvedValueOnce(
+                json(201, {
+                    ...ITEM_BODY,
+                    status: 'CREATING',
+                    connector: { name: 'Nubank', imageUrl: null, oauthUrl: 'javascript:alert(1)' }
+                })
+            );
+        vi.stubGlobal('fetch', fetchMock);
+        const cpf: TaxpayerCpf = TaxpayerCpf.parse('529.982.247-25');
+
+        const withRedirect = await driver.createItem(new MalvoSession('jwt-1'), {
+            connectorId: 612,
+            cpf,
+            clientUserId: 'conn-1',
+            oauthRedirectUri: 'https://app.vera.example/bank-return?connection=conn-1'
+        });
+        const withoutRedirect = await driver.createItem(new MalvoSession('jwt-1'), {
+            connectorId: 7,
+            cpf,
+            clientUserId: 'conn-2',
+            oauthRedirectUri: null
+        });
+
+        expect(withRedirect.authorizationUrl).toBe('https://bank.example/auth?x=1');
+        expect(withRedirect.item.clientUserId).toBe('conn-1');
+        expect(withoutRedirect.authorizationUrl).toBeNull();
+        const firstBody: Record<string, unknown> = JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string);
+        expect(firstBody).toEqual({
+            connectorId: 612,
+            parameters: { cpf: '52998224725' },
+            clientUserId: 'conn-1',
+            oauthRedirectUri: 'https://app.vera.example/bank-return?connection=conn-1'
+        });
+        expect('avoidDuplicates' in firstBody).toBe(false);
+        const secondBody: Record<string, unknown> = JSON.parse((fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string);
+        expect(secondBody).toEqual({
+            connectorId: 7,
+            parameters: { cpf: '52998224725' },
+            clientUserId: 'conn-2'
+        });
+        expect('oauthRedirectUri' in secondBody).toBe(false);
+        expect('avoidDuplicates' in secondBody).toBe(false);
+    });
+
+    it('renova o mesmo Item por PATCH com reconsent=true e exclui Item tratando 404 como concluído', async () => {
+        const fetchMock: ReturnType<typeof vi.fn> = vi
+            .fn()
+            .mockResolvedValueOnce(
+                json(200, {
+                    ...ITEM_BODY,
+                    status: 'LOGIN_IN_PROGRESS',
+                    connector: { name: 'Nubank', oauthUrl: 'https://bank.example/reauth?t=2' }
+                })
+            )
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(json(404, {}));
+        vi.stubGlobal('fetch', fetchMock);
+
+        const renewed = await driver.reauthorizeItem(
+            new MalvoSession('jwt-1'),
+            'ITEM-1',
+            'https://app.vera.example/bank-return?connection=conn-1'
+        );
+        await expect(driver.deleteItem(new MalvoSession('jwt-1'), 'ITEM-1')).resolves.toBeUndefined();
+        await expect(driver.deleteItem(new MalvoSession('jwt-1'), 'ITEM-1')).resolves.toBeUndefined();
+
+        expect(renewed.authorizationUrl).toBe('https://bank.example/reauth?t=2');
+        expect(renewed.item.id).toBe('ITEM-1');
+        expect((fetchMock.mock.calls[0] as [string, RequestInit])[0]).toBe('https://malvo.invalid/items/ITEM-1');
+        expect((fetchMock.mock.calls[0] as [string, RequestInit])[1].method).toBe('PATCH');
+        expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string)).toEqual({
+            reconsent: true,
+            oauthRedirectUri: 'https://app.vera.example/bank-return?connection=conn-1'
+        });
+        expect((fetchMock.mock.calls[1] as [string, RequestInit])[1].method).toBe('DELETE');
     });
 
     it('usa os caminhos configurados', async () => {

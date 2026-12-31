@@ -46,7 +46,10 @@ function stampOf(trigger: SyncTrigger, at: Date): string {
     return trigger === SYNC_TRIGGERS.manual ? manualStampOf(at) : hourStampOf(at);
 }
 
-export function syncJobId(connectionId: string, trigger: SyncTrigger, at: Date): string {
+export function syncJobId(connectionId: string, trigger: SyncTrigger, at: Date, attemptAt?: Date | null): string {
+    if (trigger === SYNC_TRIGGERS.initial && attemptAt !== undefined && attemptAt !== null) {
+        return `bank-sync-${connectionId}-${trigger}-${String(attemptAt.getTime())}`;
+    }
     return `bank-sync-${connectionId}-${trigger}-${stampOf(trigger, at)}`;
 }
 
@@ -58,7 +61,7 @@ export class BankSyncPublisherService {
         private readonly logs: BankConnectionsLogService
     ) {}
 
-    public async publishAll(connectionIds: readonly string[], trigger: SyncTrigger): Promise<number> {
+    public async publishAll(connectionIds: readonly string[], trigger: SyncTrigger, attemptAt?: Date | null): Promise<number> {
         const companyId: string | undefined = this.context.getOrNull()?.companyId;
         if (companyId === undefined) {
             throw new MissingTenantContextError('BankConnections');
@@ -68,8 +71,9 @@ export class BankSyncPublisherService {
         for (const connectionId of connectionIds) {
             const payload: SyncRequestedPayload = { connectionId, companyId, trigger };
             const sent: boolean = await this.publishOne(payload, {
-                jobId: syncJobId(connectionId, trigger, now),
-                replaceExisting: trigger === SYNC_TRIGGERS.manual
+                jobId: syncJobId(connectionId, trigger, now, attemptAt),
+                replaceExisting: trigger === SYNC_TRIGGERS.manual,
+                retryFailed: trigger === SYNC_TRIGGERS.initial
             });
             published += sent ? 1 : 0;
         }
