@@ -297,9 +297,9 @@ describe('LiveMalvoClientDriver', () => {
             ],
             next: null
         });
-        expect(
-            (await driver.listTransactions(new MalvoSession('k'), { accountId: 'a', from: 'x', to: 'y', cursor: null })).items
-        ).toEqual([]);
+        expect((await driver.listTransactions(new MalvoSession('k'), { accountId: 'a', from: 'x', to: 'y', cursor: null })).items).toEqual(
+            []
+        );
     });
 
     it('propaga o 429 das leituras com o atraso informado', async () => {

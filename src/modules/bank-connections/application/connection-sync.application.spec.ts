@@ -226,9 +226,7 @@ describe('ConnectionSyncApplication', () => {
         await fixture.syncApplication.handle(payloadOf(fixture));
         const authenticate = vi.spyOn(fixture.client, 'authenticate').mockResolvedValue(new MalvoSession('fresh-key'));
         const originalGetItem = fixture.client.getItem.bind(fixture.client);
-        vi.spyOn(fixture.client, 'getItem')
-            .mockRejectedValueOnce(new MalvoAuthRejectedError())
-            .mockImplementation(originalGetItem);
+        vi.spyOn(fixture.client, 'getItem').mockRejectedValueOnce(new MalvoAuthRejectedError()).mockImplementation(originalGetItem);
 
         const directive = await fixture.syncApplication.handle(payloadOf(fixture));
 
@@ -243,9 +241,10 @@ describe('ConnectionSyncApplication', () => {
         const malvo = fixture.seedConnection({ externalItemId: ITEM_ITAU });
         const authenticate = vi.spyOn(fixture.client, 'authenticate');
 
-        expect(
-            await fixture.syncApplication.handle({ connectionId: legacy.id, companyId: COMPANY_ID, trigger: 'daily' })
-        ).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(await fixture.syncApplication.handle({ connectionId: legacy.id, companyId: COMPANY_ID, trigger: 'daily' })).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
         expect(
             await fixture.syncApplication.handle({ connectionId: malvo.id, companyId: COMPANY_ID, trigger: 'credentials_rotated' })
         ).toEqual({ retryAfterSeconds: null, failure: null });
@@ -253,9 +252,10 @@ describe('ConnectionSyncApplication', () => {
 
         const disabled: SyncFixture = buildSyncFixture({}, { MALVO_DRIVER: 'off' });
         const disabledConn = disabled.seedConnection({ externalItemId: ITEM_NUBANK });
-        expect(
-            await disabled.syncApplication.handle({ connectionId: disabledConn.id, companyId: COMPANY_ID, trigger: 'daily' })
-        ).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(await disabled.syncApplication.handle({ connectionId: disabledConn.id, companyId: COMPANY_ID, trigger: 'daily' })).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
 
         expect(authenticate).not.toHaveBeenCalled();
         expect(runsOf(fixture)).toHaveLength(0);

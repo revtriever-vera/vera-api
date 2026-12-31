@@ -154,8 +154,8 @@ export class ConnectionSyncApplication {
 
     private async attempt(connection: BankConnection): Promise<SyncOutcome> {
         try {
-            const pull: DataPull = await this.authenticator.withSession(
-                async (session: MalvoSession): Promise<DataPull> => this.data.pull(connection, session)
+            const pull: DataPull = await this.authenticator.withSession(async (session: MalvoSession): Promise<DataPull> =>
+                this.data.pull(connection, session)
             );
             return outcomeOfPull(pull);
         } catch (error: unknown) {
