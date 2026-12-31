@@ -56,11 +56,7 @@ export class CompaniesRepository extends GlobalRepository<'Companies'> {
     }
 
     public async lockForRemoval(id: string): Promise<Company | null> {
-        const row: Company | undefined = await this.selectSkipConstraint()
-            .selectAll()
-            .where('id', '=', id)
-            .forUpdate()
-            .executeTakeFirst();
+        const row: Company | undefined = await this.selectSkipConstraint().selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
         return row ?? null;
     }
 

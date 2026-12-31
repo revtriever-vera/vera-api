@@ -322,11 +322,7 @@ export class MalvoWebhookService {
         return this.queueRemovedConnection(connectionId, request, item);
     }
 
-    private async queueRemovedConnection(
-        connectionId: string,
-        request: MalvoWebhookJobBody,
-        item: MalvoItem
-    ): Promise<WebhookDirective> {
+    private async queueRemovedConnection(connectionId: string, request: MalvoWebhookJobBody, item: MalvoItem): Promise<WebhookDirective> {
         await this.itemDeletion.recordAndEnqueueForAccountDeletion(connectionId, item.id);
         this.logs.webhookProcessed(request.event, request.eventId, connectionId, 'orphan_queued');
         return NO_DIRECTIVE;

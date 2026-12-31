@@ -1095,9 +1095,9 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
             fixture.connections.rows = fixture.connections.rows.filter((row) => row.id !== id);
             return originalFind(id);
         });
-        expect(
-            await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-gone-lock', itemId: lockGoneItem })
-        ).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-gone-lock', itemId: lockGoneItem })).toEqual(
+            { retryAfterSeconds: null, failure: null }
+        );
 
         const unknownItem: string = '00000000-0000-4000-8000-00000000e104';
         fixture.mockDriver.registerItem({
@@ -1105,7 +1105,9 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
             clientUserId: '00000000-0000-4000-8000-000000009997',
             status: 'UPDATED'
         });
-        expect(await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-unknown-other', itemId: unknownItem })).toEqual({
+        expect(
+            await fixture.webhookApplication.process({ event: 'item/created', eventId: 'evt-unknown-other', itemId: unknownItem })
+        ).toEqual({
             retryAfterSeconds: null,
             failure: null
         });
