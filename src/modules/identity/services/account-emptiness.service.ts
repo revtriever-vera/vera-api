@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { InstanceWrapper } from '@nestjs/core/injector/instance-wrapper';
 import { AsCompany } from '../../../core/context/as-company.decorator';
+import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { OnboardingAreaSummary, OnboardingAreaSummaryPort } from '../../onboarding/services/onboarding-area-summary.port';
 import { AccountDeletionLogDomain } from '../domain/account-deletion-log.domain';
 import { CompanyDomain } from '../domain/company.domain';
@@ -28,8 +29,7 @@ export class AccountEmptinessService {
         }
         const requestedAt: Date = new Date();
         const areas: ErasedArea[] = await this.registry.eraseAll(companyId);
-        await this.deletionLog.record({ companyId, requestedAt, completedAt: new Date(), areas });
-        await this.companies.eraseCompany(companyId);
+        await this.removeEmptyCompany(companyId, requestedAt, areas);
         return true;
     }
 
@@ -41,6 +41,13 @@ export class AccountEmptinessService {
         }
         const results: boolean[] = await Promise.all(this.ports().map(async (port) => this.areaIsEmpty(port, companyId)));
         return results.every(Boolean);
+    }
+
+    @UsingTransaction()
+    private async removeEmptyCompany(companyId: string, requestedAt: Date, areas: readonly ErasedArea[]): Promise<void> {
+        await this.deletionLog.record({ companyId, requestedAt, completedAt: new Date(), areas });
+        await this.registry.captureBeforeRemoval(companyId);
+        await this.companies.eraseCompany(companyId);
     }
 
     private async areaIsEmpty(port: OnboardingAreaSummaryPort, companyId: string): Promise<boolean> {

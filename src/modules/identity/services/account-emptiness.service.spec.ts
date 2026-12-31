@@ -2,6 +2,8 @@ import { DiscoveryService } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import { AlsAppContext } from '../../../core/context/als-app-context';
 import { ContextHolder } from '../../../core/context/as-company.decorator';
+import { DatabaseClient } from '../../../core/database/database.client';
+import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { OnboardingArea, OnboardingAreaSummary, OnboardingAreaSummaryPort } from '../../onboarding/services/onboarding-area-summary.port';
 import { CompanyDomain } from '../domain/company.domain';
 import { User } from '../domain/identity.types';
@@ -35,20 +37,46 @@ class ScriptedSummary extends OnboardingAreaSummaryPort {
 interface Rig {
     readonly service: AccountEmptinessService;
     readonly eraseAll: ReturnType<typeof vi.fn>;
+    readonly captureBeforeRemoval: ReturnType<typeof vi.fn>;
     readonly eraseCompany: ReturnType<typeof vi.fn>;
+    readonly order: string[];
 }
 
 function build(summaries: readonly ScriptedSummary[], members: number = 1): Rig {
-    const eraseAll: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue([{ area: 'assets', erased: 0 }]);
-    const eraseCompany: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(true);
+    const order: string[] = [];
+    TransactionalContext.set({
+        withTransaction: async <T>(fn: () => Promise<T>): Promise<T> => {
+            order.push('tx:start');
+            const result: T = await fn();
+            order.push('tx:end');
+            return result;
+        }
+    } as unknown as DatabaseClient);
+    const eraseAll: ReturnType<typeof vi.fn> = vi.fn().mockImplementation(() => {
+        order.push('erasers');
+        return Promise.resolve([{ area: 'assets', erased: 0 }]);
+    });
+    const captureBeforeRemoval: ReturnType<typeof vi.fn> = vi.fn().mockImplementation(() => {
+        order.push('capture');
+        return Promise.resolve();
+    });
+    const eraseCompany: ReturnType<typeof vi.fn> = vi.fn().mockImplementation(() => {
+        order.push('delete');
+        return Promise.resolve(true);
+    });
     const service: AccountEmptinessService = new AccountEmptinessService(
         { getProviders: () => summaries.map((instance: ScriptedSummary) => ({ instance })) } as unknown as DiscoveryService,
         { listMembers: vi.fn().mockResolvedValue(Array.from({ length: members }, (): User => ({}) as User)) } as unknown as UserDomain,
         { eraseCompany } as unknown as CompanyDomain,
-        { record: vi.fn().mockResolvedValue({}) } as unknown as AccountDeletionLogDomain,
-        { eraseAll } as unknown as AccountDataRegistry
+        {
+            record: vi.fn().mockImplementation(() => {
+                order.push('log');
+                return Promise.resolve({});
+            })
+        } as unknown as AccountDeletionLogDomain,
+        { eraseAll, captureBeforeRemoval } as unknown as AccountDataRegistry
     );
-    return { service, eraseAll, eraseCompany };
+    return { service, eraseAll, captureBeforeRemoval, eraseCompany, order };
 }
 
 describe('AccountEmptinessService', () => {
@@ -81,7 +109,10 @@ describe('AccountEmptinessService', () => {
         expect(await inContext(async () => full.service.eraseIfEmpty('c'))).toBe(false);
 
         expect(empty.eraseCompany).toHaveBeenCalledWith('c');
+        expect(empty.captureBeforeRemoval).toHaveBeenCalledWith('c');
+        expect(empty.order).toEqual(['erasers', 'tx:start', 'log', 'capture', 'delete', 'tx:end']);
         expect(full.eraseAll).not.toHaveBeenCalled();
+        expect(full.captureBeforeRemoval).not.toHaveBeenCalled();
         expect(full.eraseCompany).not.toHaveBeenCalled();
     });
 });

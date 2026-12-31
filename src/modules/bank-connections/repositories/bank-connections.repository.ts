@@ -4,7 +4,6 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { WhereFilter } from '../../../core/database/repositories/global.repository';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import {
-    ACCOUNT_ERASE_CONNECTION_LIMIT,
     BankConnection,
     CONNECTION_LIST_LIMIT,
     CONNECTION_STATUSES,
@@ -55,8 +54,18 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         );
     }
 
-    public async listAllIncludingDeleted(): Promise<BankConnection[]> {
-        return this.findManyWithDeleted({ provider: MALVO_PROVIDER }, ACCOUNT_ERASE_CONNECTION_LIMIT);
+    public async listAllWithAuthorizationRequest(): Promise<BankConnection[]> {
+        return this.selectScoped()
+            .selectAll()
+            .where('provider', '=', MALVO_PROVIDER)
+            .where('authorizationRequestedAt', 'is not', null)
+            .execute();
+    }
+
+    public async lockAllIncludingDeleted(): Promise<BankConnection[]> {
+        return this.applyWhere(this.selectSkipConstraint().selectAll(), this.scopedWithDeleted({ provider: MALVO_PROVIDER }))
+            .forUpdate()
+            .execute();
     }
 
     public async countAll(): Promise<number> {

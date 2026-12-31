@@ -5,6 +5,7 @@ import { QueuePublisherPort } from '../../../core/queue/queue.types';
 import { MESSAGE_TYPES, QUEUES } from '../../../shared/constants/queues.constants';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import {
+    ACCOUNT_DELETION_ENQUEUE_DELAY_MS,
     BankConnection,
     BankPendingItemDeletion,
     CONNECTION_STATUSES,
@@ -90,6 +91,20 @@ export class MalvoItemDeletionService {
         return this.authenticator.withSession(async (session: MalvoSession, client: MalvoClientPort): Promise<DeleteOwnedItemOutcome> =>
             this.deleteOwnedWithSession(session, client, connectionId, externalItemId)
         );
+    }
+
+    public async recordAndEnqueueForAccountDeletion(connectionId: string, externalItemId: string): Promise<void> {
+        const row: BankPendingItemDeletion = await this.pending.record({
+            connectionId,
+            externalItemId,
+            reason: PENDING_DELETION_REASONS.accountDeleted,
+            expectedAuthorizationRequestedAt: null
+        });
+        if (!this.authenticator.enabled) {
+            this.logs.itemDeletionSkipped(row.id, row.connectionId, 'provider_disabled');
+            return;
+        }
+        await this.enqueue(row.id, row.connectionId, ACCOUNT_DELETION_ENQUEUE_DELAY_MS);
     }
 
     public async recordPending(input: NewPendingItemDeletion): Promise<BankPendingItemDeletion> {

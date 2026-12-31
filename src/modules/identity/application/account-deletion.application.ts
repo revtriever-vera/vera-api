@@ -101,6 +101,7 @@ export class AccountDeletionApplication {
             completedAt: new Date(),
             areas
         });
+        await this.registry.captureBeforeRemoval(departing.companyId);
         if (!(await this.companies.eraseCompany(departing.companyId))) {
             throw new AccountClosedError(departing.companyId);
         }

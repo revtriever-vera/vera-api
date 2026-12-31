@@ -90,6 +90,10 @@ function build(options: Options = {}): Doubles {
             eraseAll: vi.fn().mockImplementation(async () => {
                 order.push('erasers');
                 return (options.eraseAll ?? (() => Promise.resolve([{ area: 'assets', erased: 2 }])))();
+            }),
+            captureBeforeRemoval: vi.fn().mockImplementation(() => {
+                order.push('capture');
+                return Promise.resolve();
             })
         } as unknown as AccountDataRegistry,
         { othersOf: vi.fn().mockResolvedValue([]), notifyAll: enqueue } as unknown as AccountClosureMailer,
@@ -100,12 +104,12 @@ function build(options: Options = {}): Doubles {
 }
 
 describe('AccountDeletionApplication', () => {
-    it('apaga na ordem apagadores, trilha, company e e-mail, e-mail capturado antes do delete', async () => {
+    it('apaga na ordem apagadores, trilha, captura, company e e-mail, e-mail capturado antes do delete', async () => {
         const doubles: Doubles = build();
 
         await doubles.application.delete('pessoa.teste@example.test');
 
-        expect(doubles.order).toEqual(['erasers', 'log', 'delete', 'mail']);
+        expect(doubles.order).toEqual(['erasers', 'log', 'capture', 'delete', 'mail']);
         expect(doubles.record).toHaveBeenCalledWith({
             companyId: 'company-1',
             requestedAt: expect.any(Date),

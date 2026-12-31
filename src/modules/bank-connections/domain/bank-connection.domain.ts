@@ -91,8 +91,12 @@ export class BankConnectionDomain {
         return this.connections.findByIdIncludingDeleted(id);
     }
 
-    public async listAllIncludingDeleted(): Promise<BankConnection[]> {
-        return this.connections.listAllIncludingDeleted();
+    public async listAllWithAuthorizationRequest(): Promise<BankConnection[]> {
+        return this.connections.listAllWithAuthorizationRequest();
+    }
+
+    public async lockAllIncludingDeleted(): Promise<BankConnection[]> {
+        return this.connections.lockAllIncludingDeleted();
     }
 
     public async require(id: string): Promise<BankConnection> {
