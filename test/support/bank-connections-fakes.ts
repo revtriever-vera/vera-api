@@ -116,6 +116,10 @@ function isStaleAwaitingRow(row: BankConnection, cutoff: Date): boolean {
     return (row.authorizationRequestedAt ?? row.createdAt).getTime() < cutoff.getTime();
 }
 
+function isSyncableStatus(status: string): boolean {
+    return status === 'active' || status === 'needs_attention';
+}
+
 function awaitingSeedOf(input: NewAwaitingConnection): ConnectionSeed {
     return {
         id: input.id,
@@ -300,6 +304,23 @@ export class InMemoryConnectionsRepository {
         );
     }
 
+    public applyStateIfSyncable(id: string, state: Partial<BankConnection>, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        const conflict: Error | null = this.awaitingConflictFor(id, state);
+        if (conflict !== null) {
+            return Promise.reject(conflict);
+        }
+        return Promise.resolve(
+            this.mutate(
+                (row: BankConnection): boolean =>
+                    row.id === id &&
+                    row.provider === MALVO_PROVIDER &&
+                    isSyncableStatus(row.status) &&
+                    matchesVersion(row, expectedVersion),
+                state
+            )[0] ?? null
+        );
+    }
+
     public applyStateIfMatches(
         id: string,
         expectedStatus: string,
@@ -326,7 +347,11 @@ export class InMemoryConnectionsRepository {
         const patch: Partial<BankConnection> = succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at };
         return Promise.resolve(
             this.mutate(
-                (row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER && matchesVersion(row, expectedVersion),
+                (row: BankConnection): boolean =>
+                    row.id === id &&
+                    row.provider === MALVO_PROVIDER &&
+                    isSyncableStatus(row.status) &&
+                    matchesVersion(row, expectedVersion),
                 patch
             )[0] ?? null
         );

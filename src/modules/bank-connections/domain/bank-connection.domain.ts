@@ -232,7 +232,7 @@ export class BankConnectionDomain {
 
     public async applyItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
         const derived: DerivedStatus = statusOfItem(item.status);
-        return this.connections.applyState(
+        return this.connections.applyStateIfSyncable(
             id,
             {
                 status: derived.status,

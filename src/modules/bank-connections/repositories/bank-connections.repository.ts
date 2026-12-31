@@ -34,6 +34,10 @@ function awaitingWhere(id: string, expectedVersion?: Date | null): WhereFilter<'
     return { ...versionedWhere(id, expectedVersion), status: CONNECTION_STATUSES.awaitingAuthorization };
 }
 
+function syncableWhere(id: string, expectedVersion?: Date | null): WhereFilter<'BankConnections'> {
+    return { ...versionedWhere(id, expectedVersion), status: [...SYNCABLE_CONNECTION_STATUSES] };
+}
+
 @Injectable()
 export class BankConnectionsRepository extends TenantRepository<'BankConnections'> {
     public constructor(database: DatabaseClient, context: AppContext) {
@@ -145,6 +149,15 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return updated ?? null;
     }
 
+    public async applyStateIfSyncable(
+        id: string,
+        state: ConnectionStatePatch,
+        expectedVersion?: Date | null
+    ): Promise<BankConnection | null> {
+        const [updated] = await this.updateManyRows(syncableWhere(id, expectedVersion), state);
+        return updated ?? null;
+    }
+
     public async applyStateIfMatches(
         id: string,
         expectedStatus: string,
@@ -160,7 +173,7 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
 
     public async recordSync(id: string, at: Date, succeeded: boolean, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const [updated] = await this.updateManyRows(
-            versionedWhere(id, expectedVersion),
+            syncableWhere(id, expectedVersion),
             succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at }
         );
         return updated ?? null;
