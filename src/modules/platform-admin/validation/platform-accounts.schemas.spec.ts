@@ -58,4 +58,41 @@ describe('platform account schemas against what the exporters emit', () => {
         expect(schema.parse(redacted).connections).toHaveLength(1);
         expect(redacted).not.toHaveProperty('credentials');
     });
+
+    it('accepts bank_connection and rejects pluggy in transactions data', () => {
+        const schema = accountDataSchema.shape.transactions;
+        const bankAccount = {
+            name: 'Banco',
+            kind: 'checking',
+            institutionName: 'Itaú',
+            numberLast4: '1234',
+            currency: 'BRL',
+            source: 'bank_connection'
+        };
+        const fileAccount = {
+            name: 'Extrato',
+            kind: 'checking',
+            institutionName: null,
+            numberLast4: null,
+            currency: 'BRL',
+            source: 'file'
+        };
+        const transaction = {
+            date: '2026-09-10',
+            amountMinor: -5000,
+            currency: 'BRL',
+            description: 'Compra',
+            counterpartyName: null,
+            category: null,
+            categorySource: 'none',
+            account: 'Banco',
+            source: 'bank_connection',
+            installment: null
+        };
+        const valid = { accounts: [bankAccount, fileAccount], transactions: [transaction], imports: [] };
+
+        expect(schema.parse(valid).accounts.map((account) => account.source)).toEqual(['bank_connection', 'file']);
+        expect(schema.safeParse({ ...valid, accounts: [{ ...bankAccount, source: 'pluggy' }] }).success).toBe(false);
+        expect(schema.safeParse({ ...valid, transactions: [{ ...transaction, source: 'pluggy' }] }).success).toBe(false);
+    });
 });
