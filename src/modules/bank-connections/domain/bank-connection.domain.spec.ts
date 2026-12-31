@@ -177,7 +177,12 @@ describe('BankConnectionDomain', () => {
         expect(await fixture.connectionDomain.countConnected()).toBe(0);
         expect(await fixture.connectionDomain.listSyncable()).toEqual([]);
 
-        const renewed = await fixture.connectionDomain.markReauthorizing(awaiting.id, itemOf({ status: 'LOGIN_IN_PROGRESS' }), expired!, t2);
+        const renewed = await fixture.connectionDomain.markReauthorizing(
+            awaiting.id,
+            itemOf({ status: 'LOGIN_IN_PROGRESS' }),
+            expired!,
+            t2
+        );
         expect(renewed).toMatchObject({
             status: 'awaiting_authorization',
             statusReason: null,

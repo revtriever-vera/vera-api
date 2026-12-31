@@ -142,7 +142,13 @@ describe('MalvoHttp', () => {
             status: 201,
             json: () => Promise.reject(Object.assign(new Error('body timeout'), { name: 'TimeoutError' }))
         } as unknown as Response;
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<html>', { status: 200 })).mockResolvedValueOnce(stalledResponse));
+        vi.stubGlobal(
+            'fetch',
+            vi
+                .fn()
+                .mockResolvedValueOnce(new Response('<html>', { status: 200 }))
+                .mockResolvedValueOnce(stalledResponse)
+        );
 
         await expect(http.get('/x', 'k')).rejects.toMatchObject({ reason: 'format_invalid', httpStatus: 200 });
         await expect(http.post('/items', 'k', {})).rejects.toMatchObject({ reason: 'timeout', httpStatus: 201 });

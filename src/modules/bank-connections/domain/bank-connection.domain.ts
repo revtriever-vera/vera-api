@@ -140,11 +140,7 @@ export class BankConnectionDomain {
     }
 
     public async revokeIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        return this.connections.applyStateIfAwaiting(
-            id,
-            { status: REVOKED.status, statusReason: REVOKED.statusReason },
-            expectedVersion
-        );
+        return this.connections.applyStateIfAwaiting(id, { status: REVOKED.status, statusReason: REVOKED.statusReason }, expectedVersion);
     }
 
     public async revokeOwnerMismatchIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
@@ -262,10 +258,7 @@ export class BankConnectionDomain {
         if (await this.hasHistory(current)) {
             throw new ConnectionCreationInProgressError(connectorId);
         }
-        const replaced: BankConnection | null = await this.connections.disconnectIfAwaiting(
-            current.id,
-            current.authorizationRequestedAt
-        );
+        const replaced: BankConnection | null = await this.connections.disconnectIfAwaiting(current.id, current.authorizationRequestedAt);
         if (replaced === null) {
             throw new ConnectionCreationInProgressError(connectorId);
         }

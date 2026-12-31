@@ -108,9 +108,6 @@ export function isConsentExpired(consentExpiresAt: Date | null, now: Date = new 
     return consentExpiresAt !== null && consentExpiresAt.getTime() <= now.getTime();
 }
 
-export function needsReauthorization(
-    connection: Pick<BankConnection, 'status' | 'consentExpiresAt'>,
-    now: Date = new Date()
-): boolean {
+export function needsReauthorization(connection: Pick<BankConnection, 'status' | 'consentExpiresAt'>, now: Date = new Date()): boolean {
     return RENEWABLE_CONNECTION_STATUSES.has(connection.status) || isConsentExpired(connection.consentExpiresAt, now);
 }

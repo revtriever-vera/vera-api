@@ -184,11 +184,7 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(changed[0] ?? null);
     }
 
-    public applyStateIfAwaiting(
-        id: string,
-        state: Partial<BankConnection>,
-        expectedVersion?: Date | null
-    ): Promise<BankConnection | null> {
+    public applyStateIfAwaiting(id: string, state: Partial<BankConnection>, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const changed: BankConnection[] = this.mutate(
             (row: BankConnection): boolean =>
                 row.id === id &&
@@ -262,10 +258,10 @@ export class InMemoryConnectionsRepository {
     }
 
     public expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
-        const changed: BankConnection[] = this.mutate(
-            (row: BankConnection): boolean => isStaleAwaitingRow(row, cutoff),
-            { status: 'expired', statusReason: 'authorization_expired' }
-        );
+        const changed: BankConnection[] = this.mutate((row: BankConnection): boolean => isStaleAwaitingRow(row, cutoff), {
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
         return Promise.resolve(changed.length);
     }
 

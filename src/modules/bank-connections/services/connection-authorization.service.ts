@@ -14,13 +14,7 @@ import { isAuthorizationExpired, needsReauthorization, nextAuthorizationRequeste
 import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
-import {
-    MalvoClientPort,
-    MalvoConnector,
-    MalvoCreateItemInput,
-    MalvoItem,
-    MalvoItemWithAuthorization
-} from '../ports/malvo-client.port';
+import { MalvoClientPort, MalvoConnector, MalvoCreateItemInput, MalvoItem, MalvoItemWithAuthorization } from '../ports/malvo-client.port';
 import { AuthorizationCheckPublisherService } from './authorization-check-publisher.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
@@ -240,12 +234,7 @@ export class ConnectionAuthorizationService {
         }
     }
 
-    private async handleStartError(
-        error: unknown,
-        connection: BankConnection,
-        connectorId: number,
-        uncertain: boolean
-    ): Promise<Error> {
+    private async handleStartError(error: unknown, connection: BankConnection, connectorId: number, uncertain: boolean): Promise<Error> {
         if (uncertain) {
             this.logs.connectionStartUncertain(connection.id, connectorId, uncertainReasonOf(error));
             return this.translateStartError(error, connection.id, connectorId);
@@ -298,10 +287,7 @@ export class ConnectionAuthorizationService {
         throw new ConnectionCreationInProgressError(connection.connectorId);
     }
 
-    private async commitReauthorization(
-        connection: BankConnection,
-        renewed: MalvoItemWithAuthorization
-    ): Promise<StartedAuthorization> {
+    private async commitReauthorization(connection: BankConnection, renewed: MalvoItemWithAuthorization): Promise<StartedAuthorization> {
         const requestedAt: Date = nextAuthorizationRequestedAt(connection.authorizationRequestedAt);
         const updated: BankConnection | null = await this.connections.markReauthorizing(
             connection.id,

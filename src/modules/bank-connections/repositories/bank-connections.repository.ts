@@ -121,21 +121,12 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         );
     }
 
-    public async applyState(
-        id: string,
-        state: ConnectionStatePatch,
-        expectedVersion?: Date | null
-    ): Promise<BankConnection | null> {
+    public async applyState(id: string, state: ConnectionStatePatch, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const [updated] = await this.updateManyRows(versionedWhere(id, expectedVersion), state);
         return updated ?? null;
     }
 
-    public async recordSync(
-        id: string,
-        at: Date,
-        succeeded: boolean,
-        expectedVersion?: Date | null
-    ): Promise<BankConnection | null> {
+    public async recordSync(id: string, at: Date, succeeded: boolean, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const [updated] = await this.updateManyRows(
             versionedWhere(id, expectedVersion),
             succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at }

@@ -413,9 +413,27 @@ describe('AuthorizationCheckPublisherService', () => {
         await service.cancel('c1', requestedAt);
 
         expect(queue.published.map((entry) => entry.payload)).toEqual([
-            { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 2, final: false },
-            { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 10, final: false },
-            { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 30, final: false },
+            {
+                connectionId: 'c1',
+                companyId: COMPANY_ID,
+                authorizationRequestedAt: requestedAt.toISOString(),
+                stepMinutes: 2,
+                final: false
+            },
+            {
+                connectionId: 'c1',
+                companyId: COMPANY_ID,
+                authorizationRequestedAt: requestedAt.toISOString(),
+                stepMinutes: 10,
+                final: false
+            },
+            {
+                connectionId: 'c1',
+                companyId: COMPANY_ID,
+                authorizationRequestedAt: requestedAt.toISOString(),
+                stepMinutes: 30,
+                final: false
+            },
             { connectionId: 'c1', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt.toISOString(), stepMinutes: 60, final: true }
         ]);
         expect(queue.published.map((entry) => entry.options)).toEqual([

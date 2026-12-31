@@ -190,7 +190,9 @@ describe('ConnectionsApplication', () => {
         await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toThrow('pool closed');
         bindSpy.mockRestore();
 
-        expect(fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsAuthorizationCheckRequested)).toHaveLength(4);
+        expect(
+            fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsAuthorizationCheckRequested)
+        ).toHaveLength(4);
         await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
             code: 'connections.creation_in_progress',
             status: 409
@@ -681,9 +683,10 @@ describe('ConnectionsApplication', () => {
             status: 'awaiting_authorization',
             authorizationRequestedAt: requestedAt
         });
-        expect(
-            await off.connectionsApplication.handleScheduledCheck(checkPayloadOf(offConn.id, requestedAt, 2, false))
-        ).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(await off.connectionsApplication.handleScheduledCheck(checkPayloadOf(offConn.id, requestedAt, 2, false))).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
         await expect(off.connectionsApplication.check(offConn.id)).rejects.toMatchObject({
             code: 'connections.provider_disabled',
             status: 503

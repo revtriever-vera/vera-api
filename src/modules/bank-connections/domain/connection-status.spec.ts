@@ -78,9 +78,15 @@ describe('statusOfItem', () => {
         expect(nextAuthorizationRequestedAt(now, now).getTime()).toBe(now.getTime() + 1);
         expect(nextAuthorizationRequestedAt(overdue, now).getTime()).toBe(now.getTime());
 
-        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: withinLimit, createdAt: withinLimit }, now)).toBe(false);
-        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: overdue, createdAt: now }, now)).toBe(true);
-        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: null, createdAt: overdue }, now)).toBe(true);
+        expect(
+            isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: withinLimit, createdAt: withinLimit }, now)
+        ).toBe(false);
+        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: overdue, createdAt: now }, now)).toBe(
+            true
+        );
+        expect(isAuthorizationExpired({ status: 'awaiting_authorization', authorizationRequestedAt: null, createdAt: overdue }, now)).toBe(
+            true
+        );
         expect(isAuthorizationExpired({ status: 'active', authorizationRequestedAt: overdue, createdAt: overdue }, now)).toBe(false);
 
         expect(isConsentExpired(null, now)).toBe(false);

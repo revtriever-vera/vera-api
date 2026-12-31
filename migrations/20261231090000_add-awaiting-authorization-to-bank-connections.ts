@@ -46,9 +46,5 @@ export async function down(db: Kysely<unknown>): Promise<void> {
         .alterTable('BankConnections')
         .alterColumn('externalItemId', (col) => col.setNotNull())
         .execute();
-    await db.schema
-        .alterTable('BankConnections')
-        .dropColumn('authorizationRequestedAt')
-        .dropColumn('connectorId')
-        .execute();
+    await db.schema.alterTable('BankConnections').dropColumn('authorizationRequestedAt').dropColumn('connectorId').execute();
 }

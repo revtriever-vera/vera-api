@@ -470,9 +470,10 @@ describe('bank connections authorization', () => {
             [connId]
         );
         const itemId: string = itemRow.rows[0]?.externalItemId ?? '';
-        await harness.pg.query(`UPDATE "BankConnections" SET "status" = 'expired', "statusReason" = 'authorization_expired' WHERE "id" = $1`, [
-            connId
-        ]);
+        await harness.pg.query(
+            `UPDATE "BankConnections" SET "status" = 'expired', "statusReason" = 'authorization_expired' WHERE "id" = $1`,
+            [connId]
+        );
         mockDriver.registerItem({
             id: itemId,
             clientUserId: connId,
@@ -558,10 +559,7 @@ describe('bank connections authorization', () => {
             reauthSpy.mockRestore();
         }
 
-        await harness.pg.query(
-            `UPDATE "BankConnections" SET "consentExpiresAt" = now() - interval '1 hour' WHERE "id" = $1`,
-            [connId]
-        );
+        await harness.pg.query(`UPDATE "BankConnections" SET "consentExpiresAt" = now() - interval '1 hour' WHERE "id" = $1`, [connId]);
         const renewed = await harness.call<AuthorizationBody>(owner.token, 'POST', `${CONNECTIONS}/${connId}/reauthorize`);
         expect(renewed.status).toBe(200);
         expect(renewed.body.connection.status).toBe('awaiting_authorization');
@@ -581,9 +579,10 @@ describe('bank connections authorization', () => {
         );
         expect(txTotals.rows[0]).toEqual({ count: 1, total: -10000 });
 
-        await harness.pg.query(`UPDATE "BankConnections" SET "status" = 'needs_attention', "statusReason" = 'login_error' WHERE "id" = $1`, [
-            connId
-        ]);
+        await harness.pg.query(
+            `UPDATE "BankConnections" SET "status" = 'needs_attention', "statusReason" = 'login_error' WHERE "id" = $1`,
+            [connId]
+        );
         mockDriver.registerItem({
             id: itemId,
             clientUserId: connId,
@@ -626,17 +625,14 @@ describe('bank connections authorization', () => {
         });
         const firstId: string = first.body.connection.id;
 
-        await harness.pg.query(
-            `UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`,
-            [firstId]
-        );
+        await harness.pg.query(`UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`, [
+            firstId
+        ]);
         const expiredCheck = await harness.call<CheckBody>(owner.token, 'POST', `${CONNECTIONS}/${firstId}/check`);
         expect(expiredCheck.status).toBe(200);
         expect(expiredCheck.body.connection).toMatchObject({ status: 'expired', statusReason: 'authorization_expired' });
 
-        const failCreateSpy = vi
-            .spyOn(client, 'createItem')
-            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 504, null));
+        const failCreateSpy = vi.spyOn(client, 'createItem').mockRejectedValueOnce(new MalvoUnavailableError('server_error', 504, null));
         try {
             const uncertain = await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, {
                 connectorId: MOCK_CONNECTOR_ITAU,
@@ -654,25 +650,21 @@ describe('bank connections authorization', () => {
         const stuckId: string = stuckRows.rows[0]?.id ?? '';
         expect(stuckId.length).toBeGreaterThan(0);
 
-        await harness.pg.query(
-            `UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`,
-            [stuckId]
-        );
+        await harness.pg.query(`UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`, [
+            stuckId
+        ]);
         const freshItau = await harness.call<AuthorizationBody>(owner.token, 'POST', CONNECTIONS, {
             connectorId: MOCK_CONNECTOR_ITAU,
             cpf: VALID_CPF
         });
         expect(freshItau.status).toBe(201);
         const freshId: string = freshItau.body.connection.id;
-        const oldStuckStatus = await harness.pg.query<{ status: string }>(
-            'SELECT "status" FROM "BankConnections" WHERE "id" = $1',
-            [stuckId]
-        );
+        const oldStuckStatus = await harness.pg.query<{ status: string }>('SELECT "status" FROM "BankConnections" WHERE "id" = $1', [
+            stuckId
+        ]);
         expect(oldStuckStatus.rows[0]?.status).toBe('expired');
 
-        const failDeleteSpy = vi
-            .spyOn(client, 'deleteItem')
-            .mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null));
+        const failDeleteSpy = vi.spyOn(client, 'deleteItem').mockRejectedValueOnce(new MalvoUnavailableError('server_error', 503, null));
         try {
             const failedRestart = await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, {
                 connectorId: MOCK_CONNECTOR_ITAU,
@@ -688,10 +680,9 @@ describe('bank connections authorization', () => {
         );
         expect(intactFresh.rows[0]).toEqual({ status: 'awaiting_authorization', deletedAt: null });
 
-        await harness.pg.query(
-            `UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`,
-            [freshId]
-        );
+        await harness.pg.query(`UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`, [
+            freshId
+        ]);
         await runAsWorker(async () => fanout.handleTick());
         const afterTick = await harness.pg.query<{ status: string; statusReason: string | null }>(
             'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
