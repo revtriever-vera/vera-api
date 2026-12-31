@@ -58,6 +58,11 @@ function shouldSkipReauthorization(loaded: BankConnection, settled: BankConnecti
     return !needsReauthorization(settled);
 }
 
+function matchesItemId(connection: BankConnection | null, itemId: string): connection is BankConnection {
+    const externalItemId: string | null = connection?.externalItemId ?? null;
+    return externalItemId !== null && externalItemId.toLowerCase() === itemId.toLowerCase();
+}
+
 @Injectable()
 export class ConnectionAuthorizationService {
     public constructor(
@@ -203,13 +208,22 @@ export class ConnectionAuthorizationService {
             this.logs.syncItemOwnerMismatch(connection.id);
             throw new ProviderUnavailableError();
         }
-        const bound: BankConnection | null = await this.connections.bindItem(connection.id, created.item, connection);
-        if (bound === null) {
-            await this.cleanupOrphanedItem(connection, created.item);
-            throw new ConnectionNotFoundError(connection.id);
-        }
+        const bound: BankConnection = await this.resolveBoundConnection(connection, created);
         this.logs.connectionStarted(bound.id, connectorId, created.authorizationUrl !== null);
         return { connection: bound, authorizationUrl: created.authorizationUrl };
+    }
+
+    private async resolveBoundConnection(connection: BankConnection, created: MalvoItemWithAuthorization): Promise<BankConnection> {
+        const bound: BankConnection | null = await this.connections.bindItem(connection.id, created.item, connection);
+        if (bound !== null) {
+            return bound;
+        }
+        const latest: BankConnection | null = await this.connections.find(connection.id);
+        if (matchesItemId(latest, created.item.id)) {
+            return latest;
+        }
+        await this.cleanupOrphanedItem(connection, created.item);
+        throw new ConnectionNotFoundError(connection.id);
     }
 
     private async cleanupOrphanedItem(connection: BankConnection, item: MalvoItem): Promise<void> {
