@@ -44,9 +44,14 @@ export class AllocationHarness {
         private readonly isolated: IsolatedDatabase
     ) {}
 
-    public static async start(label: string, publisher?: QueuePublisherPort, extraModules: Type[] = []): Promise<AllocationHarness> {
+    public static async start(
+        label: string,
+        publisher?: QueuePublisherPort,
+        extraModules: Type[] = [],
+        env: Readonly<Record<string, string>> = {}
+    ): Promise<AllocationHarness> {
         const isolated: IsolatedDatabase = await createIsolatedDatabase(label);
-        AllocationHarness.applyTestEnv(isolated.url);
+        AllocationHarness.applyTestEnv(isolated.url, env);
         await isolateRedisForWorker(inject('redisNode'));
         const builder: TestingModuleBuilder = Test.createTestingModule({ imports: [AppModule, ...extraModules] });
         const testing: TestingModule = await (
@@ -61,14 +66,15 @@ export class AllocationHarness {
         return new AllocationHarness(app, pg, `http://127.0.0.1:${String(address.port)}`, isolated);
     }
 
-    private static applyTestEnv(databaseUrl: string): void {
+    private static applyTestEnv(databaseUrl: string, env: Readonly<Record<string, string>>): void {
         process.env['DATABASE_URL'] = databaseUrl;
         process.env['NODE_ENV'] = 'test';
         process.env['IS_LOCAL'] = 'true';
         process.env['DEPLOY_ENV'] = 'local';
         process.env['MARKET_DATA_DRIVER'] ??= 'mock';
         process.env['LLM_DRIVER'] ??= 'mock';
-        process.env['MALVO_DRIVER'] ??= 'mock';
+        process.env['MALVO_DRIVER'] = 'mock';
+        Object.assign(process.env, env);
     }
 
     public async stop(): Promise<void> {
