@@ -14,7 +14,8 @@ import {
     isAuthorizationExpired,
     matchesExternalItem,
     needsReauthorization,
-    nextAuthorizationRequestedAt
+    nextAuthorizationRequestedAt,
+    sameTimestamp
 } from '../domain/connection-status';
 import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoSession } from '../drivers/malvo-session';
@@ -226,14 +227,17 @@ export class ConnectionAuthorizationService {
             await this.rejectOwnerMismatch(connection, true, true);
         }
         const bound: BankConnection | null = await this.connections.bindItem(connection.id, created.item, connection);
-        const resolved: BankConnection = bound ?? (await this.cleanupOrphanedItem(connection, created.item));
+        const resolved: BankConnection = bound ?? (await this.cleanupOrphanedItem(connection, created.item, connectorId));
         this.logs.connectionStarted(resolved.id, connectorId, created.authorizationUrl !== null);
         return { connection: resolved, authorizationUrl: created.authorizationUrl };
     }
 
-    private async cleanupOrphanedItem(connection: BankConnection, item: MalvoItem): Promise<BankConnection> {
+    private async cleanupOrphanedItem(connection: BankConnection, item: MalvoItem, connectorId: number): Promise<BankConnection> {
         const latest: BankConnection | null = await this.connections.find(connection.id);
         if (matchesExternalItem(latest, item.id)) {
+            if (!sameTimestamp(latest.authorizationRequestedAt, connection.authorizationRequestedAt)) {
+                throw new ConnectionCreationInProgressError(connectorId);
+            }
             return latest;
         }
         await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
