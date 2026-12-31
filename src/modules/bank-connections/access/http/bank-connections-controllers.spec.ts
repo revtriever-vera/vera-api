@@ -1,10 +1,13 @@
+import { Request } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import { RATE_LIMIT_KEY, RateLimitOptions } from '../../../../core/throttle/rate-limit.decorator';
 import { REQUIRED_ROLE_KEY } from '../../../identity/services/requires-role.decorator';
 import { ConnectionsApplication } from '../../application/connections.application';
+import { MalvoWebhookApplication } from '../../application/malvo-webhook.application';
 import { ManualSyncApplication } from '../../application/manual-sync.application';
 import { UNCONFIGURED_CREDENTIALS } from '../../domain/connection.mapper';
 import { ConnectionsController } from './connections.controller';
+import { malvoSignatureOf, MalvoWebhookController } from './malvo-webhook.controller';
 import { SyncController } from './sync.controller';
 
 function connectionRateLimitOf(method: 'start'): RateLimitOptions {
@@ -98,5 +101,23 @@ describe('SyncController', () => {
         expect(one.identify({ ...subject, params: {} })).toBe('co1:');
         expect(all.identify(subject)).toBe('co1');
         expect(all.identify({ ...subject, companyId: undefined })).toBeNull();
+    });
+});
+
+describe('MalvoWebhookController', () => {
+    it('entrega o corpo cru e o cabeçalho Malvo-Signature à application e devolve received', async () => {
+        const receive: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
+        const controller: MalvoWebhookController = new MalvoWebhookController({ receive } as unknown as MalvoWebhookApplication);
+        const rawBody: Buffer = Buffer.from('{"event":"item/updated","eventId":"evt-1"}', 'utf8');
+        const request = { rawBody, headers: { 'malvo-signature': 't=1700000000,v1=abc' } };
+
+        expect(await controller.receive(request as never)).toEqual({ received: true });
+        expect(receive).toHaveBeenCalledWith(rawBody, 't=1700000000,v1=abc');
+    });
+
+    it('extrai Malvo-Signature apenas quando o cabeçalho é string única', () => {
+        expect(malvoSignatureOf({ headers: { 'malvo-signature': 't=1,v1=a' } } as unknown as Request)).toBe('t=1,v1=a');
+        expect(malvoSignatureOf({ headers: { 'malvo-signature': ['a', 'b'] } } as unknown as Request)).toBeNull();
+        expect(malvoSignatureOf({ headers: {} } as unknown as Request)).toBeNull();
     });
 });

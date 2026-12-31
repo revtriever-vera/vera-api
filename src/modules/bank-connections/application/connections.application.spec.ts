@@ -860,4 +860,19 @@ describe('ConnectionsApplication', () => {
                 .map((entry) => entry.payload)
         ).toEqual([{ connectionId: overdueBlocker.id, companyId: COMPANY_ID, trigger: 'initial' }]);
     });
+
+    it('envia webhookUrl na criação do Item apenas quando MALVO_WEBHOOK_BASE_URL está configurada', async () => {
+        const withWebhook: Fixture = buildFixture({ config: { MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example' } });
+        const withSpy = vi.spyOn(withWebhook.client, 'createItem');
+        await withWebhook.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        expect(withSpy).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ webhookUrl: 'https://api.vera.example/webhooks/malvo' })
+        );
+
+        const withoutWebhook: Fixture = buildFixture({ config: { MALVO_WEBHOOK_BASE_URL: null } });
+        const withoutSpy = vi.spyOn(withoutWebhook.client, 'createItem');
+        await withoutWebhook.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        expect(withoutSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ webhookUrl: null }));
+    });
 });

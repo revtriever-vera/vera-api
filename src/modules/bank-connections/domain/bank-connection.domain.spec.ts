@@ -222,4 +222,66 @@ describe('BankConnectionDomain', () => {
             status: 409
         });
     });
+
+    it('adoptItemIfAwaiting, expireIfAwaitingWithoutItem e buscas de webhook respeitam item existente, versão e remoção', async () => {
+        const fixture: Fixture = buildFixture();
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const t2: Date = new Date('2026-12-31T10:05:00.000Z');
+        const unbound = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+        const secondUnbound = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+
+        expect(
+            await fixture.connectionDomain.adoptItemIfAwaiting(unbound.id, itemOf({ id: ITEM_NUBANK }), {
+                ...unbound,
+                authorizationRequestedAt: t2
+            })
+        ).toBeNull();
+        const adopted = await fixture.connectionDomain.adoptItemIfAwaiting(unbound.id, itemOf({ id: ITEM_NUBANK }), unbound);
+        expect(adopted).toMatchObject({ id: unbound.id, externalItemId: ITEM_NUBANK, status: 'awaiting_authorization' });
+        expect(await fixture.connectionDomain.adoptItemIfAwaiting(unbound.id, itemOf({ id: ITEM_ITAU }), unbound)).toBeNull();
+        expect(await fixture.connectionDomain.expireIfAwaitingWithoutItem(unbound.id, t1)).toBeNull();
+
+        expect(await fixture.connectionDomain.expireIfAwaitingWithoutItem(secondUnbound.id, t2)).toBeNull();
+        expect(await fixture.connectionDomain.expireIfAwaitingWithoutItem(secondUnbound.id, t1)).toMatchObject({
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            externalItemId: null
+        });
+
+        expect(await fixture.connectionDomain.findIdentitiesByExternalItemAcrossTenants(ITEM_NUBANK)).toEqual([
+            { id: unbound.id, companyId: unbound.companyId, provider: 'malvo' }
+        ]);
+        const active = fixture.seedConnection({ externalItemId: ITEM_ITAU, status: 'active', authorizationRequestedAt: t1 });
+        expect(
+            await fixture.connectionDomain.applyItemIfStatusMatches(active.id, itemOf({ id: ITEM_ITAU, status: 'LOGIN_ERROR' }), {
+                ...active,
+                status: 'needs_attention'
+            })
+        ).toBeNull();
+        expect(
+            await fixture.connectionDomain.applyItemIfStatusMatches(active.id, itemOf({ id: ITEM_ITAU, status: 'LOGIN_ERROR' }), active)
+        ).toMatchObject({ status: 'needs_attention', statusReason: 'login_error' });
+
+        await fixture.connectionDomain.disconnect(secondUnbound.id);
+        expect(await fixture.connectionDomain.find(secondUnbound.id)).toBeNull();
+        expect(await fixture.connectionDomain.findIncludingDeleted(secondUnbound.id)).toMatchObject({
+            id: secondUnbound.id,
+            status: 'disconnected'
+        });
+        expect(await fixture.connectionDomain.findIdentityWithDeletedAcrossTenants(secondUnbound.id)).toEqual({
+            id: secondUnbound.id,
+            companyId: secondUnbound.companyId,
+            provider: 'malvo'
+        });
+    });
 });

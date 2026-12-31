@@ -21,7 +21,8 @@ describe('DisabledMalvoClientDriver', () => {
                 connectorId: 612,
                 cpf: TaxpayerCpf.parse('52998224725'),
                 clientUserId: 'conn-1',
-                oauthRedirectUri: null
+                oauthRedirectUri: null,
+                webhookUrl: null
             })
         ).rejects.toMatchObject({ code: 'connections.provider_disabled', status: 503 });
         await expect(driver.reauthorizeItem(session, 'item-1', null)).rejects.toMatchObject({

@@ -8,6 +8,7 @@ import { LogService } from '../../src/core/observability/log.service';
 import { MetricsService } from '../../src/core/observability/metrics.service';
 import { PublishOptions, QueuePublisherPort } from '../../src/core/queue/queue.types';
 import { ConnectionsApplication } from '../../src/modules/bank-connections/application/connections.application';
+import { MalvoWebhookApplication } from '../../src/modules/bank-connections/application/malvo-webhook.application';
 import { bankConnectionsConfig } from '../../src/modules/bank-connections/config/bank-connections.config';
 import { BankConnectionDomain } from '../../src/modules/bank-connections/domain/bank-connection.domain';
 import {
@@ -36,6 +37,8 @@ import { ConnectionViewService } from '../../src/modules/bank-connections/servic
 import { MalvoAuthenticatorService } from '../../src/modules/bank-connections/services/malvo-authenticator.service';
 import { MalvoAvailabilityService } from '../../src/modules/bank-connections/services/malvo-availability.service';
 import { MalvoInstitutionsService } from '../../src/modules/bank-connections/services/malvo-institutions.service';
+import { MalvoWebhookVerifierService } from '../../src/modules/bank-connections/services/malvo-webhook-verifier.service';
+import { MalvoWebhookService } from '../../src/modules/bank-connections/services/malvo-webhook.service';
 import { PluggyCredentialsEraser } from '../../src/modules/bank-connections/services/pluggy-credentials.eraser';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { InstitutionLogoService } from '../../src/modules/transactions/services/institution-logo.service';
@@ -157,6 +160,10 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(this.activeMalvo().find((row: BankConnection): boolean => row.id === id) ?? null);
     }
 
+    public findByIdIncludingDeleted(id: string): Promise<BankConnection | null> {
+        return Promise.resolve(this.rows.find((row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER) ?? null);
+    }
+
     public countAll(): Promise<number> {
         return Promise.resolve(this.activeMalvo().length);
     }
@@ -211,6 +218,32 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(changed[0] ?? null);
     }
 
+    public adoptItemIfAwaiting(id: string, state: Partial<BankConnection>, expectedVersion: Date | null): Promise<BankConnection | null> {
+        const changed: BankConnection[] = this.mutate(
+            (row: BankConnection): boolean =>
+                row.id === id &&
+                row.provider === MALVO_PROVIDER &&
+                row.status === 'awaiting_authorization' &&
+                row.externalItemId === null &&
+                matchesVersion(row, expectedVersion),
+            state
+        );
+        return Promise.resolve(changed[0] ?? null);
+    }
+
+    public expireIfAwaitingWithoutItem(id: string, expectedVersion: Date | null): Promise<BankConnection | null> {
+        const changed: BankConnection[] = this.mutate(
+            (row: BankConnection): boolean =>
+                row.id === id &&
+                row.provider === MALVO_PROVIDER &&
+                row.status === 'awaiting_authorization' &&
+                row.externalItemId === null &&
+                matchesVersion(row, expectedVersion),
+            { status: 'expired', statusReason: 'authorization_expired' }
+        );
+        return Promise.resolve(changed[0] ?? null);
+    }
+
     public disconnectOne(id: string): Promise<BankConnection | null> {
         const changed: BankConnection[] = this.mutate((row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER, {
             status: 'disconnected',
@@ -233,6 +266,19 @@ export class InMemoryConnectionsRepository {
             (candidate: BankConnection): boolean => candidate.deletedAt === null && candidate.id === id
         );
         return Promise.resolve(row === undefined ? null : { id: row.id, companyId: row.companyId, provider: row.provider });
+    }
+
+    public findIdentityWithDeletedAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
+        const row: BankConnection | undefined = this.rows.find((candidate: BankConnection): boolean => candidate.id === id);
+        return Promise.resolve(row === undefined ? null : { id: row.id, companyId: row.companyId, provider: row.provider });
+    }
+
+    public findIdentitiesByExternalItemAcrossTenants(externalItemId: string): Promise<ConnectionIdentity[]> {
+        return Promise.resolve(
+            this.activeMalvo()
+                .filter((row: BankConnection): boolean => row.externalItemId === externalItemId)
+                .map((row: BankConnection): ConnectionIdentity => ({ id: row.id, companyId: row.companyId, provider: row.provider }))
+        );
     }
 
     public listSyncable(): Promise<BankConnection[]> {
@@ -546,6 +592,7 @@ export function configOf(overrides: Partial<ConfigType<typeof bankConnectionsCon
         MALVO_CLIENT_ID: CLIENT_ID,
         MALVO_CLIENT_SECRET: SENTINEL,
         MALVO_WEBHOOK_SECRET: WEBHOOK_SENTINEL,
+        MALVO_WEBHOOK_BASE_URL: null,
         MALVO_BASE_URL: 'https://malvo.invalid',
         APP_URL: 'http://localhost:5173',
         MALVO_HTTP_TIMEOUT_MS: 1000,
@@ -575,6 +622,9 @@ export interface Fixture {
     readonly availability: MalvoAvailabilityService;
     readonly institutions: MalvoInstitutionsService;
     readonly connectionsApplication: ConnectionsApplication;
+    readonly webhookVerifier: MalvoWebhookVerifierService;
+    readonly webhookService: MalvoWebhookService;
+    readonly webhookApplication: MalvoWebhookApplication;
     readonly eraser: PluggyCredentialsEraser;
     readonly exporter: BankConnectionsExporter;
     readonly credentialsDomain: PluggyCredentialsDomain;
@@ -699,9 +749,11 @@ function initTestContext(): AppContext {
 
 interface AuthServices {
     readonly availability: MalvoAvailabilityService;
+    readonly authenticator: MalvoAuthenticatorService;
     readonly institutions: MalvoInstitutionsService;
     readonly authorization: ConnectionAuthorizationService;
     readonly checker: ConnectionCheckService;
+    readonly syncPublisher: BankSyncPublisherService;
 }
 
 interface ServiceInputs {
@@ -726,12 +778,19 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
     const availability: MalvoAvailabilityService = new MalvoAvailabilityService(inputs.config);
     const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(inputs.client, availability, inputs.config);
     const institutions: MalvoInstitutionsService = institutionsOf(inputs, authenticator, availability);
-    const checker: ConnectionCheckService = checkerOf(inputs, authenticator);
+    const syncPublisher: BankSyncPublisherService = new BankSyncPublisherService(
+        inputs.publisher,
+        inputs.context,
+        inputs.observability.logs
+    );
+    const checker: ConnectionCheckService = checkerOf(inputs, authenticator, syncPublisher);
     return {
         availability,
+        authenticator,
         institutions,
         authorization: authorizationOf(inputs, institutions, authenticator, availability, checker),
-        checker
+        checker,
+        syncPublisher
     };
 }
 
@@ -753,14 +812,13 @@ function authorizationOf(
     );
 }
 
-function checkerOf(inputs: ServiceInputs, authenticator: MalvoAuthenticatorService): ConnectionCheckService {
+function checkerOf(
+    inputs: ServiceInputs,
+    authenticator: MalvoAuthenticatorService,
+    syncPublisher: BankSyncPublisherService
+): ConnectionCheckService {
     const checkPublisher: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
         inputs.publisher,
-        inputs.observability.logs
-    );
-    const syncPublisher: BankSyncPublisherService = new BankSyncPublisherService(
-        inputs.publisher,
-        inputs.context,
         inputs.observability.logs
     );
     return new ConnectionCheckService(
@@ -772,6 +830,29 @@ function checkerOf(inputs: ServiceInputs, authenticator: MalvoAuthenticatorServi
         checkPublisher,
         inputs.observability.logs
     );
+}
+
+function webhookPartsOf(
+    inputs: ServiceInputs,
+    services: AuthServices
+): Pick<Fixture, 'webhookVerifier' | 'webhookService' | 'webhookApplication'> {
+    const webhookVerifier: MalvoWebhookVerifierService = new MalvoWebhookVerifierService(inputs.config);
+    const webhookService: MalvoWebhookService = new MalvoWebhookService(
+        inputs.stores.connectionDomain,
+        services.authenticator,
+        inputs.client,
+        services.checker,
+        services.syncPublisher,
+        inputs.observability.logs
+    );
+    const webhookApplication: MalvoWebhookApplication = new MalvoWebhookApplication(
+        services.availability,
+        webhookVerifier,
+        webhookService,
+        inputs.publisher,
+        inputs.observability.logs
+    );
+    return { webhookVerifier, webhookService, webhookApplication };
 }
 
 function connectionsAppOf(
@@ -803,6 +884,7 @@ function assembleFixture(inputs: ServiceInputs, mockDriver: MockMalvoClientDrive
         availability: services.availability,
         institutions: services.institutions,
         connectionsApplication: connectionsAppOf(inputs.stores, accountService, inputs.logos, services),
+        ...webhookPartsOf(inputs, services),
         eraser: new PluggyCredentialsEraser(inputs.stores.credentialsDomain),
         exporter: new BankConnectionsExporter(inputs.stores.connectionDomain),
         seedConnection: seederOf(inputs.stores.connections, mockDriver)
