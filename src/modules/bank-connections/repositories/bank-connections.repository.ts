@@ -42,6 +42,11 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return this.findOne({ id, provider: MALVO_PROVIDER });
     }
 
+    public async findByIdIncludingDeleted(id: string): Promise<BankConnection | null> {
+        const rows: BankConnection[] = await this.findManyWithDeleted({ id, provider: MALVO_PROVIDER }, 1);
+        return rows[0] ?? null;
+    }
+
     public async listAll(): Promise<BankConnection[]> {
         return this.findMany(
             { provider: MALVO_PROVIDER },
@@ -100,6 +105,24 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return this.patchFirst({ ...versionedWhere(id, expectedVersion), status: expectedStatus }, disconnectedPatch());
     }
 
+    public async adoptItemIfAwaiting(
+        id: string,
+        state: ConnectionStatePatch,
+        expectedVersion: Date | null
+    ): Promise<BankConnection | null> {
+        return this.patchFirst(
+            { ...versionedWhere(id, expectedVersion), status: CONNECTION_STATUSES.awaitingAuthorization, externalItemId: null },
+            state
+        );
+    }
+
+    public async expireIfAwaitingWithoutItem(id: string, expectedVersion: Date | null): Promise<BankConnection | null> {
+        return this.patchFirst(
+            { ...versionedWhere(id, expectedVersion), status: CONNECTION_STATUSES.awaitingAuthorization, externalItemId: null },
+            { status: CONNECTION_STATUSES.expired, statusReason: STATUS_REASONS.authorizationExpired }
+        );
+    }
+
     public async disconnectOne(id: string): Promise<BankConnection | null> {
         return this.patchFirst({ id, provider: MALVO_PROVIDER }, disconnectedPatch());
     }
@@ -129,7 +152,10 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     }
 
     public async recordSync(id: string, at: Date, succeeded: boolean, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        return this.patchFirst(versionedWhere(id, expectedVersion), succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at });
+        const where: WhereFilter<'BankConnections'> = succeeded
+            ? { ...versionedWhere(id, expectedVersion), status: [...SYNCABLE_CONNECTION_STATUSES] }
+            : versionedWhere(id, expectedVersion);
+        return this.patchFirst(where, succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at });
     }
 
     public async expireStaleAwaitingWithoutItemAcrossTenants(cutoff: Date): Promise<number> {
@@ -189,6 +215,24 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     public async findIdentityAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         const row: BankConnection | null = await this.findOneSkipConstraint({ id });
         return row === null ? null : { id: row.id, companyId: row.companyId, provider: row.provider };
+    }
+
+    public async findIdentityWithDeletedAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
+        const row: ConnectionIdentity | undefined = await this.selectSkipConstraint()
+            .select(['id', 'companyId', 'provider'])
+            .where('id', '=', id)
+            .executeTakeFirst();
+        return row ?? null;
+    }
+
+    public async findIdentitiesByExternalItemAcrossTenants(externalItemId: string): Promise<ConnectionIdentity[]> {
+        const rows: { id: string; companyId: string; provider: string }[] = await this.selectSkipConstraint()
+            .select(['id', 'companyId', 'provider'])
+            .where('deletedAt', 'is', null)
+            .where('provider', '=', MALVO_PROVIDER)
+            .where('externalItemId', '=', externalItemId)
+            .execute();
+        return rows;
     }
 
     private async patchFirst(

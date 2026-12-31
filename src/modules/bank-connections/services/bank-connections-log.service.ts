@@ -3,6 +3,7 @@ import { LogEntry, LogService } from '../../../core/observability/log.service';
 
 const PROVIDER: string = 'bank-connections-provider';
 const ITEM: string = 'bank-connections-item';
+const WEBHOOK: string = 'bank-connections-webhook';
 const SYNC_PUBLISH: string = 'bank-connections-sync-publish';
 const SYNC_FANOUT: string = 'bank-connections-sync-fanout';
 const SYNC: string = 'bank-connections-sync';
@@ -92,14 +93,6 @@ export class BankConnectionsLogService {
             message: 'bank account synchronization failed',
             identifier: SYNC,
             meta: { connectionId, reason: 'account_failed', errorName }
-        });
-    }
-
-    public syncItemStateSaveFailed(connectionId: string, errorName: string): void {
-        this.logService.warn({
-            message: 'bank connection state could not be saved after provider error',
-            identifier: SYNC,
-            meta: { connectionId, reason: 'item_state_save_failed', errorName }
         });
     }
 
@@ -203,6 +196,64 @@ export class BankConnectionsLogService {
             message: 'bank connection lock could not be released',
             identifier: ITEM,
             meta: { reason: 'lock_release_failed', errorName }
+        });
+    }
+
+    public webhookRefused(reason: string): void {
+        this.logService.warn({
+            message: 'malvo webhook signature rejected',
+            identifier: WEBHOOK,
+            meta: { reason }
+        });
+    }
+
+    public webhookInvalidPayload(): void {
+        this.logService.warn({
+            message: 'malvo webhook payload is invalid',
+            identifier: WEBHOOK,
+            meta: { reason: 'invalid_payload' }
+        });
+    }
+
+    public webhookPublishFailed(event: string, eventId: string, error: unknown): void {
+        this.logService.warn({
+            message: 'malvo webhook event could not be queued',
+            identifier: WEBHOOK,
+            meta: { event, eventId },
+            error
+        });
+    }
+
+    public webhookAccepted(event: string, eventId: string): void {
+        this.logService.info({
+            message: 'malvo webhook event queued',
+            identifier: WEBHOOK,
+            meta: { event, eventId }
+        });
+    }
+
+    public webhookIgnored(event: string | null, eventId: string | null, reason: string): void {
+        this.logService.info({
+            message: 'malvo webhook event ignored',
+            identifier: WEBHOOK,
+            meta: { event, eventId, reason }
+        });
+    }
+
+    public webhookProcessed(event: string, eventId: string, connectionId: string, outcome: string): void {
+        this.logService.info({
+            message: 'malvo webhook event processed',
+            identifier: WEBHOOK,
+            meta: { event, eventId, connectionId, outcome }
+        });
+    }
+
+    public webhookOrphanDeleteFailed(event: string, eventId: string, connectionId: string, error: unknown): void {
+        this.logService.warn({
+            message: 'malvo webhook orphan item could not be deleted',
+            identifier: WEBHOOK,
+            meta: { event, eventId, connectionId },
+            error
         });
     }
 }

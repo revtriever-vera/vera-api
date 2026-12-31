@@ -22,9 +22,12 @@ export interface AuthorizationCheckDirective {
 
 type CheckMode = 'inspect' | 'expire';
 
-interface OutcomeResult {
+export type SettleOutcome = 'settled' | 'revoked' | 'still_awaiting' | 'unchanged';
+
+export interface OutcomeResult {
     readonly connection: BankConnection;
     readonly syncQueueFailed: boolean;
+    readonly outcome: SettleOutcome;
 }
 
 const NO_DIRECTIVE: AuthorizationCheckDirective = { retryAfterSeconds: null, failure: null };
@@ -90,6 +93,11 @@ export class ConnectionCheckService {
 
     public async cancelChecks(connectionId: string, requestedAt: Date | null): Promise<void> {
         await this.checkPublisher.cancel(connectionId, requestedAt);
+    }
+
+    public async settleAwaitingFromItem(connection: BankConnection, item: MalvoItem | null): Promise<OutcomeResult> {
+        const mode: CheckMode = isAuthorizationExpired(connection) ? 'expire' : 'inspect';
+        return this.applyOutcome(connection, item, mode);
     }
 
     public async handleScheduled(payload: unknown, lastAttempt: boolean = false): Promise<AuthorizationCheckDirective> {
@@ -182,14 +190,24 @@ export class ConnectionCheckService {
         connection: BankConnection,
         providerStatus: string | null = connection.providerStatus
     ): Promise<BankConnection> {
+        return (await this.expireAwaitingResult(connection, providerStatus)).connection;
+    }
+
+    private async expireAwaitingResult(
+        connection: BankConnection,
+        providerStatus: string | null = connection.providerStatus
+    ): Promise<OutcomeResult> {
         const expired: BankConnection | null = await this.connections.expireIfAwaiting(
             connection.id,
             providerStatus,
             connection.authorizationRequestedAt
         );
+        if (expired === null) {
+            return this.unchangedOf(connection);
+        }
         await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
         this.logs.authorizationChecked(connection.id, 'expired', providerStatus);
-        return expired ?? (await this.connections.find(connection.id)) ?? connection;
+        return { connection: expired, syncQueueFailed: false, outcome: 'settled' };
     }
 
     private async fetchItem(externalItemId: string): Promise<MalvoItem | null> {
@@ -242,29 +260,35 @@ export class ConnectionCheckService {
 
     private async applyOutcome(connection: BankConnection, item: MalvoItem | null, mode: CheckMode): Promise<OutcomeResult> {
         if (item === null) {
-            return { connection: await this.finishRevoke(connection, false), syncQueueFailed: false };
+            return this.finishRevoke(connection, false);
         }
         if (item.clientUserId !== connection.id) {
-            return { connection: await this.finishRevoke(connection, true), syncQueueFailed: false };
+            return this.finishRevoke(connection, true);
         }
         const outcome: AuthorizationOutcome = authorizationOutcomeOf(item.status, item.executionStatus, mode === 'expire');
         if (outcome === 'authorized' || outcome === 'failed') {
             return this.settleOutcome(connection, item, outcome === 'authorized');
         }
         if (mode === 'expire') {
-            return { connection: await this.expireAwaiting(connection, item.status), syncQueueFailed: false };
+            return this.expireAwaitingResult(connection, item.status);
         }
         const refreshed: BankConnection | null = await this.connections.bindItem(connection.id, item, connection);
+        if (refreshed === null) {
+            return this.unchangedOf(connection);
+        }
         this.logs.authorizationChecked(connection.id, 'awaiting', item.status);
-        return { connection: refreshed ?? connection, syncQueueFailed: false };
+        return { connection: refreshed, syncQueueFailed: false, outcome: 'still_awaiting' };
     }
 
-    private async finishRevoke(connection: BankConnection, ownerMismatch: boolean): Promise<BankConnection> {
+    private async finishRevoke(connection: BankConnection, ownerMismatch: boolean): Promise<OutcomeResult> {
         const updated: BankConnection | null = await this.connections.revokeIfAwaiting(
             connection.id,
             connection.authorizationRequestedAt,
             ownerMismatch
         );
+        if (updated === null) {
+            return this.unchangedOf(connection);
+        }
         await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
         if (ownerMismatch) {
             this.logs.syncItemOwnerMismatch(connection.id);
@@ -272,22 +296,22 @@ export class ConnectionCheckService {
         if (!ownerMismatch) {
             this.logs.authorizationChecked(connection.id, 'revoked', null);
         }
-        return updated ?? (await this.connections.find(connection.id)) ?? connection;
+        return { connection: updated, syncQueueFailed: false, outcome: 'revoked' };
     }
 
     private async settleOutcome(connection: BankConnection, item: MalvoItem, authorized: boolean): Promise<OutcomeResult> {
         const updated: BankConnection | null = await this.connections.applyAwaitingItem(connection.id, item, connection);
         if (updated === null) {
-            return { connection: (await this.connections.find(connection.id)) ?? connection, syncQueueFailed: false };
+            return this.unchangedOf(connection);
         }
         if (authorized) {
             const queued: boolean = await this.queueInitialSync(connection, connection.authorizationRequestedAt);
             this.logs.authorizationChecked(connection.id, 'authorized', item.status);
-            return { connection: updated, syncQueueFailed: !queued };
+            return { connection: updated, syncQueueFailed: !queued, outcome: 'settled' };
         }
         await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
         this.logs.authorizationChecked(connection.id, 'failed', item.status);
-        return { connection: updated, syncQueueFailed: false };
+        return { connection: updated, syncQueueFailed: false, outcome: 'settled' };
     }
 
     private async queueInitialSync(connection: BankConnection, requestedAt: Date | null): Promise<boolean> {
@@ -297,5 +321,13 @@ export class ConnectionCheckService {
             return true;
         }
         return false;
+    }
+
+    private async unchangedOf(connection: BankConnection): Promise<OutcomeResult> {
+        return {
+            connection: (await this.connections.find(connection.id)) ?? connection,
+            syncQueueFailed: false,
+            outcome: 'unchanged'
+        };
     }
 }

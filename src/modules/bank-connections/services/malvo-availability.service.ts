@@ -3,6 +3,7 @@ import { ConfigType } from '@nestjs/config';
 import { bankConnectionsConfig, MalvoDriver } from '../config/bank-connections.config';
 import { buildOauthRedirectUri } from '../domain/authorization-url';
 import { ProviderDisabledError } from '../domain/bank-connections.errors';
+import { MALVO_WEBHOOK_PATH } from '../domain/bank-connections.types';
 
 @Injectable()
 export class MalvoAvailabilityService {
@@ -28,5 +29,9 @@ export class MalvoAvailabilityService {
 
     public oauthRedirectUriFor(connectionId: string): string | null {
         return buildOauthRedirectUri(this.config.APP_URL, connectionId);
+    }
+
+    public webhookUrl(): string | null {
+        return this.config.MALVO_WEBHOOK_BASE_URL === null ? null : `${this.config.MALVO_WEBHOOK_BASE_URL}/${MALVO_WEBHOOK_PATH}`;
     }
 }

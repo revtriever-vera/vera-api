@@ -138,6 +138,9 @@ export class LiveMalvoClientDriver extends MalvoClientPort {
         if (input.oauthRedirectUri !== null) {
             payload['oauthRedirectUri'] = input.oauthRedirectUri;
         }
+        if (input.webhookUrl !== null) {
+            payload['webhookUrl'] = input.webhookUrl;
+        }
         const body: unknown = await this.http.post(this.itemPath, session.headerValue(), payload);
         return toItemWithAuthorization(parsed(malvoItemResponseSchema, body));
     }

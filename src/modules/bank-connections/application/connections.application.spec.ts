@@ -863,6 +863,21 @@ describe('ConnectionsApplication', () => {
         ).toEqual([{ connectionId: overdueBlocker.id, companyId: COMPANY_ID, trigger: 'initial' }]);
     });
 
+    it('envia webhookUrl na criação do Item apenas quando MALVO_WEBHOOK_BASE_URL está configurada', async () => {
+        const withWebhook: Fixture = buildFixture({ config: { MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example' } });
+        const withSpy = vi.spyOn(withWebhook.client, 'createItem');
+        await withWebhook.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        expect(withSpy).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ webhookUrl: 'https://api.vera.example/webhooks/malvo' })
+        );
+
+        const withoutWebhook: Fixture = buildFixture({ config: { MALVO_WEBHOOK_BASE_URL: null } });
+        const withoutSpy = vi.spyOn(withoutWebhook.client, 'createItem');
+        await withoutWebhook.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        expect(withoutSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ webhookUrl: null }));
+    });
+
     it('reinício de tentativa vencida com OUTDATED/LOGIN_ERROR exclui antigo sem histórico, bloqueia com 409 com histórico e libera segunda escolha', async () => {
         const overdueAt: Date = new Date(Date.now() - 61 * 60_000);
         const noHistory: Fixture = buildFixture();

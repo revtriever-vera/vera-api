@@ -214,7 +214,8 @@ describe('MockMalvoClientDriver', () => {
             connectorId: MOCK_CONNECTOR_NUBANK,
             cpf,
             clientUserId: 'conn-1',
-            oauthRedirectUri: null
+            oauthRedirectUri: null,
+            webhookUrl: null
         });
         expect(created.authorizationUrl).toBe('https://bank.mock/authorize?flow=1');
         expect(created.item).toMatchObject({ clientUserId: 'conn-1', status: 'LOGIN_IN_PROGRESS', connectorName: 'Nubank' });
@@ -228,7 +229,7 @@ describe('MockMalvoClientDriver', () => {
         expect(driver.deletedItemIds()).toContain(created.item.id.toLowerCase());
         await expect(driver.reauthorizeItem(SESSION, created.item.id, null)).rejects.toMatchObject({ name: 'MalvoNotFoundError' });
         await expect(
-            driver.createItem(SESSION, { connectorId: 99999, cpf, clientUserId: 'conn-x', oauthRedirectUri: null })
+            driver.createItem(SESSION, { connectorId: 99999, cpf, clientUserId: 'conn-x', oauthRedirectUri: null, webhookUrl: null })
         ).rejects.toMatchObject({ name: 'MalvoNotFoundError' });
     });
 

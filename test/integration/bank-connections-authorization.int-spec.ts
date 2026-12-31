@@ -602,16 +602,16 @@ describe('bank connections authorization', () => {
             reauthorizeStatus: 'LOGIN_IN_PROGRESS',
             reauthorizeUrl: 'https://bank.example/reauth-race'
         });
-        const originalGetItem = client.getItem.bind(client);
-        const getSpy = vi.spyOn(client, 'getItem').mockImplementationOnce(async (session, targetItemId) => {
-            const item = await originalGetItem(session, targetItemId);
+        const originalListAccounts = client.listAccounts.bind(client);
+        const accountsSpy = vi.spyOn(client, 'listAccounts').mockImplementationOnce(async (session, targetItemId) => {
+            const accounts = await originalListAccounts(session, targetItemId);
             await harness.call(owner.token, 'POST', `${CONNECTIONS}/${connId}/reauthorize`);
-            return item;
+            return accounts;
         });
         try {
             await runAsWorker(async () => syncApplication.handle({ connectionId: connId, companyId: owner.company.id, trigger: 'manual' }));
         } finally {
-            getSpy.mockRestore();
+            accountsSpy.mockRestore();
         }
         const afterOldSync = await harness.pg.query<{ status: string; statusReason: string | null }>(
             'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
@@ -1064,9 +1064,13 @@ describe('bank connections authorization', () => {
             reauthorizeUrl: 'https://bank.example/reauth-f'
         });
         const originalReauthF = client.reauthorizeItem.bind(client);
+        let busySyncDirective: unknown = null;
         const reauthFSpy = vi.spyOn(client, 'reauthorizeItem').mockImplementationOnce(async (session, targetItemId, redirect) => {
             const renewed = await originalReauthF(session, targetItemId, redirect);
-            await runAsWorker(async () => syncApplication.handle({ connectionId: connF, companyId: ownerF.company.id, trigger: 'manual' }));
+            busySyncDirective = await runAsWorker(async () =>
+                syncApplication.handle({ connectionId: connF, companyId: ownerF.company.id, trigger: 'manual' })
+            );
+            await harness.pg.query(`UPDATE "BankConnections" SET "status" = 'active', "statusReason" = NULL WHERE "id" = $1`, [connF]);
             const duringPatch = await harness.pg.query<{ status: string }>('SELECT "status" FROM "BankConnections" WHERE "id" = $1', [
                 connF
             ]);
@@ -1075,12 +1079,18 @@ describe('bank connections authorization', () => {
         });
         try {
             const renewedF = await harness.call<AuthorizationBody>(ownerF.token, 'POST', `${CONNECTIONS}/${connF}/reauthorize`);
+            expect(busySyncDirective).toEqual({ retryAfterSeconds: 10, failure: null });
             expect(renewedF.status).toBe(200);
             expect(renewedF.body.authorizationUrl).toBe('https://bank.example/reauth-f');
             expect(renewedF.body.connection.status).toBe('awaiting_authorization');
         } finally {
             reauthFSpy.mockRestore();
         }
+        const syncRunsF = await harness.pg.query<{ total: number }>(
+            'SELECT count(*)::int AS total FROM "BankSyncRuns" WHERE "connectionId" = $1',
+            [connF]
+        );
+        expect(syncRunsF.rows[0]?.total).toBe(0);
         const afterF = await harness.pg.query<{ status: string; statusReason: string | null }>(
             'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
             [connF]
@@ -1445,6 +1455,120 @@ describe('bank connections authorization — fila real (BullMQ)', () => {
             async () => {
                 const completedJob = await queue.getJob(syncId);
                 expect(await completedJob?.getState()).toBe('completed');
+            },
+            { timeout: 10_000, interval: 50 }
+        );
+    });
+
+    it('primeira importação sai com atraso de 1s sem volta por trava ocupada, e trava presa devolve o job em 10s', async () => {
+        const owner: Account = await realHarness.signUp('fila-real-sync-atraso');
+        mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING'
+        });
+        const started = await realHarness.call<AuthorizationBody>(owner.token, 'POST', CONNECTIONS, {
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            cpf: VALID_CPF
+        });
+        const connId: string = started.body.connection.id;
+        const stored = await realHarness.pg.query<{ externalItemId: string; authorizationRequestedAt: Date }>(
+            'SELECT "externalItemId", "authorizationRequestedAt" FROM "BankConnections" WHERE "id" = $1',
+            [connId]
+        );
+        const itemId: string = stored.rows[0]?.externalItemId ?? '';
+        const requestedAt: Date = stored.rows[0]?.authorizationRequestedAt ?? new Date();
+        const syncId: string = `bank-sync-${connId}-initial-${String(requestedAt.getTime())}`;
+        mockDriver.registerItem({
+            id: itemId,
+            clientUserId: connId,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
+            accountKeys: ['nubank-checking']
+        });
+
+        const checked = await realHarness.call<CheckBody>(owner.token, 'POST', `${CONNECTIONS}/${connId}/check`);
+        expect(checked.status).toBe(200);
+        expect(checked.body.connection.status).toBe('active');
+
+        await vi.waitFor(
+            async () => {
+                const row = await realHarness.pg.query<{ lastSuccessAt: Date | null }>(
+                    'SELECT "lastSuccessAt" FROM "BankConnections" WHERE "id" = $1',
+                    [connId]
+                );
+                const current = await queue.getJob(syncId);
+                expect(row.rows[0]?.lastSuccessAt).not.toBeNull();
+                expect(await current?.getState()).toBe('completed');
+            },
+            { timeout: 15_000, interval: 50 }
+        );
+        const completedJob = await queue.getJob(syncId);
+        const runs = await realHarness.pg.query<{ status: string }>('SELECT "status" FROM "BankSyncRuns" WHERE "connectionId" = $1', [
+            connId
+        ]);
+        expect(completedJob?.opts.delay).toBe(1000);
+        expect((completedJob?.data as { busyYields?: number } | undefined)?.busyYields ?? 0).toBe(0);
+        expect(runs.rows).toEqual([{ status: 'succeeded' }]);
+
+        mockDriver.configureConnector(MOCK_CONNECTOR_ITAU, {
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING'
+        });
+        const stuck = await realHarness.call<AuthorizationBody>(owner.token, 'POST', CONNECTIONS, {
+            connectorId: MOCK_CONNECTOR_ITAU,
+            cpf: VALID_CPF
+        });
+        const stuckId: string = stuck.body.connection.id;
+        const stuckStored = await realHarness.pg.query<{ externalItemId: string; authorizationRequestedAt: Date }>(
+            'SELECT "externalItemId", "authorizationRequestedAt" FROM "BankConnections" WHERE "id" = $1',
+            [stuckId]
+        );
+        const stuckItemId: string = stuckStored.rows[0]?.externalItemId ?? '';
+        const stuckRequestedAt: Date = stuckStored.rows[0]?.authorizationRequestedAt ?? new Date();
+        const stuckSyncId: string = `bank-sync-${stuckId}-initial-${String(stuckRequestedAt.getTime())}`;
+        mockDriver.registerItem({
+            id: stuckItemId,
+            clientUserId: stuckId,
+            status: 'UPDATED',
+            executionStatus: 'SUCCESS',
+            accountKeys: ['itau-checking']
+        });
+
+        const stuckCheck = await realHarness.call<CheckBody>(owner.token, 'POST', `${CONNECTIONS}/${stuckId}/check`);
+        expect(stuckCheck.status).toBe(200);
+        expect(stuckCheck.body.connection.status).toBe('active');
+
+        const stuckLockKey: string = `bank-auth:connection:${stuckId.toLowerCase()}`;
+        expect(await redis.acquireLock(stuckLockKey, 60_000, 'processo-caido')).toBe(true);
+        try {
+            await vi.waitFor(
+                async () => {
+                    const current = await queue.getJob(stuckSyncId);
+                    expect(await current?.getState()).toBe('delayed');
+                    expect((current?.data as { busyYields?: number } | undefined)?.busyYields).toBe(1);
+                },
+                { timeout: 10_000, interval: 50 }
+            );
+            const delayedJob = await queue.getJob(stuckSyncId);
+            expect(delayedJob?.delay).toBeGreaterThanOrEqual(8_000);
+            expect(delayedJob?.delay).toBeLessThanOrEqual(10_000);
+            const runsWhileStuck = await realHarness.pg.query<{ total: number }>(
+                'SELECT count(*)::int AS total FROM "BankSyncRuns" WHERE "connectionId" = $1',
+                [stuckId]
+            );
+            expect(runsWhileStuck.rows[0]?.total).toBe(0);
+        } finally {
+            await redis.releaseLock(stuckLockKey, 'processo-caido');
+        }
+
+        await (await queue.getJob(stuckSyncId))?.promote();
+        await vi.waitFor(
+            async () => {
+                const row = await realHarness.pg.query<{ lastSuccessAt: Date | null }>(
+                    'SELECT "lastSuccessAt" FROM "BankConnections" WHERE "id" = $1',
+                    [stuckId]
+                );
+                expect(row.rows[0]?.lastSuccessAt).not.toBeNull();
             },
             { timeout: 10_000, interval: 50 }
         );

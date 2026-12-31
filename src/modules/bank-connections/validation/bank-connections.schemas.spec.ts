@@ -5,6 +5,8 @@ import {
     connectionIdParamsSchema,
     connectionsOverviewSchema,
     institutionsListSchema,
+    malvoWebhookBodySchema,
+    malvoWebhookJobPayloadSchema,
     purgeQuerySchema,
     startConnectionSchema,
     syncRequestedPayloadSchema
@@ -29,7 +31,7 @@ describe('connectionIdParamsSchema', () => {
 });
 
 describe('syncRequestedPayloadSchema', () => {
-    it.each(['initial', 'daily', 'manual', 'credentials_rotated'])('aceita gatilho %s', (trigger: string) => {
+    it.each(['initial', 'daily', 'manual', 'webhook', 'credentials_rotated'])('aceita gatilho %s', (trigger: string) => {
         expect(syncRequestedPayloadSchema.parse({ connectionId: UUID_ONE, companyId: UUID_TWO, trigger })).toEqual({
             connectionId: UUID_ONE,
             companyId: UUID_TWO,
@@ -154,5 +156,37 @@ describe('novos schemas de instituições, autorização e verificação', () =>
             authorizationUrl: null
         });
         expect(response.authorizationUrl).toBeNull();
+    });
+
+    it('valida os envelopes HTTP e de fila dos avisos da Malvo', () => {
+        expect(
+            malvoWebhookBodySchema.parse({
+                event: 'item/created',
+                eventId: 'evt_1',
+                link: 'https://a.test/?x=1&y=2'
+            })
+        ).toEqual({ event: 'item/created', eventId: 'evt_1' });
+        expect(
+            malvoWebhookBodySchema.parse({
+                event: 'item/updated',
+                eventId: 'evt-2',
+                itemId: UUID_ONE,
+                clientUserId: UUID_TWO
+            })
+        ).toEqual({ event: 'item/updated', eventId: 'evt-2', itemId: UUID_ONE });
+        expect(malvoWebhookBodySchema.safeParse({ event: 'item/updated' }).success).toBe(false);
+        expect(malvoWebhookBodySchema.safeParse({ eventId: 'evt-1' }).success).toBe(false);
+
+        for (const event of ['item/created', 'item/updated', 'item/error', 'item/deleted'] as const) {
+            expect(malvoWebhookJobPayloadSchema.parse({ event, eventId: 'evt-1', itemId: UUID_ONE })).toEqual({
+                event,
+                eventId: 'evt-1',
+                itemId: UUID_ONE
+            });
+        }
+        expect(malvoWebhookJobPayloadSchema.safeParse({ event: 'transactions/created', eventId: 'evt-1', itemId: UUID_ONE }).success).toBe(
+            false
+        );
+        expect(malvoWebhookJobPayloadSchema.safeParse({ event: 'item/created', eventId: 'evt-1' }).success).toBe(false);
     });
 });

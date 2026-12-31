@@ -23,6 +23,7 @@ export interface MalvoCreateItemInput {
     readonly cpf: TaxpayerCpf;
     readonly clientUserId: string;
     readonly oauthRedirectUri: string | null;
+    readonly webhookUrl: string | null;
 }
 
 export interface MalvoItemWithAuthorization {

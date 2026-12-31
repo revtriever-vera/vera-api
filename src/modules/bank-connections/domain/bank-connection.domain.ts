@@ -87,6 +87,10 @@ export class BankConnectionDomain {
         return this.connections.findById(id);
     }
 
+    public async findIncludingDeleted(id: string): Promise<BankConnection | null> {
+        return this.connections.findByIdIncludingDeleted(id);
+    }
+
     public async require(id: string): Promise<BankConnection> {
         const connection: BankConnection | null = await this.connections.findById(id);
         if (connection === null) {
@@ -133,6 +137,18 @@ export class BankConnectionDomain {
             externalItemId: item.id,
             ...metadataPatchOf(item, current)
         });
+    }
+
+    public async adoptItemIfAwaiting(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
+        return this.connections.adoptItemIfAwaiting(
+            id,
+            { externalItemId: item.id, ...metadataPatchOf(item, current) },
+            current.authorizationRequestedAt
+        );
+    }
+
+    public async expireIfAwaitingWithoutItem(id: string, expectedVersion: Date | null): Promise<BankConnection | null> {
+        return this.connections.expireIfAwaitingWithoutItem(id, expectedVersion);
     }
 
     public async applyAwaitingItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
@@ -228,6 +244,14 @@ export class BankConnectionDomain {
 
     public async findIdentityAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         return this.connections.findIdentityAcrossTenants(id);
+    }
+
+    public async findIdentityWithDeletedAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
+        return this.connections.findIdentityWithDeletedAcrossTenants(id);
+    }
+
+    public async findIdentitiesByExternalItemAcrossTenants(externalItemId: string): Promise<ConnectionIdentity[]> {
+        return this.connections.findIdentitiesByExternalItemAcrossTenants(externalItemId);
     }
 
     public async countAll(): Promise<number> {

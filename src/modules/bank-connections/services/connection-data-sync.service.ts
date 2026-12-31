@@ -3,15 +3,14 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { BankConnection, EMPTY_SYNC_COUNTS, SyncCounts } from '../domain/bank-connections.types';
 import { canAdvanceSyncWatermark, isInProgressItemStatus } from '../domain/connection-status';
-import { errorNameOf } from '../domain/sync-failure';
 import { MalvoSession } from '../drivers/malvo-session';
-import { MalvoAuthRejectedError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
+import { BankConnectionLockService, LockOutcome } from './bank-connection-lock.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { LinkedAccounts, MalvoAccountSyncService } from './malvo-account-sync.service';
 import { MalvoTransactionSyncService, TransactionSyncOutcome } from './malvo-transaction-sync.service';
 
-export type DataPullOutcome = 'completed' | 'revoked' | 'owner_mismatch' | 'in_progress';
+export type DataPullOutcome = 'completed' | 'revoked' | 'owner_mismatch' | 'in_progress' | 'interrupted';
 
 export interface DataPull {
     readonly outcome: DataPullOutcome;
@@ -23,29 +22,11 @@ export interface DataPull {
     readonly retryAfterSeconds: number | null;
 }
 
-const REVOKED_PULL: DataPull = {
-    outcome: 'revoked',
-    providerStatus: null,
-    counts: EMPTY_SYNC_COUNTS,
-    succeededAccounts: 0,
-    failedAccounts: 0,
-    failure: null,
-    retryAfterSeconds: null
-};
+export type ItemInspection = { readonly kind: 'done'; readonly pull: DataPull } | { readonly kind: 'ready'; readonly item: MalvoItem };
 
-const OWNER_MISMATCH_PULL: DataPull = {
-    outcome: 'owner_mismatch',
-    providerStatus: null,
-    counts: EMPTY_SYNC_COUNTS,
-    succeededAccounts: 0,
-    failedAccounts: 0,
-    failure: null,
-    retryAfterSeconds: null
-};
-
-function inProgressPull(providerStatus: string): DataPull {
+function emptyPull(outcome: DataPullOutcome, providerStatus: string | null = null): DataPull {
     return {
-        outcome: 'in_progress',
+        outcome,
         providerStatus,
         counts: EMPTY_SYNC_COUNTS,
         succeededAccounts: 0,
@@ -71,55 +52,37 @@ export class ConnectionDataSyncService {
         private readonly accountSync: MalvoAccountSyncService,
         private readonly transactionSync: MalvoTransactionSyncService,
         private readonly timezone: CompanyTimezoneService,
+        private readonly locks: BankConnectionLockService,
         private readonly logs: BankConnectionsLogService
     ) {}
 
-    public async pull(connection: BankConnection, session: MalvoSession): Promise<DataPull> {
+    public async withConnectionLock<T>(connectionId: string, work: () => Promise<T>): Promise<LockOutcome<T>> {
+        return this.locks.runForConnection(connectionId, work);
+    }
+
+    public async inspect(connection: BankConnection, session: MalvoSession): Promise<ItemInspection> {
         const item: MalvoItem | null =
             connection.externalItemId === null ? null : await this.client.getItem(session, connection.externalItemId);
         if (item === null) {
             await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
-            return REVOKED_PULL;
+            return { kind: 'done', pull: emptyPull('revoked') };
         }
         if (item.clientUserId === null || item.clientUserId !== connection.id) {
             await this.connections.revokeOwnerMismatch(connection.id, connection.authorizationRequestedAt);
             this.logs.syncItemOwnerMismatch(connection.id);
-            return OWNER_MISMATCH_PULL;
+            return { kind: 'done', pull: emptyPull('owner_mismatch') };
+        }
+        const saved: BankConnection | null = await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
+        if (saved === null) {
+            return { kind: 'done', pull: emptyPull('interrupted') };
         }
         if (isInProgressItemStatus(item.status)) {
-            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
-            return inProgressPull(item.status);
+            return { kind: 'done', pull: emptyPull('in_progress', item.status) };
         }
-        return this.syncAccountsAndTransactions(connection, item, session);
+        return { kind: 'ready', item };
     }
 
-    private async syncAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
-        let pull: DataPull;
-        try {
-            pull = await this.pullAccountsAndTransactions(connection, item, session);
-        } catch (error: unknown) {
-            if (!(error instanceof MalvoAuthRejectedError)) {
-                await this.saveItemAfterError(connection, item);
-            }
-            throw error;
-        }
-        if (pull.failedAccounts > 0 && pull.succeededAccounts === 0) {
-            await this.saveItemAfterError(connection, item);
-            return pull;
-        }
-        await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
-        return pull;
-    }
-
-    private async saveItemAfterError(connection: BankConnection, item: MalvoItem): Promise<void> {
-        try {
-            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
-        } catch (error: unknown) {
-            this.logs.syncItemStateSaveFailed(connection.id, errorNameOf(error));
-        }
-    }
-
-    private async pullAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
+    public async collect(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
         const linked: LinkedAccounts = await this.accountSync.sync(projectedConnection(connection, item), session);
         const data: TransactionSyncOutcome = await this.transactionSync.syncAccounts(
             session,

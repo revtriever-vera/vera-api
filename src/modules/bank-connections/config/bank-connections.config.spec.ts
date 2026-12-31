@@ -16,6 +16,7 @@ describe('parseBankConnectionsConfig', () => {
             MALVO_CLIENT_ID: null,
             MALVO_CLIENT_SECRET: null,
             MALVO_WEBHOOK_SECRET: null,
+            MALVO_WEBHOOK_BASE_URL: null,
             MALVO_BASE_URL: 'https://api.malvo.io',
             APP_URL: 'http://localhost:5173',
             MALVO_HTTP_TIMEOUT_MS: 10_000,
@@ -101,6 +102,7 @@ describe('parseBankConnectionsConfig', () => {
         const settings = parseBankConnectionsConfig({
             ...LIVE_SECRETS,
             MALVO_BASE_URL: 'https://malvo.example/',
+            MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example/',
             APP_URL: 'https://app.example.com/',
             MALVO_HTTP_TIMEOUT_MS: '2500',
             MALVO_AUTH_PATH: '/v2/auth',
@@ -123,6 +125,7 @@ describe('parseBankConnectionsConfig', () => {
             MALVO_CLIENT_ID: 'client-id-sentinel',
             MALVO_CLIENT_SECRET: 'client-secret-sentinel',
             MALVO_WEBHOOK_SECRET: 'whsec_sentinel',
+            MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example',
             MALVO_BASE_URL: 'https://malvo.example',
             APP_URL: 'https://app.example.com',
             MALVO_HTTP_TIMEOUT_MS: 2500,
@@ -146,6 +149,12 @@ describe('parseBankConnectionsConfig', () => {
         expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_BASE_URL: 'not a url' })).toThrow();
         expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_HTTP_TIMEOUT_MS: '0' })).toThrow();
         expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_AUTH_PATH: 'auth' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'http://api.vera.example' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'https://localhost:3333' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'https://sub.localhost' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'https://u:p@api.vera.example' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'not-a-url' })).toThrow();
+        expect(parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: '   ' }).MALVO_WEBHOOK_BASE_URL).toBeNull();
     });
 
     it.each([

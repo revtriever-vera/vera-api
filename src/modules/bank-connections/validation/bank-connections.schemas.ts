@@ -5,6 +5,7 @@ import {
     CREDENTIAL_STATUSES,
     INSTITUTION_AVAILABILITIES,
     LEGACY_SYNC_TRIGGERS,
+    MALVO_WEBHOOK_EVENTS,
     SYNC_TRIGGERS
 } from '../domain/bank-connections.types';
 
@@ -41,7 +42,7 @@ const linkedAccountSchema = z.object({
 });
 
 const lastRunSchema = z.object({
-    trigger: z.string().describe('What started the run: initial, daily or manual'),
+    trigger: z.string().describe('What started the run: initial, daily, manual or webhook'),
     status: z.string().describe('running, succeeded, partial or failed'),
     startedAt: z.string().datetime().describe('Start of the run'),
     finishedAt: z.string().datetime().nullable().describe('End of the run, null while running'),
@@ -142,6 +143,7 @@ const syncPayloadTriggerSchema = z.enum([
     SYNC_TRIGGERS.initial,
     SYNC_TRIGGERS.daily,
     SYNC_TRIGGERS.manual,
+    SYNC_TRIGGERS.webhook,
     LEGACY_SYNC_TRIGGERS.credentialsRotated
 ]);
 
@@ -152,6 +154,29 @@ export const syncRequestedPayloadSchema = z.object({
 });
 
 export type SyncRequestedBody = z.infer<typeof syncRequestedPayloadSchema>;
+
+export const malvoWebhookBodySchema = z.object({
+    event: z.string().trim().min(1).max(120),
+    eventId: z.string().trim().min(1).max(200),
+    itemId: z.string().trim().min(1).max(200).optional()
+});
+
+export type MalvoWebhookBody = z.infer<typeof malvoWebhookBodySchema>;
+
+export const malvoWebhookEventSchema = z.enum([
+    MALVO_WEBHOOK_EVENTS.itemCreated,
+    MALVO_WEBHOOK_EVENTS.itemUpdated,
+    MALVO_WEBHOOK_EVENTS.itemError,
+    MALVO_WEBHOOK_EVENTS.itemDeleted
+]);
+
+export const malvoWebhookJobPayloadSchema = z.object({
+    event: malvoWebhookEventSchema,
+    eventId: z.string().trim().min(1).max(200),
+    itemId: z.string().trim().min(1).max(200)
+});
+
+export type MalvoWebhookJobBody = z.infer<typeof malvoWebhookJobPayloadSchema>;
 
 export const syncQueuedSchema = z.object({
     queued: z.literal(true).describe('The synchronization was queued. Poll `GET /spending/connections` while `syncing` is true')

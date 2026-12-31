@@ -21,10 +21,12 @@ import {
 import { SyncRunDomain } from '../domain/sync-run.domain';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoItem } from '../ports/malvo-client.port';
+import { LockOutcome } from '../services/bank-connection-lock.service';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
-import { ConnectionDataSyncService, DataPull } from '../services/connection-data-sync.service';
+import { ConnectionDataSyncService, DataPull, DataPullOutcome, ItemInspection } from '../services/connection-data-sync.service';
 import { MalvoAuthenticatorService } from '../services/malvo-authenticator.service';
 import { SyncRequestedBody, syncRequestedPayloadSchema } from '../validation/bank-connections.schemas';
 
@@ -40,8 +42,24 @@ interface SyncOutcome {
     readonly directive: SyncDirective;
 }
 
+type PreparedState = { readonly kind: 'done'; readonly outcome: SyncOutcome } | { readonly kind: 'ready'; readonly item: MalvoItem };
+
+interface StartedSync {
+    readonly connection: BankConnection;
+    readonly run: BankSyncRun;
+    readonly startedAt: number;
+    readonly state: PreparedState;
+}
+
 const NO_DIRECTIVE: SyncDirective = { retryAfterSeconds: null, failure: null };
+const LOCK_BUSY_RETRY_SECONDS: number = 10;
+const LOCK_BUSY_DIRECTIVE: SyncDirective = { retryAfterSeconds: LOCK_BUSY_RETRY_SECONDS, failure: null };
 const MILLISECONDS: number = 1000;
+const TERMINAL_PULL_FAILURES: Partial<Record<DataPullOutcome, SyncFailureCode>> = {
+    revoked: SYNC_FAILURE_CODES.itemNotFound,
+    owner_mismatch: SYNC_FAILURE_CODES.itemOwnerMismatch,
+    interrupted: SYNC_FAILURE_CODES.interrupted
+};
 
 function isSyncable(connection: BankConnection): boolean {
     return (SYNCABLE_CONNECTION_STATUSES as readonly string[]).includes(connection.status);
@@ -66,11 +84,9 @@ function accountFailureDirective(pull: DataPull): SyncDirective {
 }
 
 function outcomeOfPull(pull: DataPull): SyncOutcome {
-    if (pull.outcome === 'revoked') {
-        return failed(SYNC_FAILURE_CODES.itemNotFound);
-    }
-    if (pull.outcome === 'owner_mismatch') {
-        return failed(SYNC_FAILURE_CODES.itemOwnerMismatch);
+    const terminalCode: SyncFailureCode | undefined = TERMINAL_PULL_FAILURES[pull.outcome];
+    if (terminalCode !== undefined) {
+        return failed(terminalCode);
     }
     if (pull.outcome === 'in_progress') {
         return failed(SYNC_FAILURE_CODES.itemInProgress, {
@@ -147,22 +163,51 @@ export class ConnectionSyncApplication {
 
     @AsCompany()
     private async runAs(_companyId: string, connectionId: string, trigger: SyncTrigger): Promise<SyncDirective> {
-        const connection: BankConnection | null = await this.connections.find(connectionId);
-        if (connection === null || !isSyncable(connection)) {
-            this.logs.syncSkipped(connectionId, 'not_syncable');
+        const locked: LockOutcome<StartedSync | null> = await this.data.withConnectionLock(
+            connectionId,
+            async (): Promise<StartedSync | null> => this.prepareLocked(connectionId, trigger)
+        );
+        if (!locked.acquired) {
+            return LOCK_BUSY_DIRECTIVE;
+        }
+        if (locked.value === null) {
             return NO_DIRECTIVE;
         }
-        const run: BankSyncRun = await this.runs.begin(connection.id, trigger);
-        const startedAt: number = Date.now();
-        const outcome: SyncOutcome = await this.attempt(connection);
-        await this.settle(connection, run, trigger, outcome, Date.now() - startedAt);
+        const started: StartedSync = locked.value;
+        const outcome: SyncOutcome =
+            started.state.kind === 'done' ? started.state.outcome : await this.collect(started.connection, started.state.item);
+        await this.settle(started.connection, started.run, trigger, outcome, Date.now() - started.startedAt);
         return outcome.directive;
     }
 
-    private async attempt(connection: BankConnection): Promise<SyncOutcome> {
+    private async prepareLocked(connectionId: string, trigger: SyncTrigger): Promise<StartedSync | null> {
+        const connection: BankConnection | null = await this.connections.find(connectionId);
+        if (connection === null || !isSyncable(connection)) {
+            this.logs.syncSkipped(connectionId, 'not_syncable');
+            return null;
+        }
+        const run: BankSyncRun = await this.runs.begin(connection.id, trigger);
+        const startedAt: number = Date.now();
+        return { connection, run, startedAt, state: await this.inspect(connection) };
+    }
+
+    private async inspect(connection: BankConnection): Promise<PreparedState> {
+        try {
+            const inspection: ItemInspection = await this.authenticator.withSession(
+                async (session: MalvoSession): Promise<ItemInspection> => this.data.inspect(connection, session)
+            );
+            return inspection.kind === 'done'
+                ? { kind: 'done', outcome: outcomeOfPull(inspection.pull) }
+                : { kind: 'ready', item: inspection.item };
+        } catch (error: unknown) {
+            return { kind: 'done', outcome: this.failureOf(error, connection) };
+        }
+    }
+
+    private async collect(connection: BankConnection, item: MalvoItem): Promise<SyncOutcome> {
         try {
             const pull: DataPull = await this.authenticator.withSession(async (session: MalvoSession): Promise<DataPull> =>
-                this.data.pull(connection, session)
+                this.data.collect(connection, item, session)
             );
             return outcomeOfPull(pull);
         } catch (error: unknown) {
@@ -191,7 +236,7 @@ export class ConnectionSyncApplication {
         durationMs: number
     ): Promise<void> {
         await this.runs.conclude(run.id, outcome.status, outcome.counts, outcome.failureCode);
-        if (outcome.failureCode !== SYNC_FAILURE_CODES.providerAuthFailed) {
+        if (outcome.failureCode !== SYNC_FAILURE_CODES.providerAuthFailed && outcome.failureCode !== SYNC_FAILURE_CODES.interrupted) {
             await this.connections.recordSync(
                 connection.id,
                 outcome.status !== SYNC_RUN_STATUSES.failed,

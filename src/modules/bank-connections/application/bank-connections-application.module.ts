@@ -29,9 +29,12 @@ import { MalvoAuthenticatorService } from '../services/malvo-authenticator.servi
 import { MalvoAvailabilityService } from '../services/malvo-availability.service';
 import { MalvoInstitutionsService } from '../services/malvo-institutions.service';
 import { MalvoTransactionSyncService } from '../services/malvo-transaction-sync.service';
+import { MalvoWebhookVerifierService } from '../services/malvo-webhook-verifier.service';
+import { MalvoWebhookService } from '../services/malvo-webhook.service';
 import { PluggyCredentialsEraser } from '../services/pluggy-credentials.eraser';
 import { ConnectionSyncApplication } from './connection-sync.application';
 import { ConnectionsApplication } from './connections.application';
+import { MalvoWebhookApplication } from './malvo-webhook.application';
 import { ManualSyncApplication } from './manual-sync.application';
 import { SyncFanoutApplication } from './sync-fanout.application';
 
@@ -64,9 +67,12 @@ function malvoClientOf(
         ConnectionSyncApplication,
         SyncFanoutApplication,
         ManualSyncApplication,
+        MalvoWebhookApplication,
         MalvoAccountSyncService,
         ConnectionDataSyncService,
         MalvoTransactionSyncService,
+        MalvoWebhookVerifierService,
+        MalvoWebhookService,
         BankConnectionsLogService,
         BankConnectionsMetricsService,
         MalvoAuthenticatorService,
@@ -103,6 +109,7 @@ function malvoClientOf(
         ConnectionSyncApplication,
         SyncFanoutApplication,
         ManualSyncApplication,
+        MalvoWebhookApplication,
         BankConnectionLockService,
         BankConnectionReaderService,
         MalvoClientPort

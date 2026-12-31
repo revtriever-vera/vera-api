@@ -37,6 +37,28 @@ function apiPath(fallback: string): z.ZodType<string, z.ZodTypeDef, unknown> {
     );
 }
 
+function hasPublicHttpsHost(parsed: URL): boolean {
+    const host: string = parsed.hostname.toLowerCase();
+    return (
+        parsed.protocol === 'https:' &&
+        parsed.username === '' &&
+        parsed.password === '' &&
+        host !== '' &&
+        host !== 'localhost' &&
+        !host.endsWith('.localhost')
+    );
+}
+
+function isPublicHttpsUrl(value: string): boolean {
+    try {
+        return hasPublicHttpsHost(new URL(value));
+    } catch {
+        return false;
+    }
+}
+
+const httpsUrl = z.string().trim().url().refine(isPublicHttpsUrl);
+
 const flag = z.preprocess(blankAsUndefined, z.enum(['true', 'false']).default('false'));
 
 const schema = z.object({
@@ -44,6 +66,7 @@ const schema = z.object({
     MALVO_CLIENT_ID: optionalText(),
     MALVO_CLIENT_SECRET: optionalText(),
     MALVO_WEBHOOK_SECRET: optionalText(),
+    MALVO_WEBHOOK_BASE_URL: z.preprocess(blankAsUndefined, httpsUrl.optional()),
     MALVO_BASE_URL: z.preprocess(blankAsUndefined, z.string().trim().url().default(DEFAULT_BASE_URL)),
     APP_URL: z.preprocess(blankAsUndefined, z.string().trim().url().default(DEFAULT_APP_URL)),
     MALVO_HTTP_TIMEOUT_MS: z.preprocess(blankAsUndefined, z.coerce.number().int().positive().default(DEFAULT_TIMEOUT_MS)),
@@ -78,6 +101,7 @@ export interface BankConnectionsSettings {
     readonly MALVO_CLIENT_ID: string | null;
     readonly MALVO_CLIENT_SECRET: string | null;
     readonly MALVO_WEBHOOK_SECRET: string | null;
+    readonly MALVO_WEBHOOK_BASE_URL: string | null;
     readonly MALVO_BASE_URL: string;
     readonly APP_URL: string;
     readonly MALVO_HTTP_TIMEOUT_MS: number;
@@ -148,6 +172,10 @@ function syncSettingsOf(parsed: Parsed): SyncSettings {
     };
 }
 
+function optionalBaseUrl(value: string | undefined): string | null {
+    return value === undefined ? null : stripTrailing(value, '/');
+}
+
 export function parseBankConnectionsConfig(env: NodeJS.ProcessEnv): BankConnectionsSettings {
     const parsed: Parsed = schema.parse(env);
     const driver: MalvoDriver = resolveDriver(parsed.MALVO_DRIVER, env['IS_LOCAL'] === 'true');
@@ -158,6 +186,7 @@ export function parseBankConnectionsConfig(env: NodeJS.ProcessEnv): BankConnecti
         MALVO_CLIENT_ID: parsed.MALVO_CLIENT_ID ?? null,
         MALVO_CLIENT_SECRET: parsed.MALVO_CLIENT_SECRET ?? null,
         MALVO_WEBHOOK_SECRET: parsed.MALVO_WEBHOOK_SECRET ?? null,
+        MALVO_WEBHOOK_BASE_URL: optionalBaseUrl(parsed.MALVO_WEBHOOK_BASE_URL),
         MALVO_BASE_URL: stripTrailing(parsed.MALVO_BASE_URL, '/'),
         APP_URL: stripTrailing(parsed.APP_URL, '/'),
         MALVO_HTTP_TIMEOUT_MS: parsed.MALVO_HTTP_TIMEOUT_MS,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { MissingTenantContextError } from '../../../core/database/database.errors';
@@ -18,6 +19,20 @@ const HOUR_STAMP_LENGTH: number = 10;
 const MINUTE_STAMP_LENGTH: number = 12;
 const MANUAL_BUCKET_MINUTES: number = 10;
 const MINUTE_MS: number = 60_000;
+const SAFE_JOB_ID_SEGMENT: RegExp = /^[A-Za-z0-9_-]{1,120}$/;
+const HASH_PREFIX_LENGTH: number = 32;
+const LOCK_RELEASE_DELAY_MS: number = 1000;
+
+export function safeEventJobSegment(eventId: string): string {
+    if (SAFE_JOB_ID_SEGMENT.test(eventId)) {
+        return eventId;
+    }
+    return createHash('sha256').update(eventId).digest('hex').slice(0, HASH_PREFIX_LENGTH);
+}
+
+export function webhookEventJobId(eventId: string): string {
+    return `bank-webhook-${safeEventJobSegment(eventId)}`;
+}
 
 function compactIso(at: Date, length: number): string {
     return at
@@ -46,7 +61,10 @@ function stampOf(trigger: SyncTrigger, at: Date): string {
     return trigger === SYNC_TRIGGERS.manual ? manualStampOf(at) : hourStampOf(at);
 }
 
-export function syncJobId(connectionId: string, trigger: SyncTrigger, at: Date, attemptAt?: Date | null): string {
+export function syncJobId(connectionId: string, trigger: SyncTrigger, at: Date, attemptAt?: Date | null, eventId?: string | null): string {
+    if (trigger === SYNC_TRIGGERS.webhook && eventId !== undefined && eventId !== null) {
+        return `bank-sync-${connectionId}-${trigger}-${safeEventJobSegment(eventId)}`;
+    }
     if (trigger === SYNC_TRIGGERS.initial && attemptAt !== undefined && attemptAt !== null) {
         return `bank-sync-${connectionId}-${trigger}-${String(attemptAt.getTime())}`;
     }
@@ -72,6 +90,7 @@ export class BankSyncPublisherService {
             const payload: SyncRequestedPayload = { connectionId, companyId, trigger };
             const sent: boolean = await this.publishOne(payload, {
                 jobId: syncJobId(connectionId, trigger, now, attemptAt),
+                ...(trigger === SYNC_TRIGGERS.initial ? { delayMs: LOCK_RELEASE_DELAY_MS } : {}),
                 replaceExisting: trigger === SYNC_TRIGGERS.manual,
                 retryFailed: trigger === SYNC_TRIGGERS.initial
             });
@@ -93,6 +112,15 @@ export class BankSyncPublisherService {
                 delayMs: index * spacingMs
             });
         }
+    }
+
+    public async publishForWebhook(connectionId: string, companyId: string, eventId: string): Promise<boolean> {
+        const payload: SyncRequestedPayload = { connectionId, companyId, trigger: SYNC_TRIGGERS.webhook };
+        return this.publishOne(payload, {
+            jobId: syncJobId(connectionId, SYNC_TRIGGERS.webhook, new Date(), null, eventId),
+            delayMs: LOCK_RELEASE_DELAY_MS,
+            replaceExisting: false
+        });
     }
 
     private async publishOne(payload: SyncRequestedPayload, options: PublishOptions): Promise<boolean> {

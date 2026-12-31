@@ -6,10 +6,13 @@ export type BankConnectionAccount = Selectable<BankConnectionAccounts>;
 export type BankSyncRun = Selectable<BankSyncRuns>;
 
 export const MALVO_PROVIDER: string = 'malvo';
+export const MALVO_WEBHOOK_PATH: string = 'webhooks/malvo';
 export const CONNECTION_LIST_LIMIT: number = 100;
 export const HINT_EDGE_LENGTH: number = 4;
 export const SYNC_ATTEMPTS: number = 5;
 export const SYNC_BACKOFF_MS: number = 60_000;
+export const WEBHOOK_EVENT_ATTEMPTS: number = 5;
+export const WEBHOOK_EVENT_BACKOFF_MS: number = 30_000;
 export const AUTHORIZATION_CHECK_MINUTES: readonly number[] = [2, 10, 30, 60];
 export const AUTHORIZATION_TIMEOUT_MINUTES: number = 60;
 export const AUTHORIZATION_TIMEOUT_MS: number = AUTHORIZATION_TIMEOUT_MINUTES * 60_000;
@@ -77,10 +80,26 @@ export type InstitutionAvailability = (typeof INSTITUTION_AVAILABILITIES)[keyof 
 export const SYNC_TRIGGERS = {
     initial: 'initial',
     daily: 'daily',
-    manual: 'manual'
+    manual: 'manual',
+    webhook: 'webhook'
 } as const;
 
 export type SyncTrigger = (typeof SYNC_TRIGGERS)[keyof typeof SYNC_TRIGGERS];
+
+export const MALVO_WEBHOOK_EVENTS = {
+    itemCreated: 'item/created',
+    itemUpdated: 'item/updated',
+    itemError: 'item/error',
+    itemDeleted: 'item/deleted'
+} as const;
+
+export type MalvoWebhookEvent = (typeof MALVO_WEBHOOK_EVENTS)[keyof typeof MALVO_WEBHOOK_EVENTS];
+
+export interface MalvoWebhookPayload {
+    readonly event: MalvoWebhookEvent;
+    readonly eventId: string;
+    readonly itemId: string;
+}
 
 export const LEGACY_SYNC_TRIGGERS = {
     credentialsRotated: 'credentials_rotated'

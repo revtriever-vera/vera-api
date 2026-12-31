@@ -6,10 +6,12 @@ import {
     isAuthorizationExpired,
     isConsentExpired,
     isInProgressItemStatus,
+    matchesExternalItem,
     needsReauthorization,
     nextAuthorizationRequestedAt,
     OWNER_MISMATCH_REVOKED,
     REVOKED,
+    sameExternalItemId,
     sameTimestamp,
     statusOfItem
 } from './connection-status';
@@ -111,5 +113,15 @@ describe('statusOfItem', () => {
         expect(canAdvanceSyncWatermark('WAITING_USER_INPUT', 'ERROR')).toBe(false);
         expect(canAdvanceSyncWatermark('WAITING_USER_ACTION', 'ERROR')).toBe(false);
         expect(canAdvanceSyncWatermark('ERROR', null)).toBe(false);
+    });
+
+    it('compara id do Item da conexão sem diferenciar maiúsculas e rejeita conexão nula ou sem Item', () => {
+        const itemId: string = '00000000-0000-4000-8000-00000000a001';
+        expect(sameExternalItemId(itemId, itemId.toUpperCase())).toBe(true);
+        expect(sameExternalItemId(itemId, '00000000-0000-4000-8000-00000000a002')).toBe(false);
+        expect(matchesExternalItem(null, itemId)).toBe(false);
+        expect(matchesExternalItem({ externalItemId: null } as never, itemId)).toBe(false);
+        expect(matchesExternalItem({ externalItemId: '00000000-0000-4000-8000-00000000a002' } as never, itemId)).toBe(false);
+        expect(matchesExternalItem({ externalItemId: itemId.toUpperCase() } as never, itemId)).toBe(true);
     });
 });

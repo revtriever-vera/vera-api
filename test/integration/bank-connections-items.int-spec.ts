@@ -101,6 +101,7 @@ describe('bank connections items', () => {
         expect((await harness.call(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK_ITEM] })).status).toBe(400);
         expect((await harness.call(account.token, 'POST', `${CONNECTIONS}/connect-token`, {})).status).toBe(404);
         expect((await harness.call(null, 'POST', '/webhooks/pluggy/qualquer-token', {})).status).toBe(404);
+        expect((await harness.call(null, 'POST', '/webhooks/malvo', {})).status).toBe(404);
     });
 
     it('lista conexões da Malvo com credentials.configured=false e oculta conexões legadas da Pluggy', async () => {
@@ -249,6 +250,7 @@ describe('bank connections com MALVO_DRIVER=off', () => {
         expect(reauth).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
         expect(syncAll).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
         expect(syncOne).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
+        expect((await harness.call(null, 'POST', '/webhooks/malvo', {})).status).toBe(404);
         expect(publisher.published).toHaveLength(0);
 
         const listed = await harness.call<OverviewBody>(owner.token, 'GET', CONNECTIONS);

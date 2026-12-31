@@ -416,7 +416,7 @@ describe('LiveMalvoClientDriver', () => {
         expect(thirdUrl.searchParams.has('isOpenFinance')).toBe(false);
     });
 
-    it('cria Item sem avoidDuplicates, inclui oauthRedirectUri só quando informado e devolve authorizationUrl sanitizada', async () => {
+    it('cria Item sem avoidDuplicates, inclui oauthRedirectUri e webhookUrl só quando informados e devolve authorizationUrl sanitizada', async () => {
         const fetchMock: ReturnType<typeof vi.fn> = vi
             .fn()
             .mockResolvedValueOnce(
@@ -440,13 +440,15 @@ describe('LiveMalvoClientDriver', () => {
             connectorId: 612,
             cpf,
             clientUserId: 'conn-1',
-            oauthRedirectUri: 'https://app.vera.example/bank-return?connection=conn-1'
+            oauthRedirectUri: 'https://app.vera.example/bank-return?connection=conn-1',
+            webhookUrl: 'https://api.vera.example/webhooks/malvo'
         });
         const withoutRedirect = await driver.createItem(new MalvoSession('jwt-1'), {
             connectorId: 7,
             cpf,
             clientUserId: 'conn-2',
-            oauthRedirectUri: null
+            oauthRedirectUri: null,
+            webhookUrl: null
         });
 
         expect(withRedirect.authorizationUrl).toBe('https://bank.example/auth?x=1');
@@ -457,7 +459,8 @@ describe('LiveMalvoClientDriver', () => {
             connectorId: 612,
             parameters: { cpf: '52998224725' },
             clientUserId: 'conn-1',
-            oauthRedirectUri: 'https://app.vera.example/bank-return?connection=conn-1'
+            oauthRedirectUri: 'https://app.vera.example/bank-return?connection=conn-1',
+            webhookUrl: 'https://api.vera.example/webhooks/malvo'
         });
         expect('avoidDuplicates' in firstBody).toBe(false);
         const secondBody: Record<string, unknown> = JSON.parse((fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string);
@@ -467,6 +470,7 @@ describe('LiveMalvoClientDriver', () => {
             clientUserId: 'conn-2'
         });
         expect('oauthRedirectUri' in secondBody).toBe(false);
+        expect('webhookUrl' in secondBody).toBe(false);
         expect('avoidDuplicates' in secondBody).toBe(false);
     });
 

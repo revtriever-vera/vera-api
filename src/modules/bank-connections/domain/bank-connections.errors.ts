@@ -106,3 +106,33 @@ export class ProviderUnavailableError extends AppError {
         });
     }
 }
+
+export class WebhookNotFoundError extends AppError {
+    public constructor() {
+        super({
+            code: 'connections.webhook_not_found',
+            status: 404,
+            detail: 'Bank webhooks are not active in this environment.'
+        });
+    }
+}
+
+export class WebhookUnauthorizedError extends AppError {
+    public constructor() {
+        super({
+            code: 'connections.webhook_unauthorized',
+            status: 401,
+            detail: 'The webhook signature could not be verified.'
+        });
+    }
+}
+
+export class InvalidWebhookPayloadError extends AppError {
+    public constructor() {
+        super({
+            code: 'connections.invalid_webhook_payload',
+            status: 400,
+            detail: 'The webhook body is not valid.'
+        });
+    }
+}

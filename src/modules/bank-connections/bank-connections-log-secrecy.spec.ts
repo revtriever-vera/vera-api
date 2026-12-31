@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { ArgumentsHost } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { describe, expect, it } from 'vitest';
@@ -187,5 +188,48 @@ describe('sigilo das credenciais da Malvo', () => {
         expect(persistedAndObserved).not.toContain('secret-reauth-445566');
         expect(persistedAndObserved).not.toContain(authUrl);
         expect(persistedAndObserved).not.toContain(reauthUrl);
+    });
+
+    it('segredo do webhook, assinatura, corpo cru com CPF e itemId nunca aparecem em logs, métricas ou erros', async () => {
+        const cpf: string = '52998224725';
+        const bodyText: string = JSON.stringify({
+            event: 'item/updated',
+            eventId: 'evt-secrecy-1',
+            itemId: ITEM_NUBANK,
+            clientUserId: 'ignored-body-owner',
+            rawDetail: `titular CPF ${cpf}`
+        });
+        const timestamp: number = Math.floor(Date.now() / 1000);
+        const signature: string = `t=${String(timestamp)},v1=${createHmac('sha256', WEBHOOK_SENTINEL)
+            .update(`${String(timestamp)}.${bodyText}`)
+            .digest('hex')}`;
+        const badSignature: string = `t=${String(timestamp)},v1=deadbeef-assinatura-recusada`;
+        const capture: Capture = captureFilter();
+        const fixture: Fixture = buildFixture({ config: { MALVO_DRIVER: 'live', MALVO_WEBHOOK_SECRET: WEBHOOK_SENTINEL } });
+        const connection = fixture.seedConnection({ externalItemId: ITEM_NUBANK });
+        fixture.mockDriver.registerItem({ id: ITEM_NUBANK, clientUserId: connection.id, status: 'UPDATED', executionStatus: 'SUCCESS' });
+
+        await attempt(capture, () => fixture.webhookApplication.receive(Buffer.from(bodyText, 'utf8'), badSignature));
+        await fixture.webhookApplication.receive(Buffer.from(bodyText, 'utf8'), signature);
+        await fixture.webhookApplication.process(fixture.publisher.published[0]?.payload);
+
+        const observed: string = JSON.stringify({
+            logs: fixture.logCalls,
+            metrics: fixture.metricCalls,
+            filterLines: capture.lines,
+            filterBodies: capture.bodies
+        });
+        expect(observed).not.toContain(WEBHOOK_SENTINEL);
+        expect(observed).not.toContain('vera-sentinel');
+        expect(observed).not.toContain(signature);
+        expect(observed).not.toContain(badSignature);
+        expect(observed).not.toContain('deadbeef-assinatura-recusada');
+        expect(observed).not.toContain(cpf);
+        expect(observed).not.toContain('titular CPF');
+        expect(observed).not.toContain(ITEM_NUBANK);
+        expect(observed).not.toContain('ignored-body-owner');
+        expect(JSON.stringify(fixture.publisher.published)).not.toContain(cpf);
+        expect(JSON.stringify(fixture.publisher.published)).not.toContain(signature);
+        expect(JSON.stringify(fixture.publisher.published)).not.toContain(WEBHOOK_SENTINEL);
     });
 });

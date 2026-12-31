@@ -83,7 +83,8 @@ describe('ObservedMalvoClient', () => {
                     connectorId: 612,
                     cpf: TaxpayerCpf.parse('52998224725'),
                     clientUserId: 'conn-1',
-                    oauthRedirectUri: null
+                    oauthRedirectUri: null,
+                    webhookUrl: null
                 }),
             accounts: async () => client.listAccounts(SESSION, 'i'),
             transactions: async () =>
@@ -126,7 +127,8 @@ describe('ObservedMalvoClient', () => {
                 connectorId: 612,
                 cpf: TaxpayerCpf.parse('52998224725'),
                 clientUserId: 'c1',
-                oauthRedirectUri: null
+                oauthRedirectUri: null,
+                webhookUrl: null
             })
         ).toBe(created);
         expect(await client.reauthorizeItem(SESSION, 'i1', null)).toBe(created);

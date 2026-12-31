@@ -28,7 +28,14 @@ import { BankConnectionLockService } from './bank-connection-lock.service';
 import { BankConnectionReaderService } from './bank-connection-reader.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankConnectionsMetricsService, statusClassOf } from './bank-connections-metrics.service';
-import { BankSyncPublisherService, hourStampOf, manualStampOf, syncJobId } from './bank-sync-publisher.service';
+import {
+    BankSyncPublisherService,
+    hourStampOf,
+    manualStampOf,
+    safeEventJobSegment,
+    syncJobId,
+    webhookEventJobId
+} from './bank-sync-publisher.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
 import { MalvoAvailabilityService } from './malvo-availability.service';
 
@@ -107,6 +114,12 @@ describe('BankSyncPublisherService', () => {
         expect(syncJobId('c1', 'initial', at, attemptOne)).not.toBe(syncJobId('c1', 'initial', at, attemptTwo));
         expect(syncJobId('c1', 'daily', at)).toBe('bank-sync-c1-daily-20261011');
         expect(syncJobId('c1', 'manual', at)).toBe('bank-sync-c1-manual-202610110940');
+        expect(syncJobId('c1', 'webhook', at, null, 'evt-1')).toBe('bank-sync-c1-webhook-evt-1');
+        expect(syncJobId('c1', 'webhook', at, null, 'evt-2')).toBe('bank-sync-c1-webhook-evt-2');
+        expect(syncJobId('c1', 'webhook', at, null, 'evt-1')).not.toBe(syncJobId('c1', 'webhook', at, null, 'evt-2'));
+        expect(webhookEventJobId('evt_1')).toBe('bank-webhook-evt_1');
+        expect(webhookEventJobId('evt:with:colon')).not.toContain(':');
+        expect(safeEventJobSegment('evt:1')).not.toBe(safeEventJobSegment('evt:2'));
     });
 
     it('o daily usa o dia de São Paulo e duas execuções do mesmo dia compartilham o job id', () => {
@@ -129,6 +142,8 @@ describe('BankSyncPublisherService', () => {
 
         expect(await publisher.publishAll(['c1'], 'manual')).toBe(1);
         expect(await publisher.publishAll(['c1'], 'initial')).toBe(1);
+        expect(await publisher.publishForWebhook('c1', COMPANY_ID, 'evt-a')).toBe(true);
+        expect(await publisher.publishForWebhook('c1', COMPANY_ID, 'evt-b')).toBe(true);
         await publisher.publishDaily(
             [
                 { id: 'c1', companyId: COMPANY_ID, provider: 'malvo' },
@@ -143,14 +158,21 @@ describe('BankSyncPublisherService', () => {
             replaceExisting: true,
             retryFailed: false
         });
+        expect(queue.published[0]?.options?.delayMs).toBeUndefined();
         expect(queue.published[1]?.options).toMatchObject({
             attempts: SYNC_ATTEMPTS,
             backoffDelayMs: SYNC_BACKOFF_MS,
+            delayMs: 1000,
             replaceExisting: false,
             retryFailed: true
         });
-        expect(queue.published[2]?.options?.delayMs).toBe(0);
-        expect(queue.published[3]?.options?.delayMs).toBe(2500);
+        expect(queue.published[2]).toMatchObject({
+            payload: { connectionId: 'c1', companyId: COMPANY_ID, trigger: 'webhook' },
+            options: { jobId: 'bank-sync-c1-webhook-evt-a', delayMs: 1000, replaceExisting: false }
+        });
+        expect(queue.published[3]?.options?.jobId).toBe('bank-sync-c1-webhook-evt-b');
+        expect(queue.published[4]?.options?.delayMs).toBe(0);
+        expect(queue.published[5]?.options?.delayMs).toBe(2500);
     });
 
     it('falha de fila depois do commit vira warn e não derruba a chamada', async () => {
@@ -269,15 +291,24 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         logs.syncAuthFailed('c1');
         logs.syncInvalidPayload();
         logs.syncAccountFailed('c1', 'Error');
-        logs.syncItemStateSaveFailed('c1', 'Error');
         logs.providerCall('auth', 200, null, null);
         logs.providerCall('item', 429, 'rate_limited', 60);
+        logs.webhookRefused('stale');
+        logs.webhookInvalidPayload();
+        logs.webhookPublishFailed('item/updated', 'evt-1', new Error('redis'));
+        logs.webhookAccepted('item/updated', 'evt-1');
+        logs.webhookIgnored('item/login_succeeded', 'evt-2', 'unhandled_event');
+        logs.webhookProcessed('item/updated', 'evt-1', 'c1', 'sync_queued');
+        logs.webhookOrphanDeleteFailed('item/created', 'evt-3', 'c1', new Error('503'));
 
         expect(info.mock.calls.map((call: unknown[]) => (call[0] as { identifier: string }).identifier)).toEqual([
             'bank-connections-sync-fanout',
             'bank-connections-sync',
             'bank-connections-sync',
-            'bank-connections-sync'
+            'bank-connections-sync',
+            'bank-connections-webhook',
+            'bank-connections-webhook',
+            'bank-connections-webhook'
         ]);
         expect(error.mock.calls.map((call: unknown[]) => (call[0] as { meta: { reason: string } }).meta.reason)).toEqual([
             'company_mismatch',
@@ -287,12 +318,12 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         ]);
         expect(debug.mock.calls[0]?.[0]).toMatchObject({ identifier: 'bank-connections-provider' });
         expect(warn.mock.calls[2]?.[0]).toMatchObject({
-            identifier: 'bank-connections-sync',
-            meta: { connectionId: 'c1', reason: 'item_state_save_failed', errorName: 'Error' }
-        });
-        expect(warn.mock.calls[3]?.[0]).toMatchObject({
             meta: { endpoint: 'item', status: 429, reason: 'rate_limited', retryAfterSeconds: 60 }
         });
+        expect(warn.mock.calls[3]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'stale' } });
+        expect(warn.mock.calls[4]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { reason: 'invalid_payload' } });
+        expect(warn.mock.calls[5]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-1' } });
+        expect(warn.mock.calls[6]?.[0]).toMatchObject({ identifier: 'bank-connections-webhook', meta: { eventId: 'evt-3' } });
     });
 
     it('emite métricas neutras do provedor e da sincronização', () => {
@@ -423,11 +454,17 @@ describe('MalvoAvailabilityService e MalvoAuthenticatorService', () => {
         });
 
         const httpsAvailability: MalvoAvailabilityService = new MalvoAvailabilityService(
-            configOf({ APP_URL: 'https://app.vera.example', MALVO_INCLUDE_SANDBOX: true })
+            configOf({
+                APP_URL: 'https://app.vera.example',
+                MALVO_INCLUDE_SANDBOX: true,
+                MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example'
+            })
         );
         expect(httpsAvailability.includeSandbox).toBe(true);
         expect(httpsAvailability.oauthRedirectUriFor('c1')).toBe('https://app.vera.example/bank-return?connection=c1');
+        expect(httpsAvailability.webhookUrl()).toBe('https://api.vera.example/webhooks/malvo');
         expect(new MalvoAvailabilityService(configOf({ APP_URL: 'http://localhost:5173' })).oauthRedirectUriFor('c1')).toBeNull();
+        expect(new MalvoAvailabilityService(configOf({ MALVO_WEBHOOK_BASE_URL: null })).webhookUrl()).toBeNull();
     });
 });
 
