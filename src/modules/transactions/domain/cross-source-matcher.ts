@@ -156,10 +156,10 @@ export function matchCrossSource<T extends MatchCandidate>(subjects: readonly Ma
         subjects,
         (subject: MatchSubject, index: number): IndexedSubject => ({ index, day: dayNumber(subject.date) })
     );
-    const candidatesByAmount: Map<number, IndexedCandidate<T>[]> = groupByAmount(
-        candidates,
-        (item: T): IndexedCandidate<T> => ({ item, day: dayNumber(item.date) })
-    );
+    const candidatesByAmount: Map<number, IndexedCandidate<T>[]> = groupByAmount(candidates, (item: T): IndexedCandidate<T> => ({
+        item,
+        day: dayNumber(item.date)
+    }));
     for (const [amount, subjectGroup] of subjectsByAmount) {
         const candidateGroup: IndexedCandidate<T>[] = candidatesByAmount.get(amount) ?? [];
         if (candidateGroup.length === 0) {
