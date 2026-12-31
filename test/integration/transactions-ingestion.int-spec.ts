@@ -379,6 +379,65 @@ describe('transactions ingestion', () => {
         expect(reimport).toMatchObject({ inserted: 0, duplicates: 1 });
     });
 
+    it('dois gastos do mesmo valor em dias adjacentes não duplicam com OFX depois ou antes do banco', async () => {
+        const bankFirstOwner: Account = await harness.signUp('shifted-bank-first');
+        const bankFirstAccount: string = await providerAccount(bankFirstOwner, 'acc-shift-1');
+        await ingest(bankFirstOwner, bankFirstAccount, 'bank_connection', [
+            item('malvo:cafe', '2026-09-10', -5000, 'CAFE'),
+            item('malvo:mercado', '2026-09-11', -5000, 'MERCADO')
+        ]);
+
+        const ofxAfter: IngestionResult = await ingest(bankFirstOwner, bankFirstAccount, 'ofx', [
+            item('ofx:cafe', '2026-09-11', -5000, 'CAFE'),
+            item('ofx:mercado', '2026-09-12', -5000, 'MERCADO')
+        ]);
+
+        expect(ofxAfter).toMatchObject({ inserted: 0, duplicates: 2, superseded: 0 });
+        expect(await rows(bankFirstOwner, bankFirstAccount)).toHaveLength(2);
+
+        const ofxFirstOwner: Account = await harness.signUp('shifted-ofx-first');
+        const ofxFirstAccount: string = await providerAccount(ofxFirstOwner, 'acc-shift-2');
+        await ingest(ofxFirstOwner, ofxFirstAccount, 'ofx', [
+            item('ofx:cafe-2', '2026-09-11', -5000, 'CAFE'),
+            item('ofx:mercado-2', '2026-09-12', -5000, 'MERCADO')
+        ]);
+
+        const bankAfter: IngestionResult = await ingest(ofxFirstOwner, ofxFirstAccount, 'bank_connection', [
+            item('malvo:cafe-2', '2026-09-10', -5000, 'CAFE'),
+            item('malvo:mercado-2', '2026-09-11', -5000, 'MERCADO')
+        ]);
+
+        expect(bankAfter).toMatchObject({ inserted: 0, duplicates: 0, superseded: 2 });
+        expect(await rows(ofxFirstOwner, ofxFirstAccount)).toHaveLength(2);
+        const reimport: IngestionResult = await ingest(ofxFirstOwner, ofxFirstAccount, 'ofx', [
+            item('ofx:cafe-2', '2026-09-11', -5000, 'CAFE'),
+            item('ofx:mercado-2', '2026-09-12', -5000, 'MERCADO')
+        ]);
+        expect(reimport).toMatchObject({ inserted: 0, duplicates: 2 });
+    });
+
+    it('quando o número de pares empata, a ingestão casa a data mais próxima e insere a outra', async () => {
+        const owner: Account = await harness.signUp('nearest-tie');
+        const accountId: string = await providerAccount(owner, 'acc-nearest');
+        await ingest(owner, accountId, 'bank_connection', [item('malvo:d10', '2026-09-10', -5000, 'CAFE')]);
+
+        const result: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            item('ofx:d9', '2026-09-09', -5000, 'OUTRO CAFE'),
+            item('ofx:d10', '2026-09-10', -5000, 'CAFE')
+        ]);
+
+        expect(result).toMatchObject({ inserted: 1, duplicates: 1, superseded: 0 });
+        const stored = await harness.pg.query<{ externalId: string; absorbedExternalId: string | null }>(
+            `SELECT "externalId", "absorbedExternalId" FROM "Transactions"
+              WHERE "companyId" = $1 AND "accountId" = $2 AND "deletedAt" IS NULL ORDER BY "externalId"`,
+            [owner.company.id, accountId]
+        );
+        expect(stored.rows).toEqual([
+            { externalId: 'malvo:d10', absorbedExternalId: 'ofx:d10' },
+            { externalId: 'ofx:d9', absorbedExternalId: null }
+        ]);
+    });
+
     it('desfazer um lote remove as linhas e devolve à linha da Pluggy a chance de casar de novo', async () => {
         const owner: Account = await harness.signUp('undo');
         const accountId: string = await providerAccount(owner, 'acc-6');

@@ -395,6 +395,36 @@ describe('TransactionIngestionService', () => {
         expect(built.domain['insertMany']?.mock.calls.map((call: unknown[]) => (call[0] as unknown[]).length)).toEqual([500, 500, 201]);
     });
 
+    it('o corte do lote em 500 linhas não separa dois gastos do mesmo valor em datas adjacentes', async () => {
+        const bankCafe: Transaction = makeTransaction({
+            id: 'b-cafe',
+            source: 'bank_connection',
+            amountMinor: '-5000',
+            date: new Date(2026, 8, 10)
+        });
+        const bankMercado: Transaction = makeTransaction({
+            id: 'b-mercado',
+            source: 'bank_connection',
+            amountMinor: '-5000',
+            date: new Date(2026, 8, 11)
+        });
+        const built: Built = build(account, { providerRows: [bankCafe, bankMercado] });
+        const fillers: IncomingTransaction[] = Array.from({ length: 499 }, (_, index: number) =>
+            incoming(`ofx:f${String(index).padStart(4, '0')}`, { date: '2026-09-01', amountMinor: -(index + 1) })
+        );
+        const items: IncomingTransaction[] = [
+            ...fillers,
+            incoming('ofx:cafe', { date: '2026-09-11', amountMinor: -5000 }),
+            incoming('ofx:mercado', { date: '2026-09-12', amountMinor: -5000 })
+        ];
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'ofx', importId: 'imp-cut', items });
+
+        expect(result).toMatchObject({ inserted: 499, duplicates: 2 });
+        expect(built.domain['markAbsorbed']).toHaveBeenCalledWith('b-cafe', 'ofx:cafe', 'imp-cut');
+        expect(built.domain['markAbsorbed']).toHaveBeenCalledWith('b-mercado', 'ofx:mercado', 'imp-cut');
+    });
+
     it('lote vazio não toca o banco', async () => {
         const built: Built = build(account);
 

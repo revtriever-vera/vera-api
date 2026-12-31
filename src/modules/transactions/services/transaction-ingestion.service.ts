@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { HmacPort } from '../../../core/crypto/hmac.port';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { CandidatePool } from '../domain/cross-source-matcher';
-import { chunkOf } from '../domain/collections';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
+import { chunkForIngestion } from '../domain/ingestion-chunks';
 import {
     Decision,
     PlannedItem,
@@ -160,7 +160,7 @@ export class TransactionIngestionService {
         const prepared: PreparedBatch = this.prepareBatch(batch.items);
         let total: IngestionResult = { ...EMPTY_RESULT, rejected: prepared.rejected, duplicates: prepared.duplicates };
         const newBySource: Map<string, number> = new Map<string, number>();
-        for (const chunk of chunkOf(prepared.items, INGESTION_CHUNK_SIZE)) {
+        for (const chunk of chunkForIngestion(prepared.items, INGESTION_CHUNK_SIZE)) {
             const outcome: ChunkOutcome = await this.ingestChunk(batch, account, chunk);
             total = merge(total, outcome.result);
             addCounts(newBySource, outcome.newBySource);
