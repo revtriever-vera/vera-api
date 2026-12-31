@@ -5,7 +5,9 @@ import { BANK_CONNECT_CARD } from '../domain/script/spending/spending-steps';
 import {
     ConversationCardView,
     ConversationMessageView,
+    isLegacyBankCard,
     OnboardingConversationView,
+    StoredCard,
     StoredPayload,
     storedPayloadSchema
 } from '../validation/onboarding-conversation.schemas';
@@ -24,11 +26,11 @@ function roleOf(role: string): ScriptRole {
     return SCRIPT_ROLES.person;
 }
 
-function cardOf(card: StoredPayload['card']): ConversationCardView | undefined {
+function cardOf(card: StoredCard | undefined): ConversationCardView | undefined {
     if (card === undefined) {
         return undefined;
     }
-    if (card.type === 'credentials' || card.type === 'pluggyConnect') {
+    if (isLegacyBankCard(card)) {
         return BANK_CONNECT_CARD;
     }
     return card;

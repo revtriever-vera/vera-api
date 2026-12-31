@@ -99,7 +99,16 @@ const cardSchema = z
 
 const legacyCardSchema = z.object({ type: z.enum(LEGACY_SCRIPT_CARD_TYPES) }).passthrough();
 
+const LEGACY_CARD_TYPES: ReadonlySet<string> = new Set<string>(LEGACY_SCRIPT_CARD_TYPES);
+
 const storedCardSchema = z.union([cardSchema, legacyCardSchema]);
+
+export type LegacyCardView = z.infer<typeof legacyCardSchema>;
+export type StoredCard = z.infer<typeof storedCardSchema>;
+
+export function isLegacyBankCard(card: StoredCard): card is LegacyCardView {
+    return LEGACY_CARD_TYPES.has(card.type);
+}
 
 export const storedPayloadSchema = z.object({
     chips: z.array(chipSchema).optional(),
