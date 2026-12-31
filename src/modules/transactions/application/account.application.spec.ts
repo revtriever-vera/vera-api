@@ -35,7 +35,7 @@ describe('AccountApplication', () => {
         const listed = await application.list();
 
         expect(listed.accounts).toMatchObject([
-            { id: 'a1', source: 'pluggy', transactionCount: 3, lastTransactionDate: '2026-09-30' },
+            { id: 'a1', source: 'bank_connection', transactionCount: 3, lastTransactionDate: '2026-09-30' },
             { id: 'a2', source: 'file', transactionCount: 0, lastTransactionDate: null }
         ]);
     });

@@ -138,6 +138,8 @@ describe('account spreadsheet export', () => {
         const transactions: string[] = textsOf((await sheetsOf(zip, 'transacoes.xlsx'))[0] as Worksheet);
         expect(transactions).toContain('compra aaa');
         expect(transactions).toContain("'=salario aaa");
+        expect(transactions).toContain('Conexão bancária');
+        expect(transactions.join('|')).not.toContain('Pluggy');
         expect(transactions.join('|')).not.toContain('qzq');
         const rules: string[] = textsOf((await sheetsOf(zip, 'regras.xlsx'))[0] as Worksheet);
         expect(rules).toContain('petz aaa');
@@ -153,10 +155,15 @@ describe('account spreadsheet export', () => {
         const json: {
             format: string;
             account: { company: { name: string } };
-            sections: { recurring: { series: { name: string; account: string; charges: unknown[] }[] } };
+            sections: {
+                transactions: { accounts: { source: string }[]; transactions: { source: string }[] };
+                recurring: { series: { name: string; account: string; charges: unknown[] }[] };
+            };
         } = JSON.parse(await (zip.file('dados.json') as JSZip.JSZipObject).async('string'));
         expect(json.format).toBe('vera-export/1');
         expect(json.account.company.name).toBe('Empresa zip-a');
+        expect(json.sections.transactions.accounts.map((item) => item.source)).toEqual(['bank_connection']);
+        expect(json.sections.transactions.transactions.map((item) => item.source)).toEqual(['bank_connection', 'bank_connection']);
         expect(json.sections.recurring.series.map((item) => [item.name, item.account])).toEqual([['Compra Aaa', 'Conta aaa']]);
         expect(json.sections.recurring.series[0]?.charges).toHaveLength(1);
         expect(JSON.stringify(json)).not.toContain('qzq');

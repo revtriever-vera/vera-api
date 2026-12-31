@@ -4,8 +4,16 @@ import { CategoryReaderService, SpendingCategory } from '../../spending-categori
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { ExportCursor, TransactionDomain } from '../domain/transaction.domain';
-import { toDateString } from '../domain/transaction.mapper';
-import { EXPORT_PAGE_SIZE, FinancialAccount, Transaction, TransactionFilter, TransactionImport } from '../domain/transactions.types';
+import { toAccountSource, toDateString, toSource } from '../domain/transaction.mapper';
+import {
+    AccountSource,
+    EXPORT_PAGE_SIZE,
+    FinancialAccount,
+    PublicTransactionSource,
+    Transaction,
+    TransactionFilter,
+    TransactionImport
+} from '../domain/transactions.types';
 
 export const TRANSACTIONS_EXPORT_AREA: string = 'transactions';
 
@@ -18,7 +26,7 @@ export interface FinancialAccountExport {
     readonly institutionName: string | null;
     readonly numberLast4: string | null;
     readonly currency: string;
-    readonly source: 'pluggy' | 'file';
+    readonly source: AccountSource;
 }
 
 export interface TransactionExport {
@@ -30,7 +38,7 @@ export interface TransactionExport {
     readonly category: string | null;
     readonly categorySource: string;
     readonly account: string;
-    readonly source: string;
+    readonly source: PublicTransactionSource;
     readonly installment: { readonly number: number; readonly total: number } | null;
 }
 
@@ -119,7 +127,7 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
             institutionName: account.institutionName,
             numberLast4: account.numberLast4,
             currency: account.currency,
-            source: account.provider === null ? 'file' : 'pluggy'
+            source: toAccountSource(account.provider)
         };
     }
 
@@ -134,7 +142,7 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
             category: row.categoryId === null ? null : (keys.get(row.categoryId) ?? null),
             categorySource: row.categorySource,
             account: names.get(row.accountId) ?? '',
-            source: row.source,
+            source: toSource(row.source),
             installment: hasInstallment ? { number: row.installmentNumber ?? 0, total: row.installmentTotal ?? 0 } : null
         };
     }

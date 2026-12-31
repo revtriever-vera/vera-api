@@ -48,6 +48,14 @@ function build(pages: ReturnType<typeof makeTransaction>[][]): {
                     numberLast4: '1234',
                     institutionName: 'Banco'
                 }),
+                makeFinancialAccount({
+                    id: 'a3',
+                    name: 'Conta Malvo',
+                    provider: 'malvo',
+                    externalId: 'malvo:acc-1',
+                    numberLast4: '5678',
+                    institutionName: 'Outro Banco'
+                }),
                 makeFinancialAccount({ id: 'a2', name: 'Conta de exemplo', isSample: true })
             ])
         } as unknown as FinancialAccountDomain,
@@ -78,13 +86,14 @@ describe('TransactionsAccountExporter', () => {
                     accountId: 'a1',
                     categoryId: 'c-system',
                     categorySource: 'rule',
+                    source: 'pluggy',
                     counterpartyKey: 'f'.repeat(64),
                     installmentNumber: 2,
                     installmentTotal: 5,
                     amountMinor: '-12345'
                 }),
-                makeTransaction({ accountId: 'a1', categoryId: 'c-user' }),
-                makeTransaction({ accountId: 'a1', categoryId: null })
+                makeTransaction({ accountId: 'a3', categoryId: 'c-user', source: 'bank_connection' }),
+                makeTransaction({ accountId: 'a1', categoryId: null, source: 'ofx' })
             ]
         ]);
 
@@ -92,13 +101,30 @@ describe('TransactionsAccountExporter', () => {
 
         expect(exporter.area).toBe('transactions');
         expect(exported.accounts).toEqual([
-            { name: 'Conta Real', kind: 'checking', institutionName: 'Banco', numberLast4: '1234', currency: 'BRL', source: 'pluggy' }
+            {
+                name: 'Conta Real',
+                kind: 'checking',
+                institutionName: 'Banco',
+                numberLast4: '1234',
+                currency: 'BRL',
+                source: 'bank_connection'
+            },
+            {
+                name: 'Conta Malvo',
+                kind: 'checking',
+                institutionName: 'Outro Banco',
+                numberLast4: '5678',
+                currency: 'BRL',
+                source: 'bank_connection'
+            }
         ]);
         expect(exported.transactions.map((item) => item.category)).toEqual(['groceries', 'Pets', null]);
+        expect(exported.transactions.map((item) => item.source)).toEqual(['bank_connection', 'bank_connection', 'ofx']);
         expect(exported.transactions[0]).toMatchObject({
             account: 'Conta Real',
             amountMinor: -12_345,
             categorySource: 'rule',
+            source: 'bank_connection',
             installment: { number: 2, total: 5 }
         });
         expect(exported.transactions[1]?.installment).toBeNull();

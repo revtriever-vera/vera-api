@@ -30,7 +30,7 @@ const ACCOUNT_EXAMPLE: Record<string, unknown> = {
     institutionName: 'Nubank',
     numberLast4: '4321',
     currency: 'BRL',
-    source: 'pluggy',
+    source: 'bank_connection',
     transactionCount: 42,
     lastTransactionDate: '2026-10-01',
     isSample: false

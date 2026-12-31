@@ -3,6 +3,7 @@ import { makeFinancialAccount, makeTransaction, makeTransactionImport } from '..
 import { chunkOf } from './collections';
 import {
     toAccountKind,
+    toAccountSource,
     toAccountView,
     toCategoryOrigin,
     toImportFormat,
@@ -41,8 +42,14 @@ describe('transaction mapper', () => {
             counterpartyName: 'Maria Souza',
             isRecurring: true
         });
-        expect(toTransactionView(makeTransaction(), 'X', false)).toMatchObject({ isRecurring: false });
-        expect(toTransactionView(makeTransaction(), 'X', false).installment).toBeNull();
+        expect(toTransactionView(makeTransaction({ source: 'pluggy' }), 'X', false)).toMatchObject({
+            source: 'bank_connection',
+            isRecurring: false
+        });
+        expect(toTransactionView(makeTransaction({ source: 'bank_connection' }), 'X', false)).toMatchObject({
+            source: 'bank_connection',
+            installment: null
+        });
     });
 
     it('monta a visão da conta pela origem e pelas estatísticas', () => {
@@ -51,10 +58,14 @@ describe('transaction mapper', () => {
         expect(
             toAccountView(makeFinancialAccount({ provider: 'pluggy', externalId: 'x', kind: 'credit_card' }), stats, null)
         ).toMatchObject({
-            source: 'pluggy',
+            source: 'bank_connection',
             kind: 'credit_card',
             transactionCount: 4,
             lastTransactionDate: '2026-09-30'
+        });
+        expect(toAccountView(makeFinancialAccount({ provider: 'malvo', externalId: 'm', kind: 'checking' }), stats, null)).toMatchObject({
+            source: 'bank_connection',
+            kind: 'checking'
         });
         expect(toAccountView(makeFinancialAccount(), undefined, '/spending/institution-logos/t')).toMatchObject({
             institutionLogoUrl: '/spending/institution-logos/t',
@@ -82,8 +93,13 @@ describe('transaction mapper', () => {
     it('valores desconhecidos caem num padrão seguro', () => {
         expect(toAccountKind('savings')).toBe('savings');
         expect(toAccountKind('banana')).toBe('other');
+        expect(toSource('pluggy')).toBe('bank_connection');
+        expect(toSource('bank_connection')).toBe('bank_connection');
         expect(toSource('csv')).toBe('csv');
         expect(toSource('banana')).toBe('sample');
+        expect(toAccountSource('pluggy')).toBe('bank_connection');
+        expect(toAccountSource('malvo')).toBe('bank_connection');
+        expect(toAccountSource(null)).toBe('file');
         expect(toCategoryOrigin('rule')).toBe('rule');
         expect(toCategoryOrigin('banana')).toBe('none');
         expect(toImportFormat('csv_nubank_card')).toBe('csv_nubank_card');

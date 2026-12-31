@@ -265,7 +265,7 @@ const transactionsSchema = z.object({
             institutionName: z.string().nullable(),
             numberLast4: z.string().nullable(),
             currency: z.string(),
-            source: z.enum(['pluggy', 'file'])
+            source: z.enum(['bank_connection', 'file'])
         })
     ),
     transactions: z.array(
@@ -278,7 +278,7 @@ const transactionsSchema = z.object({
             category: z.string().nullable(),
             categorySource: z.string(),
             account: z.string().describe('Name of the financial account'),
-            source: z.string(),
+            source: z.enum(['bank_connection', 'ofx', 'csv', 'model', 'sample', 'manual']),
             installment: z.object({ number: z.number().int(), total: z.number().int() }).nullable()
         })
     ),

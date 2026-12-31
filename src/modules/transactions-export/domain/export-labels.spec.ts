@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SpendingCategory } from '../../spending-categories/services/category-reader.service';
-import { categoryLabelOf, EXPORT_LABELS, sheetNameOf } from './export-labels';
+import { categoryLabelOf, EXPORT_LABELS, originLabelOf, sheetNameOf, sourceLabelOf } from './export-labels';
 
 function categoryOf(systemKey: string | null, name: string | null): SpendingCategory {
     return { systemKey, name } as SpendingCategory;
@@ -32,5 +32,12 @@ describe('categoryLabelOf', () => {
     it('names the sheet by locale', () => {
         expect(sheetNameOf('pt-BR')).toBe('Transações');
         expect(sheetNameOf('en')).toBe('Transactions');
+    });
+
+    it('labels bank_connection and provider origin without vendor names', () => {
+        expect(sourceLabelOf('bank_connection', 'pt-BR')).toBe('Conexão bancária');
+        expect(sourceLabelOf('bank_connection', 'en')).toBe('Bank connection');
+        expect(originLabelOf('provider', 'pt-BR')).toBe('Conexão bancária');
+        expect(originLabelOf('provider', 'en')).toBe('Bank connection');
     });
 });
