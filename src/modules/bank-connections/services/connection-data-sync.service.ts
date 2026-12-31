@@ -4,6 +4,7 @@ import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { BankConnection, EMPTY_SYNC_COUNTS, SyncCounts } from '../domain/bank-connections.types';
 import { canAdvanceSyncWatermark, isInProgressItemStatus } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
+import { MalvoAuthRejectedError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { LinkedAccounts, MalvoAccountSyncService } from './malvo-account-sync.service';
@@ -77,6 +78,19 @@ export class ConnectionDataSyncService {
     }
 
     private async syncAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
+        try {
+            const pull: DataPull = await this.pullAccountsAndTransactions(connection, item, session);
+            await this.connections.applyItem(connection.id, item, connection);
+            return pull;
+        } catch (error: unknown) {
+            if (!(error instanceof MalvoAuthRejectedError)) {
+                await this.connections.applyItem(connection.id, item, connection);
+            }
+            throw error;
+        }
+    }
+
+    private async pullAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
         const linked: LinkedAccounts = await this.accountSync.sync(projectedConnection(connection, item), session);
         const data: TransactionSyncOutcome = await this.transactionSync.syncAccounts(
             session,
@@ -85,7 +99,6 @@ export class ConnectionDataSyncService {
             connection.id,
             canAdvanceSyncWatermark(item.status, item.executionStatus)
         );
-        await this.connections.applyItem(connection.id, item, connection);
         return {
             outcome: 'completed',
             providerStatus: item.status,

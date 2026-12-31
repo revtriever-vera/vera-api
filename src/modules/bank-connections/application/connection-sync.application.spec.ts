@@ -5,7 +5,7 @@ import { SpendingDatasetService } from '../../transactions/services/spending-dat
 import { BankSyncRun, ITEM_IN_PROGRESS_RETRY_SECONDS, SYNC_ATTEMPTS, SYNC_BACKOFF_MS } from '../domain/bank-connections.types';
 import { addDays } from '../domain/date-math';
 import { MalvoSession } from '../drivers/malvo-session';
-import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoItemInProgressError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoTransaction } from '../ports/malvo-client.port';
 
 function seeded(items: string[] = [ITEM_NUBANK], overrides: Parameters<typeof buildSyncFixture>[1] = {}): SyncFixture {
@@ -641,4 +641,37 @@ describe('ConnectionSyncApplication', () => {
         expect(fixture.ingestion.items().map((item) => item.externalId)).toEqual(['malvo:historico', 'malvo:recente']);
         expect(fixture.links.rows[0]?.syncedThrough?.toISOString().slice(0, 10)).toBe('2026-10-11');
     });
+
+    it.each([
+        ['503 em contas', 'listAccounts' as const, new MalvoUnavailableError('server_error', 503, null), 'provider_unavailable'],
+        ['404 em contas', 'listAccounts' as const, new MalvoNotFoundError(), 'unexpected'],
+        ['429 em lançamentos', 'listTransactions' as const, new MalvoUnavailableError('rate_limited', 429, 30), 'rate_limited']
+    ])(
+        'grava o estado do Item antes de propagar erro que não seja de autenticação (%s)',
+        async (_label, failingCall, error, expectedCode) => {
+            const fixture: SyncFixture = seeded();
+            const connection = connectionOf(fixture);
+            vi.spyOn(fixture.client, 'getItem').mockResolvedValue({
+                id: ITEM_NUBANK,
+                clientUserId: connection.id,
+                status: 'LOGIN_ERROR',
+                executionStatus: 'LOGIN_ERROR',
+                connectorName: 'Nubank',
+                institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+                lastUpdatedAt: new Date(),
+                consentExpiresAt: null
+            });
+            vi.spyOn(fixture.client, failingCall).mockRejectedValueOnce(error);
+
+            const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+            expect(directive.failure).toBe(error);
+            expect(connectionOf(fixture)).toMatchObject({
+                status: 'needs_attention',
+                statusReason: 'login_error',
+                providerStatus: 'LOGIN_ERROR'
+            });
+            expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: expectedCode });
+        }
+    );
 });
