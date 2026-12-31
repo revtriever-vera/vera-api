@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildFixture, COMPANY_ID, Fixture, ITEM_ITAU, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
 import { MESSAGE_TYPES } from '../../../shared/constants/queues.constants';
-import { MOCK_CONNECTOR_NUBANK, MOCK_CONNECTOR_OFFLINE } from '../drivers/mock-malvo-client.driver';
+import {
+    MOCK_CONNECTOR_NUBANK,
+    MOCK_CONNECTOR_OFFLINE,
+    MOCK_CONNECTOR_PASSWORD,
+    MOCK_CONNECTOR_PJ,
+    MOCK_CONNECTOR_SANDBOX
+} from '../drivers/mock-malvo-client.driver';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 
 const VALID_CPF: string = '529.982.247-25';
@@ -167,6 +173,18 @@ describe('ConnectionsApplication', () => {
             status: 503
         });
         await expect(fixture.connectionsApplication.start(99999, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.institution_not_found',
+            status: 404
+        });
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_PASSWORD, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.institution_not_found',
+            status: 404
+        });
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_PJ, VALID_CPF)).rejects.toMatchObject({
+            code: 'connections.institution_not_found',
+            status: 404
+        });
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_SANDBOX, VALID_CPF)).rejects.toMatchObject({
             code: 'connections.institution_not_found',
             status: 404
         });

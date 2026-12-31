@@ -13,7 +13,7 @@ export interface MalvoConnector {
     readonly institutionLogoUrl: string | null;
     readonly country: string;
     readonly type: string;
-    readonly isOpenFinance: boolean;
+    readonly credentialNames: readonly string[];
     readonly isSandbox: boolean;
     readonly healthStatus: string | null;
 }

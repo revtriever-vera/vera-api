@@ -13,6 +13,7 @@ import { MalvoAvailabilityService } from './malvo-availability.service';
 const CACHE_TTL_MS: number = 15 * 60_000;
 const BRAZIL_COUNTRY: string = 'BR';
 const PERSONAL_BANK_TYPE: string = 'PERSONAL_BANK';
+const CPF_CREDENTIAL: string = 'cpf';
 
 interface CachedConnectors {
     readonly key: string;
@@ -24,10 +25,16 @@ function cacheKeyOf(includeSandbox: boolean): string {
     return `global:bank-institutions:sandbox=${String(includeSandbox)}`;
 }
 
+function requiresOnlyCpf(credentialNames: readonly string[]): boolean {
+    return credentialNames.length === 1 && credentialNames[0]?.trim().toLowerCase() === CPF_CREDENTIAL;
+}
+
 function isSupportedConnector(connector: MalvoConnector, includeSandbox: boolean): boolean {
-    const brazilPersonal: boolean =
-        connector.country.toUpperCase() === BRAZIL_COUNTRY && connector.type === PERSONAL_BANK_TYPE && connector.isOpenFinance;
-    return brazilPersonal && (includeSandbox || !connector.isSandbox);
+    const supported: boolean =
+        connector.country.toUpperCase() === BRAZIL_COUNTRY &&
+        connector.type === PERSONAL_BANK_TYPE &&
+        requiresOnlyCpf(connector.credentialNames);
+    return supported && (includeSandbox || !connector.isSandbox);
 }
 
 function availabilityOf(healthStatus: string | null): InstitutionAvailability {

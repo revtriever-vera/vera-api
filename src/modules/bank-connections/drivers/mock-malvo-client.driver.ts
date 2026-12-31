@@ -36,9 +36,10 @@ export const MOCK_CONNECTOR_NUBANK: number = 612;
 export const MOCK_CONNECTOR_ITAU: number = 201;
 export const MOCK_CONNECTOR_OFFLINE: number = 202;
 export const MOCK_CONNECTOR_SANDBOX: number = 7;
+export const MOCK_CONNECTOR_SANDBOX_BANK: number = 10;
 export const MOCK_CONNECTOR_PJ: number = 8;
 export const MOCK_CONNECTOR_FOREIGN: number = 901;
-export const MOCK_CONNECTOR_NON_OF: number = 0;
+export const MOCK_CONNECTOR_PASSWORD: number = 1;
 export const MOCK_PAGE_SIZE: number = 50;
 
 const MOCK_API_KEY: string = 'mock-api-key';
@@ -95,7 +96,7 @@ const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
         institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
         country: 'BR',
         type: 'PERSONAL_BANK',
-        isOpenFinance: true,
+        credentialNames: ['cpf'],
         isSandbox: false,
         healthStatus: 'ONLINE'
     },
@@ -105,7 +106,7 @@ const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
         institutionLogoUrl: 'https://logos.example/connectors/itau.png',
         country: 'BR',
         type: 'PERSONAL_BANK',
-        isOpenFinance: true,
+        credentialNames: ['cpf'],
         isSandbox: false,
         healthStatus: 'ONLINE'
     },
@@ -115,7 +116,7 @@ const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
         institutionLogoUrl: null,
         country: 'BR',
         type: 'PERSONAL_BANK',
-        isOpenFinance: true,
+        credentialNames: ['cpf'],
         isSandbox: false,
         healthStatus: 'OFFLINE'
     },
@@ -125,7 +126,17 @@ const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
         institutionLogoUrl: null,
         country: 'BR',
         type: 'PERSONAL_BANK',
-        isOpenFinance: true,
+        credentialNames: ['cpf'],
+        isSandbox: true,
+        healthStatus: 'ONLINE'
+    },
+    {
+        id: MOCK_CONNECTOR_SANDBOX_BANK,
+        name: 'Itaú Sandbox',
+        institutionLogoUrl: null,
+        country: 'BR',
+        type: 'PERSONAL_BANK',
+        credentialNames: ['cpf'],
         isSandbox: true,
         healthStatus: 'ONLINE'
     },
@@ -135,7 +146,7 @@ const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
         institutionLogoUrl: null,
         country: 'BR',
         type: 'BUSINESS_BANK',
-        isOpenFinance: true,
+        credentialNames: ['cnpj', 'cpf'],
         isSandbox: true,
         healthStatus: 'ONLINE'
     },
@@ -145,17 +156,17 @@ const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
         institutionLogoUrl: null,
         country: 'GB',
         type: 'PERSONAL_BANK',
-        isOpenFinance: true,
+        credentialNames: ['cpf'],
         isSandbox: false,
         healthStatus: 'ONLINE'
     },
     {
-        id: MOCK_CONNECTOR_NON_OF,
+        id: MOCK_CONNECTOR_PASSWORD,
         name: 'Malvo Bank',
         institutionLogoUrl: null,
         country: 'BR',
         type: 'PERSONAL_BANK',
-        isOpenFinance: false,
+        credentialNames: ['user', 'password'],
         isSandbox: true,
         healthStatus: 'ONLINE'
     }
@@ -164,7 +175,8 @@ const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
 const DEFAULT_CONNECTOR_ACCOUNTS: ReadonlyMap<number, readonly string[]> = new Map<number, readonly string[]>([
     [MOCK_CONNECTOR_NUBANK, ['nubank-checking', 'nubank-card']],
     [MOCK_CONNECTOR_ITAU, ['itau-checking']],
-    [MOCK_CONNECTOR_SANDBOX, ['nubank-checking', 'nubank-card']]
+    [MOCK_CONNECTOR_SANDBOX, ['nubank-checking', 'nubank-card']],
+    [MOCK_CONNECTOR_SANDBOX_BANK, ['itau-checking']]
 ]);
 
 const DEFAULT_TEMPLATES: ReadonlyMap<string, MockTemplate> = new Map<string, MockTemplate>([

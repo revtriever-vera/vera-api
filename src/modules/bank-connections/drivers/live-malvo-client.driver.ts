@@ -41,7 +41,6 @@ function connectorQueryOf(includeSandbox: boolean, page: number): string {
     const params: Record<string, string> = {
         countries: 'BR',
         types: 'PERSONAL_BANK',
-        isOpenFinance: 'true',
         page: String(page)
     };
     if (includeSandbox) {

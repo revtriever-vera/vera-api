@@ -6,11 +6,12 @@ import { SyncFanoutApplication } from '../../src/modules/bank-connections/applic
 import {
     MOCK_CONNECTOR_FOREIGN,
     MOCK_CONNECTOR_ITAU,
-    MOCK_CONNECTOR_NON_OF,
     MOCK_CONNECTOR_NUBANK,
     MOCK_CONNECTOR_OFFLINE,
+    MOCK_CONNECTOR_PASSWORD,
     MOCK_CONNECTOR_PJ,
     MOCK_CONNECTOR_SANDBOX,
+    MOCK_CONNECTOR_SANDBOX_BANK,
     MockMalvoClientDriver
 } from '../../src/modules/bank-connections/drivers/mock-malvo-client.driver';
 import { MalvoUnavailableError } from '../../src/modules/bank-connections/ports/malvo-client.errors';
@@ -105,9 +106,10 @@ describe('bank connections authorization', () => {
         const ids: number[] = first.body.institutions.map((entry) => entry.id);
         expect(ids).toEqual([MOCK_CONNECTOR_OFFLINE, MOCK_CONNECTOR_ITAU, MOCK_CONNECTOR_NUBANK]);
         expect(ids).not.toContain(MOCK_CONNECTOR_SANDBOX);
+        expect(ids).not.toContain(MOCK_CONNECTOR_SANDBOX_BANK);
         expect(ids).not.toContain(MOCK_CONNECTOR_PJ);
         expect(ids).not.toContain(MOCK_CONNECTOR_FOREIGN);
-        expect(ids).not.toContain(MOCK_CONNECTOR_NON_OF);
+        expect(ids).not.toContain(MOCK_CONNECTOR_PASSWORD);
         expect(JSON.stringify(first.body).toLowerCase()).not.toContain('malvo');
         expect(JSON.stringify(first.body).toLowerCase()).not.toContain('pluggy');
     });
@@ -317,6 +319,17 @@ describe('bank connections authorization', () => {
             (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_OFFLINE, cpf: VALID_CPF }))
                 .status
         ).toBe(503);
+        expect(
+            (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_PASSWORD, cpf: VALID_CPF }))
+                .status
+        ).toBe(404);
+        expect(
+            (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_PJ, cpf: VALID_CPF })).status
+        ).toBe(404);
+        expect(
+            (await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: MOCK_CONNECTOR_SANDBOX, cpf: VALID_CPF }))
+                .status
+        ).toBe(404);
 
         const rateOwner: Account = await harness.signUp('limite-inicio');
         const statuses: number[] = [];

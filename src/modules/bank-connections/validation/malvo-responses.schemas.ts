@@ -18,13 +18,17 @@ export const malvoItemResponseSchema = z.object({
 
 export type MalvoItemResponse = z.infer<typeof malvoItemResponseSchema>;
 
+const malvoConnectorCredentialSchema = z.object({
+    name: optionalText
+});
+
 export const malvoConnectorSchema = z.object({
     id: z.number().int().nonnegative(),
     name: z.string().min(1),
     imageUrl: optionalText,
     country: optionalText,
     type: optionalText,
-    isOpenFinance: z.boolean().nullish(),
+    credentials: z.array(malvoConnectorCredentialSchema).nullish(),
     isSandbox: z.boolean().nullish(),
     health: z.object({ status: optionalText }).nullish()
 });

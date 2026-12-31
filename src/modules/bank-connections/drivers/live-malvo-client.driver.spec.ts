@@ -313,7 +313,7 @@ describe('LiveMalvoClientDriver', () => {
         ).rejects.toMatchObject({ reason: 'rate_limited', retryAfterSeconds: 30 });
     });
 
-    it('lista conectores paginados filtrando Brasil, pessoa física e Open Finance, só enviando sandbox quando ligado', async () => {
+    it('lista conectores paginados com credenciais normalizadas, sem exigir isOpenFinance e só enviando sandbox quando ligado', async () => {
         const fetchMock: ReturnType<typeof vi.fn> = vi
             .fn()
             .mockResolvedValueOnce(
@@ -326,6 +326,7 @@ describe('LiveMalvoClientDriver', () => {
                             country: 'BR',
                             type: 'PERSONAL_BANK',
                             isOpenFinance: true,
+                            credentials: [{ name: 'cpf', label: 'CPF' }],
                             isSandbox: false,
                             health: { status: 'ONLINE' }
                         }
@@ -338,12 +339,24 @@ describe('LiveMalvoClientDriver', () => {
                 json(200, {
                     results: [
                         {
-                            id: 7,
-                            name: 'Malvo Bank Open Finance',
+                            id: 10,
+                            name: 'Itaú Sandbox',
                             imageUrl: 'http://inseguro.example/logo.png',
                             country: 'BR',
                             type: 'PERSONAL_BANK',
-                            isOpenFinance: true,
+                            isOpenFinance: false,
+                            credentials: [{ name: ' CPF ' }],
+                            isSandbox: true,
+                            health: null
+                        },
+                        {
+                            id: 0,
+                            name: 'Malvo Bank',
+                            imageUrl: null,
+                            country: 'BR',
+                            type: 'PERSONAL_BANK',
+                            isOpenFinance: false,
+                            credentials: [{ name: 'user' }, { name: 'password' }],
                             isSandbox: true,
                             health: null
                         }
@@ -365,17 +378,27 @@ describe('LiveMalvoClientDriver', () => {
                 institutionLogoUrl: 'https://logos.example/nubank.png',
                 country: 'BR',
                 type: 'PERSONAL_BANK',
-                isOpenFinance: true,
+                credentialNames: ['cpf'],
                 isSandbox: false,
                 healthStatus: 'ONLINE'
             },
             {
-                id: 7,
-                name: 'Malvo Bank Open Finance',
+                id: 10,
+                name: 'Itaú Sandbox',
                 institutionLogoUrl: null,
                 country: 'BR',
                 type: 'PERSONAL_BANK',
-                isOpenFinance: true,
+                credentialNames: ['cpf'],
+                isSandbox: true,
+                healthStatus: null
+            },
+            {
+                id: 0,
+                name: 'Malvo Bank',
+                institutionLogoUrl: null,
+                country: 'BR',
+                type: 'PERSONAL_BANK',
+                credentialNames: ['user', 'password'],
                 isSandbox: true,
                 healthStatus: null
             }
@@ -384,12 +407,13 @@ describe('LiveMalvoClientDriver', () => {
         expect(Object.fromEntries(firstUrl.searchParams)).toEqual({
             countries: 'BR',
             types: 'PERSONAL_BANK',
-            isOpenFinance: 'true',
             page: '1',
             sandbox: 'true'
         });
+        expect(firstUrl.searchParams.has('isOpenFinance')).toBe(false);
         const thirdUrl: URL = new URL((fetchMock.mock.calls[2] as [string])[0]);
         expect(thirdUrl.searchParams.has('sandbox')).toBe(false);
+        expect(thirdUrl.searchParams.has('isOpenFinance')).toBe(false);
     });
 
     it('cria Item sem avoidDuplicates, inclui oauthRedirectUri só quando informado e devolve authorizationUrl sanitizada', async () => {

@@ -113,7 +113,7 @@ export class ConnectionsController {
     @ApiOperation({
         summary: 'List available Brazilian personal banks',
         description:
-            'Returns Brazilian personal Open Finance institutions with id, name, proxied logo path and operational availability, ' +
+            'Returns Brazilian personal banks that connect with CPF, with id, name, proxied logo path and operational availability, ' +
             'cached in memory. Sandbox institutions only appear when enabled in the environment.'
     })
     @ApiZodResponse({

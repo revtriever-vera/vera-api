@@ -3,16 +3,17 @@ import { buildFixture, Fixture } from '../../../../test/support/bank-connections
 import {
     MOCK_CONNECTOR_FOREIGN,
     MOCK_CONNECTOR_ITAU,
-    MOCK_CONNECTOR_NON_OF,
     MOCK_CONNECTOR_NUBANK,
     MOCK_CONNECTOR_OFFLINE,
+    MOCK_CONNECTOR_PASSWORD,
     MOCK_CONNECTOR_PJ,
-    MOCK_CONNECTOR_SANDBOX
+    MOCK_CONNECTOR_SANDBOX,
+    MOCK_CONNECTOR_SANDBOX_BANK
 } from '../drivers/mock-malvo-client.driver';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 
 describe('MalvoInstitutionsService', () => {
-    it('lista só bancos PF do Brasil em Open Finance com logo proxy e disponibilidade, em cache e sem citar o fornecedor', async () => {
+    it('lista só bancos PF do Brasil que pedem apenas CPF, com logo proxy, disponibilidade, cache e sem citar o fornecedor', async () => {
         const fixture: Fixture = buildFixture();
         const listConnectors = vi.spyOn(fixture.client, 'listConnectors');
 
@@ -39,19 +40,20 @@ describe('MalvoInstitutionsService', () => {
         expect(serialized).not.toContain('logos.example');
     });
 
-    it('inclui conectores de teste só com MALVO_INCLUDE_SANDBOX=true e continua filtrando PJ, estrangeiros e não OF', async () => {
+    it('inclui conectores de teste só com MALVO_INCLUDE_SANDBOX=true e continua filtrando PJ, estrangeiros e user/password', async () => {
         const fixture: Fixture = buildFixture({ config: { MALVO_INCLUDE_SANDBOX: true } });
 
         const list = await fixture.institutions.list();
         const ids: number[] = list.institutions.map((entry) => entry.id);
 
         expect(ids).toContain(MOCK_CONNECTOR_SANDBOX);
+        expect(ids).toContain(MOCK_CONNECTOR_SANDBOX_BANK);
         expect(ids).not.toContain(MOCK_CONNECTOR_PJ);
         expect(ids).not.toContain(MOCK_CONNECTOR_FOREIGN);
-        expect(ids).not.toContain(MOCK_CONNECTOR_NON_OF);
+        expect(ids).not.toContain(MOCK_CONNECTOR_PASSWORD);
     });
 
-    it('mapeia UNSTABLE, recusa offline com 503 institution_unavailable e desconhecido com 404 institution_not_found', async () => {
+    it('mapeia UNSTABLE, aplica a mesma regra de credencial única cpf no requireAvailable e recusa offline e excluídos', async () => {
         const fixture: Fixture = buildFixture();
         fixture.mockDriver.registerConnectors([
             {
@@ -60,7 +62,7 @@ describe('MalvoInstitutionsService', () => {
                 institutionLogoUrl: null,
                 country: 'BR',
                 type: 'PERSONAL_BANK',
-                isOpenFinance: true,
+                credentialNames: ['cpf'],
                 isSandbox: false,
                 healthStatus: 'UNSTABLE'
             },
@@ -70,9 +72,39 @@ describe('MalvoInstitutionsService', () => {
                 institutionLogoUrl: null,
                 country: 'BR',
                 type: 'PERSONAL_BANK',
-                isOpenFinance: true,
+                credentialNames: ['CPF'],
                 isSandbox: false,
                 healthStatus: 'OFFLINE'
+            },
+            {
+                id: 502,
+                name: 'Banco CPF e Senha',
+                institutionLogoUrl: null,
+                country: 'BR',
+                type: 'PERSONAL_BANK',
+                credentialNames: ['cpf', 'password'],
+                isSandbox: false,
+                healthStatus: 'ONLINE'
+            },
+            {
+                id: 503,
+                name: 'Banco Sem Credencial',
+                institutionLogoUrl: null,
+                country: 'BR',
+                type: 'PERSONAL_BANK',
+                credentialNames: [],
+                isSandbox: false,
+                healthStatus: 'ONLINE'
+            },
+            {
+                id: 504,
+                name: 'Banco Empresa Só CPF',
+                institutionLogoUrl: null,
+                country: 'BR',
+                type: 'BUSINESS_BANK',
+                credentialNames: ['cpf'],
+                isSandbox: false,
+                healthStatus: 'ONLINE'
             }
         ]);
 
@@ -85,6 +117,18 @@ describe('MalvoInstitutionsService', () => {
         await expect(fixture.institutions.requireAvailable(501)).rejects.toMatchObject({
             code: 'connections.institution_unavailable',
             status: 503
+        });
+        await expect(fixture.institutions.requireAvailable(502)).rejects.toMatchObject({
+            code: 'connections.institution_not_found',
+            status: 404
+        });
+        await expect(fixture.institutions.requireAvailable(503)).rejects.toMatchObject({
+            code: 'connections.institution_not_found',
+            status: 404
+        });
+        await expect(fixture.institutions.requireAvailable(504)).rejects.toMatchObject({
+            code: 'connections.institution_not_found',
+            status: 404
         });
         await expect(fixture.institutions.requireAvailable(999)).rejects.toMatchObject({
             code: 'connections.institution_not_found',

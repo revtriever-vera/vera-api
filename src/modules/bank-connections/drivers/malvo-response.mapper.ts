@@ -4,6 +4,7 @@ import { MalvoAccount, MalvoConnector, MalvoMerchant, MalvoParty, MalvoPaymentDa
 import { MalvoAccountResponse, MalvoConnectorResponse, MalvoTransactionResponse } from '../validation/malvo-responses.schemas';
 
 type PartyResponse = NonNullable<NonNullable<MalvoTransactionResponse['paymentData']>['payer']>;
+type ConnectorCredentialResponse = NonNullable<MalvoConnectorResponse['credentials']>[number];
 
 const DEFAULT_STATUS: string = 'POSTED';
 const DEFAULT_CURRENCY: string = 'BRL';
@@ -32,6 +33,10 @@ export function extractAfterCursor(next: string | null | undefined): string | nu
     return after;
 }
 
+function credentialNamesOf(credentials: MalvoConnectorResponse['credentials']): readonly string[] {
+    return (credentials ?? []).map((credential: ConnectorCredentialResponse): string => (credential.name ?? '').trim().toLowerCase());
+}
+
 export function toConnector(entry: MalvoConnectorResponse): MalvoConnector {
     return {
         id: entry.id,
@@ -39,7 +44,7 @@ export function toConnector(entry: MalvoConnectorResponse): MalvoConnector {
         institutionLogoUrl: sanitizeLogoUrl(entry.imageUrl),
         country: (entry.country ?? '').trim().toUpperCase(),
         type: (entry.type ?? '').trim(),
-        isOpenFinance: entry.isOpenFinance === true,
+        credentialNames: credentialNamesOf(entry.credentials),
         isSandbox: entry.isSandbox === true,
         healthStatus: entry.health?.status ?? null
     };
