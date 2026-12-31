@@ -74,5 +74,9 @@
   {
     "providerId": "22000000",
     "category": "home_services"
+  },
+  {
+    "providerId": "23000000",
+    "category": "leisure"
   }
 ]

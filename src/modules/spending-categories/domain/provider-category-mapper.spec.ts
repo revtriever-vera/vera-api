@@ -34,11 +34,12 @@ describe('mapProviderCategory', () => {
         expect(mapProviderCategory(INDEX, '01020000', 0)).toBeNull();
     });
 
-    it('o mapa real não categoriza Pix e TED para terceiros, empréstimos nem o código 23000000 ausente na Malvo', () => {
+    it('o mapa real deixa fora empréstimos e transferências para terceiros e mantém 23000000 para recategorização legada', () => {
         expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '05000000', -100)).toBeNull();
         expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '06010000', -100)).toBeNull();
         expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '02000000', -100)).toBeNull();
-        expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '23000000', -100)).toBeNull();
+        expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '23000000', -100)).toBe('leisure');
+        expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '23010000', -100)).toBe('leisure');
         expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '11000000', -100)).toBe('eating_out');
         expect(mapProviderCategory(PROVIDER_CATEGORY_INDEX, '04000000', -100)).toBe('own_transfer');
     });
