@@ -10,7 +10,7 @@ const MALVO_ENV_KEYS: readonly string[] = ['MALVO_DRIVER', 'MALVO_CLIENT_ID', 'M
 function restoreEnv(snapshot: ReadonlyMap<string, string | undefined>): void {
     for (const [key, value] of snapshot.entries()) {
         if (value === undefined) {
-            delete process.env[key];
+            Reflect.deleteProperty(process.env, key);
             continue;
         }
         process.env[key] = value;

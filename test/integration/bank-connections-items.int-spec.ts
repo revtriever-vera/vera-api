@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PluggyCredentialsEraser } from '../../src/modules/bank-connections/services/pluggy-credentials.eraser';
+import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher } from './support/queue';
@@ -189,8 +189,9 @@ describe('bank connections items', () => {
         expect(removed).toMatchObject({ status: 404, body: { type: 'connections.connection_not_found' } });
         expect((await harness.call<OverviewBody>(owner.token, 'GET', CONNECTIONS)).body.connections).toHaveLength(1);
 
-        const eraser: PluggyCredentialsEraser = harness.app.get(PluggyCredentialsEraser, { strict: false });
-        expect(await eraser.eraseAll(owner.company.id)).toBe(1);
+        const registry: AccountDataRegistry = harness.app.get(AccountDataRegistry, { strict: false });
+        const erased = await harness.inCompany(owner.company.id, async () => registry.eraseAll(owner.company.id));
+        expect(erased).toContainEqual({ area: 'pluggy_credentials', erased: 1 });
         const leftOwner = await harness.pg.query('SELECT 1 FROM "PluggyCredentials" WHERE "companyId" = $1', [owner.company.id]);
         const leftOutsider = await harness.pg.query('SELECT 1 FROM "PluggyCredentials" WHERE "companyId" = $1', [outsider.company.id]);
         expect(leftOwner.rowCount).toBe(0);

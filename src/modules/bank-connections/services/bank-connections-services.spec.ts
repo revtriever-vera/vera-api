@@ -320,8 +320,8 @@ describe('MalvoAvailabilityService e MalvoAuthenticatorService', () => {
             config
         );
 
-        const first: string = await authenticator.withSession((session: MalvoSession) => Promise.resolve(session.apiKey()));
-        const second: string = await authenticator.withSession((session: MalvoSession) => Promise.resolve(session.apiKey()));
+        const first: string = await authenticator.withSession((session: MalvoSession) => Promise.resolve(session.headerValue()));
+        const second: string = await authenticator.withSession((session: MalvoSession) => Promise.resolve(session.headerValue()));
         expect(first).toBe('token-1');
         expect(second).toBe('token-1');
         expect(authenticate).toHaveBeenCalledTimes(1);
@@ -329,8 +329,8 @@ describe('MalvoAvailabilityService e MalvoAuthenticatorService', () => {
 
         const seen: string[] = [];
         const retried: string = await authenticator.withSession((session: MalvoSession) => {
-            seen.push(session.apiKey());
-            if (session.apiKey() === 'token-1') {
+            seen.push(session.headerValue());
+            if (session.headerValue() === 'token-1') {
                 return Promise.reject(new MalvoAuthRejectedError());
             }
             return Promise.resolve('ok');
