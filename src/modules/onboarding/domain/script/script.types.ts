@@ -151,6 +151,7 @@ export interface ScriptFlow {
     enter(turn: ScriptTurn, step: string): ScriptTurn;
     labelOf(step: string): string;
     pendingOf(step: string): PendingItem;
+    offeredPayload(state: ScriptState): ScriptPayload;
 }
 
 export type ScriptActionHandler = (turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow) => ScriptTurn;

@@ -663,6 +663,53 @@ describe('sincronização automática', () => {
         expect(chipIds(offering.log.at(-1))).toEqual(['enable.portfolio', 'enable.portfolio.skip']);
     });
 
+    it('pergunta solta em bankConnect após ligar Investimentos não devolve o cartão do banco e "Mais tarde" registra a pendência', () => {
+        const asked: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'TEXT', text: 'quero ligar investimentos' } },
+            { action: { type: 'TEXT', text: 'como faço?' } }
+        ]);
+
+        expect(cardOf(asked.log.at(-1))).toBeUndefined();
+        expect(chipIds(asked.log.at(-1))).toEqual(['configure.portfolio.now', 'configure.portfolio.later']);
+
+        const later: ScriptTurn = ONBOARDING_SCRIPT.reduce(asked.state, {
+            type: 'CONFIGURE_MODULE',
+            module: 'portfolio',
+            now: false
+        });
+        expect(pendingKeys(later.state)).toEqual(['setup.sources']);
+        expect(later.state.step).toBe('bankConnect');
+        expect(cardOf(later.messages.at(-1))).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(later.messages.at(-1))).toEqual(['spendPath.statement']);
+    });
+
+    it('"Gastos já está ligado." em bankConnect mantém o cartão do banco junto com o botão do extrato', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { action: { type: 'TEXT', text: 'quero ligar gastos' } }
+        ]);
+
+        expect(run.log.at(-1)?.text).toBe('Gastos já está ligado.');
+        expect(cardOf(run.log.at(-1))).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(run.log.at(-1))).toEqual(['spendPath.statement']);
+    });
+
+    it('"Agora não" ao recusar a oferta de Investimentos em bankConnect reabre o cartão do banco junto com o botão do extrato', () => {
+        const run: Run = play([
+            { action: ONLY_SPENDING },
+            { action: { type: 'SPEND_PATH', path: 'bank' } },
+            { file: NEGOTIATION },
+            { action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false } }
+        ]);
+
+        expect(run.log.at(-1)?.text).toBe('Descartei o arquivo. Seguimos de onde paramos.');
+        expect(cardOf(run.log.at(-1))).toEqual(BANK_CONNECT_CARD);
+        expect(chipIds(run.log.at(-1))).toEqual(['spendPath.statement']);
+    });
+
     it('conversa salva em qualquer passo antigo da Pluggy continua dali sem erro e só avança com conexão válida', () => {
         const base: ScriptState = play([{ action: ONLY_SPENDING }]).state;
 

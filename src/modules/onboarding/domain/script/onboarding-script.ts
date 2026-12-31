@@ -16,6 +16,7 @@ import {
     ScriptActionHandler,
     ScriptActionType,
     ScriptCard,
+    ScriptChip,
     ScriptFlow,
     ScriptGlobalActions,
     ScriptModules,
@@ -118,6 +119,13 @@ function stepsWord(count: number): string {
     return count === 1 ? 'etapa' : 'etapas';
 }
 
+function chipsBelongToStep(offered: readonly ScriptChip[], step: ScriptStepDefinition): boolean {
+    return (
+        offered.length > 0 &&
+        offered.every((chip: ScriptChip): boolean => isStepActionType(chip.action.type) && step.actions[chip.action.type] !== undefined)
+    );
+}
+
 export class OnboardingScript implements ScriptFlow {
     private readonly steps: ReadonlyMap<string, ScriptStepDefinition>;
 
@@ -189,6 +197,15 @@ export class OnboardingScript implements ScriptFlow {
 
     public labelOf(step: string): string {
         return this.steps.get(step)?.label ?? FIXED_LABELS[step] ?? step;
+    }
+
+    public offeredPayload(state: ScriptState): ScriptPayload {
+        const offered: ScriptState['offered'] = state.offered;
+        if (offered === null) {
+            return {};
+        }
+        const card: ScriptCard | undefined = this.offScriptCardOf(state, offered);
+        return card === undefined ? { chips: offered } : { card, chips: offered };
     }
 
     private stepHandlerOf(state: ScriptState, action: ScriptAction): ScriptActionHandler | undefined {
@@ -345,21 +362,16 @@ export class OnboardingScript implements ScriptFlow {
         return this.offScript(me(turn, text));
     }
 
-    private offScriptCardOf(state: ScriptState): ScriptCard | undefined {
-        if (!isRunningStep(state) || state.moduleOffer !== null) {
+    private offScriptCardOf(state: ScriptState, offered: readonly ScriptChip[]): ScriptCard | undefined {
+        if (!isRunningStep(state)) {
             return undefined;
         }
         const activeStep: string = this.steps.get(state.step)?.aliasOf ?? state.step;
-        return this.steps.get(activeStep)?.offScriptCard;
-    }
-
-    private offScriptPayloadOf(state: ScriptState): ScriptPayload {
-        const offered: ScriptState['offered'] = state.offered;
-        if (offered === null) {
-            return {};
+        const step: ScriptStepDefinition | undefined = this.steps.get(activeStep);
+        if (step?.offScriptCard === undefined || !chipsBelongToStep(offered, step)) {
+            return undefined;
         }
-        const card: ScriptCard | undefined = this.offScriptCardOf(state);
-        return card === undefined ? { chips: offered } : { card, chips: offered };
+        return step.offScriptCard;
     }
 
     private offScript(turn: ScriptTurn): ScriptTurn {
@@ -370,7 +382,7 @@ export class OnboardingScript implements ScriptFlow {
                 'Aqui eu sigo um roteiro curto para montar a conta, então ainda não respondo perguntas soltas.',
                 'Escolhe uma das opções acima ou manda o arquivo. Sua pergunta eu respondo no Perguntar à Vera, depois da configuração.'
             ],
-            this.offScriptPayloadOf(turn.state)
+            this.offeredPayload(turn.state)
         );
         return offered === null && isRunningStep(turn.state) ? this.enter(said, turn.state.step) : said;
     }
