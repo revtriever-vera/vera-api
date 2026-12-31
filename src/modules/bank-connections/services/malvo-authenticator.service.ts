@@ -38,10 +38,6 @@ export class MalvoAuthenticatorService {
         return this.availability.enabled;
     }
 
-    public get driver(): MalvoDriver {
-        return this.availability.driver;
-    }
-
     public assertEnabled(): void {
         this.availability.assertEnabled();
     }
