@@ -15,9 +15,10 @@ import {
     ConnectionDetails,
     ConnectionIdentity,
     NewAwaitingConnection,
+    ReplacingAwaiting,
     StatusCount
 } from './bank-connections.types';
-import { DerivedStatus, EXPIRED, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
+import { DerivedStatus, EXPIRED, OWNER_MISMATCH_REVOKED, REVOKED, sameTimestamp, statusOfItem } from './connection-status';
 
 export interface Disconnection {
     readonly connections: readonly BankConnection[];
@@ -27,6 +28,14 @@ export interface Disconnection {
 export interface PreparedAwaitingConnection {
     readonly connection: BankConnection;
     readonly replaced: BankConnection | null;
+}
+
+function matchesReservedAwaiting(current: BankConnection | null, replacing: ReplacingAwaiting): current is BankConnection {
+    return (
+        current?.id === replacing.id &&
+        current.externalItemId !== null &&
+        sameTimestamp(current.authorizationRequestedAt, replacing.version)
+    );
 }
 
 function groupByConnection(links: readonly BankConnectionAccount[]): Map<string, BankConnectionAccount[]> {
@@ -98,9 +107,16 @@ export class BankConnectionDomain {
         return links.length > 0;
     }
 
+    public async reserveAwaiting(id: string, expectedVersion: Date | null, nextVersion: Date): Promise<BankConnection | null> {
+        return this.connections.applyStateIfAwaiting(id, { authorizationRequestedAt: nextVersion }, expectedVersion);
+    }
+
     @UsingTransaction()
-    public async prepareAwaiting(input: NewAwaitingConnection, replacingId: string | null = null): Promise<PreparedAwaitingConnection> {
-        const replaced: BankConnection | null = await this.replaceExpectedAwaiting(replacingId, input.connectorId);
+    public async prepareAwaiting(
+        input: NewAwaitingConnection,
+        replacing: ReplacingAwaiting | null = null
+    ): Promise<PreparedAwaitingConnection> {
+        const replaced: BankConnection | null = await this.replaceExpectedAwaiting(replacing, input.connectorId);
         const connection: BankConnection = await this.insertAwaiting(input);
         return { connection, replaced };
     }
@@ -174,7 +190,7 @@ export class BankConnectionDomain {
         authorizationRequestedAt: Date
     ): Promise<BankConnection | null> {
         try {
-            return await this.connections.applyState(id, {
+            return await this.connections.applyStateIfMatches(id, current.status, current.authorizationRequestedAt, {
                 status: CONNECTION_STATUSES.awaitingAuthorization,
                 statusReason: null,
                 providerStatus: item.status,
@@ -247,18 +263,15 @@ export class BankConnectionDomain {
         return this.connections.countConnected();
     }
 
-    private async replaceExpectedAwaiting(replacingId: string | null, connectorId: number): Promise<BankConnection | null> {
-        if (replacingId === null) {
+    private async replaceExpectedAwaiting(replacing: ReplacingAwaiting | null, connectorId: number): Promise<BankConnection | null> {
+        if (replacing === null) {
             return null;
         }
         const current: BankConnection | null = await this.connections.findAwaitingByConnector(connectorId);
-        if (current?.id !== replacingId || current.externalItemId === null) {
+        if (!matchesReservedAwaiting(current, replacing) || (await this.hasHistory(current))) {
             throw new ConnectionCreationInProgressError(connectorId);
         }
-        if (await this.hasHistory(current)) {
-            throw new ConnectionCreationInProgressError(connectorId);
-        }
-        const replaced: BankConnection | null = await this.connections.disconnectIfAwaiting(current.id, current.authorizationRequestedAt);
+        const replaced: BankConnection | null = await this.connections.disconnectIfAwaiting(replacing.id, replacing.version);
         if (replaced === null) {
             throw new ConnectionCreationInProgressError(connectorId);
         }

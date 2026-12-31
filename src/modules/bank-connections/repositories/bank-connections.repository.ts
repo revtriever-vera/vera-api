@@ -126,6 +126,19 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return updated ?? null;
     }
 
+    public async applyStateIfMatches(
+        id: string,
+        expectedStatus: string,
+        expectedVersion: Date | null,
+        state: ConnectionStatePatch
+    ): Promise<BankConnection | null> {
+        const [updated] = await this.updateManyRows(
+            { id, provider: MALVO_PROVIDER, status: expectedStatus, authorizationRequestedAt: expectedVersion },
+            state
+        );
+        return updated ?? null;
+    }
+
     public async recordSync(id: string, at: Date, succeeded: boolean, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const [updated] = await this.updateManyRows(
             versionedWhere(id, expectedVersion),

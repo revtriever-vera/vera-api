@@ -13,6 +13,8 @@ export const SYNC_BACKOFF_MS: number = 60_000;
 export const AUTHORIZATION_CHECK_MINUTES: readonly number[] = [2, 10, 30, 60];
 export const AUTHORIZATION_TIMEOUT_MINUTES: number = 60;
 export const AUTHORIZATION_TIMEOUT_MS: number = AUTHORIZATION_TIMEOUT_MINUTES * 60_000;
+export const AUTHORIZATION_SAFETY_NET_HOURS: number = 24;
+export const AUTHORIZATION_SAFETY_NET_MS: number = AUTHORIZATION_SAFETY_NET_HOURS * 60 * 60_000;
 export const AUTHORIZATION_CHECK_ATTEMPTS: number = 3;
 export const AUTHORIZATION_CHECK_BACKOFF_MS: number = 30_000;
 export const AWAITING_CONNECTION_UNIQUE_CONSTRAINT: string = 'BankConnections_companyId_provider_connectorId_awaiting_unique';
@@ -146,6 +148,11 @@ export interface NewAwaitingConnection {
     readonly connectorName: string;
     readonly institutionLogoUrl: string | null;
     readonly authorizationRequestedAt: Date;
+}
+
+export interface ReplacingAwaiting {
+    readonly id: string;
+    readonly version: Date | null;
 }
 
 export interface CredentialsView {
