@@ -82,7 +82,7 @@ export type ImportChannel = (typeof IMPORT_CHANNELS)[keyof typeof IMPORT_CHANNEL
 
 export const INGESTION_CHANNELS = {
     ...IMPORT_CHANNELS,
-    pluggy: 'pluggy'
+    bankConnection: 'bank_connection'
 } as const;
 
 export type IngestionChannel = (typeof INGESTION_CHANNELS)[keyof typeof INGESTION_CHANNELS];

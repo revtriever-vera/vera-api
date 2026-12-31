@@ -9,6 +9,7 @@ import { likePattern } from '../../../shared/utils/like.util';
 import { firstDayOf, lastDayOf } from '../domain/calendar';
 import {
     AccountStats,
+    BANK_CONNECTION_SOURCES,
     BASE_CURRENCY,
     CategorizationOutcome,
     CategoryNet,
@@ -18,7 +19,6 @@ import {
     MonthlyCategoryNet,
     MonthRange,
     NewTransaction,
-    TRANSACTION_SOURCES,
     Transaction,
     TransactionFilter,
     TransactionPatch,
@@ -125,7 +125,7 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
     public async listUnabsorbedProviderRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
         return this.inDateRange(this.scopedSelect().selectAll(), fromDate, toDate)
             .where('accountId', '=', accountId)
-            .where('source', '=', TRANSACTION_SOURCES.pluggy)
+            .where('source', 'in', BANK_CONNECTION_SOURCES)
             .where('absorbedExternalId', 'is', null)
             .execute();
     }
