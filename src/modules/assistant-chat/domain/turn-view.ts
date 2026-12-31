@@ -1,12 +1,7 @@
 import { UsageState } from '../../../core/usage/usage.types';
 import { APP_LOCALES, AppLocale } from '../../../shared/i18n/locale';
 import { AskVeraSent, investmentNoticeText } from '../../ai-assistant/services/ask-vera.service';
-import {
-    convertLegacyPayload,
-    NormalizedScriptMessage,
-    NormalizedScriptPayload,
-    normalizeStoredScriptMessage
-} from '../../onboarding/services/onboarding-script-message';
+import { NormalizedScriptMessage, normalizeStoredScriptMessage } from '../../onboarding/services/onboarding-script-message';
 import type { UsageView } from '../validation/assistant-chat.schemas';
 import { DATA_LOCKED_TOOL } from '../../ai-assistant/services/tools/data-locked.tool';
 import { ACCESS_STATES, AccessState, AssistantMessage, TURN_MODES, TurnMode } from './assistant-chat.types';
@@ -51,15 +46,6 @@ export function sentOf(message: Pick<AssistantMessage, 'sent'>): AskVeraSent[] {
 
 export function accessOf(message: Pick<AssistantMessage, 'toolsUsed'>, lock: AccessState): AccessState {
     return toolsOf(message).includes(DATA_LOCKED_TOOL) ? lock : ACCESS_STATES.ok;
-}
-
-export function payloadOf(message: Pick<AssistantMessage, 'payload'>, last: boolean): Record<string, unknown> | null {
-    const converted: NormalizedScriptPayload | null = convertLegacyPayload(message.payload);
-    if (converted === null) {
-        return null;
-    }
-    const stored: Record<string, unknown> = converted.payload;
-    return { ...stored, open: last && (stored.chips !== undefined || stored.card !== undefined) };
 }
 
 export function scriptedMessageOf(message: Pick<AssistantMessage, 'role' | 'text' | 'payload'>, last: boolean): NormalizedScriptMessage {

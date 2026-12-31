@@ -1,14 +1,7 @@
 import { LEGACY_SCRIPT_CARD_TYPES, SCRIPT_ROLES } from '../script.types';
-import {
-    BANK_CONNECT_CARD,
-    BANK_CONNECT_INTRO_TEXT,
-    BANK_CONNECT_RETRY_TEXT,
-    BANK_CONNECT_STEP_LABEL,
-    BANK_CONNECTED_SYSTEM_TEXT,
-    BANK_CONNECTED_TEXT
-} from './spending-steps';
+import { BANK_CONNECT_CARD, BANK_CONNECT_INTRO_TEXT, BANK_CONNECT_RETRY_TEXT, BANK_CONNECT_STEP_LABEL } from './spending-steps';
 
-export interface NormalizedScriptPayload {
+interface NormalizedScriptPayload {
     readonly payload: Record<string, unknown>;
     readonly convertedCard: boolean;
 }
@@ -24,6 +17,9 @@ const LEGACY_PERSON_CREDENTIAL_SAVED: string = 'Credencial do Meu Pluggy salva';
 const LEGACY_SYSTEM_CONNECTED: RegExp = /^A pessoa entrou no Meu Pluggy pela janela da Pluggy\. A Vera recebeu \d+ conex(?:ão|ões)\.$/;
 const LEGACY_RANGE_ENTER: RegExp =
     /^Recebi \d+ conex(?:ão|ões) do Meu Pluggy\.\n\nNa primeira sincronização eu trago o histórico que o banco liberar; depois, atualizo sozinha\.$/;
+
+const LEGACY_SYSTEM_NEUTRAL_TEXT: string = 'Etapa anterior de conexão bancária registrada.';
+const LEGACY_RANGE_NEUTRAL_TEXT: string = 'Quando o banco estiver conectado pelo Open Finance, os gastos aparecem aqui assim que chegarem.';
 
 const LEGACY_VERA_TEXTS: ReadonlyMap<string, string> = new Map<string, string>([
     [
@@ -52,18 +48,18 @@ function isLegacyBankCard(value: unknown): boolean {
     return isRecord(value) && typeof value.type === 'string' && LEGACY_CARD_TYPE_SET.has(value.type);
 }
 
-function convertLegacyVeraText(text: string): string {
+function convertLegacyVeraText(text: string, convertedCard: boolean): string {
     const exact: string | undefined = LEGACY_VERA_TEXTS.get(text);
     if (exact !== undefined) {
-        return exact;
+        return convertedCard ? BANK_CONNECT_INTRO_TEXT : exact;
     }
     if (LEGACY_RANGE_ENTER.test(text)) {
-        return BANK_CONNECTED_TEXT;
+        return LEGACY_RANGE_NEUTRAL_TEXT;
     }
     return text.replaceAll('Credencial do Meu Pluggy', BANK_CONNECT_STEP_LABEL).replaceAll('Entrar no Meu Pluggy', BANK_CONNECT_STEP_LABEL);
 }
 
-export function convertLegacyPayload(raw: unknown): NormalizedScriptPayload | null {
+function convertLegacyPayload(raw: unknown): NormalizedScriptPayload | null {
     if (!isRecord(raw)) {
         return null;
     }
@@ -73,17 +69,14 @@ export function convertLegacyPayload(raw: unknown): NormalizedScriptPayload | nu
     return { payload: { ...raw }, convertedCard: false };
 }
 
-export function convertLegacyScriptText(role: string, text: string, convertedCard: boolean): string {
-    if (convertedCard) {
-        return BANK_CONNECT_INTRO_TEXT;
-    }
+function convertLegacyScriptText(role: string, text: string, convertedCard: boolean): string {
     if (role === SCRIPT_ROLES.person) {
         return text === LEGACY_PERSON_CREDENTIAL_SAVED ? 'Conexão com o banco iniciada' : text;
     }
     if (role === SCRIPT_ROLES.system) {
-        return LEGACY_SYSTEM_CONNECTED.test(text) ? BANK_CONNECTED_SYSTEM_TEXT : text;
+        return LEGACY_SYSTEM_CONNECTED.test(text) ? LEGACY_SYSTEM_NEUTRAL_TEXT : text;
     }
-    return convertLegacyVeraText(text);
+    return convertLegacyVeraText(text, convertedCard);
 }
 
 export function normalizeStoredScriptMessage(role: string, text: string, rawPayload: unknown): NormalizedScriptMessage {

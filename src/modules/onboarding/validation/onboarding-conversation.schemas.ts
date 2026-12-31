@@ -1,7 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import {
-    LEGACY_SCRIPT_CARD_TYPES,
     MAX_SCRIPT_TEXT_CHARS,
     SCRIPT_ACTION_TYPES,
     SCRIPT_CARD_TYPES,
@@ -101,15 +100,6 @@ const cardSchema = z
 export const convertedPayloadSchema = z.object({
     chips: z.array(chipSchema).optional(),
     card: cardSchema.optional()
-});
-
-const legacyCardSchema = z.object({ type: z.enum(LEGACY_SCRIPT_CARD_TYPES) }).passthrough();
-
-const storedCardSchema = z.union([cardSchema, legacyCardSchema]);
-
-export const storedPayloadSchema = z.object({
-    chips: z.array(chipSchema).optional(),
-    card: storedCardSchema.optional()
 });
 
 const pendingSchema = z.object({
@@ -247,4 +237,3 @@ export type OnboardingConversationView = z.infer<typeof onboardingConversationSc
 export type ConversationMessageView = z.infer<typeof messageSchema>;
 export type ConversationCardView = z.infer<typeof cardSchema>;
 export type ConvertedPayload = z.infer<typeof convertedPayloadSchema>;
-export type StoredPayload = z.infer<typeof storedPayloadSchema>;

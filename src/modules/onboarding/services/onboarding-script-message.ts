@@ -1,2 +1,2 @@
-export { convertLegacyPayload, normalizeStoredScriptMessage } from '../domain/script/spending/legacy-message';
-export type { NormalizedScriptMessage, NormalizedScriptPayload } from '../domain/script/spending/legacy-message';
+export { normalizeStoredScriptMessage } from '../domain/script/spending/legacy-message';
+export type { NormalizedScriptMessage } from '../domain/script/spending/legacy-message';
