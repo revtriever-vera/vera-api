@@ -1,16 +1,26 @@
 import { Selectable, Updateable } from 'kysely';
-import { BankConnectionAccounts, BankConnections, BankSyncRuns } from '../../../core/database/generated/database.types';
+import {
+    BankConnectionAccounts,
+    BankConnections,
+    BankPendingItemDeletions,
+    BankSyncRuns
+} from '../../../core/database/generated/database.types';
 
 export type BankConnection = Selectable<BankConnections>;
 export type BankConnectionAccount = Selectable<BankConnectionAccounts>;
+export type BankPendingItemDeletion = Selectable<BankPendingItemDeletions>;
 export type BankSyncRun = Selectable<BankSyncRuns>;
 
 export const MALVO_PROVIDER: string = 'malvo';
 export const MALVO_WEBHOOK_PATH: string = 'webhooks/malvo';
 export const CONNECTION_LIST_LIMIT: number = 100;
+export const ACCOUNT_ERASE_CONNECTION_LIMIT: number = 1000;
 export const HINT_EDGE_LENGTH: number = 4;
 export const SYNC_ATTEMPTS: number = 5;
 export const SYNC_BACKOFF_MS: number = 60_000;
+export const ITEM_DELETION_ATTEMPTS: number = 5;
+export const ITEM_DELETION_BACKOFF_MS: number = 60_000;
+export const PENDING_DELETION_BATCH: number = 100;
 export const WEBHOOK_EVENT_ATTEMPTS: number = 5;
 export const WEBHOOK_EVENT_BACKOFF_MS: number = 30_000;
 export const AUTHORIZATION_CHECK_MINUTES: readonly number[] = [2, 10, 30, 60];
@@ -91,6 +101,26 @@ export interface MalvoWebhookPayload {
     readonly event: MalvoWebhookEvent;
     readonly eventId: string;
     readonly itemId: string;
+}
+
+export const PENDING_DELETION_REASONS = {
+    disconnected: 'disconnected',
+    accountDeleted: 'account_deleted',
+    expired: 'expired',
+    orphan: 'orphan'
+} as const;
+
+export type PendingDeletionReason = (typeof PENDING_DELETION_REASONS)[keyof typeof PENDING_DELETION_REASONS];
+
+export interface NewPendingItemDeletion {
+    readonly connectionId: string;
+    readonly externalItemId: string;
+    readonly reason: PendingDeletionReason;
+    readonly expectedAuthorizationRequestedAt: Date | null;
+}
+
+export interface ItemDeletionPayload {
+    readonly pendingId: string;
 }
 
 export const LEGACY_SYNC_TRIGGERS = {

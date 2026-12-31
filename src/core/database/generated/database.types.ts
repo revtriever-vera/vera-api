@@ -265,6 +265,19 @@ export interface BankConnections {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface BankPendingItemDeletions {
+    attempts: Generated<number>;
+    connectionId: string;
+    createdAt: Generated<Timestamp>;
+    expectedAuthorizationRequestedAt: Timestamp | null;
+    externalItemId: string;
+    id: string;
+    lastAttemptAt: Timestamp | null;
+    lastFailureReason: string | null;
+    reason: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface BankSyncRuns {
     accounts: Generated<number>;
     companyId: string;
@@ -1661,6 +1674,7 @@ export interface DB {
     AuthIdentities: AuthIdentities;
     BankConnectionAccounts: BankConnectionAccounts;
     BankConnections: BankConnections;
+    BankPendingItemDeletions: BankPendingItemDeletions;
     BankSyncRuns: BankSyncRuns;
     BillingInvoices: BillingInvoices;
     BillingNotifications: BillingNotifications;

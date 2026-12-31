@@ -4,6 +4,7 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { WhereFilter } from '../../../core/database/repositories/global.repository';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import {
+    ACCOUNT_ERASE_CONNECTION_LIMIT,
     BankConnection,
     CONNECTION_LIST_LIMIT,
     CONNECTION_STATUSES,
@@ -58,6 +59,10 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
             { provider: MALVO_PROVIDER },
             { limit: CONNECTION_LIST_LIMIT, orderBy: [{ property: 'createdAt', direction: 'asc' }] }
         );
+    }
+
+    public async listAllIncludingDeleted(): Promise<BankConnection[]> {
+        return this.findManyWithDeleted({ provider: MALVO_PROVIDER }, ACCOUNT_ERASE_CONNECTION_LIMIT);
     }
 
     public async countAll(): Promise<number> {
@@ -179,9 +184,9 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return updated ?? null;
     }
 
-    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
+    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<BankConnection[]> {
         // eslint-disable-next-line local/repository-escape, no-restricted-syntax -- varredura diária de autorizações vencidas, em todas as companies
-        const result: { numUpdatedRows: bigint } = await this.db
+        return this.db
             .updateTable('BankConnections')
             .set({ ...EXPIRED_PATCH, updatedAt: new Date() })
             .where('deletedAt', 'is', null)
@@ -193,8 +198,8 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
                     eb.and([eb('authorizationRequestedAt', 'is', null), eb('createdAt', '<', cutoff)])
                 ])
             )
-            .executeTakeFirstOrThrow();
-        return Number(result.numUpdatedRows);
+            .returningAll()
+            .execute();
     }
 
     public async countByStatusAcrossTenants(): Promise<StatusCount[]> {
@@ -221,6 +226,15 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     public async findIdentityAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         const row: BankConnection | null = await this.findOneSkipConstraint({ id });
         return row === null ? null : { id: row.id, companyId: row.companyId, provider: row.provider };
+    }
+
+    public async findByIdIncludingDeletedAcrossTenants(id: string): Promise<BankConnection | null> {
+        const row: BankConnection | undefined = await this.selectSkipConstraint()
+            .selectAll()
+            .where('id', '=', id)
+            .where('provider', '=', MALVO_PROVIDER)
+            .executeTakeFirst();
+        return row ?? null;
     }
 
     public async findIdentityWithDeletedAcrossTenants(id: string): Promise<ConnectionIdentity | null> {

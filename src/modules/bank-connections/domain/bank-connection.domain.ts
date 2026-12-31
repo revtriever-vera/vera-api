@@ -88,6 +88,10 @@ export class BankConnectionDomain {
         return this.connections.findByIdIncludingDeleted(id);
     }
 
+    public async listAllIncludingDeleted(): Promise<BankConnection[]> {
+        return this.connections.listAllIncludingDeleted();
+    }
+
     public async require(id: string): Promise<BankConnection> {
         const connection: BankConnection | null = await this.connections.findById(id);
         if (connection === null) {
@@ -274,8 +278,12 @@ export class BankConnectionDomain {
         await this.connections.recordSync(id, new Date(), succeeded, expectedVersion);
     }
 
-    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
+    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<BankConnection[]> {
         return this.connections.expireStaleAwaitingAcrossTenants(cutoff);
+    }
+
+    public async findIncludingDeletedAcrossTenants(id: string): Promise<BankConnection | null> {
+        return this.connections.findByIdIncludingDeletedAcrossTenants(id);
     }
 
     public async countByStatusAcrossTenants(): Promise<StatusCount[]> {

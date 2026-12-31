@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
-import { ConnectionIdentity, StatusCount } from '../domain/bank-connections.types';
+import { BankConnection, ConnectionIdentity, StatusCount } from '../domain/bank-connections.types';
 
 export type { ConnectionIdentity };
 
@@ -28,7 +28,7 @@ export class BankConnectionReaderService {
         return this.connections.findIdentityAcrossTenants(id);
     }
 
-    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
+    public async expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<BankConnection[]> {
         return this.connections.expireStaleAwaitingAcrossTenants(cutoff);
     }
 }

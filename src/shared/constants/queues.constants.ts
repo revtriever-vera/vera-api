@@ -40,6 +40,7 @@ export const MESSAGE_TYPES = {
     bankConnectionsSyncDailyRequested: 'bank-connections.sync.daily.requested',
     bankConnectionsSyncRequested: 'bank-connections.sync.requested',
     bankConnectionsAuthorizationCheckRequested: 'bank-connections.authorization-check.requested',
+    bankConnectionsItemDeletionRequested: 'bank-connections.item-deletion.requested',
     bankConnectionsWebhookReceived: 'bank-connections.webhook.received',
     bankConnectionsPluggyItemCreated: 'bank-connections.pluggy-item.created',
     plansPremiumEndedSweepRequested: 'plans.premium-ended.sweep.requested',
