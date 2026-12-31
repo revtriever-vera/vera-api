@@ -96,6 +96,30 @@ const DEFAULT_TEMPLATES: ReadonlyMap<string, MockTemplate> = new Map<string, Moc
     ]
 ]);
 
+const BASE_TEMPLATE: MockTemplate = {
+    connectorName: 'Banco Mock',
+    institutionLogoUrl: null,
+    status: 'UPDATED',
+    executionStatus: 'SUCCESS',
+    accountKeys: []
+};
+
+function pick<T>(value: T | undefined, fallback: T): T {
+    return value === undefined ? fallback : value;
+}
+
+function storedItemOf(seed: MockItemRegistration, base: MockTemplate): StoredMockItem {
+    return {
+        clientUserId: seed.clientUserId,
+        connectorName: pick(seed.connectorName, base.connectorName),
+        institutionLogoUrl: pick(seed.institutionLogoUrl, base.institutionLogoUrl),
+        status: pick(seed.status, base.status),
+        executionStatus: pick(seed.executionStatus, base.executionStatus),
+        accountKeys: pick(seed.accountKeys, base.accountKeys),
+        customAccounts: seed.customAccounts ?? null
+    };
+}
+
 function cursorOffset(cursor: string | null): number {
     const offset: number = Number.parseInt(cursor ?? '', 10);
     return Number.isInteger(offset) && offset > 0 ? offset : 0;
@@ -169,16 +193,8 @@ export class MockMalvoClientDriver extends MalvoClientPort {
 
     public registerItem(seed: MockItemRegistration): void {
         const key: string = seed.id.toLowerCase();
-        const fallback: MockTemplate | undefined = DEFAULT_TEMPLATES.get(key);
-        this.registered.set(key, {
-            clientUserId: seed.clientUserId,
-            connectorName: seed.connectorName ?? fallback?.connectorName ?? 'Banco Mock',
-            institutionLogoUrl: seed.institutionLogoUrl === undefined ? (fallback?.institutionLogoUrl ?? null) : seed.institutionLogoUrl,
-            status: seed.status ?? fallback?.status ?? 'UPDATED',
-            executionStatus: seed.executionStatus === undefined ? (fallback?.executionStatus ?? 'SUCCESS') : seed.executionStatus,
-            accountKeys: seed.accountKeys ?? fallback?.accountKeys ?? [],
-            customAccounts: seed.customAccounts ?? null
-        });
+        const base: MockTemplate = DEFAULT_TEMPLATES.get(key) ?? BASE_TEMPLATE;
+        this.registered.set(key, storedItemOf(seed, base));
         for (const [accountId, rows] of Object.entries(seed.customTransactions ?? {})) {
             this.customTransactions.set(accountId, rows);
         }
