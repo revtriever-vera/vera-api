@@ -133,4 +133,20 @@ describe('ConnectionSyncHandler', () => {
         expect((caughtNonError as Error).message).toBe('bank_sync_failed');
         expect(moveToDelayed).not.toHaveBeenCalled();
     });
+
+    it('rejeição de application.handle sobe original na quarta tentativa, vira UnrecoverableError na quinta e preserva DelayedError', async () => {
+        const built = build({ retryAfterSeconds: null, failure: null });
+        const dbError: Error = new Error('runs_prune_failed');
+        built.handle.mockRejectedValueOnce(dbError);
+        await expect(built.handler.handle(ENVELOPE, job(4, 5).job)).rejects.toBe(dbError);
+
+        built.handle.mockRejectedValueOnce(dbError);
+        const exhausted: unknown = await built.handler.handle(ENVELOPE, job(5, 5).job).catch((error: unknown) => error);
+        expect(exhausted).toBeInstanceOf(UnrecoverableError);
+        expect((exhausted as Error).message).toBe('runs_prune_failed');
+
+        const delayed: DelayedError = new DelayedError('keep_delayed');
+        built.handle.mockRejectedValueOnce(delayed);
+        await expect(built.handler.handle(ENVELOPE, job(5, 5).job)).rejects.toBe(delayed);
+    });
 });

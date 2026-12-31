@@ -81,5 +81,26 @@ describe('AuthorizationCheckHandler', () => {
         await expect(build({ retryAfterSeconds: null, failure: 'texto' }).handler.handle(ENVELOPE, job(1).job)).rejects.toThrow(
             'bank_authorization_check_failed'
         );
+        const lastDirectiveFailure: unknown = await build({ retryAfterSeconds: null, failure })
+            .handler.handle(ENVELOPE, job(3, 3).job)
+            .catch((error: unknown) => error);
+        expect(lastDirectiveFailure).toBeInstanceOf(UnrecoverableError);
+        expect((lastDirectiveFailure as Error).message).toBe('down');
+    });
+
+    it('rejeição de handleScheduledCheck sobe original na quarta tentativa, vira UnrecoverableError na quinta e preserva DelayedError', async () => {
+        const built = build({ retryAfterSeconds: null, failure: null });
+        const dbError: Error = new Error('check_db_failed');
+        built.handleScheduledCheck.mockRejectedValueOnce(dbError);
+        await expect(built.handler.handle(ENVELOPE, job(4, 5).job)).rejects.toBe(dbError);
+
+        built.handleScheduledCheck.mockRejectedValueOnce(dbError);
+        const exhausted: unknown = await built.handler.handle(ENVELOPE, job(5, 5).job).catch((error: unknown) => error);
+        expect(exhausted).toBeInstanceOf(UnrecoverableError);
+        expect((exhausted as Error).message).toBe('check_db_failed');
+
+        const delayed: DelayedError = new DelayedError('keep_delayed');
+        built.handleScheduledCheck.mockRejectedValueOnce(delayed);
+        await expect(built.handler.handle(ENVELOPE, job(5, 5).job)).rejects.toBe(delayed);
     });
 });
