@@ -27,11 +27,7 @@ export class DisabledMalvoClientDriver extends MalvoClientPort {
         return Promise.reject(new ProviderDisabledError());
     }
 
-    public reauthorizeItem(
-        _session: MalvoSession,
-        _itemId: string,
-        _oauthRedirectUri: string | null
-    ): Promise<MalvoItemWithAuthorization> {
+    public reauthorizeItem(_session: MalvoSession, _itemId: string, _oauthRedirectUri: string | null): Promise<MalvoItemWithAuthorization> {
         return Promise.reject(new ProviderDisabledError());
     }
 

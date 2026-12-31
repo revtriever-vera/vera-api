@@ -11,12 +11,7 @@ import {
 import { BankConnection, CONNECTION_STATUSES } from '../domain/bank-connections.types';
 import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoSession } from '../drivers/malvo-session';
-import {
-    MalvoAuthRejectedError,
-    MalvoNotFoundError,
-    MalvoRequestRejectedError,
-    MalvoUnavailableError
-} from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoConnector, MalvoItem, MalvoItemWithAuthorization } from '../ports/malvo-client.port';
 import { AuthorizationCheckPublisherService } from './authorization-check-publisher.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
@@ -100,11 +95,7 @@ export class ConnectionAuthorizationService {
         await this.client.deleteItem(session, externalItemId);
     }
 
-    private async createOnProvider(
-        connection: BankConnection,
-        connectorId: number,
-        cpf: TaxpayerCpf
-    ): Promise<StartedAuthorization> {
+    private async createOnProvider(connection: BankConnection, connectorId: number, cpf: TaxpayerCpf): Promise<StartedAuthorization> {
         const created: MalvoItemWithAuthorization = await this.requestItemCreation(connection, connectorId, cpf);
         if (created.item.clientUserId !== connection.id) {
             await this.connections.revokeOwnerMismatch(connection.id);
@@ -133,7 +124,7 @@ export class ConnectionAuthorizationService {
         }
     }
 
-    private async handleStartError(error: unknown, connection: BankConnection, connectorId: number): Promise<unknown> {
+    private async handleStartError(error: unknown, connection: BankConnection, connectorId: number): Promise<Error> {
         if (error instanceof MalvoUnavailableError && error.reason === 'timeout') {
             await this.checkPublisher.schedule(connection.id, connection.companyId);
             this.logs.connectionStartTimedOut(connection.id, connectorId);
@@ -143,7 +134,7 @@ export class ConnectionAuthorizationService {
         return this.translateStartError(error, connection.id, connectorId);
     }
 
-    private translateStartError(error: unknown, connectionId: string, connectorId: number): unknown {
+    private translateStartError(error: unknown, connectionId: string, connectorId: number): Error {
         if (error instanceof MalvoAuthRejectedError) {
             this.logs.providerAuthFailed(connectionId);
             return new ProviderUnavailableError();
@@ -157,7 +148,7 @@ export class ConnectionAuthorizationService {
         if (error instanceof MalvoUnavailableError) {
             return new ProviderUnavailableError(error.retryAfterSeconds ?? undefined);
         }
-        return error;
+        return error instanceof Error ? error : new ProviderUnavailableError();
     }
 
     private async requireReauthorizableItemId(connection: BankConnection): Promise<string> {
@@ -205,7 +196,7 @@ export class ConnectionAuthorizationService {
         return this.client.reauthorizeItem(session, externalItemId, this.availability.oauthRedirectUriFor(connection.id));
     }
 
-    private async handleReauthorizeError(error: unknown, connection: BankConnection): Promise<unknown> {
+    private async handleReauthorizeError(error: unknown, connection: BankConnection): Promise<Error> {
         if (error instanceof ItemNotFoundError) {
             return error;
         }
@@ -223,6 +214,6 @@ export class ConnectionAuthorizationService {
         if (error instanceof MalvoUnavailableError) {
             return new ProviderUnavailableError(error.retryAfterSeconds ?? undefined);
         }
-        return error;
+        return error instanceof Error ? error : new ProviderUnavailableError();
     }
 }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { authorizationOutcomeOf, EXPIRED, isInProgressItemStatus, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
+import {
+    authorizationOutcomeOf,
+    EXPIRED,
+    isInProgressItemStatus,
+    OWNER_MISMATCH_REVOKED,
+    REVOKED,
+    statusOfItem
+} from './connection-status';
 
 describe('statusOfItem', () => {
     it.each([

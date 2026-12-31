@@ -126,7 +126,9 @@ export class InMemoryConnectionsRepository {
             (row: BankConnection): boolean => row.connectorId === input.connectorId && row.status === 'awaiting_authorization'
         );
         if (conflict) {
-            return Promise.reject({ code: '23505', constraint: AWAITING_CONNECTION_UNIQUE_CONSTRAINT });
+            return Promise.reject(
+                Object.assign(new Error('unique violation'), { code: '23505', constraint: AWAITING_CONNECTION_UNIQUE_CONSTRAINT })
+            );
         }
         return Promise.resolve(
             this.seed({
@@ -196,7 +198,9 @@ export class InMemoryConnectionsRepository {
                     row.id !== id && row.connectorId === target.connectorId && row.status === 'awaiting_authorization'
             );
             if (conflict) {
-                return Promise.reject({ code: '23505', constraint: AWAITING_CONNECTION_UNIQUE_CONSTRAINT });
+                return Promise.reject(
+                    Object.assign(new Error('unique violation'), { code: '23505', constraint: AWAITING_CONNECTION_UNIQUE_CONSTRAINT })
+                );
             }
         }
         return Promise.resolve(
@@ -635,7 +639,11 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
         inputs.publisher,
         inputs.observability.logs
     );
-    const syncPublisher: BankSyncPublisherService = new BankSyncPublisherService(inputs.publisher, inputs.context, inputs.observability.logs);
+    const syncPublisher: BankSyncPublisherService = new BankSyncPublisherService(
+        inputs.publisher,
+        inputs.context,
+        inputs.observability.logs
+    );
     return {
         availability,
         institutions,

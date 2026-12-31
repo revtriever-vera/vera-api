@@ -2,12 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildFixture, COMPANY_ID, Fixture, ITEM_ITAU, ITEM_NUBANK } from '../../../../test/support/bank-connections-fakes';
 import { MESSAGE_TYPES } from '../../../shared/constants/queues.constants';
 import { MOCK_CONNECTOR_NUBANK, MOCK_CONNECTOR_OFFLINE } from '../drivers/mock-malvo-client.driver';
-import {
-    MalvoAuthRejectedError,
-    MalvoNotFoundError,
-    MalvoRequestRejectedError,
-    MalvoUnavailableError
-} from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 
 const VALID_CPF: string = '529.982.247-25';
 
@@ -122,7 +117,7 @@ describe('ConnectionsApplication', () => {
         });
     });
 
-    it('inicia conexão em awaiting_authorization, passa clientUserId e oauthRedirectUri https, e agenda 2, 10, 30 e 60 minutos', async () => {
+    it('inicia conexão em awaiting_authorization, passa clientUserId e oauthRedirectUri https e agenda 2, 10, 30 e 60 min', async () => {
         const fixture: Fixture = buildFixture({ config: { APP_URL: 'https://app.vera.example' } });
         fixture.mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
             status: 'LOGIN_IN_PROGRESS',
@@ -314,7 +309,12 @@ describe('ConnectionsApplication', () => {
             connectorId: 201,
             status: 'awaiting_authorization'
         });
-        fixture.mockDriver.registerItem({ id: ITEM_ITAU, clientUserId: loginErr.id, status: 'LOGIN_ERROR', executionStatus: 'LOGIN_ERROR' });
+        fixture.mockDriver.registerItem({
+            id: ITEM_ITAU,
+            clientUserId: loginErr.id,
+            status: 'LOGIN_ERROR',
+            executionStatus: 'LOGIN_ERROR'
+        });
         await fixture.connectionsApplication.handleScheduledCheck({
             connectionId: loginErr.id,
             companyId: COMPANY_ID,

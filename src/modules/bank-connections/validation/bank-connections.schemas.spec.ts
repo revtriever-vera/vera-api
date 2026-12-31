@@ -107,9 +107,9 @@ describe('novos schemas de instituições, autorização e verificação', () =>
         });
         expect(list.institutions).toHaveLength(1);
 
-        expect(authorizationCheckPayloadSchema.parse({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true })).toEqual(
-            { connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true }
-        );
+        expect(
+            authorizationCheckPayloadSchema.parse({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true })
+        ).toEqual({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true });
         expect(
             authorizationCheckPayloadSchema.safeParse({ connectionId: 'bad', companyId: UUID_TWO, stepMinutes: 2, final: false }).success
         ).toBe(false);

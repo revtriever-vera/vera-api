@@ -1,9 +1,4 @@
-import {
-    MalvoAuthRejectedError,
-    MalvoNotFoundError,
-    MalvoRequestRejectedError,
-    MalvoUnavailableError
-} from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import {
     MalvoAccount,
     MalvoClientPort,

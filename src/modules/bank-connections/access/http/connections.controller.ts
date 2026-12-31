@@ -130,7 +130,8 @@ export class ConnectionsController {
     @ApiProblemResponse({
         status: 503,
         description:
-            'Bank connections are disabled (connections.provider_disabled) or the provider is unavailable (connections.provider_unavailable)',
+            'Bank connections are disabled (connections.provider_disabled) or the provider is unavailable ' +
+            '(connections.provider_unavailable)',
         example: DISABLED_EXAMPLE
     })
     public async listInstitutions(): Promise<InstitutionsList> {
@@ -146,7 +147,7 @@ export class ConnectionsController {
         summary: 'Start a bank connection authorization',
         description:
             'Validates the CPF check digits without storing or logging it, records a connection in `awaiting_authorization`, creates ' +
-            'the external authorization bound to the connection id and returns the connection together with the single-use `authorizationUrl` ' +
+            'the external authorization bound to the connection id and returns the connection and single-use `authorizationUrl` ' +
             '(or null when no bank redirect is needed). Schedules delayed status checks at 2, 10, 30 and 60 minutes.'
     })
     @ApiZodBody(startConnectionSchema)
@@ -236,7 +237,8 @@ export class ConnectionsController {
     @ApiProblemResponse({
         status: 503,
         description:
-            'Bank connections are disabled (connections.provider_disabled) or the provider is temporarily unavailable (connections.provider_unavailable)',
+            'Bank connections are disabled (connections.provider_disabled) or the provider is temporarily unavailable ' +
+            '(connections.provider_unavailable)',
         example: DISABLED_EXAMPLE
     })
     public async check(@Param() params: ConnectionIdParamsDto): Promise<ConnectionCheckResult> {
@@ -296,7 +298,8 @@ export class ConnectionsController {
     @ApiProblemResponse({
         status: 503,
         description:
-            'Bank connections are disabled (connections.provider_disabled) or the provider is temporarily unavailable (connections.provider_unavailable)',
+            'Bank connections are disabled (connections.provider_disabled) or the provider is temporarily unavailable ' +
+            '(connections.provider_unavailable)',
         example: DISABLED_EXAMPLE
     })
     public async reauthorize(@Param() params: ConnectionIdParamsDto): Promise<ConnectionAuthorizationResult> {

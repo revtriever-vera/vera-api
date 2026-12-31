@@ -397,11 +397,7 @@ export class MockMalvoClientDriver extends MalvoClientPort {
         return Promise.resolve({ item: toMalvoItem(id, stored), authorizationUrl: behavior?.authorizationUrl ?? null });
     }
 
-    public reauthorizeItem(
-        _session: MalvoSession,
-        itemId: string,
-        _oauthRedirectUri: string | null
-    ): Promise<MalvoItemWithAuthorization> {
+    public reauthorizeItem(_session: MalvoSession, itemId: string, _oauthRedirectUri: string | null): Promise<MalvoItemWithAuthorization> {
         const key: string = itemId.toLowerCase();
         const existing: StoredMockItem | null = this.resolveItem(key);
         if (existing === null || this.isUnavailable(key)) {

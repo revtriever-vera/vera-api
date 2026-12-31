@@ -1,12 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LogService } from '../../../core/observability/log.service';
 import { MetricsService } from '../../../core/observability/metrics.service';
-import {
-    MalvoAuthRejectedError,
-    MalvoNotFoundError,
-    MalvoRequestRejectedError,
-    MalvoUnavailableError
-} from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoClientPort } from '../ports/malvo-client.port';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';

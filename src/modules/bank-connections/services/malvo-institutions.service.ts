@@ -1,17 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { compareCodeUnits } from '../../../shared/utils/compare-code-units';
 import { InstitutionLogoService } from '../../transactions/services/institution-logo.service';
-import {
-    InstitutionNotFoundError,
-    InstitutionUnavailableError,
-    ProviderUnavailableError
-} from '../domain/bank-connections.errors';
-import {
-    INSTITUTION_AVAILABILITIES,
-    InstitutionAvailability,
-    InstitutionsList,
-    InstitutionView
-} from '../domain/bank-connections.types';
+import { InstitutionNotFoundError, InstitutionUnavailableError, ProviderUnavailableError } from '../domain/bank-connections.errors';
+import { INSTITUTION_AVAILABILITIES, InstitutionAvailability, InstitutionsList, InstitutionView } from '../domain/bank-connections.types';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoConnector } from '../ports/malvo-client.port';

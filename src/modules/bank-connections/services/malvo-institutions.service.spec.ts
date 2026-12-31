@@ -39,7 +39,7 @@ describe('MalvoInstitutionsService', () => {
         expect(serialized).not.toContain('logos.example');
     });
 
-    it('inclui conectores de teste só quando MALVO_INCLUDE_SANDBOX=true e continua filtrando PJ, estrangeiros e não Open Finance', async () => {
+    it('inclui conectores de teste só com MALVO_INCLUDE_SANDBOX=true e continua filtrando PJ, estrangeiros e não OF', async () => {
         const fixture: Fixture = buildFixture({ config: { MALVO_INCLUDE_SANDBOX: true } });
 
         const list = await fixture.institutions.list();

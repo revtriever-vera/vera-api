@@ -3,13 +3,7 @@ import { z } from 'zod';
 import { AsCompany } from '../../../core/context/as-company.decorator';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { ProviderDisabledError, ProviderUnavailableError } from '../domain/bank-connections.errors';
-import {
-    BankConnection,
-    CONNECTION_STATUSES,
-    ConnectionIdentity,
-    MALVO_PROVIDER,
-    SYNC_TRIGGERS
-} from '../domain/bank-connections.types';
+import { BankConnection, CONNECTION_STATUSES, ConnectionIdentity, MALVO_PROVIDER, SYNC_TRIGGERS } from '../domain/bank-connections.types';
 import { AuthorizationOutcome, authorizationOutcomeOf, statusOfItem } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
