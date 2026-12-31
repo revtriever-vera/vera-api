@@ -44,4 +44,63 @@ describe('conversationViewOf', () => {
         });
         expect(view.messages[2]?.role).toBe('system');
     });
+
+    it('converte cartões antigos credentials e pluggyConnect na leitura para bankConnect e normaliza pendências antigas', () => {
+        const view: OnboardingConversationView = conversationViewOf({
+            conversationId: '01970000-0000-7000-8000-000000000010',
+            script: {
+                status: 'active',
+                step: 'bankConnect',
+                remainingSteps: 1,
+                pending: [{ key: 'setup.pluggySecret', label: 'Gastos: salvar a credencial do Meu Pluggy' }]
+            },
+            modules: { portfolio: false, spending: true },
+            messages: [
+                {
+                    id: '01970000-0000-7000-8000-000000000011',
+                    role: 'vera',
+                    text: 'Passo salvo',
+                    payload: {
+                        card: {
+                            type: 'credentials',
+                            provider: 'pluggy',
+                            submit: 'PUT /spending/connections/credentials',
+                            guide: { key: 'pluggy', title: 'Meu Pluggy' }
+                        },
+                        chips: [
+                            { id: 'spendPath.pluggy', label: 'Sincronização automática', action: { type: 'SPEND_PATH', path: 'pluggy' } }
+                        ]
+                    },
+                    createdAt: AT
+                },
+                {
+                    id: '01970000-0000-7000-8000-000000000012',
+                    role: 'vera',
+                    text: 'Outro passo salvo',
+                    payload: {
+                        card: {
+                            type: 'pluggyConnect',
+                            connector: 'MeuPluggy',
+                            token: 'POST /spending/connections/connect-token',
+                            result: 'POST /spending/connections/connect-result'
+                        },
+                        chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
+                    },
+                    createdAt: AT
+                }
+            ]
+        });
+
+        const expectedCard = {
+            type: 'bankConnect',
+            institutions: 'GET /spending/connections/institutions',
+            start: 'POST /spending/connections',
+            check: 'POST /spending/connections/:id/check'
+        };
+        expect(view.messages[0]?.payload?.card).toEqual(expectedCard);
+        expect(view.messages[0]?.payload?.open).toBe(false);
+        expect(view.messages[1]?.payload?.card).toEqual(expectedCard);
+        expect(view.messages[1]?.payload?.open).toBe(true);
+        expect(view.pending).toEqual([{ key: 'setup.pluggySecret', label: 'Gastos: conectar o banco' }]);
+    });
 });
