@@ -280,6 +280,16 @@ describe('ConnectionsApplication', () => {
         fixture.mockDriver.registerItem({
             id: itemId,
             clientUserId: started.connection.id,
+            status: 'UPDATING',
+            executionStatus: 'ACCOUNTS_IN_PROGRESS'
+        });
+        const stillSyncing = await fixture.connectionsApplication.check(started.connection.id);
+        expect(stillSyncing.connection.status).toBe('awaiting_authorization');
+        expect(fixture.publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)).toHaveLength(0);
+
+        fixture.mockDriver.registerItem({
+            id: itemId,
+            clientUserId: started.connection.id,
             status: 'UPDATED',
             executionStatus: 'SUCCESS'
         });

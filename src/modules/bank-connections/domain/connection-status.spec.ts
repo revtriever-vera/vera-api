@@ -41,21 +41,16 @@ describe('statusOfItem', () => {
     });
 
     it.each([
-        ['UPDATED', 'SUCCESS', 'authorized'],
-        ['UPDATED', null, 'authorized'],
-        ['UPDATING', 'ACCOUNTS_IN_PROGRESS', 'authorized'],
-        ['UPDATING', 'TRANSACTIONS_IN_PROGRESS', 'authorized'],
-        ['UPDATING', 'MERGING', 'authorized'],
-        ['UPDATING', 'LOGIN_IN_PROGRESS', 'awaiting'],
-        ['UPDATING', null, 'awaiting'],
-        ['CREATING', 'CREATED', 'awaiting'],
-        ['LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING', 'awaiting'],
-        ['WAITING_USER_INPUT', 'WAITING_USER_INPUT', 'awaiting'],
-        ['WAITING_USER_ACTION', null, 'awaiting'],
-        ['LOGIN_ERROR', 'INVALID_CREDENTIALS', 'failed'],
-        ['OUTDATED', 'USER_AUTHORIZATION_REVOKED', 'failed']
-    ])('classifica o desfecho da autorização para %s / %s como %s', (itemStatus, executionStatus, expected) => {
-        expect(authorizationOutcomeOf(itemStatus, executionStatus)).toBe(expected);
+        ['UPDATED', 'authorized'],
+        ['UPDATING', 'awaiting'],
+        ['CREATING', 'awaiting'],
+        ['LOGIN_IN_PROGRESS', 'awaiting'],
+        ['WAITING_USER_INPUT', 'awaiting'],
+        ['WAITING_USER_ACTION', 'awaiting'],
+        ['LOGIN_ERROR', 'failed'],
+        ['OUTDATED', 'failed']
+    ])('classifica o desfecho da autorização para %s como %s', (itemStatus, expected) => {
+        expect(authorizationOutcomeOf(itemStatus)).toBe(expected);
     });
 
     it('só permite avançar a data de corte em UPDATED com executionStatus SUCCESS', () => {

@@ -11,16 +11,6 @@ const ACTIVE: DerivedStatus = { status: CONNECTION_STATUSES.active, statusReason
 
 export const IN_PROGRESS_ITEM_STATUSES: ReadonlySet<string> = new Set<string>(['CREATING', 'UPDATING', 'LOGIN_IN_PROGRESS']);
 
-const DATA_COLLECTION_EXECUTION_STATUSES: ReadonlySet<string> = new Set<string>([
-    'ACCOUNTS_IN_PROGRESS',
-    'CREDITCARDS_IN_PROGRESS',
-    'TRANSACTIONS_IN_PROGRESS',
-    'INVESTMENT_TRANSACTIONS_IN_PROGRESS',
-    'PAYMENT_DATA_IN_PROGRESS',
-    'IDENTITY_IN_PROGRESS',
-    'MERGING'
-]);
-
 const FAILED_AUTHORIZATION_ITEM_STATUSES: ReadonlySet<string> = new Set<string>(['LOGIN_ERROR', 'OUTDATED']);
 
 const ATTENTION_BY_ITEM_STATUS: ReadonlyMap<string, DerivedStatus> = new Map<string, DerivedStatus>([
@@ -52,11 +42,8 @@ export function statusOfItem(itemStatus: string): DerivedStatus {
     return ATTENTION_BY_ITEM_STATUS.get(itemStatus) ?? ACTIVE;
 }
 
-export function authorizationOutcomeOf(itemStatus: string, executionStatus: string | null): AuthorizationOutcome {
+export function authorizationOutcomeOf(itemStatus: string): AuthorizationOutcome {
     if (itemStatus === 'UPDATED') {
-        return 'authorized';
-    }
-    if (itemStatus === 'UPDATING' && executionStatus !== null && DATA_COLLECTION_EXECUTION_STATUSES.has(executionStatus)) {
         return 'authorized';
     }
     return FAILED_AUTHORIZATION_ITEM_STATUSES.has(itemStatus) ? 'failed' : 'awaiting';

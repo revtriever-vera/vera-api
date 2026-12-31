@@ -160,7 +160,7 @@ export class ConnectionCheckService {
         if (item.clientUserId === null || item.clientUserId !== connection.id) {
             return this.revokeOwnerMismatch(connection);
         }
-        const outcome: AuthorizationOutcome = authorizationOutcomeOf(item.status, item.executionStatus);
+        const outcome: AuthorizationOutcome = authorizationOutcomeOf(item.status);
         if (outcome === 'authorized') {
             return this.completeAuthorized(connection, item);
         }
