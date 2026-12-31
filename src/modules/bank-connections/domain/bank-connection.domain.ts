@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { MalvoItem } from '../ports/malvo-client.port';
 import { BankConnectionAccountsRepository } from '../repositories/bank-connection-accounts.repository';
 import { BankConnectionsRepository } from '../repositories/bank-connections.repository';
 import { BankSyncRunsRepository } from '../repositories/bank-sync-runs.repository';
@@ -8,22 +9,10 @@ import {
     BankConnectionAccount,
     BankSyncRun,
     ConnectionDetails,
-    ConnectionDraft,
     ConnectionIdentity,
-    ITEM_OUTCOMES,
-    ItemOutcome,
-    MAX_ACTIVE_CONNECTIONS,
-    StatusCount,
-    StatusReason
+    StatusCount
 } from './bank-connections.types';
-import { DerivedStatus, PAUSED, REVOKED, statusOfItem } from './connection-status';
-import { PluggyItem } from '../ports/pluggy-client.port';
-
-export interface Registration {
-    readonly externalItemId: string;
-    readonly outcome: ItemOutcome;
-    readonly connection: BankConnection | null;
-}
+import { DerivedStatus, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
 
 export interface Disconnection {
     readonly connections: readonly BankConnection[];
@@ -63,29 +52,6 @@ export class BankConnectionDomain {
         }));
     }
 
-    public async findExisting(externalItemIds: readonly string[]): Promise<BankConnection[]> {
-        return this.connections.findByExternalItemIds(externalItemIds);
-    }
-
-    public async registerAll(drafts: readonly ConnectionDraft[]): Promise<Registration[]> {
-        let total: number = await this.connections.countAll();
-        const registrations: Registration[] = [];
-        for (const draft of drafts) {
-            const registration: Registration = await this.register(draft, total);
-            total += registration.outcome === ITEM_OUTCOMES.connected ? 1 : 0;
-            registrations.push(registration);
-        }
-        return registrations;
-    }
-
-    public async resumePaused(): Promise<BankConnection[]> {
-        return this.connections.resumePaused();
-    }
-
-    public async disconnectAll(): Promise<Disconnection> {
-        return this.unlinkAfter(await this.connections.disconnectAll());
-    }
-
     public async disconnect(id: string): Promise<Disconnection> {
         const disconnected: BankConnection | null = await this.connections.disconnectOne(id);
         if (disconnected === null) {
@@ -96,10 +62,6 @@ export class BankConnectionDomain {
 
     public async find(id: string): Promise<BankConnection | null> {
         return this.connections.findById(id);
-    }
-
-    public async pause(id: string, reason: StatusReason): Promise<BankConnection | null> {
-        return this.connections.applyState(id, { status: PAUSED.status, statusReason: reason });
     }
 
     public async require(id: string): Promise<BankConnection> {
@@ -114,15 +76,15 @@ export class BankConnectionDomain {
         return this.connections.listSyncable();
     }
 
-    public async applyItem(id: string, item: PluggyItem): Promise<BankConnection | null> {
+    public async applyItem(id: string, item: MalvoItem, current: BankConnection): Promise<BankConnection | null> {
         const derived: DerivedStatus = statusOfItem(item.status);
         return this.connections.applyState(id, {
             status: derived.status,
             statusReason: derived.statusReason,
             providerStatus: item.status,
-            connectorName: item.connectorName,
-            institutionLogoUrl: item.institutionLogoUrl,
-            consentExpiresAt: item.consentExpiresAt
+            connectorName: item.connectorName ?? current.connectorName,
+            institutionLogoUrl: item.institutionLogoUrl ?? current.institutionLogoUrl,
+            consentExpiresAt: item.consentExpiresAt ?? current.consentExpiresAt
         });
     }
 
@@ -130,8 +92,11 @@ export class BankConnectionDomain {
         return this.connections.applyState(id, { status: REVOKED.status, statusReason: REVOKED.statusReason });
     }
 
-    public async pauseSyncable(): Promise<BankConnection[]> {
-        return this.connections.pauseSyncable();
+    public async revokeOwnerMismatch(id: string): Promise<BankConnection | null> {
+        return this.connections.applyState(id, {
+            status: OWNER_MISMATCH_REVOKED.status,
+            statusReason: OWNER_MISMATCH_REVOKED.statusReason
+        });
     }
 
     public async recordSync(id: string, succeeded: boolean): Promise<void> {
@@ -156,18 +121,6 @@ export class BankConnectionDomain {
 
     public async countConnected(): Promise<number> {
         return this.connections.countConnected();
-    }
-
-    private async register(draft: ConnectionDraft, total: number): Promise<Registration> {
-        if (total >= MAX_ACTIVE_CONNECTIONS) {
-            return { externalItemId: draft.externalItemId, outcome: ITEM_OUTCOMES.limitReached, connection: null };
-        }
-        const created: BankConnection | null = await this.connections.insertIfAbsent(draft);
-        if (created !== null) {
-            return { externalItemId: draft.externalItemId, outcome: ITEM_OUTCOMES.connected, connection: created };
-        }
-        const [existing] = await this.connections.findByExternalItemIds([draft.externalItemId]);
-        return { externalItemId: draft.externalItemId, outcome: ITEM_OUTCOMES.alreadyConnected, connection: existing ?? null };
     }
 
     private async unlinkAfter(connections: readonly BankConnection[]): Promise<Disconnection> {

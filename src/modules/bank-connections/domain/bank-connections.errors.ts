@@ -1,42 +1,11 @@
 import { AppError } from '../../../shared/errors/app.error';
 
-export class InvalidPluggyCredentialsError extends AppError {
-    public constructor() {
-        super({
-            code: 'connections.invalid_credentials',
-            status: 422,
-            detail: 'Pluggy rejected the client credentials.'
-        });
-    }
-}
-
-export class PluggyProviderUnavailableError extends AppError {
-    public constructor(retryAfterSeconds: number | null) {
-        super({
-            code: 'connections.provider_unavailable',
-            status: 502,
-            detail: 'Pluggy is unavailable right now.',
-            meta: retryAfterSeconds === null ? undefined : { retryAfterSeconds }
-        });
-    }
-}
-
 export class ProviderDisabledError extends AppError {
     public constructor() {
         super({
             code: 'connections.provider_disabled',
             status: 503,
-            detail: 'The Pluggy integration is not enabled in this environment.'
-        });
-    }
-}
-
-export class CredentialsMissingError extends AppError {
-    public constructor() {
-        super({
-            code: 'connections.credentials_missing',
-            status: 422,
-            detail: 'The company has no Pluggy credentials saved.'
+            detail: 'The bank connection provider is not enabled in this environment.'
         });
     }
 }
@@ -78,39 +47,8 @@ export class ItemNotFoundError extends AppError {
         super({
             code: 'connections.item_not_found',
             status: 422,
-            detail: 'The item no longer exists at Pluggy. Authorize it again and connect the new Item ID.',
+            detail: 'The bank authorization is no longer active. Reconnect the bank to continue.',
             meta: { connectionId }
-        });
-    }
-}
-
-export class SecretSafeValidationError extends AppError {
-    public constructor(errors: readonly { readonly path: string; readonly code: string }[]) {
-        super({
-            code: 'validation_failed',
-            status: 400,
-            detail: 'Validation failed.',
-            meta: { errors }
-        });
-    }
-}
-
-export class WebhookUnauthorizedError extends AppError {
-    public constructor() {
-        super({
-            code: 'connections.webhook_unauthorized',
-            status: 401,
-            detail: 'The webhook address is not valid.'
-        });
-    }
-}
-
-export class DevRouteDisabledError extends AppError {
-    public constructor() {
-        super({
-            code: 'connections.dev_route_disabled',
-            status: 404,
-            detail: 'This route only exists with the mock Pluggy driver.'
         });
     }
 }

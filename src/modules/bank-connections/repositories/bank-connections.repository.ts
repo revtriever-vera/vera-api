@@ -2,16 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
-import { IdUtil } from '../../../shared/utils/id.util';
 import {
     BankConnection,
     CONNECTION_LIST_LIMIT,
     CONNECTION_STATUSES,
-    ConnectionDraft,
     ConnectionIdentity,
     ConnectionStatePatch,
-    PLUGGY_PROVIDER,
-    STATUS_REASONS,
+    MALVO_PROVIDER,
     StatusCount,
     SYNCABLE_CONNECTION_STATUSES
 } from '../domain/bank-connections.types';
@@ -24,17 +21,21 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         super(database, context, 'BankConnections');
     }
 
-    public async listAll(): Promise<BankConnection[]> {
-        return this.findMany({}, { limit: CONNECTION_LIST_LIMIT, orderBy: [{ property: 'createdAt', direction: 'asc' }] });
+    public override async findById(id: string): Promise<BankConnection | null> {
+        return this.findOne({ id, provider: MALVO_PROVIDER });
     }
 
-    public async findByExternalItemIds(externalItemIds: readonly string[]): Promise<BankConnection[]> {
-        return this.findManyWhereIn('externalItemId', externalItemIds);
+    public async listAll(): Promise<BankConnection[]> {
+        return this.findMany(
+            { provider: MALVO_PROVIDER },
+            { limit: CONNECTION_LIST_LIMIT, orderBy: [{ property: 'createdAt', direction: 'asc' }] }
+        );
     }
 
     public async countAll(): Promise<number> {
         const row: CountRow | undefined = await this.selectScoped()
             .select((builder) => builder.fn.countAll().as('total'))
+            .where('provider', '=', MALVO_PROVIDER)
             .executeTakeFirst();
         return Number(row?.total ?? 0);
     }
@@ -42,80 +43,55 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     public async countConnected(): Promise<number> {
         const row: CountRow | undefined = await this.selectScoped()
             .select((builder) => builder.fn.countAll().as('total'))
+            .where('provider', '=', MALVO_PROVIDER)
             .where('status', 'in', [...SYNCABLE_CONNECTION_STATUSES])
             .executeTakeFirst();
         return Number(row?.total ?? 0);
     }
 
-    public async insertIfAbsent(draft: ConnectionDraft): Promise<BankConnection | null> {
-        const row: BankConnection | undefined = await this.insertBuilder()
-            .values({
-                id: IdUtil.newId(),
-                companyId: this.companyId,
-                provider: PLUGGY_PROVIDER,
-                externalItemId: draft.externalItemId,
-                connectorName: draft.connectorName,
-                institutionLogoUrl: draft.institutionLogoUrl,
-                status: draft.status,
-                statusReason: draft.statusReason,
-                providerStatus: draft.providerStatus,
-                consentExpiresAt: draft.consentExpiresAt
-            })
-            .onConflict((conflict) =>
-                conflict.columns(['companyId', 'provider', 'externalItemId']).where('deletedAt', 'is', null).doNothing()
-            )
-            .returningAll()
-            .executeTakeFirst();
-        return row ?? null;
-    }
-
-    public async resumePaused(): Promise<BankConnection[]> {
-        return this.updateManyRows({ status: CONNECTION_STATUSES.paused }, { status: CONNECTION_STATUSES.active, statusReason: null });
-    }
-
-    public async disconnectAll(): Promise<BankConnection[]> {
-        return this.updateManyRows({}, { status: CONNECTION_STATUSES.disconnected, statusReason: null, deletedAt: new Date() });
-    }
-
     public async disconnectOne(id: string): Promise<BankConnection | null> {
-        return this.updateRow(id, { status: CONNECTION_STATUSES.disconnected, statusReason: null, deletedAt: new Date() });
+        const [disconnected] = await this.updateManyRows(
+            { id, provider: MALVO_PROVIDER },
+            { status: CONNECTION_STATUSES.disconnected, statusReason: null, deletedAt: new Date() }
+        );
+        return disconnected ?? null;
     }
 
     public async listSyncable(): Promise<BankConnection[]> {
         return this.findMany(
-            { status: [...SYNCABLE_CONNECTION_STATUSES] },
+            { provider: MALVO_PROVIDER, status: [...SYNCABLE_CONNECTION_STATUSES] },
             { limit: CONNECTION_LIST_LIMIT, orderBy: [{ property: 'createdAt', direction: 'asc' }] }
         );
     }
 
     public async applyState(id: string, state: ConnectionStatePatch): Promise<BankConnection | null> {
-        return this.updateRow(id, state);
-    }
-
-    public async pauseSyncable(): Promise<BankConnection[]> {
-        return this.updateManyRows(
-            { status: [...SYNCABLE_CONNECTION_STATUSES] },
-            { status: CONNECTION_STATUSES.paused, statusReason: STATUS_REASONS.credentialsInvalid }
-        );
+        const [updated] = await this.updateManyRows({ id, provider: MALVO_PROVIDER }, state);
+        return updated ?? null;
     }
 
     public async recordSync(id: string, at: Date, succeeded: boolean): Promise<BankConnection | null> {
-        return this.updateRow(id, succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at });
+        const [updated] = await this.updateManyRows(
+            { id, provider: MALVO_PROVIDER },
+            succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at }
+        );
+        return updated ?? null;
     }
 
     public async countByStatusAcrossTenants(): Promise<StatusCount[]> {
         const rows: (CountRow & { status: string })[] = await this.selectSkipConstraint()
             .select(['status', (builder) => builder.fn.countAll().as('total')])
             .where('deletedAt', 'is', null)
+            .where('provider', '=', MALVO_PROVIDER)
             .groupBy('status')
             .execute();
         return rows.map((row): StatusCount => ({ status: row.status, total: Number(row.total) }));
     }
 
     public async listSyncableAcrossTenants(): Promise<ConnectionIdentity[]> {
-        const rows: { id: string; companyId: string }[] = await this.selectSkipConstraint()
-            .select(['id', 'companyId'])
+        const rows: { id: string; companyId: string; provider: string }[] = await this.selectSkipConstraint()
+            .select(['id', 'companyId', 'provider'])
             .where('deletedAt', 'is', null)
+            .where('provider', '=', MALVO_PROVIDER)
             .where('status', 'in', [...SYNCABLE_CONNECTION_STATUSES])
             .orderBy('createdAt', 'asc')
             .execute();
@@ -124,6 +100,6 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
 
     public async findIdentityAcrossTenants(id: string): Promise<ConnectionIdentity | null> {
         const row: BankConnection | null = await this.findOneSkipConstraint({ id });
-        return row === null ? null : { id: row.id, companyId: row.companyId };
+        return row === null ? null : { id: row.id, companyId: row.companyId, provider: row.provider };
     }
 }

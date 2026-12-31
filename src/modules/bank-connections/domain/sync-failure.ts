@@ -1,11 +1,11 @@
-import { PluggyAuthRejectedError, PluggyUnavailableError } from '../ports/pluggy-client.errors';
+import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 
-export function isRateLimited(error: unknown): error is PluggyUnavailableError {
-    return error instanceof PluggyUnavailableError && error.reason === 'rate_limited';
+export function isRateLimited(error: unknown): error is MalvoUnavailableError {
+    return error instanceof MalvoUnavailableError && error.reason === 'rate_limited';
 }
 
 export function isFatalSyncError(error: unknown): boolean {
-    return error instanceof PluggyAuthRejectedError || isRateLimited(error);
+    return error instanceof MalvoAuthRejectedError || isRateLimited(error);
 }
 
 export function errorNameOf(error: unknown): string {

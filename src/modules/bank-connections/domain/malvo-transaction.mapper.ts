@@ -1,14 +1,14 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import { decimalStringOf, toMinor } from '../../../shared/utils/decimal.util';
 import { IngestionBatch } from '../../transactions/services/transaction-ingestion.service';
-import { PluggyMerchant, PluggyParty, PluggyTransaction } from '../ports/pluggy-client.port';
+import { MalvoMerchant, MalvoParty, MalvoTransaction } from '../ports/malvo-client.port';
 import { addMonthsClamped, isDateOnly } from './date-math';
 
 export type IncomingTransaction = IngestionBatch['items'][number];
 
-export const PLUGGY_CREDIT_SIGN: number = -1;
-export const PLUGGY_POSTED_STATUS: string = 'POSTED';
-export const PLUGGY_EXTERNAL_PREFIX: string = 'pluggy:';
+export const MALVO_CREDIT_SIGN: number = -1;
+export const MALVO_POSTED_STATUS: string = 'POSTED';
+export const MALVO_EXTERNAL_PREFIX: string = 'malvo:';
 
 const DESCRIPTION_MAX_LENGTH: number = 200;
 const NON_DIGITS: RegExp = /\D/g;
@@ -35,14 +35,14 @@ function blankToNull(value: string | null | undefined): string | null {
 }
 
 function digitsOrNull(value: string | null | undefined): string | null {
-    const digits: string = (value ?? '').replace(NON_DIGITS, '');
+    const digits: string = (value ?? '').replaceAll(NON_DIGITS, '');
     return digits.length === 0 ? null : digits;
 }
 
-export function amountMinorOf(transaction: PluggyTransaction, context: TransactionMappingContext): number {
+export function amountMinorOf(transaction: MalvoTransaction, context: TransactionMappingContext): number {
     const value: number = transaction.amountInAccountCurrency ?? transaction.amount;
     const minor: number = toMinor(decimalStringOf(value), context.currency);
-    return context.credit ? minor * PLUGGY_CREDIT_SIGN : minor;
+    return context.credit ? minor * MALVO_CREDIT_SIGN : minor;
 }
 
 export function localDateOf(instant: string): string {
@@ -53,37 +53,37 @@ export function localDateOf(instant: string): string {
     return Number.isNaN(parsed.getTime()) ? instant : DateUtil.localDateIn(DateUtil.BRAZIL_TIMEZONE, parsed);
 }
 
-function dateOf(transaction: PluggyTransaction, context: TransactionMappingContext): string {
+function dateOf(transaction: MalvoTransaction, context: TransactionMappingContext): string {
     const date: string = localDateOf(transaction.date);
     const shift: number = (transaction.installmentNumber ?? 1) - 1;
     return context.shiftInstallmentDates && shift > 0 ? addMonthsClamped(date, shift) : date;
 }
 
-function partyOf(transaction: PluggyTransaction, outgoing: boolean): PluggyParty | null {
-    const party: PluggyParty | null | undefined = outgoing ? transaction.paymentData?.receiver : transaction.paymentData?.payer;
+function partyOf(transaction: MalvoTransaction, outgoing: boolean): MalvoParty | null {
+    const party: MalvoParty | null | undefined = outgoing ? transaction.paymentData?.receiver : transaction.paymentData?.payer;
     return party ?? null;
 }
 
-function merchantOf(merchant: PluggyMerchant | null): Counterparty {
+function merchantOf(merchant: MalvoMerchant | null): Counterparty {
     return {
         name: blankToNull(merchant?.businessName) ?? blankToNull(merchant?.name),
         document: digitsOrNull(merchant?.cnpj)
     };
 }
 
-function counterpartyOf(transaction: PluggyTransaction, outgoing: boolean): Counterparty {
-    const party: PluggyParty | null = partyOf(transaction, outgoing);
+function counterpartyOf(transaction: MalvoTransaction, outgoing: boolean): Counterparty {
+    const party: MalvoParty | null = partyOf(transaction, outgoing);
     if (party !== null && (blankToNull(party.name) !== null || digitsOrNull(party.documentNumber) !== null)) {
         return { name: blankToNull(party.name), document: digitsOrNull(party.documentNumber) };
     }
     return merchantOf(transaction.merchant);
 }
 
-export function mapTransaction(transaction: PluggyTransaction, context: TransactionMappingContext): IncomingTransaction {
+export function mapTransaction(transaction: MalvoTransaction, context: TransactionMappingContext): IncomingTransaction {
     const amountMinor: number = amountMinorOf(transaction, context);
     const counterparty: Counterparty = counterpartyOf(transaction, amountMinor < 0);
     return {
-        externalId: `${PLUGGY_EXTERNAL_PREFIX}${transaction.id}`,
+        externalId: `${MALVO_EXTERNAL_PREFIX}${transaction.id}`,
         date: dateOf(transaction, context),
         amountMinor,
         currency: context.currency,
@@ -96,12 +96,12 @@ export function mapTransaction(transaction: PluggyTransaction, context: Transact
     };
 }
 
-export function mapTransactions(transactions: readonly PluggyTransaction[], context: TransactionMappingContext): MappedTransactions {
-    const posted: PluggyTransaction[] = transactions.filter(
-        (transaction: PluggyTransaction): boolean => transaction.status === PLUGGY_POSTED_STATUS
+export function mapTransactions(transactions: readonly MalvoTransaction[], context: TransactionMappingContext): MappedTransactions {
+    const posted: MalvoTransaction[] = transactions.filter(
+        (transaction: MalvoTransaction): boolean => transaction.status === MALVO_POSTED_STATUS
     );
     return {
-        items: posted.map((transaction: PluggyTransaction): IncomingTransaction => mapTransaction(transaction, context)),
+        items: posted.map((transaction: MalvoTransaction): IncomingTransaction => mapTransaction(transaction, context)),
         skippedPending: transactions.length - posted.length
     };
 }

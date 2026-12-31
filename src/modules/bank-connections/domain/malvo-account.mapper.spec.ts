@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PluggyAccount } from '../ports/pluggy-client.port';
-import { mapAccount } from './pluggy-account.mapper';
+import { MalvoAccount } from '../ports/malvo-client.port';
+import { mapAccount } from './malvo-account.mapper';
 
-function account(overrides: Partial<PluggyAccount> = {}): PluggyAccount {
+function account(overrides: Partial<MalvoAccount> = {}): MalvoAccount {
     return {
         id: 'acc-1',
         type: 'BANK',
@@ -15,7 +15,7 @@ function account(overrides: Partial<PluggyAccount> = {}): PluggyAccount {
     };
 }
 
-describe('pluggy account mapper', () => {
+describe('malvo account mapper', () => {
     it.each([
         ['BANK', 'CHECKING_ACCOUNT', 'checking'],
         ['BANK', 'SAVINGS_ACCOUNT', 'savings'],
@@ -28,12 +28,12 @@ describe('pluggy account mapper', () => {
         expect(mapAccount(account({ type, subtype }), 'Nubank', null).kind).toBe(kind);
     });
 
-    it('usa o nome de marketing, o conector como instituição e o id da Pluggy como id externo', () => {
+    it('usa o nome de marketing, o conector como instituição e grava provider malvo com externalId malvo:<id>', () => {
         const mapped = mapAccount(account({ marketingName: 'Conta Nubank' }), 'Nubank', null);
 
         expect(mapped).toMatchObject({
-            provider: 'pluggy',
-            externalId: 'acc-1',
+            provider: 'malvo',
+            externalId: 'malvo:acc-1',
             name: 'Conta Nubank',
             institutionName: 'Nubank',
             currency: 'BRL'
