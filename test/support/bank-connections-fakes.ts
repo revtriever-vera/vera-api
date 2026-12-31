@@ -242,21 +242,35 @@ export class InMemoryConnectionsRepository {
     }
 
     public applyState(id: string, state: Partial<BankConnection>, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        const target: BankConnection | undefined = this.activeMalvo().find((row: BankConnection): boolean => row.id === id);
-        if (target !== undefined && state.status === 'awaiting_authorization' && target.connectorId !== null) {
-            const conflict: boolean = this.activeMalvo().some(
-                (row: BankConnection): boolean =>
-                    row.id !== id && row.connectorId === target.connectorId && row.status === 'awaiting_authorization'
-            );
-            if (conflict) {
-                return Promise.reject(
-                    Object.assign(new Error('unique violation'), { code: '23505', constraint: AWAITING_CONNECTION_UNIQUE_CONSTRAINT })
-                );
-            }
+        const conflict: Error | null = this.awaitingConflictFor(id, state);
+        if (conflict !== null) {
+            return Promise.reject(conflict);
         }
         return Promise.resolve(
             this.mutate(
                 (row: BankConnection): boolean => row.id === id && row.provider === MALVO_PROVIDER && matchesVersion(row, expectedVersion),
+                state
+            )[0] ?? null
+        );
+    }
+
+    public applyStateIfMatches(
+        id: string,
+        expectedStatus: string,
+        expectedVersion: Date | null,
+        state: Partial<BankConnection>
+    ): Promise<BankConnection | null> {
+        const conflict: Error | null = this.awaitingConflictFor(id, state);
+        if (conflict !== null) {
+            return Promise.reject(conflict);
+        }
+        return Promise.resolve(
+            this.mutate(
+                (row: BankConnection): boolean =>
+                    row.id === id &&
+                    row.provider === MALVO_PROVIDER &&
+                    row.status === expectedStatus &&
+                    matchesVersion(row, expectedVersion),
                 state
             )[0] ?? null
         );
@@ -294,6 +308,20 @@ export class InMemoryConnectionsRepository {
 
     private activeMalvo(): BankConnection[] {
         return this.rows.filter((row: BankConnection): boolean => row.deletedAt === null && row.provider === MALVO_PROVIDER);
+    }
+
+    private awaitingConflictFor(id: string, state: Partial<BankConnection>): Error | null {
+        const target: BankConnection | undefined = this.activeMalvo().find((row: BankConnection): boolean => row.id === id);
+        if (target === undefined || state.status !== 'awaiting_authorization' || target.connectorId === null) {
+            return null;
+        }
+        const conflict: boolean = this.activeMalvo().some(
+            (row: BankConnection): boolean =>
+                row.id !== id && row.connectorId === target.connectorId && row.status === 'awaiting_authorization'
+        );
+        return conflict
+            ? Object.assign(new Error('unique violation'), { code: '23505', constraint: AWAITING_CONNECTION_UNIQUE_CONSTRAINT })
+            : null;
     }
 
     private mutate(match: (row: BankConnection) => boolean, patch: Partial<BankConnection>): BankConnection[] {
@@ -698,6 +726,34 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
     const availability: MalvoAvailabilityService = new MalvoAvailabilityService(inputs.config);
     const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(inputs.client, availability, inputs.config);
     const institutions: MalvoInstitutionsService = institutionsOf(inputs, authenticator, availability);
+    const checker: ConnectionCheckService = checkerOf(inputs, authenticator);
+    return {
+        availability,
+        institutions,
+        authorization: authorizationOf(inputs, institutions, authenticator, availability, checker),
+        checker
+    };
+}
+
+function authorizationOf(
+    inputs: ServiceInputs,
+    institutions: MalvoInstitutionsService,
+    authenticator: MalvoAuthenticatorService,
+    availability: MalvoAvailabilityService,
+    checker: ConnectionCheckService
+): ConnectionAuthorizationService {
+    return new ConnectionAuthorizationService(
+        inputs.stores.connectionDomain,
+        institutions,
+        authenticator,
+        availability,
+        inputs.client,
+        checker,
+        inputs.observability.logs
+    );
+}
+
+function checkerOf(inputs: ServiceInputs, authenticator: MalvoAuthenticatorService): ConnectionCheckService {
     const checkPublisher: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
         inputs.publisher,
         inputs.observability.logs
@@ -707,38 +763,6 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
         inputs.context,
         inputs.observability.logs
     );
-    return {
-        availability,
-        institutions,
-        authorization: authorizationOf(inputs, institutions, authenticator, availability, checkPublisher),
-        checker: checkerOf(inputs, authenticator, syncPublisher, checkPublisher)
-    };
-}
-
-function authorizationOf(
-    inputs: ServiceInputs,
-    institutions: MalvoInstitutionsService,
-    authenticator: MalvoAuthenticatorService,
-    availability: MalvoAvailabilityService,
-    checkPublisher: AuthorizationCheckPublisherService
-): ConnectionAuthorizationService {
-    return new ConnectionAuthorizationService(
-        inputs.stores.connectionDomain,
-        institutions,
-        authenticator,
-        availability,
-        inputs.client,
-        checkPublisher,
-        inputs.observability.logs
-    );
-}
-
-function checkerOf(
-    inputs: ServiceInputs,
-    authenticator: MalvoAuthenticatorService,
-    syncPublisher: BankSyncPublisherService,
-    checkPublisher: AuthorizationCheckPublisherService
-): ConnectionCheckService {
     return new ConnectionCheckService(
         new BankConnectionReaderService(inputs.stores.connectionDomain),
         inputs.stores.connectionDomain,

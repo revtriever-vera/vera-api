@@ -92,21 +92,21 @@ describe('SyncFanoutApplication', () => {
         );
     });
 
-    it('vence conexões aguardando autorização há mais de 60 minutos antes de atualizar o gauge', async () => {
+    it('vence apenas conexões aguardando autorização há mais de 24 horas (rede de segurança) antes de atualizar o gauge', async () => {
         const fixture: SyncFixture = buildSyncFixture();
-        const staleAt: Date = new Date(Date.now() - 61 * 60_000);
-        const freshAt: Date = new Date(Date.now() - 10 * 60_000);
+        const staleAt: Date = new Date(Date.now() - 25 * 60 * 60_000);
+        const recentOverdueAt: Date = new Date(Date.now() - 2 * 60 * 60_000);
         const stale = fixture.seedConnection({
             externalItemId: null,
             connectorId: 612,
             status: 'awaiting_authorization',
             authorizationRequestedAt: staleAt
         });
-        const fresh = fixture.seedConnection({
+        const recentOverdue = fixture.seedConnection({
             externalItemId: ITEM_NUBANK,
             connectorId: 201,
             status: 'awaiting_authorization',
-            authorizationRequestedAt: freshAt
+            authorizationRequestedAt: recentOverdueAt
         });
 
         await fixture.fanoutApplication.handleTick();
@@ -115,7 +115,7 @@ describe('SyncFanoutApplication', () => {
             status: 'expired',
             statusReason: 'authorization_expired'
         });
-        expect(fixture.connections.rows.find((row) => row.id === fresh.id)?.status).toBe('awaiting_authorization');
+        expect(fixture.connections.rows.find((row) => row.id === recentOverdue.id)?.status).toBe('awaiting_authorization');
         const gauges = new Map(
             fixture.metricEntries
                 .map((entry) => entry as [string, number, { status: string }])

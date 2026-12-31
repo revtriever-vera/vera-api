@@ -98,9 +98,10 @@ describe('BankConnectionDomain', () => {
         expect((await fixture.connectionDomain.listSyncable()).map((entry) => entry.id)).toEqual([active.id, attention.id]);
     });
 
-    it('prepareAwaiting exige replacingId válido, bloqueia histórico e substitui tentativa sem histórico', async () => {
+    it('prepareAwaiting exige replacing com versão reservada, bloqueia histórico e substitui tentativa sem histórico', async () => {
         const fixture: Fixture = buildFixture();
         const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const tReserved: Date = new Date('2026-12-31T10:01:30.000Z');
         const first = await fixture.connectionDomain.prepareAwaiting({
             id: crypto.randomUUID(),
             connectorId: 612,
@@ -127,6 +128,10 @@ describe('BankConnectionDomain', () => {
         ).rejects.toMatchObject({ code: 'connections.creation_in_progress', status: 409 });
 
         await fixture.connectionDomain.bindItem(first.connection.id, itemOf({ id: ITEM_NUBANK }), first.connection);
+        const reserved = await fixture.connectionDomain.reserveAwaiting(first.connection.id, t1, tReserved);
+        expect(reserved?.authorizationRequestedAt).toEqual(tReserved);
+        expect(await fixture.connectionDomain.reserveAwaiting(first.connection.id, t1, new Date('2026-12-31T10:02:00.000Z'))).toBeNull();
+
         fixture.links.link(first.connection.id, 'account-1');
         expect(await fixture.connectionDomain.hasHistory(first.connection)).toBe(true);
         await expect(
@@ -138,12 +143,25 @@ describe('BankConnectionDomain', () => {
                     institutionLogoUrl: null,
                     authorizationRequestedAt: new Date('2026-12-31T10:02:00.000Z')
                 },
-                first.connection.id
+                { id: first.connection.id, version: tReserved }
             )
         ).rejects.toMatchObject({ code: 'connections.creation_in_progress', status: 409 });
 
         await fixture.links.unlinkConnections([first.connection.id]);
         expect(await fixture.connectionDomain.hasHistory(first.connection)).toBe(false);
+        await expect(
+            fixture.connectionDomain.prepareAwaiting(
+                {
+                    id: crypto.randomUUID(),
+                    connectorId: 612,
+                    connectorName: 'Nubank',
+                    institutionLogoUrl: null,
+                    authorizationRequestedAt: new Date('2026-12-31T10:02:30.000Z')
+                },
+                { id: first.connection.id, version: t1 }
+            )
+        ).rejects.toMatchObject({ code: 'connections.creation_in_progress', status: 409 });
+
         const second = await fixture.connectionDomain.prepareAwaiting(
             {
                 id: crypto.randomUUID(),
@@ -152,7 +170,7 @@ describe('BankConnectionDomain', () => {
                 institutionLogoUrl: null,
                 authorizationRequestedAt: new Date('2026-12-31T10:03:00.000Z')
             },
-            first.connection.id
+            { id: first.connection.id, version: tReserved }
         );
 
         expect(second.replaced?.id).toBe(first.connection.id);
@@ -161,10 +179,11 @@ describe('BankConnectionDomain', () => {
         expect(await fixture.connectionDomain.find(first.connection.id)).toBeNull();
     });
 
-    it('expireIfAwaiting, markReauthorizing e applyItem respeitam versão da autorização e o índice único', async () => {
+    it('expireIfAwaiting, markReauthorizing e applyItem respeitam estado, versão da autorização e o índice único', async () => {
         const fixture: Fixture = buildFixture();
         const t1: Date = new Date('2026-12-31T10:00:00.000Z');
         const t2: Date = new Date('2026-12-31T10:05:00.000Z');
+        const t3: Date = new Date('2026-12-31T10:06:00.000Z');
         const awaiting = fixture.seedConnection({
             externalItemId: ITEM_NUBANK,
             connectorId: 612,
@@ -189,6 +208,9 @@ describe('BankConnectionDomain', () => {
             providerStatus: 'LOGIN_IN_PROGRESS',
             authorizationRequestedAt: t2
         });
+        expect(
+            await fixture.connectionDomain.markReauthorizing(awaiting.id, itemOf({ status: 'LOGIN_IN_PROGRESS' }), expired!, t3)
+        ).toBeNull();
 
         const staleApply = await fixture.connectionDomain.applyItem(awaiting.id, itemOf({ status: 'LOGIN_ERROR' }), expired!);
         expect(staleApply).toBeNull();
