@@ -79,6 +79,15 @@ export function authorizationOutcomeOf(
     return FAILED_AUTHORIZATION_ITEM_STATUSES.has(itemStatus) ? 'failed' : 'awaiting';
 }
 
+export function sameExternalItemId(left: string, right: string): boolean {
+    return left.toLowerCase() === right.toLowerCase();
+}
+
+export function matchesExternalItem(connection: BankConnection | null, itemId: string): connection is BankConnection {
+    const externalItemId: string | null = connection?.externalItemId ?? null;
+    return externalItemId !== null && sameExternalItemId(externalItemId, itemId);
+}
+
 export function sameTimestamp(left: Date | null, right: Date | null): boolean {
     if (left === null || right === null) {
         return left === right;

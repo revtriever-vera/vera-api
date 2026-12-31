@@ -12,7 +12,7 @@ import {
     MalvoWebhookEvent,
     SYNCABLE_CONNECTION_STATUSES
 } from '../domain/bank-connections.types';
-import { isAuthorizationExpired, isInProgressItemStatus } from '../domain/connection-status';
+import { isAuthorizationExpired, isInProgressItemStatus, matchesExternalItem, sameExternalItemId } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
@@ -53,17 +53,12 @@ function isOrphanDeletable(connection: BankConnection): boolean {
     return connection.externalItemId === null && (connection.deletedAt !== null || ORPHAN_DELETABLE_STATUSES.has(connection.status));
 }
 
-function sameItemId(left: string, right: string): boolean {
-    return left.toLowerCase() === right.toLowerCase();
-}
-
-function matchesExternalItem(connection: BankConnection | null, itemId: string): connection is BankConnection {
-    const externalItemId: string | null = connection?.externalItemId ?? null;
-    return externalItemId !== null && sameItemId(externalItemId, itemId);
-}
-
 function isOwnedItem(item: MalvoItem, expectedItemId: string, connectionId: string): boolean {
-    return sameItemId(item.id, expectedItemId) && item.clientUserId === connectionId;
+    return sameExternalItemId(item.id, expectedItemId) && item.clientUserId === connectionId;
+}
+
+function hasValidOwner(item: MalvoItem, expectedItemId: string): item is MalvoItem & { readonly clientUserId: string } {
+    return sameExternalItemId(item.id, expectedItemId) && item.clientUserId !== null && UUID_SCHEMA.safeParse(item.clientUserId).success;
 }
 
 @Injectable()
@@ -159,7 +154,7 @@ export class MalvoWebhookService {
     }
 
     private async handleExistingItem(request: MalvoWebhookJobBody, item: MalvoItem): Promise<WebhookDirective> {
-        if (!sameItemId(item.id, request.itemId) || item.clientUserId === null || !UUID_SCHEMA.safeParse(item.clientUserId).success) {
+        if (!hasValidOwner(item, request.itemId)) {
             this.logs.webhookIgnored(request.event, request.eventId, 'invalid_owner');
             return NO_DIRECTIVE;
         }
@@ -190,7 +185,7 @@ export class MalvoWebhookService {
     }
 
     private async reloadAndDispatch(connection: BankConnection, request: MalvoWebhookJobBody): Promise<WebhookDirective> {
-        if (connection.externalItemId !== null && !sameItemId(connection.externalItemId, request.itemId)) {
+        if (connection.externalItemId !== null && !sameExternalItemId(connection.externalItemId, request.itemId)) {
             this.logs.webhookIgnored(request.event, request.eventId, 'different_item');
             return NO_DIRECTIVE;
         }
@@ -285,7 +280,7 @@ export class MalvoWebhookService {
             this.logs.webhookIgnored(request.event, request.eventId, 'connection_not_found');
             return NO_DIRECTIVE;
         }
-        if (latest.externalItemId !== null && !sameItemId(latest.externalItemId, request.itemId)) {
+        if (latest.externalItemId !== null && !sameExternalItemId(latest.externalItemId, request.itemId)) {
             this.logs.webhookIgnored(request.event, request.eventId, 'different_item');
             return NO_DIRECTIVE;
         }

@@ -10,7 +10,12 @@ import {
     ProviderUnavailableError
 } from '../domain/bank-connections.errors';
 import { BankConnection, CONNECTION_STATUSES, NewAwaitingConnection, ReplacingAwaiting } from '../domain/bank-connections.types';
-import { isAuthorizationExpired, needsReauthorization, nextAuthorizationRequestedAt } from '../domain/connection-status';
+import {
+    isAuthorizationExpired,
+    matchesExternalItem,
+    needsReauthorization,
+    nextAuthorizationRequestedAt
+} from '../domain/connection-status';
 import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
@@ -56,11 +61,6 @@ function shouldSkipReauthorization(loaded: BankConnection, settled: BankConnecti
         return true;
     }
     return !needsReauthorization(settled);
-}
-
-function matchesItemId(connection: BankConnection | null, itemId: string): connection is BankConnection {
-    const externalItemId: string | null = connection?.externalItemId ?? null;
-    return externalItemId !== null && externalItemId.toLowerCase() === itemId.toLowerCase();
 }
 
 @Injectable()
@@ -219,7 +219,7 @@ export class ConnectionAuthorizationService {
             return bound;
         }
         const latest: BankConnection | null = await this.connections.find(connection.id);
-        if (matchesItemId(latest, created.item.id)) {
+        if (matchesExternalItem(latest, created.item.id)) {
             return latest;
         }
         await this.cleanupOrphanedItem(connection, created.item);
