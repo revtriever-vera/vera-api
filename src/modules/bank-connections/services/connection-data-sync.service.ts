@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { BankConnection, EMPTY_SYNC_COUNTS, SyncCounts } from '../domain/bank-connections.types';
-import { isInProgressItemStatus } from '../domain/connection-status';
+import { canAdvanceSyncWatermark, isInProgressItemStatus } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { BankConnectionsLogService } from './bank-connections-log.service';
@@ -65,24 +65,21 @@ export class ConnectionDataSyncService {
         if (isInProgressItemStatus(item.status)) {
             return inProgressPull(item.status);
         }
-        return this.syncAccountsAndTransactions(current, item.status, session);
+        return this.syncAccountsAndTransactions(current, item, session);
     }
 
-    private async syncAccountsAndTransactions(
-        connection: BankConnection,
-        providerStatus: string,
-        session: MalvoSession
-    ): Promise<DataPull> {
+    private async syncAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
         const linked: LinkedAccounts = await this.accountSync.sync(connection, session);
         const data: TransactionSyncOutcome = await this.transactionSync.syncAccounts(
             session,
             linked.linked,
             await this.timezone.todayInCompany(),
-            connection.id
+            connection.id,
+            canAdvanceSyncWatermark(item.status, item.executionStatus)
         );
         return {
             outcome: 'completed',
-            providerStatus,
+            providerStatus: item.status,
             counts: { ...data.counts, accounts: linked.linked.length },
             succeededAccounts: data.succeeded,
             failedAccounts: linked.failed + data.failed

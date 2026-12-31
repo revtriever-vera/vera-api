@@ -14,8 +14,10 @@ describe('syncWindowOf', () => {
         expect(syncWindowOf('2026-03-02', '2026-10-11', 365)).toEqual({ from: '2026-02-23', to: '2026-10-11' });
     });
 
-    it('nunca começa depois de hoje', () => {
+    it('nunca começa depois de hoje e limita a janela a MALVO_INITIAL_HISTORY_DAYS', () => {
         expect(syncWindowOf('2026-10-30', '2026-10-11', 365)).toEqual({ from: '2026-10-11', to: '2026-10-11' });
+        expect(syncWindowOf('2024-01-01', '2026-10-11', 365)).toEqual({ from: '2025-10-11', to: '2026-10-11' });
+        expect(syncWindowOf('2026-06-01', '2026-10-11', 90)).toEqual({ from: '2026-07-13', to: '2026-10-11' });
     });
 });
 

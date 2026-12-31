@@ -8,6 +8,11 @@ export interface SyncWindow {
 }
 
 export function syncWindowOf(syncedThrough: string | null, today: string, initialHistoryDays: number): SyncWindow {
-    const from: string = syncedThrough === null ? addDays(today, -initialHistoryDays) : addDays(syncedThrough, -SYNC_OVERLAP_DAYS);
-    return { from: from > today ? today : from, to: today };
+    const floor: string = addDays(today, -initialHistoryDays);
+    if (syncedThrough === null) {
+        return { from: floor > today ? today : floor, to: today };
+    }
+    const overlapped: string = addDays(syncedThrough, -SYNC_OVERLAP_DAYS);
+    const bounded: string = overlapped < floor ? floor : overlapped;
+    return { from: bounded > today ? today : bounded, to: today };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isInProgressItemStatus, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
+import { canAdvanceSyncWatermark, isInProgressItemStatus, OWNER_MISMATCH_REVOKED, REVOKED, statusOfItem } from './connection-status';
 
 describe('statusOfItem', () => {
     it.each([
@@ -29,5 +29,17 @@ describe('statusOfItem', () => {
     it('expõe os estados revogados', () => {
         expect(REVOKED).toEqual({ status: 'revoked', statusReason: 'item_not_found' });
         expect(OWNER_MISMATCH_REVOKED).toEqual({ status: 'revoked', statusReason: 'item_owner_mismatch' });
+    });
+
+    it('só permite avançar a data de corte em UPDATED com SUCCESS ou executionStatus ausente', () => {
+        expect(canAdvanceSyncWatermark('UPDATED', 'SUCCESS')).toBe(true);
+        expect(canAdvanceSyncWatermark('UPDATED', null)).toBe(true);
+        expect(canAdvanceSyncWatermark('UPDATED', 'PARTIAL_SUCCESS')).toBe(false);
+        expect(canAdvanceSyncWatermark('UPDATED', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('OUTDATED', 'SUCCESS')).toBe(false);
+        expect(canAdvanceSyncWatermark('LOGIN_ERROR', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('WAITING_USER_INPUT', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('WAITING_USER_ACTION', 'ERROR')).toBe(false);
+        expect(canAdvanceSyncWatermark('ERROR', null)).toBe(false);
     });
 });
