@@ -77,12 +77,16 @@ describe('bank connections items', () => {
         const id: string = crypto.randomUUID();
 
         expect((await harness.call(null, 'GET', CONNECTIONS)).status).toBe(401);
+        expect((await harness.call(null, 'GET', `${CONNECTIONS}/institutions`)).status).toBe(401);
+        expect((await harness.call(null, 'POST', CONNECTIONS, {})).status).toBe(401);
+        expect((await harness.call(null, 'POST', `${CONNECTIONS}/${id}/check`)).status).toBe(401);
+        expect((await harness.call(null, 'POST', `${CONNECTIONS}/${id}/reauthorize`)).status).toBe(401);
         expect((await harness.call(null, 'DELETE', `${CONNECTIONS}/${id}`)).status).toBe(401);
         expect((await harness.call(null, 'POST', `${CONNECTIONS}/sync`)).status).toBe(401);
         expect((await harness.call(null, 'POST', `${CONNECTIONS}/${id}/sync`)).status).toBe(401);
 
         expect((await harness.call(account.token, 'PUT', `${CONNECTIONS}/credentials`, {})).status).toBe(404);
-        expect((await harness.call(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK_ITEM] })).status).toBe(404);
+        expect((await harness.call(account.token, 'POST', CONNECTIONS, { itemIds: [NUBANK_ITEM] })).status).toBe(400);
         expect((await harness.call(account.token, 'POST', `${CONNECTIONS}/connect-token`, {})).status).toBe(404);
         expect((await harness.call(null, 'POST', '/webhooks/pluggy/qualquer-token', {})).status).toBe(404);
     });
@@ -222,8 +226,16 @@ describe('bank connections com MALVO_DRIVER=off', () => {
         const owner: Account = await harness.signUp('off-mode');
         const connectionId: string = await seedConnection(harness, owner.company.id, 'malvo', NUBANK_ITEM, 'Nubank');
 
+        const institutions = await harness.call<ProblemBody>(owner.token, 'GET', `${CONNECTIONS}/institutions`);
+        const start = await harness.call<ProblemBody>(owner.token, 'POST', CONNECTIONS, { connectorId: 612, cpf: '529.982.247-25' });
+        const check = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/${connectionId}/check`);
+        const reauth = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/${connectionId}/reauthorize`);
         const syncAll = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/sync`);
         const syncOne = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/${connectionId}/sync`);
+        expect(institutions).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
+        expect(start).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
+        expect(check).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
+        expect(reauth).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
         expect(syncAll).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
         expect(syncOne).toMatchObject({ status: 503, body: { type: 'connections.provider_disabled' } });
         expect(publisher.published).toHaveLength(0);

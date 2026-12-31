@@ -12,9 +12,15 @@ import {
     RecordingPublisher,
     SENTINEL
 } from '../../../../test/support/bank-connections-fakes';
-import { SYNC_ATTEMPTS, SYNC_BACKOFF_MS } from '../domain/bank-connections.types';
+import {
+    AUTHORIZATION_CHECK_ATTEMPTS,
+    AUTHORIZATION_CHECK_BACKOFF_MS,
+    SYNC_ATTEMPTS,
+    SYNC_BACKOFF_MS
+} from '../domain/bank-connections.types';
 import { MalvoCredentialsPlain, MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { AuthorizationCheckPublisherService, authorizationCheckJobId } from './authorization-check-publisher.service';
 import { BankConnectionReaderService } from './bank-connection-reader.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankConnectionsMetricsService, statusClassOf } from './bank-connections-metrics.service';
@@ -375,5 +381,71 @@ describe('MalvoAvailabilityService e MalvoAuthenticatorService', () => {
             code: 'connections.provider_disabled',
             status: 503
         });
+
+        const httpsAvailability: MalvoAvailabilityService = new MalvoAvailabilityService(
+            configOf({ APP_URL: 'https://app.vera.example', MALVO_INCLUDE_SANDBOX: true })
+        );
+        expect(httpsAvailability.includeSandbox).toBe(true);
+        expect(httpsAvailability.oauthRedirectUriFor('c1')).toBe('https://app.vera.example/bank-return?connection=c1');
+        expect(new MalvoAvailabilityService(configOf({ APP_URL: 'http://localhost:5173' })).oauthRedirectUriFor('c1')).toBeNull();
+    });
+});
+
+describe('AuthorizationCheckPublisherService', () => {
+    it('agenda verificações aos 2, 10, 30 e 60 minutos com jobId sem dois-pontos e cancela todas', async () => {
+        const queue: RecordingPublisher = new RecordingPublisher();
+        const warn: ReturnType<typeof vi.fn> = vi.fn();
+        const service: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
+            queue,
+            new BankConnectionsLogService({ warn } as unknown as LogService)
+        );
+
+        await service.schedule('c1', COMPANY_ID);
+        await service.cancel('c1');
+
+        expect(queue.published.map((entry) => entry.options)).toEqual([
+            {
+                jobId: authorizationCheckJobId('c1', 2),
+                delayMs: 120_000,
+                attempts: AUTHORIZATION_CHECK_ATTEMPTS,
+                backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
+                replaceExisting: true
+            },
+            {
+                jobId: authorizationCheckJobId('c1', 10),
+                delayMs: 600_000,
+                attempts: AUTHORIZATION_CHECK_ATTEMPTS,
+                backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
+                replaceExisting: true
+            },
+            {
+                jobId: authorizationCheckJobId('c1', 30),
+                delayMs: 1_800_000,
+                attempts: AUTHORIZATION_CHECK_ATTEMPTS,
+                backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
+                replaceExisting: true
+            },
+            {
+                jobId: authorizationCheckJobId('c1', 60),
+                delayMs: 3_600_000,
+                attempts: AUTHORIZATION_CHECK_ATTEMPTS,
+                backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
+                replaceExisting: true
+            }
+        ]);
+        expect(queue.published.every((entry) => !(entry.options?.jobId ?? '').includes(':'))).toBe(true);
+        expect(queue.removed.map((entry) => entry.jobId)).toEqual([
+            'bank-auth-check-c1-2m',
+            'bank-auth-check-c1-10m',
+            'bank-auth-check-c1-30m',
+            'bank-auth-check-c1-60m'
+        ]);
+
+        const failing: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
+            { publish: vi.fn().mockRejectedValue(new Error('redis fora')), remove: vi.fn() },
+            new BankConnectionsLogService({ warn } as unknown as LogService)
+        );
+        await expect(failing.schedule('c2', COMPANY_ID)).resolves.toBeUndefined();
+        expect(warn).toHaveBeenCalledTimes(4);
     });
 });
