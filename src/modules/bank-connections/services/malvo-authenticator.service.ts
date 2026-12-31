@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import { bankConnectionsConfig } from '../config/bank-connections.config';
+import { bankConnectionsConfig, MalvoDriver } from '../config/bank-connections.config';
 import { MalvoCredentialsPlain, MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError } from '../ports/malvo-client.errors';
 import { MalvoClientPort } from '../ports/malvo-client.port';
@@ -26,9 +26,13 @@ export class MalvoAuthenticatorService {
 
     public constructor(
         private readonly client: MalvoClientPort,
-        private readonly availability: MalvoAvailabilityService,
+        public readonly availability: MalvoAvailabilityService,
         @Inject(bankConnectionsConfig.KEY) private readonly config: ConfigType<typeof bankConnectionsConfig>
     ) {}
+
+    public get driver(): MalvoDriver {
+        return this.availability.driver;
+    }
 
     public get enabled(): boolean {
         return this.availability.enabled;

@@ -14,6 +14,7 @@ import { ObservedMalvoClient } from '../drivers/observed-malvo-client';
 import { MalvoClientPort } from '../ports/malvo-client.port';
 import { AuthorizationCheckPublisherService } from '../services/authorization-check-publisher.service';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
+import { BankConnectionsAccountEraser } from '../services/bank-connections-account.eraser';
 import { BankConnectionsExporter } from '../services/bank-connections.exporter';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
@@ -27,6 +28,7 @@ import { MalvoAccountSyncService } from '../services/malvo-account-sync.service'
 import { MalvoAuthenticatorService } from '../services/malvo-authenticator.service';
 import { MalvoAvailabilityService } from '../services/malvo-availability.service';
 import { MalvoInstitutionsService } from '../services/malvo-institutions.service';
+import { MalvoItemDeletionService } from '../services/malvo-item-deletion.service';
 import { MalvoTransactionSyncService } from '../services/malvo-transaction-sync.service';
 import { MalvoWebhookVerifierService } from '../services/malvo-webhook-verifier.service';
 import { MalvoWebhookService } from '../services/malvo-webhook.service';
@@ -77,12 +79,14 @@ function malvoClientOf(
         MalvoAuthenticatorService,
         MalvoAvailabilityService,
         MalvoInstitutionsService,
+        MalvoItemDeletionService,
         AuthorizationCheckPublisherService,
         ConnectionAuthorizationService,
         ConnectionCheckService,
         BankSyncPublisherService,
         ConnectionViewService,
         BankConnectionReaderService,
+        BankConnectionsAccountEraser,
         PluggyCredentialsEraser,
         BankConnectionsExporter,
         BanksOnboardingSummary,

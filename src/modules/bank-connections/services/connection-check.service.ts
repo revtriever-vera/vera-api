@@ -16,10 +16,10 @@ import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-cl
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { AuthorizationCheckBody, authorizationCheckPayloadSchema } from '../validation/bank-connections.schemas';
 import { AuthorizationCheckPublisherService } from './authorization-check-publisher.service';
-import { BankConnectionReaderService } from './bank-connection-reader.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankSyncPublisherService } from './bank-sync-publisher.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
+import { MalvoItemDeletionService } from './malvo-item-deletion.service';
 
 export interface AuthorizationCheckDirective {
     readonly retryAfterSeconds: number | null;
@@ -41,12 +41,12 @@ const NO_DIRECTIVE: AuthorizationCheckDirective = { retryAfterSeconds: null, fai
 @Injectable()
 export class ConnectionCheckService {
     public constructor(
-        private readonly reader: BankConnectionReaderService,
         private readonly connections: BankConnectionDomain,
         private readonly authenticator: MalvoAuthenticatorService,
         private readonly client: MalvoClientPort,
         private readonly syncPublisher: BankSyncPublisherService,
         private readonly checkPublisher: AuthorizationCheckPublisherService,
+        private readonly itemDeletion: MalvoItemDeletionService,
         private readonly logs: BankConnectionsLogService
     ) {}
 
@@ -98,7 +98,7 @@ export class ConnectionCheckService {
     }
 
     private async resolveIdentity(request: AuthorizationCheckBody): Promise<ConnectionIdentity | null> {
-        const identity: ConnectionIdentity | null = await this.reader.findByIdAcrossTenants(request.connectionId);
+        const identity: ConnectionIdentity | null = await this.connections.findIdentityAcrossTenants(request.connectionId);
         if (identity === null) {
             this.logs.authorizationCheckSkipped(request.connectionId, 'connection_not_found');
             return null;
@@ -200,13 +200,24 @@ export class ConnectionCheckService {
             );
         } catch (error: unknown) {
             if (mode === 'expire' && lastAttempt) {
-                await this.connections.expireIfAwaiting(connection.id, connection.providerStatus, connection.authorizationRequestedAt);
-                this.logs.authorizationChecked(connection.id, 'expired', connection.providerStatus);
+                await this.expireOnLastFailure(connection, error);
             }
             return this.scheduledFailureOf(error, connection.id);
         }
         const result: OutcomeResult = await this.applyOutcome(connection, item, mode);
         return result.syncQueueFailed ? { retryAfterSeconds: null, failure: new SyncQueueUnavailableError() } : NO_DIRECTIVE;
+    }
+
+    private async expireOnLastFailure(connection: BankConnection, error: unknown): Promise<void> {
+        const expired: BankConnection | null = await this.connections.expireIfAwaiting(
+            connection.id,
+            connection.providerStatus,
+            connection.authorizationRequestedAt
+        );
+        this.logs.authorizationChecked(connection.id, 'expired', connection.providerStatus);
+        if (expired !== null) {
+            await this.itemDeletion.deleteExpiredIfNoHistory(expired, true, error);
+        }
     }
 
     private scheduledFailureOf(error: unknown, connectionId: string): AuthorizationCheckDirective {
@@ -343,6 +354,7 @@ export class ConnectionCheckService {
         }
         await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
         this.logs.authorizationChecked(connection.id, 'expired', providerStatus);
+        await this.itemDeletion.deleteExpiredIfNoHistory(expired);
         return { connection: expired, syncQueueFailed: false, outcome: 'settled' };
     }
 

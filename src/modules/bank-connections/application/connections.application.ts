@@ -4,18 +4,27 @@ import { FinancialAccountService } from '../../transactions/services/financial-a
 import { BankConnectionDomain, Disconnection } from '../domain/bank-connection.domain';
 import {
     BankConnection,
+    BankPendingItemDeletion,
     ConnectionAuthorizationResult,
     ConnectionView,
     CredentialsView,
-    InstitutionsList
+    InstitutionsList,
+    PENDING_DELETION_REASONS,
+    STATUS_REASONS
 } from '../domain/bank-connections.types';
 import { UNCONFIGURED_CREDENTIALS } from '../domain/connection.mapper';
 import { ConnectionAuthorizationService, StartedAuthorization } from '../services/connection-authorization.service';
 import { AuthorizationCheckDirective, ConnectionCheckService } from '../services/connection-check.service';
 import { ConnectionViewService } from '../services/connection-view.service';
 import { MalvoInstitutionsService } from '../services/malvo-institutions.service';
+import { ItemDeletionDirective, MalvoItemDeletionService } from '../services/malvo-item-deletion.service';
 
-export type { AuthorizationCheckDirective };
+export type { AuthorizationCheckDirective, ItemDeletionDirective };
+
+interface DisconnectedTarget {
+    readonly requestedAt: Date | null;
+    readonly pending: BankPendingItemDeletion | null;
+}
 
 export interface ConnectionsOverview {
     readonly credentials: CredentialsView;
@@ -34,7 +43,8 @@ export class ConnectionsApplication {
         private readonly accounts: FinancialAccountService,
         private readonly institutions: MalvoInstitutionsService,
         private readonly authorization: ConnectionAuthorizationService,
-        private readonly checker: ConnectionCheckService
+        private readonly checker: ConnectionCheckService,
+        private readonly itemDeletion: MalvoItemDeletionService
     ) {}
 
     public async overview(): Promise<ConnectionsOverview> {
@@ -70,20 +80,45 @@ export class ConnectionsApplication {
     }
 
     public async disconnect(id: string, purgeTransactions: boolean): Promise<void> {
-        const requestedAt: Date | null = await this.erase(id, purgeTransactions);
-        await this.checker.cancelChecks(id, requestedAt);
+        const disconnected: DisconnectedTarget = await this.erase(id, purgeTransactions);
+        await this.checker.cancelChecks(id, disconnected.requestedAt);
+        if (disconnected.pending !== null) {
+            await this.itemDeletion.executeOrEnqueue(disconnected.pending);
+        }
     }
 
     public async handleScheduledCheck(payload: unknown, lastAttempt: boolean = false): Promise<AuthorizationCheckDirective> {
         return this.checker.handleScheduled(payload, lastAttempt);
     }
 
+    public async handlePendingDeletion(payload: unknown, lastAttempt: boolean = false): Promise<ItemDeletionDirective> {
+        return this.itemDeletion.handlePendingJob(payload, lastAttempt);
+    }
+
+    public async resumePendingDeletions(): Promise<number> {
+        return this.itemDeletion.resumePending();
+    }
+
     @UsingTransaction()
-    private async erase(id: string, purgeTransactions: boolean): Promise<Date | null> {
+    private async erase(id: string, purgeTransactions: boolean): Promise<DisconnectedTarget> {
         const disconnection: Disconnection = await this.connections.disconnect(id);
         if (purgeTransactions) {
             await this.accounts.removeProviderAccounts(disconnection.accountIds);
         }
-        return disconnection.connections[0]?.authorizationRequestedAt ?? null;
+        const removed: BankConnection | undefined = disconnection.connections[0];
+        const pending: BankPendingItemDeletion | null = await this.recordDisconnectionPending(removed);
+        return { requestedAt: removed?.authorizationRequestedAt ?? null, pending };
+    }
+
+    private async recordDisconnectionPending(removed: BankConnection | undefined): Promise<BankPendingItemDeletion | null> {
+        if (removed === undefined || removed.externalItemId === null || removed.statusReason === STATUS_REASONS.itemOwnerMismatch) {
+            return null;
+        }
+        return this.itemDeletion.recordPending({
+            connectionId: removed.id,
+            externalItemId: removed.externalItemId,
+            reason: PENDING_DELETION_REASONS.disconnected,
+            expectedAuthorizationRequestedAt: null
+        });
     }
 }

@@ -9,7 +9,13 @@ import {
     ItemNotFoundError,
     ProviderUnavailableError
 } from '../domain/bank-connections.errors';
-import { BankConnection, CONNECTION_STATUSES, NewAwaitingConnection, ReplacingAwaiting } from '../domain/bank-connections.types';
+import {
+    BankConnection,
+    CONNECTION_STATUSES,
+    NewAwaitingConnection,
+    PENDING_DELETION_REASONS,
+    ReplacingAwaiting
+} from '../domain/bank-connections.types';
 import {
     isAuthorizationExpired,
     matchesExternalItem,
@@ -24,15 +30,13 @@ import { MalvoClientPort, MalvoConnector, MalvoCreateItemInput, MalvoItem, Malvo
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { ConnectionCheckService } from './connection-check.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
-import { MalvoAvailabilityService } from './malvo-availability.service';
 import { MalvoInstitutionsService } from './malvo-institutions.service';
+import { DeleteOwnedItemOutcome, MalvoItemDeletionService } from './malvo-item-deletion.service';
 
 export interface StartedAuthorization {
     readonly connection: BankConnection;
     readonly authorizationUrl: string | null;
 }
-
-type DeleteOwnedResult = 'deleted' | 'owner_mismatch';
 
 const HTTP_TOO_MANY_REQUESTS: number = 429;
 
@@ -70,14 +74,14 @@ export class ConnectionAuthorizationService {
         private readonly connections: BankConnectionDomain,
         private readonly institutions: MalvoInstitutionsService,
         private readonly authenticator: MalvoAuthenticatorService,
-        private readonly availability: MalvoAvailabilityService,
         private readonly client: MalvoClientPort,
         private readonly checker: ConnectionCheckService,
+        private readonly itemDeletion: MalvoItemDeletionService,
         private readonly logs: BankConnectionsLogService
     ) {}
 
     public async start(connectorId: number, rawCpf: string): Promise<StartedAuthorization> {
-        this.availability.assertEnabled();
+        this.authenticator.availability.assertEnabled();
         const cpf: TaxpayerCpf = TaxpayerCpf.parse(rawCpf);
         const connector: MalvoConnector = await this.institutions.requireAvailable(connectorId);
         const replacing: ReplacingAwaiting | null = await this.prepareExistingAwaiting(connector.id);
@@ -91,7 +95,7 @@ export class ConnectionAuthorizationService {
     }
 
     public async reauthorize(connectionId: string): Promise<StartedAuthorization> {
-        this.availability.assertEnabled();
+        this.authenticator.availability.assertEnabled();
         const loaded: BankConnection = await this.connections.require(connectionId);
         const connection: BankConnection = isAuthorizationExpired(loaded) ? await this.checker.checkOne(loaded.id) : loaded;
         const externalItemId: string = this.requireReauthorizableItemId(connection);
@@ -150,11 +154,9 @@ export class ConnectionAuthorizationService {
     }
 
     private async deleteReservedPreviousItem(reserved: BankConnection, externalItemId: string, reservedVersion: Date): Promise<void> {
-        let result: DeleteOwnedResult;
+        let result: DeleteOwnedItemOutcome;
         try {
-            result = await this.authenticator.withSession(async (session: MalvoSession): Promise<DeleteOwnedResult> =>
-                this.deleteOwnedItem(session, reserved.id, externalItemId)
-            );
+            result = await this.itemDeletion.deleteOwnedItem(reserved.id, externalItemId);
         } catch (error: unknown) {
             await this.checker.scheduleChecks(reserved.id, reserved.companyId, reservedVersion);
             this.logs.previousItemDeleteFailed(reserved.id, error);
@@ -163,30 +165,6 @@ export class ConnectionAuthorizationService {
         if (result === 'owner_mismatch') {
             await this.connections.revokeOwnerMismatchIfAwaiting(reserved.id, reservedVersion);
             throw new ProviderUnavailableError();
-        }
-    }
-
-    private async deleteOwnedItem(session: MalvoSession, connectionId: string, externalItemId: string): Promise<DeleteOwnedResult> {
-        const item: MalvoItem | null = await this.client.getItem(session, externalItemId);
-        if (item === null) {
-            return 'deleted';
-        }
-        if (item.clientUserId !== connectionId) {
-            this.logs.syncItemOwnerMismatch(connectionId);
-            return 'owner_mismatch';
-        }
-        await this.deleteItemIgnoringNotFound(session, externalItemId);
-        return 'deleted';
-    }
-
-    private async deleteItemIgnoringNotFound(session: MalvoSession, externalItemId: string): Promise<void> {
-        try {
-            await this.client.deleteItem(session, externalItemId);
-        } catch (error: unknown) {
-            if (error instanceof MalvoNotFoundError) {
-                return;
-            }
-            throw error;
         }
     }
 
@@ -236,13 +214,12 @@ export class ConnectionAuthorizationService {
 
     private async cleanupOrphanedItem(connection: BankConnection, item: MalvoItem): Promise<void> {
         await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
-        try {
-            await this.authenticator.withSession(async (session: MalvoSession): Promise<DeleteOwnedResult> =>
-                this.deleteOwnedItem(session, connection.id, item.id)
-            );
-        } catch (error: unknown) {
-            this.logs.previousItemDeleteFailed(connection.id, error);
-        }
+        await this.itemDeletion.recordAndExecuteOrEnqueue({
+            connectionId: connection.id,
+            externalItemId: item.id,
+            reason: PENDING_DELETION_REASONS.orphan,
+            expectedAuthorizationRequestedAt: null
+        });
     }
 
     private async requestItemCreation(
@@ -250,8 +227,8 @@ export class ConnectionAuthorizationService {
         connectorId: number,
         cpf: TaxpayerCpf
     ): Promise<MalvoItemWithAuthorization> {
-        const redirectUri: string | null = this.availability.oauthRedirectUriFor(connection.id);
-        const webhookUrl: string | null = this.availability.webhookUrl();
+        const redirectUri: string | null = this.authenticator.availability.oauthRedirectUriFor(connection.id);
+        const webhookUrl: string | null = this.authenticator.availability.webhookUrl();
         const state: { uncertain: boolean } = { uncertain: false };
         const input: MalvoCreateItemInput = {
             connectorId,
@@ -387,7 +364,7 @@ export class ConnectionAuthorizationService {
             this.logs.syncItemOwnerMismatch(connection.id);
             throw new ItemNotFoundError(connection.id);
         }
-        return this.client.reauthorizeItem(session, externalItemId, this.availability.oauthRedirectUriFor(connection.id));
+        return this.client.reauthorizeItem(session, externalItemId, this.authenticator.availability.oauthRedirectUriFor(connection.id));
     }
 
     private async handleReauthorizeError(error: unknown, connection: BankConnection): Promise<Error> {

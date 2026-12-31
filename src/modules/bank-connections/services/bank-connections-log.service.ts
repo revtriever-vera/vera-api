@@ -248,4 +248,85 @@ export class BankConnectionsLogService {
             error
         });
     }
+
+    public itemDeletionOwnerMismatch(connectionId: string): void {
+        this.logService.error({
+            message: 'bank item deletion refused: item owner does not match the connection',
+            identifier: ITEM,
+            meta: { connectionId, reason: 'item_owner_mismatch' }
+        });
+    }
+
+    public itemDeletionSettled(pendingId: string, connectionId: string, reason: string, outcome: string): void {
+        this.logService.info({
+            message: 'bank item deletion settled',
+            identifier: ITEM,
+            meta: { pendingId, connectionId, reason, outcome }
+        });
+    }
+
+    public itemDeletionSkipped(pendingId: string | null, connectionId: string | null, reason: string): void {
+        this.logService.info({
+            message: 'bank item deletion skipped',
+            identifier: ITEM,
+            meta: { pendingId, connectionId, reason }
+        });
+    }
+
+    public itemDeletionRetryScheduled(
+        pendingId: string,
+        connectionId: string,
+        reason: string,
+        attempts: number,
+        failureReason: string,
+        error: unknown
+    ): void {
+        this.logService.warn({
+            message: 'bank item deletion failed; retry scheduled',
+            identifier: ITEM,
+            meta: { pendingId, connectionId, reason, attempts, failureReason },
+            error
+        });
+    }
+
+    public itemDeletionExhausted(
+        pendingId: string,
+        connectionId: string,
+        reason: string,
+        attempts: number,
+        failureReason: string,
+        error: unknown
+    ): void {
+        this.logService.error({
+            message: 'bank item deletion exhausted retries; pending row kept for resumption',
+            identifier: ITEM,
+            meta: { pendingId, connectionId, reason, attempts, failureReason },
+            error
+        });
+    }
+
+    public itemDeletionPublishFailed(pendingId: string, connectionId: string, error: unknown): void {
+        this.logService.warn({
+            message: 'bank item deletion job could not be queued',
+            identifier: SYNC_PUBLISH,
+            meta: { pendingId, connectionId },
+            error
+        });
+    }
+
+    public itemDeletionInvalidPayload(): void {
+        this.logService.error({
+            message: 'bank item deletion payload is invalid',
+            identifier: ITEM,
+            meta: { reason: 'invalid_payload' }
+        });
+    }
+
+    public itemDeletionResumed(total: number): void {
+        this.logService.info({
+            message: 'pending bank item deletions resumed',
+            identifier: ITEM,
+            meta: { total }
+        });
+    }
 }
