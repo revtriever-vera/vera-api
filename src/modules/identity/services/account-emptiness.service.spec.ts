@@ -103,14 +103,13 @@ describe('AccountEmptinessService', () => {
 
     it('só apaga a company quando está vazia', async () => {
         const empty: Rig = build([new ScriptedSummary('assets', 0)]);
-        const full: Rig = build([new ScriptedSummary('assets', 1)]);
-
         expect(await inContext(async () => empty.service.eraseIfEmpty('c'))).toBe(true);
-        expect(await inContext(async () => full.service.eraseIfEmpty('c'))).toBe(false);
-
         expect(empty.eraseCompany).toHaveBeenCalledWith('c');
         expect(empty.captureBeforeRemoval).toHaveBeenCalledWith('c');
         expect(empty.order).toEqual(['erasers', 'tx:start', 'log', 'capture', 'delete', 'tx:end']);
+
+        const full: Rig = build([new ScriptedSummary('assets', 1)]);
+        expect(await inContext(async () => full.service.eraseIfEmpty('c'))).toBe(false);
         expect(full.eraseAll).not.toHaveBeenCalled();
         expect(full.captureBeforeRemoval).not.toHaveBeenCalled();
         expect(full.eraseCompany).not.toHaveBeenCalled();
