@@ -256,7 +256,7 @@ export class BankConnectionDomain {
             return null;
         }
         const current: BankConnection | null = await this.connections.findAwaitingByConnector(connectorId);
-        if (current === null || current.id !== replacingId || current.externalItemId === null) {
+        if (current?.id !== replacingId || current.externalItemId === null) {
             throw new ConnectionCreationInProgressError(connectorId);
         }
         if (await this.hasHistory(current)) {

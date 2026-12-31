@@ -87,9 +87,8 @@ export function sameTimestamp(left: Date | null, right: Date | null): boolean {
 }
 
 export function nextAuthorizationRequestedAt(previous: Date | null, now: Date = new Date()): Date {
-    const currentMs: number = now.getTime();
-    if (previous === null || currentMs > previous.getTime()) {
-        return new Date(currentMs);
+    if (previous === null || now.getTime() > previous.getTime()) {
+        return new Date(now);
     }
     return new Date(previous.getTime() + 1);
 }
