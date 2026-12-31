@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LogService } from '../../../core/observability/log.service';
 import { MetricsService } from '../../../core/observability/metrics.service';
-import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import {
+    MalvoAuthRejectedError,
+    MalvoNotFoundError,
+    MalvoRequestRejectedError,
+    MalvoUnavailableError
+} from '../ports/malvo-client.errors';
+import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoClientPort } from '../ports/malvo-client.port';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
@@ -57,6 +63,7 @@ describe('ObservedMalvoClient', () => {
     it.each([
         [new MalvoAuthRejectedError(), 'auth', '4xx', 401, 'auth_rejected', null],
         [new MalvoNotFoundError(), 'item', '4xx', 404, 'not_found', null],
+        [new MalvoRequestRejectedError(400), 'item_create', '4xx', 400, 'request_rejected', null],
         [new MalvoUnavailableError('rate_limited', 429, 60), 'accounts', '429', 429, 'rate_limited', 60],
         [new MalvoUnavailableError('server_error', 503, null), 'transactions', '5xx', 503, 'server_error', null],
         [new MalvoUnavailableError('timeout', null, null), 'auth', 'network', null, 'timeout', null],
@@ -65,6 +72,10 @@ describe('ObservedMalvoClient', () => {
         const rejecting: ReturnType<typeof vi.fn> = vi.fn().mockRejectedValue(error);
         const { client, count, warn } = build({
             authenticate: rejecting,
+            listConnectors: rejecting,
+            createItem: rejecting,
+            reauthorizeItem: rejecting,
+            deleteItem: rejecting,
             getItem: rejecting,
             listAccounts: rejecting,
             listTransactions: rejecting
@@ -72,6 +83,13 @@ describe('ObservedMalvoClient', () => {
         const calls: Record<string, () => Promise<unknown>> = {
             auth: async () => client.authenticate(CREDENTIALS),
             item: async () => client.getItem(SESSION, 'i'),
+            item_create: async () =>
+                client.createItem(SESSION, {
+                    connectorId: 612,
+                    cpf: TaxpayerCpf.parse('52998224725'),
+                    clientUserId: 'conn-1',
+                    oauthRedirectUri: null
+                }),
             accounts: async () => client.listAccounts(SESSION, 'i'),
             transactions: async () =>
                 client.listTransactions(SESSION, { accountId: 'a', from: '2026-01-01', to: '2026-01-31', cursor: null })
@@ -83,11 +101,45 @@ describe('ObservedMalvoClient', () => {
         expect(warn).toHaveBeenCalledWith(expect.objectContaining({ meta: { endpoint, status, reason, retryAfterSeconds } }));
     });
 
-    it('delega contas e transações quando dão certo', async () => {
+    it('delega conectores, criação, renovação, exclusão, contas e transações sem vazar CPF ou URL', async () => {
         const page = { items: [], next: null };
-        const { client } = build({ listAccounts: vi.fn().mockResolvedValue([]), listTransactions: vi.fn().mockResolvedValue(page) });
+        const created = {
+            item: {
+                id: 'i1',
+                clientUserId: 'c1',
+                status: 'CREATING',
+                executionStatus: null,
+                connectorName: 'Nubank',
+                institutionLogoUrl: null,
+                lastUpdatedAt: null,
+                consentExpiresAt: null
+            },
+            authorizationUrl: 'https://bank.example/secret-oauth-token'
+        };
+        const { client, debug } = build({
+            listConnectors: vi.fn().mockResolvedValue([]),
+            createItem: vi.fn().mockResolvedValue(created),
+            reauthorizeItem: vi.fn().mockResolvedValue(created),
+            deleteItem: vi.fn().mockResolvedValue(undefined),
+            listAccounts: vi.fn().mockResolvedValue([]),
+            listTransactions: vi.fn().mockResolvedValue(page)
+        });
 
+        expect(await client.listConnectors(SESSION, { includeSandbox: false })).toEqual([]);
+        expect(
+            await client.createItem(SESSION, {
+                connectorId: 612,
+                cpf: TaxpayerCpf.parse('52998224725'),
+                clientUserId: 'c1',
+                oauthRedirectUri: null
+            })
+        ).toBe(created);
+        expect(await client.reauthorizeItem(SESSION, 'i1', null)).toBe(created);
+        await expect(client.deleteItem(SESSION, 'i1')).resolves.toBeUndefined();
         expect(await client.listAccounts(SESSION, 'i')).toEqual([]);
         expect(await client.listTransactions(SESSION, { accountId: 'a', from: '2026-01-01', to: '2026-01-31', cursor: null })).toBe(page);
+        const logged: string = JSON.stringify(debug.mock.calls);
+        expect(logged).not.toContain('52998224725');
+        expect(logged).not.toContain('secret-oauth-token');
     });
 });

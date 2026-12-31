@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { DateUtil } from '../../../shared/utils/date.util';
+import { IdUtil } from '../../../shared/utils/id.util';
 import {
     DatasetAccount,
     DatasetTransaction,
@@ -8,11 +9,15 @@ import {
     SpendingDatasetService
 } from '../../transactions/services/spending-dataset.service';
 import { bankConnectionsConfig } from '../config/bank-connections.config';
-import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import {
     MalvoAccount,
     MalvoClientPort,
+    MalvoConnector,
+    MalvoConnectorsQuery,
+    MalvoCreateItemInput,
     MalvoItem,
+    MalvoItemWithAuthorization,
     MalvoParty,
     MalvoPaymentData,
     MalvoTransaction,
@@ -27,6 +32,13 @@ export const MOCK_ITEM_NUBANK: string = '00000000-0000-4000-8000-00000000a001';
 export const MOCK_ITEM_ITAU: string = '00000000-0000-4000-8000-00000000a002';
 export const MOCK_ITEM_NOT_FOUND: string = '00000000-0000-4000-8000-00000000a404';
 export const MOCK_ITEM_LOGIN_ERROR: string = '00000000-0000-4000-8000-00000000a409';
+export const MOCK_CONNECTOR_NUBANK: number = 612;
+export const MOCK_CONNECTOR_ITAU: number = 201;
+export const MOCK_CONNECTOR_OFFLINE: number = 202;
+export const MOCK_CONNECTOR_SANDBOX: number = 7;
+export const MOCK_CONNECTOR_PJ: number = 8;
+export const MOCK_CONNECTOR_FOREIGN: number = 901;
+export const MOCK_CONNECTOR_NON_OF: number = 0;
 export const MOCK_PAGE_SIZE: number = 50;
 
 const MOCK_API_KEY: string = 'mock-api-key';
@@ -46,6 +58,13 @@ interface MockTemplate {
     readonly accountKeys: readonly string[];
 }
 
+export interface MockConnectorBehavior {
+    readonly status?: string;
+    readonly executionStatus?: string | null;
+    readonly authorizationUrl?: string | null;
+    readonly clientUserId?: string | null;
+}
+
 export interface MockItemRegistration {
     readonly id: string;
     readonly clientUserId: string | null;
@@ -56,12 +75,97 @@ export interface MockItemRegistration {
     readonly accountKeys?: readonly string[];
     readonly customAccounts?: readonly MalvoAccount[];
     readonly customTransactions?: Readonly<Record<string, readonly MalvoTransaction[]>>;
+    readonly reauthorizeUrl?: string | null;
+    readonly reauthorizeStatus?: string;
+    readonly reauthorizeExecutionStatus?: string | null;
 }
 
 interface StoredMockItem extends MockTemplate {
     readonly clientUserId: string | null;
     readonly customAccounts: readonly MalvoAccount[] | null;
+    readonly reauthorizeUrl: string | null;
+    readonly reauthorizeStatus: string | null;
+    readonly reauthorizeExecutionStatus: string | null;
 }
+
+const DEFAULT_CONNECTORS: readonly MalvoConnector[] = [
+    {
+        id: MOCK_CONNECTOR_NUBANK,
+        name: 'Nubank',
+        institutionLogoUrl: 'https://logos.example/connectors/nubank.png',
+        country: 'BR',
+        type: 'PERSONAL_BANK',
+        isOpenFinance: true,
+        isSandbox: false,
+        healthStatus: 'ONLINE'
+    },
+    {
+        id: MOCK_CONNECTOR_ITAU,
+        name: 'Itaú',
+        institutionLogoUrl: 'https://logos.example/connectors/itau.png',
+        country: 'BR',
+        type: 'PERSONAL_BANK',
+        isOpenFinance: true,
+        isSandbox: false,
+        healthStatus: 'ONLINE'
+    },
+    {
+        id: MOCK_CONNECTOR_OFFLINE,
+        name: 'Banco Indisponível',
+        institutionLogoUrl: null,
+        country: 'BR',
+        type: 'PERSONAL_BANK',
+        isOpenFinance: true,
+        isSandbox: false,
+        healthStatus: 'OFFLINE'
+    },
+    {
+        id: MOCK_CONNECTOR_SANDBOX,
+        name: 'Malvo Bank Open Finance',
+        institutionLogoUrl: null,
+        country: 'BR',
+        type: 'PERSONAL_BANK',
+        isOpenFinance: true,
+        isSandbox: true,
+        healthStatus: 'ONLINE'
+    },
+    {
+        id: MOCK_CONNECTOR_PJ,
+        name: 'Malvo Bank Empresas Open Finance',
+        institutionLogoUrl: null,
+        country: 'BR',
+        type: 'BUSINESS_BANK',
+        isOpenFinance: true,
+        isSandbox: true,
+        healthStatus: 'ONLINE'
+    },
+    {
+        id: MOCK_CONNECTOR_FOREIGN,
+        name: 'Foreign Bank',
+        institutionLogoUrl: null,
+        country: 'GB',
+        type: 'PERSONAL_BANK',
+        isOpenFinance: true,
+        isSandbox: false,
+        healthStatus: 'ONLINE'
+    },
+    {
+        id: MOCK_CONNECTOR_NON_OF,
+        name: 'Malvo Bank',
+        institutionLogoUrl: null,
+        country: 'BR',
+        type: 'PERSONAL_BANK',
+        isOpenFinance: false,
+        isSandbox: true,
+        healthStatus: 'ONLINE'
+    }
+];
+
+const DEFAULT_CONNECTOR_ACCOUNTS: ReadonlyMap<number, readonly string[]> = new Map<number, readonly string[]>([
+    [MOCK_CONNECTOR_NUBANK, ['nubank-checking', 'nubank-card']],
+    [MOCK_CONNECTOR_ITAU, ['itau-checking']],
+    [MOCK_CONNECTOR_SANDBOX, ['nubank-checking', 'nubank-card']]
+]);
 
 const DEFAULT_TEMPLATES: ReadonlyMap<string, MockTemplate> = new Map<string, MockTemplate>([
     [
@@ -119,7 +223,42 @@ function storedItemOf(seed: MockItemRegistration, base: MockTemplate): StoredMoc
         status: pick(seed.status, base.status),
         executionStatus: pick(seed.executionStatus, base.executionStatus),
         accountKeys: pick(seed.accountKeys, base.accountKeys),
-        customAccounts: seed.customAccounts ?? null
+        customAccounts: seed.customAccounts ?? null,
+        reauthorizeUrl: seed.reauthorizeUrl ?? null,
+        reauthorizeStatus: seed.reauthorizeStatus ?? null,
+        reauthorizeExecutionStatus: seed.reauthorizeExecutionStatus ?? null
+    };
+}
+
+function createdStoredItem(
+    connector: MalvoConnector,
+    input: MalvoCreateItemInput,
+    behavior: MockConnectorBehavior | undefined
+): StoredMockItem {
+    return {
+        clientUserId: behavior?.clientUserId === undefined ? input.clientUserId : behavior.clientUserId,
+        connectorName: connector.name,
+        institutionLogoUrl: connector.institutionLogoUrl,
+        status: behavior?.status ?? 'UPDATED',
+        executionStatus: behavior?.executionStatus === undefined ? 'SUCCESS' : behavior.executionStatus,
+        accountKeys: DEFAULT_CONNECTOR_ACCOUNTS.get(connector.id) ?? [],
+        customAccounts: null,
+        reauthorizeUrl: null,
+        reauthorizeStatus: null,
+        reauthorizeExecutionStatus: null
+    };
+}
+
+function toMalvoItem(id: string, item: StoredMockItem): MalvoItem {
+    return {
+        id,
+        clientUserId: item.clientUserId,
+        status: item.status,
+        executionStatus: item.executionStatus,
+        connectorName: item.connectorName,
+        institutionLogoUrl: item.institutionLogoUrl,
+        lastUpdatedAt: new Date(),
+        consentExpiresAt: new Date(Date.now() + CONSENT_DAYS * DAY_MS)
     };
 }
 
@@ -182,6 +321,9 @@ export class MockMalvoClientDriver extends MalvoClientPort {
     private readonly registered: Map<string, StoredMockItem> = new Map<string, StoredMockItem>();
     private readonly owners: Map<string, string | null> = new Map<string, string | null>();
     private readonly customTransactions: Map<string, readonly MalvoTransaction[]> = new Map<string, readonly MalvoTransaction[]>();
+    private readonly deleted: Set<string> = new Set<string>();
+    private readonly connectorBehaviors: Map<number, MockConnectorBehavior> = new Map<number, MockConnectorBehavior>();
+    private customConnectors: readonly MalvoConnector[] | null = null;
 
     public constructor(
         @Inject(bankConnectionsConfig.KEY) private readonly config: ConfigType<typeof bankConnectionsConfig>,
@@ -194,9 +336,22 @@ export class MockMalvoClientDriver extends MalvoClientPort {
         this.owners.set(itemId.toLowerCase(), clientUserId);
     }
 
+    public configureConnector(connectorId: number, behavior: MockConnectorBehavior): void {
+        this.connectorBehaviors.set(connectorId, behavior);
+    }
+
+    public registerConnectors(connectors: readonly MalvoConnector[]): void {
+        this.customConnectors = connectors;
+    }
+
+    public deletedItemIds(): string[] {
+        return [...this.deleted];
+    }
+
     public registerItem(seed: MockItemRegistration): void {
         const key: string = seed.id.toLowerCase();
         const base: MockTemplate = DEFAULT_TEMPLATES.get(key) ?? BASE_TEMPLATE;
+        this.deleted.delete(key);
         this.registered.set(key, storedItemOf(seed, base));
         for (const [accountId, rows] of Object.entries(seed.customTransactions ?? {})) {
             this.customTransactions.set(accountId, rows);
@@ -207,6 +362,9 @@ export class MockMalvoClientDriver extends MalvoClientPort {
         this.registered.clear();
         this.owners.clear();
         this.customTransactions.clear();
+        this.deleted.clear();
+        this.connectorBehaviors.clear();
+        this.customConnectors = null;
     }
 
     public authenticate(credentials: MalvoCredentialsPlain): Promise<MalvoSession> {
@@ -220,22 +378,58 @@ export class MockMalvoClientDriver extends MalvoClientPort {
         return Promise.resolve(new MalvoSession(MOCK_API_KEY));
     }
 
+    public listConnectors(_session: MalvoSession, query: MalvoConnectorsQuery): Promise<readonly MalvoConnector[]> {
+        const source: readonly MalvoConnector[] = this.customConnectors ?? DEFAULT_CONNECTORS;
+        return Promise.resolve(source.filter((connector: MalvoConnector): boolean => query.includeSandbox || !connector.isSandbox));
+    }
+
+    public createItem(_session: MalvoSession, input: MalvoCreateItemInput): Promise<MalvoItemWithAuthorization> {
+        const connector: MalvoConnector | undefined = (this.customConnectors ?? DEFAULT_CONNECTORS).find(
+            (candidate: MalvoConnector): boolean => candidate.id === input.connectorId
+        );
+        if (connector === undefined) {
+            return Promise.reject(new MalvoNotFoundError());
+        }
+        const behavior: MockConnectorBehavior | undefined = this.connectorBehaviors.get(connector.id);
+        const id: string = IdUtil.newId();
+        const stored: StoredMockItem = createdStoredItem(connector, input, behavior);
+        this.registered.set(id.toLowerCase(), stored);
+        return Promise.resolve({ item: toMalvoItem(id, stored), authorizationUrl: behavior?.authorizationUrl ?? null });
+    }
+
+    public reauthorizeItem(
+        _session: MalvoSession,
+        itemId: string,
+        _oauthRedirectUri: string | null
+    ): Promise<MalvoItemWithAuthorization> {
+        const key: string = itemId.toLowerCase();
+        const existing: StoredMockItem | null = this.resolveItem(key);
+        if (existing === null || this.isUnavailable(key)) {
+            return Promise.reject(new MalvoNotFoundError());
+        }
+        const updated: StoredMockItem = {
+            ...existing,
+            status: existing.reauthorizeStatus ?? existing.status,
+            executionStatus: existing.reauthorizeExecutionStatus ?? existing.executionStatus
+        };
+        this.registered.set(key, updated);
+        return Promise.resolve({ item: toMalvoItem(key, updated), authorizationUrl: existing.reauthorizeUrl });
+    }
+
+    public deleteItem(_session: MalvoSession, itemId: string): Promise<void> {
+        const key: string = itemId.toLowerCase();
+        this.registered.delete(key);
+        this.deleted.add(key);
+        return Promise.resolve();
+    }
+
     public getItem(_session: MalvoSession, itemId: string): Promise<MalvoItem | null> {
         const key: string = itemId.toLowerCase();
         const item: StoredMockItem | null = this.resolveItem(key);
-        if (item === null || this.config.MOCK_MALVO_REVOKED_ITEMS.includes(key)) {
+        if (item === null || this.isUnavailable(key)) {
             return Promise.resolve(null);
         }
-        return Promise.resolve({
-            id: key,
-            clientUserId: item.clientUserId,
-            status: item.status,
-            executionStatus: item.executionStatus,
-            connectorName: item.connectorName,
-            institutionLogoUrl: item.institutionLogoUrl,
-            lastUpdatedAt: new Date(),
-            consentExpiresAt: new Date(Date.now() + CONSENT_DAYS * DAY_MS)
-        });
+        return Promise.resolve(toMalvoItem(key, item));
     }
 
     public listAccounts(_session: MalvoSession, itemId: string): Promise<readonly MalvoAccount[]> {
@@ -262,6 +456,10 @@ export class MockMalvoClientDriver extends MalvoClientPort {
         return Promise.resolve(paginate(matching, query.cursor));
     }
 
+    private isUnavailable(key: string): boolean {
+        return this.deleted.has(key) || this.config.MOCK_MALVO_REVOKED_ITEMS.includes(key);
+    }
+
     private datasetTransactions(accountId: string): MalvoTransaction[] {
         const dataset: SpendingDataset = this.dataset();
         const credit: boolean = dataset.accounts.some(
@@ -281,7 +479,14 @@ export class MockMalvoClientDriver extends MalvoClientPort {
         if (template === undefined) {
             return null;
         }
-        return { ...template, clientUserId: this.owners.get(key) ?? null, customAccounts: null };
+        return {
+            ...template,
+            clientUserId: this.owners.get(key) ?? null,
+            customAccounts: null,
+            reauthorizeUrl: null,
+            reauthorizeStatus: null,
+            reauthorizeExecutionStatus: null
+        };
     }
 
     private dataset(): SpendingDataset {

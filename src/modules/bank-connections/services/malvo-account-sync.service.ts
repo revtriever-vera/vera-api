@@ -29,6 +29,9 @@ export class MalvoAccountSyncService {
     ) {}
 
     public async sync(connection: BankConnection, session: MalvoSession): Promise<LinkedAccounts> {
+        if (connection.externalItemId === null) {
+            return { linked: [], failed: 0 };
+        }
         const listed: readonly MalvoAccount[] = await this.client.listAccounts(session, connection.externalItemId);
         const linked: LinkedMalvoAccount[] = [];
         let failed: number = 0;

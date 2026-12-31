@@ -51,7 +51,8 @@ export class ConnectionDataSyncService {
     ) {}
 
     public async pull(connection: BankConnection, session: MalvoSession): Promise<DataPull> {
-        const item: MalvoItem | null = await this.client.getItem(session, connection.externalItemId);
+        const item: MalvoItem | null =
+            connection.externalItemId === null ? null : await this.client.getItem(session, connection.externalItemId);
         if (item === null) {
             await this.connections.revoke(connection.id);
             return REVOKED_PULL;

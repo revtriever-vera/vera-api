@@ -1,5 +1,20 @@
-import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
-import { MalvoAccount, MalvoClientPort, MalvoItem, MalvoTransactionPage, MalvoTransactionQuery } from '../ports/malvo-client.port';
+import {
+    MalvoAuthRejectedError,
+    MalvoNotFoundError,
+    MalvoRequestRejectedError,
+    MalvoUnavailableError
+} from '../ports/malvo-client.errors';
+import {
+    MalvoAccount,
+    MalvoClientPort,
+    MalvoConnector,
+    MalvoConnectorsQuery,
+    MalvoCreateItemInput,
+    MalvoItem,
+    MalvoItemWithAuthorization,
+    MalvoTransactionPage,
+    MalvoTransactionQuery
+} from '../ports/malvo-client.port';
 import { BankConnectionsLogService, ProviderEndpoint } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
 import { MalvoCredentialsPlain, MalvoSession } from './malvo-session';
@@ -21,6 +36,9 @@ function outcomeOf(error: unknown): CallOutcome {
     if (error instanceof MalvoNotFoundError) {
         return { status: HTTP_NOT_FOUND, reason: 'not_found', retryAfterSeconds: null };
     }
+    if (error instanceof MalvoRequestRejectedError) {
+        return { status: error.httpStatus, reason: 'request_rejected', retryAfterSeconds: null };
+    }
     if (error instanceof MalvoUnavailableError) {
         return { status: error.httpStatus, reason: error.reason, retryAfterSeconds: error.retryAfterSeconds };
     }
@@ -38,6 +56,26 @@ export class ObservedMalvoClient extends MalvoClientPort {
 
     public async authenticate(credentials: MalvoCredentialsPlain): Promise<MalvoSession> {
         return this.track('auth', async () => this.inner.authenticate(credentials));
+    }
+
+    public async listConnectors(session: MalvoSession, query: MalvoConnectorsQuery): Promise<readonly MalvoConnector[]> {
+        return this.track('connectors', async () => this.inner.listConnectors(session, query));
+    }
+
+    public async createItem(session: MalvoSession, input: MalvoCreateItemInput): Promise<MalvoItemWithAuthorization> {
+        return this.track('item_create', async () => this.inner.createItem(session, input));
+    }
+
+    public async reauthorizeItem(
+        session: MalvoSession,
+        itemId: string,
+        oauthRedirectUri: string | null
+    ): Promise<MalvoItemWithAuthorization> {
+        return this.track('item_reauthorize', async () => this.inner.reauthorizeItem(session, itemId, oauthRedirectUri));
+    }
+
+    public async deleteItem(session: MalvoSession, itemId: string): Promise<void> {
+        return this.track('item_delete', async () => this.inner.deleteItem(session, itemId));
     }
 
     public async getItem(session: MalvoSession, itemId: string): Promise<MalvoItem | null> {

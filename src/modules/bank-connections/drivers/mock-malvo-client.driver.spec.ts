@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { SpendingDatasetService } from '../../transactions/services/spending-dataset.service';
 import { BankConnectionsSettings, parseBankConnectionsConfig } from '../config/bank-connections.config';
+import { TaxpayerCpf } from '../domain/cpf';
 import { MalvoAccount, MalvoTransaction, MalvoTransactionPage } from '../ports/malvo-client.port';
 import {
+    MOCK_CONNECTOR_NUBANK,
+    MOCK_CONNECTOR_SANDBOX,
     MOCK_INVALID_SECRET,
     MOCK_ITEM_ITAU,
     MOCK_ITEM_LOGIN_ERROR,
@@ -191,6 +194,42 @@ describe('MockMalvoClientDriver', () => {
             status: 'POSTED'
         });
         expect(checking.find((transaction: MalvoTransaction) => transaction.categoryId === '17000000')).toBeDefined();
+    });
+
+    it('lista conectores respeitando includeSandbox e suporta criar, reautorizar e excluir Item no mock', async () => {
+        const driver: MockMalvoClientDriver = driverOf();
+        const cpf: TaxpayerCpf = TaxpayerCpf.parse('529.982.247-25');
+
+        const prod = await driver.listConnectors(SESSION, { includeSandbox: false });
+        const all = await driver.listConnectors(SESSION, { includeSandbox: true });
+        expect(prod.some((connector) => connector.id === MOCK_CONNECTOR_SANDBOX)).toBe(false);
+        expect(all.some((connector) => connector.id === MOCK_CONNECTOR_SANDBOX)).toBe(true);
+
+        driver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING',
+            authorizationUrl: 'https://bank.mock/authorize?flow=1'
+        });
+        const created = await driver.createItem(SESSION, {
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            cpf,
+            clientUserId: 'conn-1',
+            oauthRedirectUri: null
+        });
+        expect(created.authorizationUrl).toBe('https://bank.mock/authorize?flow=1');
+        expect(created.item).toMatchObject({ clientUserId: 'conn-1', status: 'LOGIN_IN_PROGRESS', connectorName: 'Nubank' });
+        expect(await driver.getItem(SESSION, created.item.id)).toMatchObject({ id: created.item.id, clientUserId: 'conn-1' });
+
+        const renewed = await driver.reauthorizeItem(SESSION, created.item.id, null);
+        expect(renewed.item.id).toBe(created.item.id);
+
+        await driver.deleteItem(SESSION, created.item.id);
+        expect(await driver.getItem(SESSION, created.item.id)).toBeNull();
+        expect(driver.deletedItemIds()).toContain(created.item.id.toLowerCase());
+        await expect(driver.reauthorizeItem(SESSION, created.item.id, null)).rejects.toMatchObject({ name: 'MalvoNotFoundError' });
+        await expect(
+            driver.createItem(SESSION, { connectorId: 99999, cpf, clientUserId: 'conn-x', oauthRedirectUri: null })
+        ).rejects.toMatchObject({ name: 'MalvoNotFoundError' });
     });
 
     it('filtra pela janela de datas e trata cursor inválido como o começo', async () => {

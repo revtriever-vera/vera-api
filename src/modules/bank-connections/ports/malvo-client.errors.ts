@@ -14,6 +14,16 @@ export class MalvoNotFoundError extends Error {
     }
 }
 
+export class MalvoRequestRejectedError extends Error {
+    public readonly httpStatus: number;
+
+    public constructor(httpStatus: number) {
+        super('malvo_request_rejected');
+        this.name = 'MalvoRequestRejectedError';
+        this.httpStatus = httpStatus;
+    }
+}
+
 export class MalvoUnavailableError extends Error {
     public readonly retryAfterSeconds: number | null;
     public readonly httpStatus: number | null;

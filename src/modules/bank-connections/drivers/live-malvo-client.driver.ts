@@ -2,26 +2,52 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { z } from 'zod';
 import { bankConnectionsConfig } from '../config/bank-connections.config';
+import { sanitizeAuthorizationUrl } from '../domain/authorization-url';
 import { sanitizeLogoUrl } from '../domain/institution-logo-url';
 import { MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
-import { MalvoAccount, MalvoClientPort, MalvoItem, MalvoTransactionPage, MalvoTransactionQuery } from '../ports/malvo-client.port';
+import {
+    MalvoAccount,
+    MalvoClientPort,
+    MalvoConnector,
+    MalvoConnectorsQuery,
+    MalvoCreateItemInput,
+    MalvoItem,
+    MalvoItemWithAuthorization,
+    MalvoTransactionPage,
+    MalvoTransactionQuery
+} from '../ports/malvo-client.port';
 import {
     MalvoAccountResponse,
+    MalvoConnectorResponse,
     MalvoItemResponse,
     MalvoTransactionResponse,
     malvoAccountsPageSchema,
     malvoAuthResponseSchema,
+    malvoConnectorsPageSchema,
     malvoItemResponseSchema,
     malvoTransactionsV2PageSchema
 } from '../validation/malvo-responses.schemas';
 import { MalvoHttp } from './malvo-http';
-import { extractAfterCursor, toAccount, toTransaction } from './malvo-response.mapper';
+import { extractAfterCursor, toAccount, toConnector, toTransaction } from './malvo-response.mapper';
 import { MalvoCredentialsPlain, MalvoSession } from './malvo-session';
 
 const MAX_PAGES: number = 100;
 
 function queryOf(params: Readonly<Record<string, string>>): string {
     return new URLSearchParams(params).toString();
+}
+
+function connectorQueryOf(includeSandbox: boolean, page: number): string {
+    const params: Record<string, string> = {
+        countries: 'BR',
+        types: 'PERSONAL_BANK',
+        isOpenFinance: 'true',
+        page: String(page)
+    };
+    if (includeSandbox) {
+        params['sandbox'] = 'true';
+    }
+    return queryOf(params);
 }
 
 function dateOf(value: string | null | undefined): Date | null {
@@ -58,9 +84,17 @@ function toItem(item: MalvoItemResponse): MalvoItem {
     };
 }
 
+function toItemWithAuthorization(raw: MalvoItemResponse): MalvoItemWithAuthorization {
+    return {
+        item: toItem(raw),
+        authorizationUrl: sanitizeAuthorizationUrl(raw.connector?.oauthUrl)
+    };
+}
+
 @Injectable()
 export class LiveMalvoClientDriver extends MalvoClientPort {
     private readonly http: MalvoHttp;
+    private readonly connectorsPath: string;
     private readonly itemPath: string;
     private readonly accountsPath: string;
     private readonly transactionsPath: string;
@@ -68,6 +102,7 @@ export class LiveMalvoClientDriver extends MalvoClientPort {
     public constructor(@Inject(bankConnectionsConfig.KEY) config: ConfigType<typeof bankConnectionsConfig>) {
         super();
         this.http = new MalvoHttp(config.MALVO_BASE_URL, config.MALVO_AUTH_PATH, config.MALVO_HTTP_TIMEOUT_MS);
+        this.connectorsPath = config.MALVO_CONNECTORS_PATH;
         this.itemPath = config.MALVO_ITEM_PATH;
         this.accountsPath = config.MALVO_ACCOUNTS_PATH;
         this.transactionsPath = config.MALVO_TRANSACTIONS_PATH;
@@ -76,6 +111,60 @@ export class LiveMalvoClientDriver extends MalvoClientPort {
     public async authenticate(credentials: MalvoCredentialsPlain): Promise<MalvoSession> {
         const body: unknown = await this.http.postAuth(credentials.pair());
         return new MalvoSession(parsed(malvoAuthResponseSchema, body).apiKey);
+    }
+
+    public async listConnectors(session: MalvoSession, query: MalvoConnectorsQuery): Promise<readonly MalvoConnector[]> {
+        const connectors: MalvoConnector[] = [];
+        let page: number = 1;
+        let totalPages: number = 1;
+        while (page <= totalPages && page <= MAX_PAGES) {
+            const body: unknown = await this.http.get(
+                `${this.connectorsPath}?${connectorQueryOf(query.includeSandbox, page)}`,
+                session.headerValue()
+            );
+            const parsedPage: z.infer<typeof malvoConnectorsPageSchema> = parsed(malvoConnectorsPageSchema, body);
+            connectors.push(...parsedPage.results.map((entry: MalvoConnectorResponse): MalvoConnector => toConnector(entry)));
+            totalPages = parsedPage.totalPages ?? 1;
+            page += 1;
+        }
+        return connectors;
+    }
+
+    public async createItem(session: MalvoSession, input: MalvoCreateItemInput): Promise<MalvoItemWithAuthorization> {
+        const payload: Record<string, unknown> = {
+            connectorId: input.connectorId,
+            parameters: { cpf: input.cpf.digits() },
+            clientUserId: input.clientUserId
+        };
+        if (input.oauthRedirectUri !== null) {
+            payload['oauthRedirectUri'] = input.oauthRedirectUri;
+        }
+        const body: unknown = await this.http.post(this.itemPath, session.headerValue(), payload);
+        return toItemWithAuthorization(parsed(malvoItemResponseSchema, body));
+    }
+
+    public async reauthorizeItem(
+        session: MalvoSession,
+        itemId: string,
+        oauthRedirectUri: string | null
+    ): Promise<MalvoItemWithAuthorization> {
+        const payload: Record<string, unknown> = { reconsent: true };
+        if (oauthRedirectUri !== null) {
+            payload['oauthRedirectUri'] = oauthRedirectUri;
+        }
+        const body: unknown = await this.http.patch(`${this.itemPath}/${encodeURIComponent(itemId)}`, session.headerValue(), payload);
+        return toItemWithAuthorization(parsed(malvoItemResponseSchema, body));
+    }
+
+    public async deleteItem(session: MalvoSession, itemId: string): Promise<void> {
+        try {
+            await this.http.delete(`${this.itemPath}/${encodeURIComponent(itemId)}`, session.headerValue());
+        } catch (error: unknown) {
+            if (error instanceof MalvoNotFoundError) {
+                return;
+            }
+            throw error;
+        }
     }
 
     public async getItem(session: MalvoSession, itemId: string): Promise<MalvoItem | null> {
