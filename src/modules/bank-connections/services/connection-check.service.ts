@@ -14,6 +14,7 @@ import { BankConnectionLockService, LockOutcome } from './bank-connection-lock.s
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankSyncPublisherService } from './bank-sync-publisher.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
+import { MalvoItemDeletionService } from './malvo-item-deletion.service';
 
 export interface AuthorizationCheckDirective {
     readonly retryAfterSeconds: number | null;
@@ -38,9 +39,9 @@ export class ConnectionCheckService {
     public constructor(
         private readonly connections: BankConnectionDomain,
         private readonly authenticator: MalvoAuthenticatorService,
-        private readonly client: MalvoClientPort,
         private readonly syncPublisher: BankSyncPublisherService,
         private readonly checkPublisher: AuthorizationCheckPublisherService,
+        private readonly itemDeletion: MalvoItemDeletionService,
         private readonly locks: BankConnectionLockService,
         private readonly logs: BankConnectionsLogService
     ) {}
@@ -188,14 +189,18 @@ export class ConnectionCheckService {
 
     private async expireAwaiting(
         connection: BankConnection,
-        providerStatus: string | null = connection.providerStatus
+        providerStatus: string | null = connection.providerStatus,
+        alreadyFailed: boolean = false,
+        error?: unknown
     ): Promise<BankConnection> {
-        return (await this.expireAwaitingResult(connection, providerStatus)).connection;
+        return (await this.expireAwaitingResult(connection, providerStatus, alreadyFailed, error)).connection;
     }
 
     private async expireAwaitingResult(
         connection: BankConnection,
-        providerStatus: string | null = connection.providerStatus
+        providerStatus: string | null = connection.providerStatus,
+        alreadyFailed: boolean = false,
+        error?: unknown
     ): Promise<OutcomeResult> {
         const expired: BankConnection | null = await this.connections.expireIfAwaiting(
             connection.id,
@@ -206,13 +211,14 @@ export class ConnectionCheckService {
             return this.unchangedOf(connection);
         }
         await this.checkPublisher.cancel(connection.id, connection.authorizationRequestedAt);
+        await this.itemDeletion.deleteExpiredLocked(expired, alreadyFailed, error);
         this.logs.authorizationChecked(connection.id, 'expired', providerStatus);
         return { connection: expired, syncQueueFailed: false, outcome: 'settled' };
     }
 
     private async fetchItem(externalItemId: string): Promise<MalvoItem | null> {
-        return this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItem | null> =>
-            this.client.getItem(session, externalItemId)
+        return this.authenticator.withSession(async (session: MalvoSession, client: MalvoClientPort): Promise<MalvoItem | null> =>
+            client.getItem(session, externalItemId)
         );
     }
 
@@ -227,7 +233,7 @@ export class ConnectionCheckService {
             item = await this.fetchItem(externalItemId);
         } catch (error: unknown) {
             if (mode === 'expire' && lastAttempt) {
-                await this.expireAwaiting(connection);
+                await this.expireAwaiting(connection, connection.providerStatus, true, error);
             }
             return this.scheduledFailureOf(error, connection.id);
         }

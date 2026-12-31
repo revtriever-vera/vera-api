@@ -990,13 +990,17 @@ function locksOf(inputs: ServiceInputs): BankConnectionLockService {
     );
 }
 
-function itemDeletionOf(inputs: ServiceInputs, authenticator: MalvoAuthenticatorService): MalvoItemDeletionService {
+function itemDeletionOf(
+    inputs: ServiceInputs,
+    authenticator: MalvoAuthenticatorService,
+    locks: BankConnectionLockService
+): MalvoItemDeletionService {
     return new MalvoItemDeletionService(
         inputs.stores.pendingDeletionDomain,
         inputs.stores.connectionDomain,
         authenticator,
-        inputs.client,
         inputs.publisher,
+        locks,
         inputs.observability.logs
     );
 }
@@ -1010,16 +1014,16 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
     const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(inputs.client, availability, inputs.config);
     const institutions: MalvoInstitutionsService = institutionsOf(inputs, authenticator, availability);
     const locks: BankConnectionLockService = locksOf(inputs);
-    const itemDeletion: MalvoItemDeletionService = itemDeletionOf(inputs, authenticator);
+    const itemDeletion: MalvoItemDeletionService = itemDeletionOf(inputs, authenticator, locks);
     const syncPublisher: BankSyncPublisherService = syncPublisherOf(inputs);
-    const checker: ConnectionCheckService = checkerOf(inputs, authenticator, syncPublisher, locks);
+    const checker: ConnectionCheckService = checkerOf(inputs, authenticator, syncPublisher, itemDeletion, locks);
     return {
         availability,
         authenticator,
         institutions,
         locks,
         itemDeletion,
-        authorization: authorizationOf(inputs, institutions, authenticator, checker, locks),
+        authorization: authorizationOf(inputs, institutions, authenticator, checker, itemDeletion, locks),
         checker,
         syncPublisher
     };
@@ -1030,14 +1034,15 @@ function authorizationOf(
     institutions: MalvoInstitutionsService,
     authenticator: MalvoAuthenticatorService,
     checker: ConnectionCheckService,
+    itemDeletion: MalvoItemDeletionService,
     locks: BankConnectionLockService
 ): ConnectionAuthorizationService {
     return new ConnectionAuthorizationService(
         inputs.stores.connectionDomain,
         institutions,
         authenticator,
-        inputs.client,
         checker,
+        itemDeletion,
         locks,
         inputs.observability.logs
     );
@@ -1047,6 +1052,7 @@ function checkerOf(
     inputs: ServiceInputs,
     authenticator: MalvoAuthenticatorService,
     syncPublisher: BankSyncPublisherService,
+    itemDeletion: MalvoItemDeletionService,
     locks: BankConnectionLockService
 ): ConnectionCheckService {
     const checkPublisher: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
@@ -1056,9 +1062,9 @@ function checkerOf(
     return new ConnectionCheckService(
         inputs.stores.connectionDomain,
         authenticator,
-        inputs.client,
         syncPublisher,
         checkPublisher,
+        itemDeletion,
         locks,
         inputs.observability.logs
     );
@@ -1072,9 +1078,9 @@ function webhookPartsOf(
     const webhookService: MalvoWebhookService = new MalvoWebhookService(
         inputs.stores.connectionDomain,
         services.authenticator,
-        inputs.client,
         services.checker,
         services.syncPublisher,
+        services.itemDeletion,
         services.locks,
         inputs.observability.logs
     );

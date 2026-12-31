@@ -21,10 +21,11 @@ import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoRequestRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { ItemDeletionJobBody, itemDeletionPayloadSchema } from '../validation/bank-connections.schemas';
+import { BankConnectionLockService, LockOutcome } from './bank-connection-lock.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
 
-export type DeleteOwnedItemOutcome = 'deleted' | 'not_found' | 'owner_mismatch' | 'cancelled';
+export type DeleteOwnedItemOutcome = 'deleted' | 'not_found' | 'owner_mismatch';
 
 export interface ItemDeletionDirective {
     readonly retryAfterSeconds: number | null;
@@ -32,7 +33,10 @@ export interface ItemDeletionDirective {
 }
 
 const NO_DIRECTIVE: ItemDeletionDirective = { retryAfterSeconds: null, failure: null };
+const LOCK_BUSY_RETRY_SECONDS: number = 10;
 const MILLISECONDS: number = 1000;
+const LOCK_BUSY_DELAY_MS: number = LOCK_BUSY_RETRY_SECONDS * MILLISECONDS;
+const LOCK_BUSY_DIRECTIVE: ItemDeletionDirective = { retryAfterSeconds: LOCK_BUSY_RETRY_SECONDS, failure: null };
 
 export function itemDeletionJobId(pendingId: string): string {
     return `bank-item-delete-${pendingId}`;
@@ -77,21 +81,14 @@ export class MalvoItemDeletionService {
         private readonly pending: PendingItemDeletionDomain,
         private readonly connections: BankConnectionDomain,
         private readonly authenticator: MalvoAuthenticatorService,
-        private readonly client: MalvoClientPort,
         private readonly publisher: QueuePublisherPort,
+        private readonly locks: BankConnectionLockService,
         private readonly logs: BankConnectionsLogService
     ) {}
 
-    public async deleteOwnedItem(
-        connectionId: string,
-        externalItemId: string,
-        canProceed?: () => Promise<boolean>
-    ): Promise<DeleteOwnedItemOutcome> {
-        if (canProceed !== undefined && !(await canProceed())) {
-            return 'cancelled';
-        }
-        return this.authenticator.withSession(async (session: MalvoSession): Promise<DeleteOwnedItemOutcome> =>
-            this.deleteOwnedWithSession(session, connectionId, externalItemId, canProceed)
+    public async deleteOwnedItem(connectionId: string, externalItemId: string): Promise<DeleteOwnedItemOutcome> {
+        return this.authenticator.withSession(async (session: MalvoSession, client: MalvoClientPort): Promise<DeleteOwnedItemOutcome> =>
+            this.deleteOwnedWithSession(session, client, connectionId, externalItemId)
         );
     }
 
@@ -109,16 +106,24 @@ export class MalvoItemDeletionService {
             return;
         }
         try {
-            const outcome: DeleteOwnedItemOutcome = await this.attemptPending(row);
-            await this.settle(row, outcome);
+            const locked: LockOutcome<void> = await this.locks.runForConnection(row.connectionId, async (): Promise<void> => {
+                await this.executeFreshInline(row.id);
+            });
+            if (!locked.acquired) {
+                await this.enqueue(row.id, row.connectionId, LOCK_BUSY_DELAY_MS);
+            }
         } catch (error: unknown) {
             await this.recordInlineFailure(row, error);
         }
     }
 
-    public async recordAndExecuteOrEnqueue(input: NewPendingItemDeletion): Promise<void> {
+    public async recordAndExecuteLocked(input: NewPendingItemDeletion): Promise<void> {
         const row: BankPendingItemDeletion = await this.pending.record(input);
-        await this.executeOrEnqueue(row);
+        if (!this.authenticator.enabled) {
+            this.logs.itemDeletionSkipped(row.id, row.connectionId, 'provider_disabled');
+            return;
+        }
+        await this.attemptOrRecordInline(row);
     }
 
     public async recordFailedAndEnqueue(input: NewPendingItemDeletion, error: unknown): Promise<void> {
@@ -126,7 +131,7 @@ export class MalvoItemDeletionService {
         await this.recordInlineFailure(row, error);
     }
 
-    public async deleteExpiredIfNoHistory(connection: BankConnection, alreadyFailed: boolean = false, error?: unknown): Promise<void> {
+    public async deleteExpiredLocked(connection: BankConnection, alreadyFailed: boolean = false, error?: unknown): Promise<void> {
         if (connection.externalItemId === null || (await this.connections.hasHistory(connection))) {
             return;
         }
@@ -135,19 +140,7 @@ export class MalvoItemDeletionService {
             await this.recordFailedAndEnqueue(input, error);
             return;
         }
-        await this.recordAndExecuteOrEnqueue(input);
-    }
-
-    public async recordExpiredWithoutHistory(connections: readonly BankConnection[]): Promise<number> {
-        let recorded: number = 0;
-        for (const connection of connections) {
-            if (connection.externalItemId === null || (await this.hasHistoryFor(connection))) {
-                continue;
-            }
-            await this.pending.record(expiredInputOf(connection, connection.externalItemId));
-            recorded += 1;
-        }
-        return recorded;
+        await this.recordAndExecuteLocked(input);
     }
 
     public async handlePendingJob(payload: unknown, lastAttempt: boolean = false): Promise<ItemDeletionDirective> {
@@ -164,7 +157,11 @@ export class MalvoItemDeletionService {
         if (row === null) {
             return NO_DIRECTIVE;
         }
-        return this.processRow(row, lastAttempt);
+        const locked: LockOutcome<ItemDeletionDirective> = await this.locks.runForConnection(
+            row.connectionId,
+            async (): Promise<ItemDeletionDirective> => this.processLocked(row.id, lastAttempt)
+        );
+        return locked.acquired ? locked.value : LOCK_BUSY_DIRECTIVE;
     }
 
     public async resumePending(): Promise<number> {
@@ -184,13 +181,54 @@ export class MalvoItemDeletionService {
         return queued;
     }
 
+    private async executeFreshInline(pendingId: string): Promise<void> {
+        const current: BankPendingItemDeletion | null = await this.pending.find(pendingId);
+        if (current !== null) {
+            await this.attemptOrRecordInline(current);
+        }
+    }
+
+    private async attemptOrRecordInline(row: BankPendingItemDeletion): Promise<void> {
+        try {
+            await this.executeLockedRow(row);
+        } catch (error: unknown) {
+            await this.recordInlineFailure(row, error);
+        }
+    }
+
+    private async processLocked(pendingId: string, lastAttempt: boolean): Promise<ItemDeletionDirective> {
+        const row: BankPendingItemDeletion | null = await this.pending.find(pendingId);
+        if (row === null) {
+            return NO_DIRECTIVE;
+        }
+        try {
+            await this.executeLockedRow(row);
+            return NO_DIRECTIVE;
+        } catch (error: unknown) {
+            return this.recordJobFailure(row, lastAttempt, error);
+        }
+    }
+
+    private async executeLockedRow(row: BankPendingItemDeletion): Promise<void> {
+        if (row.reason === PENDING_DELETION_REASONS.expired && !(await this.isStillDeletableExpired(row))) {
+            await this.pending.resolveIfExpiredVersion(row.id, row.expectedAuthorizationRequestedAt);
+            this.logs.itemDeletionSkipped(row.id, row.connectionId, 'stale_expiration');
+            return;
+        }
+        const outcome: DeleteOwnedItemOutcome = await this.deleteOwnedItem(row.connectionId, row.externalItemId);
+        await this.pending.resolve(row.id);
+        if (outcome !== 'owner_mismatch') {
+            this.logs.itemDeletionSettled(row.id, row.connectionId, row.reason, outcome);
+        }
+    }
+
     private async deleteOwnedWithSession(
         session: MalvoSession,
+        client: MalvoClientPort,
         connectionId: string,
-        externalItemId: string,
-        canProceed?: () => Promise<boolean>
+        externalItemId: string
     ): Promise<DeleteOwnedItemOutcome> {
-        const item: MalvoItem | null = await this.client.getItem(session, externalItemId);
+        const item: MalvoItem | null = await client.getItem(session, externalItemId);
         if (item === null) {
             return 'not_found';
         }
@@ -198,15 +236,16 @@ export class MalvoItemDeletionService {
             this.logs.itemDeletionOwnerMismatch(connectionId);
             return 'owner_mismatch';
         }
-        if (canProceed !== undefined && !(await canProceed())) {
-            return 'cancelled';
-        }
-        return this.deleteIgnoringNotFound(session, externalItemId);
+        return this.deleteIgnoringNotFound(session, client, externalItemId);
     }
 
-    private async deleteIgnoringNotFound(session: MalvoSession, externalItemId: string): Promise<DeleteOwnedItemOutcome> {
+    private async deleteIgnoringNotFound(
+        session: MalvoSession,
+        client: MalvoClientPort,
+        externalItemId: string
+    ): Promise<DeleteOwnedItemOutcome> {
         try {
-            await this.client.deleteItem(session, externalItemId);
+            await client.deleteItem(session, externalItemId);
             return 'deleted';
         } catch (error: unknown) {
             if (error instanceof MalvoNotFoundError) {
@@ -214,27 +253,6 @@ export class MalvoItemDeletionService {
             }
             throw error;
         }
-    }
-
-    private async processRow(row: BankPendingItemDeletion, lastAttempt: boolean): Promise<ItemDeletionDirective> {
-        try {
-            const outcome: DeleteOwnedItemOutcome = await this.attemptPending(row);
-            await this.settle(row, outcome);
-            return NO_DIRECTIVE;
-        } catch (error: unknown) {
-            return this.recordJobFailure(row, lastAttempt, error);
-        }
-    }
-
-    private async attemptPending(row: BankPendingItemDeletion): Promise<DeleteOwnedItemOutcome> {
-        return this.deleteOwnedItem(row.connectionId, row.externalItemId, this.canProceedFor(row));
-    }
-
-    private canProceedFor(row: BankPendingItemDeletion): (() => Promise<boolean>) | undefined {
-        if (row.reason !== PENDING_DELETION_REASONS.expired) {
-            return undefined;
-        }
-        return (): Promise<boolean> => this.isStillDeletableExpired(row);
     }
 
     private async isStillDeletableExpired(row: BankPendingItemDeletion): Promise<boolean> {
@@ -264,52 +282,30 @@ export class MalvoItemDeletionService {
         return this.connections.hasHistory(connection);
     }
 
-    private async settle(row: BankPendingItemDeletion, outcome: DeleteOwnedItemOutcome): Promise<void> {
-        if (outcome === 'cancelled' && row.reason === PENDING_DELETION_REASONS.expired) {
-            await this.pending.resolveIfExpiredVersion(row.id, row.expectedAuthorizationRequestedAt);
-            this.logs.itemDeletionSkipped(row.id, row.connectionId, 'stale_expiration');
-            return;
-        }
-        await this.pending.resolve(row.id);
-        if (outcome !== 'owner_mismatch') {
-            this.logs.itemDeletionSettled(row.id, row.connectionId, row.reason, outcome);
-        }
-    }
-
     private async recordInlineFailure(row: BankPendingItemDeletion, error: unknown): Promise<void> {
-        const attempts: number = row.attempts + 1;
-        const failureReason: string = failureReasonOf(error);
-        await this.pending.recordFailure(row.id, attempts, failureReason);
-        if (error instanceof MalvoAuthRejectedError) {
-            this.logs.providerAuthFailed(row.connectionId);
-        }
-        this.logs.itemDeletionRetryScheduled(row.id, row.connectionId, row.reason, attempts, failureReason, error);
+        await this.recordAttemptFailure(row, false, error);
         if (this.authenticator.enabled) {
             await this.enqueue(row.id, row.connectionId, retryDelayMsOf(error));
         }
     }
 
     private async recordJobFailure(row: BankPendingItemDeletion, lastAttempt: boolean, error: unknown): Promise<ItemDeletionDirective> {
+        await this.recordAttemptFailure(row, lastAttempt, error);
+        return { retryAfterSeconds: error instanceof MalvoUnavailableError ? error.retryAfterSeconds : null, failure: error };
+    }
+
+    private async recordAttemptFailure(row: BankPendingItemDeletion, lastAttempt: boolean, error: unknown): Promise<void> {
         const attempts: number = row.attempts + 1;
         const failureReason: string = failureReasonOf(error);
         await this.pending.recordFailure(row.id, attempts, failureReason);
+        if (error instanceof MalvoAuthRejectedError) {
+            this.logs.providerAuthFailed(row.connectionId);
+        }
         if (lastAttempt) {
             this.logs.itemDeletionExhausted(row.id, row.connectionId, row.reason, attempts, failureReason, error);
-            return this.failureDirectiveOf(error, row.connectionId);
+            return;
         }
         this.logs.itemDeletionRetryScheduled(row.id, row.connectionId, row.reason, attempts, failureReason, error);
-        return this.failureDirectiveOf(error, row.connectionId);
-    }
-
-    private failureDirectiveOf(error: unknown, connectionId: string): ItemDeletionDirective {
-        if (error instanceof MalvoAuthRejectedError) {
-            this.logs.providerAuthFailed(connectionId);
-            return { retryAfterSeconds: null, failure: error };
-        }
-        if (error instanceof MalvoUnavailableError) {
-            return { retryAfterSeconds: error.retryAfterSeconds, failure: error };
-        }
-        return { retryAfterSeconds: null, failure: error };
     }
 
     private async enqueue(pendingId: string, connectionId: string, delayMs: number): Promise<boolean> {

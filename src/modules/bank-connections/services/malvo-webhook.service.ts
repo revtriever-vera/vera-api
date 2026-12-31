@@ -10,11 +10,12 @@ import {
     MALVO_PROVIDER,
     MALVO_WEBHOOK_EVENTS,
     MalvoWebhookEvent,
+    PENDING_DELETION_REASONS,
     SYNCABLE_CONNECTION_STATUSES
 } from '../domain/bank-connections.types';
 import { isAuthorizationExpired, isInProgressItemStatus, matchesExternalItem, sameExternalItemId } from '../domain/connection-status';
 import { MalvoSession } from '../drivers/malvo-session';
-import { MalvoAuthRejectedError, MalvoNotFoundError, MalvoUnavailableError } from '../ports/malvo-client.errors';
+import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
 import { MalvoWebhookJobBody, malvoWebhookJobPayloadSchema } from '../validation/bank-connections.schemas';
 import { BankConnectionLockService, LockOutcome } from './bank-connection-lock.service';
@@ -22,6 +23,7 @@ import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankSyncPublisherService } from './bank-sync-publisher.service';
 import { ConnectionCheckService, OutcomeResult, SettleOutcome } from './connection-check.service';
 import { MalvoAuthenticatorService } from './malvo-authenticator.service';
+import { DeleteOwnedItemOutcome, MalvoItemDeletionService } from './malvo-item-deletion.service';
 
 export interface WebhookDirective {
     readonly retryAfterSeconds: number | null;
@@ -72,9 +74,9 @@ export class MalvoWebhookService {
     public constructor(
         private readonly connections: BankConnectionDomain,
         private readonly authenticator: MalvoAuthenticatorService,
-        private readonly client: MalvoClientPort,
         private readonly checker: ConnectionCheckService,
         private readonly syncPublisher: BankSyncPublisherService,
+        private readonly itemDeletion: MalvoItemDeletionService,
         private readonly locks: BankConnectionLockService,
         private readonly logs: BankConnectionsLogService
     ) {}
@@ -95,8 +97,8 @@ export class MalvoWebhookService {
 
     private async readItem(itemId: string, connectionId: string | null): Promise<ItemRead> {
         try {
-            const item: MalvoItem | null = await this.authenticator.withSession(async (session: MalvoSession): Promise<MalvoItem | null> =>
-                this.client.getItem(session, itemId)
+            const item: MalvoItem | null = await this.authenticator.withSession(
+                async (session: MalvoSession, client: MalvoClientPort): Promise<MalvoItem | null> => client.getItem(session, itemId)
             );
             return { ok: true, item };
         } catch (error: unknown) {
@@ -376,26 +378,36 @@ export class MalvoWebhookService {
 
     private async deleteOrphanItem(connectionId: string, request: MalvoWebhookJobBody, item: MalvoItem): Promise<WebhookDirective> {
         try {
-            await this.authenticator.withSession(async (session: MalvoSession): Promise<void> =>
-                this.deleteItemIgnoringNotFound(session, item.id)
-            );
+            const outcome: DeleteOwnedItemOutcome = await this.itemDeletion.deleteOwnedItem(connectionId, item.id);
+            await this.itemDeletion.resolveByPair(connectionId, item.id);
+            if (outcome === 'owner_mismatch') {
+                this.logs.webhookIgnored(request.event, request.eventId, 'invalid_owner');
+                return NO_DIRECTIVE;
+            }
             this.logs.webhookProcessed(request.event, request.eventId, connectionId, 'orphan_deleted');
             return NO_DIRECTIVE;
         } catch (error: unknown) {
-            this.logs.webhookOrphanDeleteFailed(request.event, request.eventId, connectionId, error);
-            return this.providerFailureOf(error, connectionId);
+            return this.handleOrphanDeleteFailure(connectionId, request, item.id, error);
         }
     }
 
-    private async deleteItemIgnoringNotFound(session: MalvoSession, itemId: string): Promise<void> {
-        try {
-            await this.client.deleteItem(session, itemId);
-        } catch (error: unknown) {
-            if (error instanceof MalvoNotFoundError) {
-                return;
-            }
-            throw error;
-        }
+    private async handleOrphanDeleteFailure(
+        connectionId: string,
+        request: MalvoWebhookJobBody,
+        externalItemId: string,
+        error: unknown
+    ): Promise<WebhookDirective> {
+        this.logs.webhookOrphanDeleteFailed(request.event, request.eventId, connectionId, error);
+        await this.itemDeletion.recordFailedAndEnqueue(
+            {
+                connectionId,
+                externalItemId,
+                reason: PENDING_DELETION_REASONS.orphan,
+                expectedAuthorizationRequestedAt: null
+            },
+            error
+        );
+        return this.providerFailureOf(error, connectionId);
     }
 
     private providerFailureOf(error: unknown, connectionId: string | null): WebhookDirective {

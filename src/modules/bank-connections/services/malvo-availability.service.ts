@@ -21,6 +21,10 @@ export class MalvoAvailabilityService {
         return this.config.MALVO_INCLUDE_SANDBOX;
     }
 
+    public get syncSpacingMs(): number {
+        return this.config.MALVO_SYNC_SPACING_MS;
+    }
+
     public assertEnabled(): void {
         if (!this.config.MALVO_ENABLED) {
             throw new ProviderDisabledError();
