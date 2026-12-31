@@ -7,6 +7,7 @@ import { TransactionalContext } from '../../src/core/database/using-transaction.
 import { LogService } from '../../src/core/observability/log.service';
 import { MetricsService } from '../../src/core/observability/metrics.service';
 import { PublishOptions, QueuePublisherPort } from '../../src/core/queue/queue.types';
+import { RedisConnection } from '../../src/core/queue/redis.connection';
 import { ConnectionsApplication } from '../../src/modules/bank-connections/application/connections.application';
 import { bankConnectionsConfig } from '../../src/modules/bank-connections/config/bank-connections.config';
 import { BankConnectionDomain } from '../../src/modules/bank-connections/domain/bank-connection.domain';
@@ -17,7 +18,9 @@ import {
     BankSyncRun,
     ConnectionIdentity,
     MALVO_PROVIDER,
-    NewAwaitingConnection
+    NewAwaitingConnection,
+    REAUTHORIZABLE_DB_STATUSES,
+    StaleAwaitingConnection
 } from '../../src/modules/bank-connections/domain/bank-connections.types';
 import { PluggyCredentialsDomain } from '../../src/modules/bank-connections/domain/pluggy-credentials.domain';
 import { DisabledMalvoClientDriver } from '../../src/modules/bank-connections/drivers/disabled-malvo-client.driver';
@@ -25,7 +28,7 @@ import { MockMalvoClientDriver } from '../../src/modules/bank-connections/driver
 import { ObservedMalvoClient } from '../../src/modules/bank-connections/drivers/observed-malvo-client';
 import { MalvoClientPort } from '../../src/modules/bank-connections/ports/malvo-client.port';
 import { AuthorizationCheckPublisherService } from '../../src/modules/bank-connections/services/authorization-check-publisher.service';
-import { BankConnectionReaderService } from '../../src/modules/bank-connections/services/bank-connection-reader.service';
+import { BankConnectionLockService } from '../../src/modules/bank-connections/services/bank-connection-lock.service';
 import { BankConnectionsExporter } from '../../src/modules/bank-connections/services/bank-connections.exporter';
 import { BankConnectionsLogService } from '../../src/modules/bank-connections/services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../../src/modules/bank-connections/services/bank-connections-metrics.service';
@@ -196,26 +199,11 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(this.seed(awaitingSeedOf(input)));
     }
 
-    public disconnectIfAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+    public disconnectIfMatches(id: string, expectedStatus: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const changed: BankConnection[] = this.mutate(
             (row: BankConnection): boolean =>
-                row.id === id &&
-                row.provider === MALVO_PROVIDER &&
-                row.status === 'awaiting_authorization' &&
-                matchesVersion(row, expectedVersion),
+                row.id === id && row.provider === MALVO_PROVIDER && row.status === expectedStatus && matchesVersion(row, expectedVersion),
             { status: 'disconnected', statusReason: null, deletedAt: new Date() }
-        );
-        return Promise.resolve(changed[0] ?? null);
-    }
-
-    public applyStateIfAwaiting(id: string, state: Partial<BankConnection>, expectedVersion?: Date | null): Promise<BankConnection | null> {
-        const changed: BankConnection[] = this.mutate(
-            (row: BankConnection): boolean =>
-                row.id === id &&
-                row.provider === MALVO_PROVIDER &&
-                row.status === 'awaiting_authorization' &&
-                matchesVersion(row, expectedVersion),
-            state
         );
         return Promise.resolve(changed[0] ?? null);
     }
@@ -266,7 +254,7 @@ export class InMemoryConnectionsRepository {
     public applyStateIfMatches(
         id: string,
         expectedStatus: string,
-        expectedVersion: Date | null,
+        expectedVersion: Date | null | undefined,
         state: Partial<BankConnection>
     ): Promise<BankConnection | null> {
         const conflict: Error | null = this.awaitingConflictFor(id, state);
@@ -285,6 +273,23 @@ export class InMemoryConnectionsRepository {
         );
     }
 
+    public applyReauthorizing(id: string, expectedVersion: Date | null, state: Partial<BankConnection>): Promise<BankConnection | null> {
+        const conflict: Error | null = this.awaitingConflictFor(id, state);
+        if (conflict !== null) {
+            return Promise.reject(conflict);
+        }
+        return Promise.resolve(
+            this.mutate(
+                (row: BankConnection): boolean =>
+                    row.id === id &&
+                    row.provider === MALVO_PROVIDER &&
+                    (REAUTHORIZABLE_DB_STATUSES as readonly string[]).includes(row.status) &&
+                    matchesVersion(row, expectedVersion),
+                state
+            )[0] ?? null
+        );
+    }
+
     public recordSync(id: string, at: Date, succeeded: boolean, expectedVersion?: Date | null): Promise<BankConnection | null> {
         const patch: Partial<BankConnection> = succeeded ? { lastSyncAt: at, lastSuccessAt: at } : { lastSyncAt: at };
         return Promise.resolve(
@@ -295,12 +300,27 @@ export class InMemoryConnectionsRepository {
         );
     }
 
-    public expireStaleAwaitingAcrossTenants(cutoff: Date): Promise<number> {
-        const changed: BankConnection[] = this.mutate((row: BankConnection): boolean => isStaleAwaitingRow(row, cutoff), {
-            status: 'expired',
-            statusReason: 'authorization_expired'
-        });
+    public expireStaleAwaitingWithoutItemAcrossTenants(cutoff: Date): Promise<number> {
+        const changed: BankConnection[] = this.mutate(
+            (row: BankConnection): boolean =>
+                isStaleAwaitingRow(row, cutoff) && (row.externalItemId === null || row.authorizationRequestedAt === null),
+            { status: 'expired', statusReason: 'authorization_expired' }
+        );
         return Promise.resolve(changed.length);
+    }
+
+    public listStaleAwaitingWithItemAcrossTenants(cutoff: Date): Promise<StaleAwaitingConnection[]> {
+        const rows: StaleAwaitingConnection[] = this.activeMalvo()
+            .filter(
+                (row: BankConnection): row is BankConnection & { authorizationRequestedAt: Date } =>
+                    isStaleAwaitingRow(row, cutoff) && row.externalItemId !== null && row.authorizationRequestedAt !== null
+            )
+            .map((row): StaleAwaitingConnection => ({
+                id: row.id,
+                companyId: row.companyId,
+                authorizationRequestedAt: row.authorizationRequestedAt
+            }));
+        return Promise.resolve(rows);
     }
 
     public countByStatusAcrossTenants(): Promise<{ status: string; total: number }[]> {
@@ -444,7 +464,7 @@ export class InMemoryRunsRepository {
         return Promise.resolve(this.rows.filter((row: BankSyncRun): boolean => ids.includes(row.connectionId)));
     }
 
-    public begin(connectionId: string, trigger: string): Promise<BankSyncRun> {
+    public begin(connectionId: string, trigger: string, startedAt: Date = new Date()): Promise<BankSyncRun> {
         const run: BankSyncRun = {
             id: nextId(),
             companyId: COMPANY_ID,
@@ -457,10 +477,10 @@ export class InMemoryRunsRepository {
             updated: 0,
             duplicates: 0,
             failureCode: null,
-            startedAt: new Date(),
+            startedAt,
             finishedAt: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            createdAt: startedAt,
+            updatedAt: startedAt,
             deletedAt: null
         };
         this.rows = [...this.rows, run];
@@ -529,6 +549,28 @@ export class RecordingPublisher extends QueuePublisherPort {
     }
 }
 
+export class InMemoryLockRedis {
+    public readonly held: Map<string, { value: string; expiresAt: number }> = new Map();
+
+    public acquireLock(key: string, ttlMs: number, value: string): Promise<boolean> {
+        const existing = this.held.get(key);
+        if (existing !== undefined && existing.expiresAt > Date.now()) {
+            return Promise.resolve(false);
+        }
+        this.held.set(key, { value, expiresAt: Date.now() + ttlMs });
+        return Promise.resolve(true);
+    }
+
+    public releaseLock(key: string, value: string): Promise<boolean> {
+        const existing = this.held.get(key);
+        if (existing?.value !== value) {
+            return Promise.resolve(false);
+        }
+        this.held.delete(key);
+        return Promise.resolve(true);
+    }
+}
+
 export interface AccountSummary {
     readonly id: string;
     readonly name: string;
@@ -576,6 +618,8 @@ export interface Fixture {
     readonly links: InMemoryLinksRepository;
     readonly runs: InMemoryRunsRepository;
     readonly publisher: RecordingPublisher;
+    readonly lockRedis: InMemoryLockRedis;
+    readonly locks: BankConnectionLockService;
     readonly logCalls: unknown[];
     readonly metricCalls: unknown[];
     readonly accountService: { findByIds: ReturnType<typeof vi.fn>; removeProviderAccounts: ReturnType<typeof vi.fn> };
@@ -709,6 +753,7 @@ function initTestContext(): AppContext {
 interface AuthServices {
     readonly availability: MalvoAvailabilityService;
     readonly institutions: MalvoInstitutionsService;
+    readonly locks: BankConnectionLockService;
     readonly authorization: ConnectionAuthorizationService;
     readonly checker: ConnectionCheckService;
 }
@@ -718,6 +763,7 @@ interface ServiceInputs {
     readonly client: MalvoClientPort;
     readonly config: ConfigType<typeof bankConnectionsConfig>;
     readonly publisher: RecordingPublisher;
+    readonly lockRedis: InMemoryLockRedis;
     readonly observability: Observability;
     readonly logos: InstitutionLogoService;
     readonly context: AppContext;
@@ -735,11 +781,18 @@ function authServicesOf(inputs: ServiceInputs): AuthServices {
     const availability: MalvoAvailabilityService = new MalvoAvailabilityService(inputs.config);
     const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(inputs.client, availability, inputs.config);
     const institutions: MalvoInstitutionsService = institutionsOf(inputs, authenticator, availability);
-    const checker: ConnectionCheckService = checkerOf(inputs, authenticator);
+    const locks: BankConnectionLockService = new BankConnectionLockService(
+        inputs.lockRedis as unknown as RedisConnection,
+        inputs.context,
+        inputs.observability.logs,
+        inputs.config
+    );
+    const checker: ConnectionCheckService = checkerOf(inputs, authenticator, locks);
     return {
         availability,
         institutions,
-        authorization: authorizationOf(inputs, institutions, authenticator, availability, checker),
+        locks,
+        authorization: authorizationOf(inputs, institutions, authenticator, checker, locks),
         checker
     };
 }
@@ -748,21 +801,25 @@ function authorizationOf(
     inputs: ServiceInputs,
     institutions: MalvoInstitutionsService,
     authenticator: MalvoAuthenticatorService,
-    availability: MalvoAvailabilityService,
-    checker: ConnectionCheckService
+    checker: ConnectionCheckService,
+    locks: BankConnectionLockService
 ): ConnectionAuthorizationService {
     return new ConnectionAuthorizationService(
         inputs.stores.connectionDomain,
         institutions,
         authenticator,
-        availability,
         inputs.client,
         checker,
+        locks,
         inputs.observability.logs
     );
 }
 
-function checkerOf(inputs: ServiceInputs, authenticator: MalvoAuthenticatorService): ConnectionCheckService {
+function checkerOf(
+    inputs: ServiceInputs,
+    authenticator: MalvoAuthenticatorService,
+    locks: BankConnectionLockService
+): ConnectionCheckService {
     const checkPublisher: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
         inputs.publisher,
         inputs.observability.logs
@@ -773,12 +830,12 @@ function checkerOf(inputs: ServiceInputs, authenticator: MalvoAuthenticatorServi
         inputs.observability.logs
     );
     return new ConnectionCheckService(
-        new BankConnectionReaderService(inputs.stores.connectionDomain),
         inputs.stores.connectionDomain,
         authenticator,
         inputs.client,
         syncPublisher,
         checkPublisher,
+        locks,
         inputs.observability.logs
     );
 }
@@ -804,6 +861,8 @@ function assembleFixture(inputs: ServiceInputs, mockDriver: MockMalvoClientDrive
     return {
         ...inputs.stores,
         publisher: inputs.publisher,
+        lockRedis: inputs.lockRedis,
+        locks: services.locks,
         logCalls: inputs.observability.logCalls,
         metricCalls: inputs.observability.metricCalls,
         accountService,
@@ -824,9 +883,10 @@ export function buildFixture(options: BuildOptions = {}): Fixture {
     const observability: Observability = capturingObservability();
     const stores: Stores = newStores();
     const publisher: RecordingPublisher = new RecordingPublisher();
+    const lockRedis: InMemoryLockRedis = new InMemoryLockRedis();
     const mockDriver: MockMalvoClientDriver = new MockMalvoClientDriver(config, new SpendingDatasetService());
     const client: MalvoClientPort = selectClient(options, config, mockDriver, observability);
     const logos: InstitutionLogoService = logosOf();
-    const inputs: ServiceInputs = { stores, client, config, publisher, observability, logos, context };
+    const inputs: ServiceInputs = { stores, client, config, publisher, lockRedis, observability, logos, context };
     return assembleFixture(inputs, mockDriver, authServicesOf(inputs));
 }

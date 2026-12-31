@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AppContext } from '../../../core/context/app-context.port';
 import { LogService } from '../../../core/observability/log.service';
 import { MetricsService } from '../../../core/observability/metrics.service';
+import { RedisConnection } from '../../../core/queue/redis.connection';
 import {
     buildFixture,
     CLIENT_ID,
     COMPANY_ID,
     configOf,
     Fixture,
+    InMemoryLockRedis,
     ITEM_ITAU,
     ITEM_NUBANK,
     RecordingPublisher,
@@ -21,6 +24,7 @@ import {
 import { MalvoCredentialsPlain, MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError, MalvoUnavailableError } from '../ports/malvo-client.errors';
 import { AuthorizationCheckPublisherService, authorizationCheckJobId } from './authorization-check-publisher.service';
+import { BankConnectionLockService } from './bank-connection-lock.service';
 import { BankConnectionReaderService } from './bank-connection-reader.service';
 import { BankConnectionsLogService } from './bank-connections-log.service';
 import { BankConnectionsMetricsService, statusClassOf } from './bank-connections-metrics.service';
@@ -136,12 +140,14 @@ describe('BankSyncPublisherService', () => {
         expect(queue.published[0]?.options).toMatchObject({
             attempts: SYNC_ATTEMPTS,
             backoffDelayMs: SYNC_BACKOFF_MS,
-            replaceExisting: true
+            replaceExisting: true,
+            retryFailed: false
         });
         expect(queue.published[1]?.options).toMatchObject({
             attempts: SYNC_ATTEMPTS,
             backoffDelayMs: SYNC_BACKOFF_MS,
-            replaceExisting: false
+            replaceExisting: false,
+            retryFailed: true
         });
         expect(queue.published[2]?.options?.delayMs).toBe(0);
         expect(queue.published[3]?.options?.delayMs).toBe(2500);
@@ -263,6 +269,7 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         logs.syncAuthFailed('c1');
         logs.syncInvalidPayload();
         logs.syncAccountFailed('c1', 'Error');
+        logs.syncItemStateSaveFailed('c1', 'Error');
         logs.providerCall('auth', 200, null, null);
         logs.providerCall('item', 429, 'rate_limited', 60);
 
@@ -280,6 +287,10 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
         ]);
         expect(debug.mock.calls[0]?.[0]).toMatchObject({ identifier: 'bank-connections-provider' });
         expect(warn.mock.calls[2]?.[0]).toMatchObject({
+            identifier: 'bank-connections-sync',
+            meta: { connectionId: 'c1', reason: 'item_state_save_failed', errorName: 'Error' }
+        });
+        expect(warn.mock.calls[3]?.[0]).toMatchObject({
             meta: { endpoint: 'item', status: 429, reason: 'rate_limited', retryAfterSeconds: 60 }
         });
     });
@@ -504,5 +515,116 @@ describe('AuthorizationCheckPublisherService', () => {
         );
         await expect(failing.schedule('c2', COMPANY_ID, requestedAt)).resolves.toBeUndefined();
         expect(warn).toHaveBeenCalledTimes(4);
+
+        const immediate: RecordingPublisher = new RecordingPublisher();
+        const immediateService: AuthorizationCheckPublisherService = new AuthorizationCheckPublisherService(
+            immediate,
+            new BankConnectionsLogService({ warn } as unknown as LogService)
+        );
+        await immediateService.publishFinalNow([{ id: 'c3', companyId: COMPANY_ID, authorizationRequestedAt: requestedAt }]);
+        expect(immediate.published).toEqual([
+            {
+                queue: 'vera-bank-connections',
+                type: 'bank-connections.authorization-check.requested',
+                payload: {
+                    connectionId: 'c3',
+                    companyId: COMPANY_ID,
+                    authorizationRequestedAt: requestedAt.toISOString(),
+                    stepMinutes: 60,
+                    final: true
+                },
+                options: {
+                    jobId: authorizationCheckJobId('c3', requestedAt, 60),
+                    delayMs: 0,
+                    attempts: AUTHORIZATION_CHECK_ATTEMPTS,
+                    backoffDelayMs: AUTHORIZATION_CHECK_BACKOFF_MS,
+                    replaceExisting: true
+                }
+            }
+        ]);
+    });
+});
+
+describe('BankConnectionLockService', () => {
+    it('trava por conexão e por empresa/banco com TTL acima dos timeouts, solta só pelo dono e bloqueia sem company', async () => {
+        const redis: InMemoryLockRedis = new InMemoryLockRedis();
+        const acquireSpy = vi.spyOn(redis, 'acquireLock');
+        const releaseSpy = vi.spyOn(redis, 'releaseLock');
+        const warn: ReturnType<typeof vi.fn> = vi.fn();
+        const logs: BankConnectionsLogService = new BankConnectionsLogService({ warn } as unknown as LogService);
+        const context: AppContext = { getOrNull: () => ({ companyId: COMPANY_ID }) } as unknown as AppContext;
+        const service: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            context,
+            logs,
+            configOf({ MALVO_HTTP_TIMEOUT_MS: 10_000 })
+        );
+
+        const lowerId: string = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+        const upperId: string = lowerId.toUpperCase();
+        const inside = await service.runForConnection(lowerId, async () => {
+            expect(await service.runForConnection(upperId, () => Promise.resolve('nested'))).toEqual({ acquired: false });
+            expect(await redis.releaseLock(`bank-auth:connection:${lowerId}`, 'outro-dono')).toBe(false);
+            return 'ok';
+        });
+        expect(inside).toEqual({ acquired: true, value: 'ok' });
+        expect(acquireSpy.mock.calls[0]?.[0]).toBe(`bank-auth:connection:${lowerId}`);
+        expect(acquireSpy.mock.calls[0]?.[1]).toBe(175_000);
+        expect(releaseSpy).toHaveBeenCalledTimes(2);
+        expect(redis.held.size).toBe(0);
+
+        const upperCompanyService: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            { getOrNull: () => ({ companyId: COMPANY_ID.toUpperCase() }) } as unknown as AppContext,
+            logs,
+            configOf({ MALVO_HTTP_TIMEOUT_MS: 10_000 })
+        );
+        await expect(
+            service.runForConnector(612, async () => {
+                expect(await upperCompanyService.runForConnector(612, () => Promise.resolve('dup'))).toEqual({ acquired: false });
+                throw new Error('falha');
+            })
+        ).rejects.toThrow('falha');
+        expect(redis.held.size).toBe(0);
+
+        const noTenant: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            { getOrNull: () => null } as unknown as AppContext,
+            logs,
+            configOf()
+        );
+        await expect(noTenant.runForConnector(612, () => Promise.resolve('x'))).rejects.toMatchObject({
+            code: 'core.missing_tenant_context'
+        });
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('falha ao soltar a trava no Redis vira warn só com nome do erro e preserva resultado ou erro original do trabalho', async () => {
+        const redis: InMemoryLockRedis = new InMemoryLockRedis();
+        const warn: ReturnType<typeof vi.fn> = vi.fn();
+        const logs: BankConnectionsLogService = new BankConnectionsLogService({ warn } as unknown as LogService);
+        const context: AppContext = { getOrNull: () => ({ companyId: COMPANY_ID }) } as unknown as AppContext;
+        const service: BankConnectionLockService = new BankConnectionLockService(
+            redis as unknown as RedisConnection,
+            context,
+            logs,
+            configOf()
+        );
+        vi.spyOn(redis, 'releaseLock').mockRejectedValue(new TypeError('redis_offline_secret'));
+
+        const outcome = await service.runForConnection('conn-ok', () => Promise.resolve({ authorizationUrl: 'https://bank.example/url' }));
+        expect(outcome).toEqual({ acquired: true, value: { authorizationUrl: 'https://bank.example/url' } });
+
+        await expect(service.runForConnection('conn-err', () => Promise.reject(new RangeError('erro_original')))).rejects.toThrow(
+            'erro_original'
+        );
+
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn.mock.calls[0]?.[0]).toEqual({
+            message: 'bank connection lock could not be released',
+            identifier: 'bank-connections-item',
+            meta: { reason: 'lock_release_failed', errorName: 'TypeError' }
+        });
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('redis_offline_secret');
     });
 });

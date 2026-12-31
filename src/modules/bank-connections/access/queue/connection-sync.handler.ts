@@ -1,16 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import { DelayedError, UnrecoverableError } from 'bullmq';
 import { JobMutex } from '../../../../core/queue/job-mutex.decorator';
 import { QueueEnvelope, QueueHandlerPort, QueueWorkerOptions, RunningJob } from '../../../../core/queue/queue.types';
 import { RedisConnection } from '../../../../core/queue/redis.connection';
 import { MESSAGE_TYPES, QUEUES, QueueName } from '../../../../shared/constants/queues.constants';
 import { ConnectionSyncApplication, SyncDirective } from '../../application/connection-sync.application';
 import { bankConnectionsConfig } from '../../config/bank-connections.config';
+import { runWithDirective } from './run-with-directive';
 
 const SYNC_CONCURRENCY: number = 2;
 const LIMITER_WINDOW_MS: number = 60_000;
-const MILLISECONDS: number = 1000;
 const UNKNOWN_CONNECTION: string = 'unknown';
 
 function connectionOf(envelope: unknown): string {
@@ -38,21 +37,6 @@ export class ConnectionSyncHandler extends QueueHandlerPort {
 
     @JobMutex({ lockKey: 'bank-sync', identify: connectionOf })
     public async handle(envelope: QueueEnvelope, job?: RunningJob): Promise<void> {
-        const directive: SyncDirective = await this.application.handle(envelope.payload);
-        if (directive.retryAfterSeconds !== null && job !== undefined) {
-            await this.delayOrExhaust(directive.retryAfterSeconds, directive.failure, job);
-            return;
-        }
-        if (directive.failure !== null) {
-            throw directive.failure instanceof Error ? directive.failure : new Error('bank_sync_failed');
-        }
-    }
-
-    private async delayOrExhaust(retryAfterSeconds: number, failure: unknown, job: RunningJob): Promise<void> {
-        if (job.attemptsStarted < job.maxAttempts) {
-            await job.moveToDelayed(Date.now() + retryAfterSeconds * MILLISECONDS);
-            throw new DelayedError('bank sync delayed for retry');
-        }
-        throw new UnrecoverableError(failure instanceof Error ? failure.message : 'bank_sync_failed');
+        await runWithDirective(async (): Promise<SyncDirective> => this.application.handle(envelope.payload), job, 'bank_sync_failed');
     }
 }

@@ -55,11 +55,18 @@ describe('handlers da fila vera-whatsapp', () => {
         const handler: MessageSendHandler = new MessageSendHandler({ process } as unknown as SendApplication);
         const running = (
             attemptsStarted: number
-        ): { id: string; attemptsStarted: number; maxAttempts: number; moveToDelayed: () => Promise<void> } => ({
+        ): {
+            id: string;
+            attemptsStarted: number;
+            maxAttempts: number;
+            moveToDelayed: () => Promise<void>;
+            yieldToDelayed: () => Promise<void>;
+        } => ({
             id: 'j',
             attemptsStarted,
             maxAttempts: 3,
-            moveToDelayed: vi.fn()
+            moveToDelayed: vi.fn(),
+            yieldToDelayed: vi.fn()
         });
 
         await handler.handle(envelope('x', { messageId: ID }), running(2));

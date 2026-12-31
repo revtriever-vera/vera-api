@@ -9,6 +9,7 @@ import { bankConnectionsConfig } from '../../src/modules/bank-connections/config
 import { BankConnection } from '../../src/modules/bank-connections/domain/bank-connections.types';
 import { ConnectionLinkDomain } from '../../src/modules/bank-connections/domain/connection-link.domain';
 import { SyncRunDomain } from '../../src/modules/bank-connections/domain/sync-run.domain';
+import { AuthorizationCheckPublisherService } from '../../src/modules/bank-connections/services/authorization-check-publisher.service';
 import { BankConnectionReaderService } from '../../src/modules/bank-connections/services/bank-connection-reader.service';
 import { BankConnectionsLogService } from '../../src/modules/bank-connections/services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../../src/modules/bank-connections/services/bank-connections-metrics.service';
@@ -220,6 +221,25 @@ function syncAppOf(
     );
 }
 
+function fanoutAppOf(
+    fixture: Fixture,
+    reader: BankConnectionReaderService,
+    publisher: BankSyncPublisherService,
+    availability: MalvoAvailabilityService,
+    observability: SyncObservability,
+    config: ConfigType<typeof bankConnectionsConfig>
+): SyncFanoutApplication {
+    return new SyncFanoutApplication(
+        reader,
+        publisher,
+        new AuthorizationCheckPublisherService(fixture.publisher, observability.logs),
+        availability,
+        observability.logs,
+        observability.metrics,
+        config
+    );
+}
+
 function applicationsOf(
     fixture: Fixture,
     parts: Collaborators,
@@ -235,7 +255,7 @@ function applicationsOf(
         reader,
         authenticator,
         syncApplication: syncAppOf(fixture, parts, observability, config, reader, authenticator),
-        fanoutApplication: new SyncFanoutApplication(reader, publisher, availability, observability.logs, observability.metrics, config),
+        fanoutApplication: fanoutAppOf(fixture, reader, publisher, availability, observability, config),
         manualApplication: new ManualSyncApplication(availability, fixture.connectionDomain, parts.runDomain, publisher)
     };
 }

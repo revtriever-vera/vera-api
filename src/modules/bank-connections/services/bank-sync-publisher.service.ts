@@ -72,7 +72,8 @@ export class BankSyncPublisherService {
             const payload: SyncRequestedPayload = { connectionId, companyId, trigger };
             const sent: boolean = await this.publishOne(payload, {
                 jobId: syncJobId(connectionId, trigger, now, attemptAt),
-                replaceExisting: trigger === SYNC_TRIGGERS.manual
+                replaceExisting: trigger === SYNC_TRIGGERS.manual,
+                retryFailed: trigger === SYNC_TRIGGERS.initial
             });
             published += sent ? 1 : 0;
         }

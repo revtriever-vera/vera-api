@@ -3,6 +3,7 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { BankConnectionDomain } from '../domain/bank-connection.domain';
 import { BankConnection, EMPTY_SYNC_COUNTS, SyncCounts } from '../domain/bank-connections.types';
 import { canAdvanceSyncWatermark, isInProgressItemStatus } from '../domain/connection-status';
+import { errorNameOf } from '../domain/sync-failure';
 import { MalvoSession } from '../drivers/malvo-session';
 import { MalvoAuthRejectedError } from '../ports/malvo-client.errors';
 import { MalvoClientPort, MalvoItem } from '../ports/malvo-client.port';
@@ -18,6 +19,8 @@ export interface DataPull {
     readonly counts: SyncCounts;
     readonly succeededAccounts: number;
     readonly failedAccounts: number;
+    readonly failure: unknown;
+    readonly retryAfterSeconds: number | null;
 }
 
 const REVOKED_PULL: DataPull = {
@@ -25,7 +28,9 @@ const REVOKED_PULL: DataPull = {
     providerStatus: null,
     counts: EMPTY_SYNC_COUNTS,
     succeededAccounts: 0,
-    failedAccounts: 0
+    failedAccounts: 0,
+    failure: null,
+    retryAfterSeconds: null
 };
 
 const OWNER_MISMATCH_PULL: DataPull = {
@@ -33,11 +38,21 @@ const OWNER_MISMATCH_PULL: DataPull = {
     providerStatus: null,
     counts: EMPTY_SYNC_COUNTS,
     succeededAccounts: 0,
-    failedAccounts: 0
+    failedAccounts: 0,
+    failure: null,
+    retryAfterSeconds: null
 };
 
 function inProgressPull(providerStatus: string): DataPull {
-    return { outcome: 'in_progress', providerStatus, counts: EMPTY_SYNC_COUNTS, succeededAccounts: 0, failedAccounts: 0 };
+    return {
+        outcome: 'in_progress',
+        providerStatus,
+        counts: EMPTY_SYNC_COUNTS,
+        succeededAccounts: 0,
+        failedAccounts: 0,
+        failure: null,
+        retryAfterSeconds: null
+    };
 }
 
 function projectedConnection(connection: BankConnection, item: MalvoItem): BankConnection {
@@ -72,22 +87,35 @@ export class ConnectionDataSyncService {
             return OWNER_MISMATCH_PULL;
         }
         if (isInProgressItemStatus(item.status)) {
-            await this.connections.applyItem(connection.id, item, connection);
+            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
             return inProgressPull(item.status);
         }
         return this.syncAccountsAndTransactions(connection, item, session);
     }
 
     private async syncAccountsAndTransactions(connection: BankConnection, item: MalvoItem, session: MalvoSession): Promise<DataPull> {
+        let pull: DataPull;
         try {
-            const pull: DataPull = await this.pullAccountsAndTransactions(connection, item, session);
-            await this.connections.applyItem(connection.id, item, connection);
-            return pull;
+            pull = await this.pullAccountsAndTransactions(connection, item, session);
         } catch (error: unknown) {
             if (!(error instanceof MalvoAuthRejectedError)) {
-                await this.connections.applyItem(connection.id, item, connection);
+                await this.saveItemAfterError(connection, item);
             }
             throw error;
+        }
+        if (pull.failedAccounts > 0 && pull.succeededAccounts === 0) {
+            await this.saveItemAfterError(connection, item);
+            return pull;
+        }
+        await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
+        return pull;
+    }
+
+    private async saveItemAfterError(connection: BankConnection, item: MalvoItem): Promise<void> {
+        try {
+            await this.connections.applyItemIfStatusMatches(connection.id, item, connection);
+        } catch (error: unknown) {
+            this.logs.syncItemStateSaveFailed(connection.id, errorNameOf(error));
         }
     }
 
@@ -105,7 +133,9 @@ export class ConnectionDataSyncService {
             providerStatus: item.status,
             counts: { ...data.counts, accounts: linked.linked.length },
             succeededAccounts: data.succeeded,
-            failedAccounts: linked.failed + data.failed
+            failedAccounts: linked.failed + data.failed,
+            failure: data.failure ?? linked.failure,
+            retryAfterSeconds: data.retryAfterSeconds
         };
     }
 }

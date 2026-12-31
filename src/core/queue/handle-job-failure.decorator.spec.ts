@@ -8,7 +8,13 @@ function envelope(): QueueEnvelope {
 }
 
 function jobWith(attemptsStarted: number, maxAttempts: number): RunningJob {
-    return { id: 'job-1', attemptsStarted, maxAttempts, moveToDelayed: async (): Promise<void> => Promise.resolve() };
+    return {
+        id: 'job-1',
+        attemptsStarted,
+        maxAttempts,
+        moveToDelayed: async (): Promise<void> => Promise.resolve(),
+        yieldToDelayed: async (): Promise<void> => Promise.resolve()
+    };
 }
 
 describe('HandleJobFailure', () => {
