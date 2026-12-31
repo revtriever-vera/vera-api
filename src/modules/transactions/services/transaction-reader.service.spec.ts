@@ -43,10 +43,17 @@ describe('TransactionReaderService.pagesForExport', () => {
             accountId: 'a1',
             amountMinor: '-1234',
             counterpartyName: 'Maria',
-            categorySource: 'user'
+            categorySource: 'user',
+            source: 'pluggy'
+        });
+        const bankRow: Transaction = makeTransaction({
+            id: 't2',
+            accountId: 'a1',
+            amountMinor: '-5678',
+            source: 'bank_connection'
         });
         const service: TransactionReaderService = new TransactionReaderService(
-            { listAfter: vi.fn().mockResolvedValueOnce([row]) } as unknown as TransactionDomain,
+            { listAfter: vi.fn().mockResolvedValueOnce([row, bankRow]) } as unknown as TransactionDomain,
             {
                 findByIds: vi.fn().mockResolvedValue([makeFinancialAccount({ id: 'a1', name: 'Itaú', institutionName: 'Itaú Unibanco' })])
             } as unknown as FinancialAccountDomain
@@ -63,8 +70,10 @@ describe('TransactionReaderService.pagesForExport', () => {
             amountMinor: -1234,
             counterpartyName: 'Maria',
             categorySource: 'user',
+            source: 'bank_connection',
             date: '2026-09-10'
         });
+        expect(pages[0]?.[1]).toMatchObject({ amountMinor: -5678, source: 'bank_connection' });
     });
 
     it('sem linhas não devolve página', async () => {

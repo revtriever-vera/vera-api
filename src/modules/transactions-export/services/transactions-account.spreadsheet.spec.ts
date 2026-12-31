@@ -19,7 +19,7 @@ function transactionOf(index: number, overrides: Partial<ExportTransaction> = {}
         counterpartyName: null,
         categoryId: 'cat',
         categorySource: 'rule',
-        source: 'pluggy',
+        source: 'bank_connection',
         ...overrides
     };
 }

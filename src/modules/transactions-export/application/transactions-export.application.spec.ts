@@ -25,7 +25,7 @@ function transactionOf(overrides: Partial<ExportTransaction>): ExportTransaction
         counterpartyName: null,
         categoryId: 'income',
         categorySource: 'provider',
-        source: 'pluggy',
+        source: 'bank_connection',
         ...overrides
     };
 }
@@ -78,8 +78,8 @@ describe('TransactionsExportApplication', () => {
         expect(file).toMatchObject({ filename: 'vera-transacoes-2026-10-11.csv', contentType: 'text/csv; charset=utf-8', rows: 2 });
         expect(file.content.toString('utf8').split('\r\n')).toEqual([
             '﻿Data;Descrição;Favorecido;Valor;Moeda;Categoria;Origem da categoria;Conta;Instituição;Fonte',
-            '05/09/2026;SALARIO EMPRESA X;;28000,00;BRL;Renda;Pluggy;Itaú Conta;Itaú;Open Finance (Meu Pluggy)',
-            '14/09/2026;"\'=HYPERLINK(""x"")";;-350,00;BRL;Sem categoria;—;Itaú Conta;Itaú;Open Finance (Meu Pluggy)',
+            '05/09/2026;SALARIO EMPRESA X;;28000,00;BRL;Renda;Conexão bancária;Itaú Conta;Itaú;Conexão bancária',
+            '14/09/2026;"\'=HYPERLINK(""x"")";;-350,00;BRL;Sem categoria;—;Itaú Conta;Itaú;Conexão bancária',
             ''
         ]);
         expect(logs.exported).toHaveBeenCalledWith('csv', 2, expect.any(Number), file.content.length);

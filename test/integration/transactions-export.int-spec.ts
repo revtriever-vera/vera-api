@@ -136,7 +136,8 @@ describe('transactions export', () => {
             expect(line.split(';')[6]).toBe('—');
         });
         expect(body.some((line: string) => /;Moradia;/.test(line))).toBe(true);
-        expect(body.some((line: string) => /;Open Finance \(Meu Pluggy\)$/.test(line))).toBe(true);
+        expect(body.some((line: string) => /;Conexão bancária$/.test(line))).toBe(true);
+        expect(body.join('\n')).not.toContain('Pluggy');
     });
 
     it('exporta o xlsx com valor numérico, data como data e formato de moeda', async () => {
@@ -237,6 +238,47 @@ describe('transactions export', () => {
         expect(lines.some((line: string) => line.includes(',Housing,'))).toBe(true);
         expect(lines.some((line: string) => line.includes(',Uncategorized,—,'))).toBe(true);
         expect(lines.some((line: string) => line.startsWith(`${CLOSED_MONTH}-`) && line.includes(',-350.00,'))).toBe(true);
+        expect(lines.some((line: string) => line.endsWith(',Bank connection'))).toBe(true);
+        expect(lines.join('\n')).not.toContain('Pluggy');
+    });
+
+    it('exporta linhas pluggy e bank_connection igualmente como conexão bancária', async () => {
+        const owner: Account = await harness.signUp('both-bank-sources');
+        const account = await harness.inCompany(owner.company.id, async () =>
+            accounts.upsertProviderAccount({
+                provider: 'malvo',
+                externalId: 'malvo:exp-1',
+                kind: 'checking',
+                name: 'Conta Banco',
+                institutionName: 'Banco',
+                currency: 'BRL'
+            })
+        );
+        const legacy: IncomingTransaction = {
+            externalId: 'pluggy:e1',
+            date: `${CLOSED_MONTH}-10`,
+            amountMinor: -1000,
+            currency: 'BRL',
+            description: 'LEGADO'
+        };
+        const current: IncomingTransaction = {
+            externalId: 'malvo:e2',
+            date: `${CLOSED_MONTH}-11`,
+            amountMinor: -2000,
+            currency: 'BRL',
+            description: 'NOVO'
+        };
+        await harness.inCompany(owner.company.id, async () =>
+            ingestion.ingest({ accountId: account.id, source: 'pluggy', items: [legacy] })
+        );
+        await harness.inCompany(owner.company.id, async () =>
+            ingestion.ingest({ accountId: account.id, source: 'bank_connection', items: [current] })
+        );
+
+        const body: string[] = linesOf(await download(owner, `format=csv&month=${CLOSED_MONTH}`)).slice(1);
+
+        expect(body).toHaveLength(2);
+        expect(body.every((line: string) => line.endsWith(';Conexão bancária'))).toBe(true);
     });
 
     it('isola as companies: o arquivo da B não tem nenhuma linha da A e sem id interno', async () => {

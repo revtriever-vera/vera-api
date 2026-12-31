@@ -96,7 +96,7 @@ describe('transactions api', () => {
     async function seed(
         owner: Account,
         accountId: string,
-        source: 'pluggy' | 'ofx' | 'sample' | 'manual',
+        source: 'pluggy' | 'bank_connection' | 'ofx' | 'sample' | 'manual',
         items: IncomingTransaction[]
     ): Promise<void> {
         await harness.inCompany(owner.company.id, async () => ingestion.ingest({ accountId, source, items }));
@@ -408,7 +408,7 @@ describe('transactions api', () => {
             {
                 id: provider,
                 name: 'Itaú',
-                source: 'pluggy',
+                source: 'bank_connection',
                 institutionLogoUrl: expect.stringMatching(/^\/spending\/institution-logos\/[\w-]+\.[0-9a-f]{64}$/) as string,
                 transactionCount: 2,
                 lastTransactionDate: '2026-09-12'
@@ -498,7 +498,7 @@ describe('transactions api', () => {
         expect(detect).toHaveBeenCalledWith(owner.company.id);
         detect.mockRestore();
         const listed = await list(owner, 'month=2026-10');
-        expect(listed.body.data.map((row: TransactionBody) => row.source)).toEqual(['pluggy']);
+        expect(listed.body.data.map((row: TransactionBody) => row.source)).toEqual(['bank_connection']);
         expect(listed.body.totals).toEqual({ inMinor: 0, outMinor: -1500, count: 1 });
         expect(before - (await expensesOf(owner, '2026-10'))).toBe(8000);
         const row = await harness.pg.query<{ deletedAt: Date | null }>('SELECT "deletedAt" FROM "Transactions" WHERE "id" = $1', [id]);
@@ -548,5 +548,39 @@ describe('transactions api', () => {
         expect(reader).toMatchObject({ status: 403, body: { type: 'members.forbidden_role' } });
         expect(invalid.status).toBe(400);
         expect((await list(first, 'month=2026-10')).body.totals).toEqual({ inMinor: 0, outMinor: -4000, count: 1 });
+    });
+
+    it('devolve origem bank_connection para linhas pluggy e bank_connection, e para contas bancárias', async () => {
+        const owner: Account = await harness.signUp('bank-source');
+        const legacyAccount: string = await seedAccount(owner, 'provider', 'Legado');
+        const malvoAccount: string = (
+            await harness.inCompany(owner.company.id, async () =>
+                accounts.upsertProviderAccount({
+                    provider: 'malvo',
+                    externalId: 'malvo:acc-1',
+                    kind: 'checking',
+                    name: 'Novo Banco',
+                    currency: 'BRL'
+                })
+            )
+        ).id;
+        const fileAccount: string = await seedAccount(owner, 'file', 'Extrato');
+        await seed(owner, legacyAccount, 'pluggy', [item('pluggy:src-1', '2026-09-10', -1000, 'COMPRA LEGADO')]);
+        await seed(owner, malvoAccount, 'bank_connection', [item('malvo:src-2', '2026-09-11', -2000, 'COMPRA MALVO')]);
+        await seed(owner, fileAccount, 'ofx', [item('ofx:src-3', '2026-09-12', -3000, 'COMPRA OFX')]);
+
+        const listed = await list(owner, 'month=2026-09');
+        const listedAccounts = await harness.call<{ accounts: AccountBody[] }>(owner.token, 'GET', '/spending/accounts');
+
+        expect(listed.body.data.map((row: TransactionBody) => [row.description, row.source])).toEqual([
+            ['COMPRA OFX', 'ofx'],
+            ['COMPRA MALVO', 'bank_connection'],
+            ['COMPRA LEGADO', 'bank_connection']
+        ]);
+        expect(listedAccounts.body.accounts.map((account: AccountBody) => [account.name, account.source])).toEqual([
+            ['Legado', 'bank_connection'],
+            ['Novo Banco', 'bank_connection'],
+            ['Extrato', 'file']
+        ]);
     });
 });

@@ -4,16 +4,17 @@ import { daysBetween, isValidDate } from '../domain/calendar';
 import {
     ACCOUNT_KINDS,
     ACCOUNT_NAME_MAX_LENGTH,
+    ACCOUNT_SOURCES,
     CATEGORY_ORIGINS,
     DEFAULT_PAGE_SIZE,
     DESCRIPTION_MAX_LENGTH,
     DIRECTIONS,
     MAX_PAGE_SIZE,
     MAX_RANGE_DAYS,
+    PUBLIC_TRANSACTION_SOURCES,
     RULE_SCOPES,
     SEARCH_MAX_LENGTH,
-    SEARCH_MIN_LENGTH,
-    TRANSACTION_SOURCES
+    SEARCH_MIN_LENGTH
 } from '../domain/transactions.types';
 
 const CONTROL_CHARACTERS: RegExp = /^[^\p{Cc}]*$/u;
@@ -92,8 +93,10 @@ export const transactionViewSchema = z.object({
     categorySource: z.nativeEnum(CATEGORY_ORIGINS).describe('How the category was chosen; `user` is never overwritten by a sync or a rule'),
     ruleId: z.string().uuid().nullable().describe('Rule that categorized the transaction, when categorySource is `rule`'),
     source: z
-        .nativeEnum(TRANSACTION_SOURCES)
-        .describe('Where the transaction came from; `model` means a PDF or image statement read by the language model'),
+        .nativeEnum(PUBLIC_TRANSACTION_SOURCES)
+        .describe(
+            'Where the transaction came from; `bank_connection` is a connected bank and `model` is a PDF or image statement read by the language model'
+        ),
     installment: z
         .object({ number: z.number().int(), total: z.number().int() })
         .nullable()
@@ -241,8 +244,8 @@ export const accountViewSchema = z.object({
         .describe('Last four digits of the account or card number; the full number is never stored'),
     currency: z.string().length(3).describe('Currency of the account, ISO 4217'),
     source: z
-        .enum(['pluggy', 'file'])
-        .describe('`pluggy` accounts come from a bank connection; `file` accounts come from imported statements'),
+        .nativeEnum(ACCOUNT_SOURCES)
+        .describe('`bank_connection` accounts come from a bank connection; `file` accounts come from imported statements'),
     transactionCount: z.number().int().describe('Number of transactions of the account'),
     lastTransactionDate: z.string().nullable().describe('Date of the newest transaction, YYYY-MM-DD'),
     isSample: z.boolean().describe('True for example data created during onboarding')

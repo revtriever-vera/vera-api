@@ -15,7 +15,7 @@ function transactionOf(overrides: Partial<ExportTransaction> = {}): ExportTransa
         counterpartyName: 'Maria Souza',
         categoryId: null,
         categorySource: 'none',
-        source: 'pluggy',
+        source: 'bank_connection',
         ...overrides
     };
 }
@@ -36,7 +36,7 @@ describe('csvCellsOf', () => {
             '—',
             'Itaú Conta',
             'Itaú',
-            'Open Finance (Meu Pluggy)'
+            'Conexão bancária'
         ]);
     });
 
@@ -46,6 +46,7 @@ describe('csvCellsOf', () => {
         expect(cells[0]).toBe('2026-09-14');
         expect(cells[3]).toBe('-350.00');
         expect(cells[6]).toBe('—');
+        expect(cells[9]).toBe('Bank connection');
     });
 
     it('translates the origin and the source of the category', () => {
