@@ -391,7 +391,7 @@ describe('ConnectionSyncApplication', () => {
         expect(runsOf(runaway)[0]).toMatchObject({ status: 'failed', failureCode: 'account_failed' });
     });
 
-    it('429, indisponibilidade 5xx e erro inesperado devolvem diretiva de retry sem alterar a conexão', async () => {
+    it('429, indisponibilidade 5xx e erro inesperado devolvem diretiva de retry e registram a falha', async () => {
         const rateFixture: SyncFixture = seeded();
         const limited: MalvoUnavailableError = new MalvoUnavailableError('rate_limited', 429, 90);
         vi.spyOn(rateFixture.client, 'listAccounts').mockRejectedValue(limited);
@@ -705,5 +705,36 @@ describe('ConnectionSyncApplication', () => {
             statusReason: null,
             lastSuccessAt: null
         });
+    });
+
+    it('preserva o erro 429 com Retry-After e registra em log quando falhar ao gravar o estado do Item', async () => {
+        const fixture: SyncFixture = seeded();
+        const limited: MalvoUnavailableError = new MalvoUnavailableError('rate_limited', 429, 45);
+        vi.spyOn(fixture.client, 'listAccounts').mockRejectedValueOnce(limited);
+        const applyItem = vi.spyOn(fixture.connectionDomain, 'applyItem').mockRejectedValueOnce(new Error('db_down'));
+
+        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+        expect(directive).toEqual({ retryAfterSeconds: 45, failure: limited });
+        expect(applyItem).toHaveBeenCalledTimes(1);
+        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'rate_limited' });
+        expect(fixture.logEntries).toContainEqual(
+            expect.objectContaining({
+                identifier: 'bank-connections-sync',
+                meta: expect.objectContaining({ reason: 'item_state_save_failed', errorName: 'Error' })
+            })
+        );
+    });
+
+    it('chama applyItem uma única vez quando a gravação falha no caminho de sucesso', async () => {
+        const fixture: SyncFixture = seeded();
+        const saveError: Error = new Error('db_down');
+        const applyItem = vi.spyOn(fixture.connectionDomain, 'applyItem').mockRejectedValue(saveError);
+
+        const directive = await fixture.syncApplication.handle(payloadOf(fixture));
+
+        expect(applyItem).toHaveBeenCalledTimes(1);
+        expect(directive).toEqual({ retryAfterSeconds: null, failure: saveError });
+        expect(runsOf(fixture)[0]).toMatchObject({ status: 'failed', failureCode: 'unexpected' });
     });
 });
