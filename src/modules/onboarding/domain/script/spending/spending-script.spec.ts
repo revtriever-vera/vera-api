@@ -3,8 +3,8 @@ import type { StatementImported, StatementReading } from '../../../../statement-
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
 import { ONBOARDING_FILES, ONBOARDING_SCRIPT } from '../onboarding-steps';
 import { FileStep, ScriptFile, ScriptFileOutcome } from '../script-files';
-import { ScriptAction, ScriptCard, ScriptEffect, ScriptMessage, ScriptState, ScriptTurn } from '../script.types';
-import { BANK_CONNECT_CARD } from './spending-steps';
+import { ScriptAction, ScriptCapabilities, ScriptCard, ScriptEffect, ScriptMessage, ScriptState, ScriptTurn } from '../script.types';
+import { BANK_CONNECT_CARD, BANK_CONNECT_UNAVAILABLE_TEXT } from './spending-steps';
 import { BANK_IDS, LEGACY_SPENDING_STEPS } from './spending.types';
 
 type Move =
@@ -80,7 +80,7 @@ function readingOf(overrides: Partial<StatementReading> = {}): ScriptFileOutcome
     };
 }
 
-function play(moves: readonly Move[]): Run {
+function play(moves: readonly Move[], capabilities: ScriptCapabilities = { bankConnectionsEnabled: true }): Run {
     const first: ScriptTurn = ONBOARDING_SCRIPT.initial('Marina');
     const run: { state: ScriptState; log: ScriptMessage[]; effects: ScriptEffect[]; reads: { module: string; consent: boolean }[] } = {
         state: first.state,
@@ -89,7 +89,8 @@ function play(moves: readonly Move[]): Run {
         reads: []
     };
     for (const move of moves) {
-        const turn: ScriptTurn = 'action' in move ? ONBOARDING_SCRIPT.reduce(run.state, move.action) : received(run, move);
+        const turn: ScriptTurn =
+            'action' in move ? ONBOARDING_SCRIPT.reduce(run.state, move.action, capabilities) : received(run, move, capabilities);
         run.state = turn.state;
         run.log.push(...turn.messages);
         run.effects.push(...turn.effects);
@@ -97,15 +98,19 @@ function play(moves: readonly Move[]): Run {
     return run;
 }
 
-function received(run: Pick<Run, 'state' | 'reads'>, move: Extract<Move, { file: ScriptFile }>): ScriptTurn {
-    const first: FileStep = ONBOARDING_FILES.receive(run.state, move.file, null);
+function received(
+    run: Pick<Run, 'state' | 'reads'>,
+    move: Extract<Move, { file: ScriptFile }>,
+    capabilities: ScriptCapabilities = { bankConnectionsEnabled: true }
+): ScriptTurn {
+    const first: FileStep = ONBOARDING_FILES.receive(run.state, move.file, null, capabilities);
     if (first.kind === 'turn') {
         expect(move.expectRead).toBeUndefined();
         return first.turn;
     }
     expect({ consent: first.consent }).toEqual(move.expectRead);
     run.reads.push({ module: first.module, consent: first.consent });
-    const second: FileStep = ONBOARDING_FILES.receive(run.state, move.file, move.outcome ?? imported());
+    const second: FileStep = ONBOARDING_FILES.receive(run.state, move.file, move.outcome ?? imported(), capabilities);
     if (second.kind === 'read') {
         throw new Error('the script asked to read twice');
     }
@@ -864,5 +869,141 @@ describe('caminhos curtos, arquivos que não servem e ações fora de hora', () 
 
         expect(run.state.pending).toEqual([{ key: 'setup.statementBank', label: 'Gastos: escolher o banco do extrato' }]);
         expect(run.state.status).toBe('done');
+    });
+});
+
+describe('integração bancária desligada no primeiro uso', () => {
+    const OFF: ScriptCapabilities = { bankConnectionsEnabled: false };
+
+    function assertNoNewFormat(messages: readonly ScriptMessage[], state: ScriptState): void {
+        const serializedMessages: string = JSON.stringify(messages);
+        const serializedState: string = JSON.stringify(state);
+        expect(serializedMessages).not.toContain('"bankConnect"');
+        expect(serializedMessages).not.toContain('"path":"bank"');
+        expect(serializedMessages).not.toContain('"BANK_CONNECTED"');
+        expect(serializedState).not.toContain('"bankConnect"');
+        expect(serializedState).not.toContain('"path":"bank"');
+        expect(serializedState).not.toContain('"BANK_CONNECTED"');
+        expect(state.step).not.toBe('bankConnect');
+    }
+
+    it('não oferece sincronização automática em spendPath, ajusta a frase de Depois e não grava nenhum formato novo', () => {
+        const run: Run = play(
+            [
+                { action: ONLY_SPENDING },
+                { action: BY_STATEMENT },
+                { action: { type: 'PICK_BANK', bank: 'itau' } },
+                { file: OFX, expectRead: { consent: false }, outcome: imported({ uncategorized: 0 }) },
+                { action: { type: 'GOAL', goalBps: 2000 } },
+                { action: { type: 'GO_DASHBOARD' } }
+            ],
+            OFF
+        );
+
+        const spendPathMessage: ScriptMessage | undefined = run.log[3];
+        expect(spendPathMessage?.text).toBe('Agora os gastos. Você pode mandar o extrato em OFX ou CSV, ou deixar para depois.');
+        expect(spendPathMessage?.text.toLowerCase()).not.toContain('sincroniza');
+        expect(chipIds(spendPathMessage)).toEqual(['spendPath.statement', 'spendPath.later']);
+        expect(run.state.status).toBe('done');
+        assertNoNewFormat(run.log, run.state);
+
+        const later: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'later' } }, { action: NO_GOAL }], OFF);
+        expect(later.log[5]?.text).toBe('Ok. Os gastos ficam ligados, vazios até você trazer o extrato.');
+        expect(later.log[5]?.text.toLowerCase()).not.toContain('sincroniza');
+        expect(later.state.status).toBe('done');
+        assertNoNewFormat(later.log, later.state);
+    });
+
+    it('botão antigo, path bank e texto digitado levam para o envio do extrato com frase curta, sem gravar bankConnect', () => {
+        const byBank: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'bank' } }], OFF);
+        const byPluggy: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'pluggy' } }], OFF);
+        const byText: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'TEXT', text: 'quero sincronização automática' } }], OFF);
+        const byConnectText: Run = play([{ action: ONLY_SPENDING }, { action: { type: 'TEXT', text: 'conectar o banco' } }], OFF);
+
+        for (const run of [byBank, byPluggy, byText, byConnectText]) {
+            expect(run.state.step).toBe('statementBank');
+            expect(run.log.at(-2)?.text).toBe(BANK_CONNECT_UNAVAILABLE_TEXT);
+            expect(run.log.at(-1)?.text).toBe('De qual banco é o extrato? Se tiver mais de um, começa pelo principal.');
+            expect(chipIds(run.log.at(-1))).toContain('banks.nubank');
+            assertNoNewFormat(run.log, run.state);
+        }
+        expect(byText.log.at(-3)).toEqual({ role: 'person', text: 'quero sincronização automática', payload: {} });
+    });
+
+    it('pergunta solta em spendPath com offered antigo contendo path bank remove o botão de banco e não o regrava', () => {
+        const withStaleOffered: ScriptState = play([{ action: ONLY_SPENDING }]).state;
+
+        const asked: ScriptTurn = ONBOARDING_SCRIPT.reduce(withStaleOffered, { type: 'TEXT', text: 'quanto rendeu?' }, OFF);
+
+        expect(asked.state.step).toBe('spendPath');
+        expect(chipIds(asked.messages.at(-1))).toEqual(['spendPath.statement', 'spendPath.later']);
+        assertNoNewFormat(asked.messages, asked.state);
+    });
+
+    it('conversa parada em bankConnect ou passos antigos da Pluggy sai para o extrato sem ficar presa', () => {
+        const base: ScriptState = play([{ action: ONLY_SPENDING }], OFF).state;
+        const atBank: ScriptState = play([{ action: ONLY_SPENDING }, { action: { type: 'SPEND_PATH', path: 'bank' } }]).state;
+
+        const retries: ScriptTurn[] = [
+            ONBOARDING_SCRIPT.reduce(atBank, { type: 'BANK_CONNECTED', connections: 0 }, OFF),
+            ONBOARDING_SCRIPT.reduce(
+                { ...atBank, step: LEGACY_SPENDING_STEPS.pluggySecret },
+                { type: 'CREDENTIALS_SAVED', connections: 0 },
+                OFF
+            ),
+            ONBOARDING_SCRIPT.reduce(
+                { ...atBank, step: LEGACY_SPENDING_STEPS.pluggyWidget },
+                { type: 'PLUGGY_CONNECTED', connections: 0 },
+                OFF
+            ),
+            ONBOARDING_SCRIPT.reduce(
+                { ...base, step: LEGACY_SPENDING_STEPS.pluggyRange, plan: [] },
+                { type: 'PLUGGY_RANGE', connections: 0 },
+                OFF
+            ),
+            ONBOARDING_SCRIPT.reduce(atBank, { type: 'TEXT', text: 'como faço?' }, OFF),
+            ONBOARDING_SCRIPT.reduce({ ...atBank, step: LEGACY_SPENDING_STEPS.pluggySecret }, { type: 'TEXT', text: 'oi' }, OFF),
+            ONBOARDING_SCRIPT.reduce(
+                {
+                    ...base,
+                    step: LEGACY_SPENDING_STEPS.pluggyRange,
+                    plan: [],
+                    offered: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
+                },
+                { type: 'TEXT', text: 'oi' },
+                OFF
+            ),
+            ONBOARDING_SCRIPT.reduce({ ...atBank, status: 'paused', plan: ['bankConnect'] }, { type: 'RESUME' }, OFF),
+            ONBOARDING_SCRIPT.reduce({ ...base, status: 'paused', step: 'pluggySecret', plan: ['pluggySecret'] }, { type: 'RESUME' }, OFF),
+            ONBOARDING_SCRIPT.reduce(
+                { ...base, status: 'paused', step: 'pluggyRange', plan: ['pluggyRange'] },
+                { type: 'RESUME', authorizedConnections: 0 },
+                OFF
+            )
+        ];
+
+        for (const turn of retries) {
+            expect(turn.state.step).toBe('statementBank');
+            expect(turn.messages.some((message: ScriptMessage): boolean => message.text === BANK_CONNECT_UNAVAILABLE_TEXT)).toBe(true);
+            assertNoNewFormat(turn.messages, turn.state);
+        }
+
+        const stray: FileStep = ONBOARDING_FILES.receive(atBank, OFX, null, OFF);
+        expect(stray.kind).toBe('turn');
+        if (stray.kind === 'turn') {
+            expect(stray.turn.state.step).toBe('statementBank');
+            assertNoNewFormat(stray.turn.messages, stray.turn.state);
+        }
+    });
+
+    it('com Investimentos e Gastos ligados, terminar carteira entra em spendPath sem sincronização automática', () => {
+        const run: Run = play(
+            [{ action: BOTH }, { action: { type: 'PICK_SOURCES', sources: [] } }, { action: { type: 'TARGET', choice: 'later' } }],
+            OFF
+        );
+
+        expect(run.state.step).toBe('spendPath');
+        expect(chipIds(run.log.at(-1))).toEqual(['spendPath.statement', 'spendPath.later']);
+        assertNoNewFormat(run.log, run.state);
     });
 });

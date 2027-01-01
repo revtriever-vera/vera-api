@@ -102,7 +102,7 @@ export class OnboardingConversationApplication {
     public async act(action: ScriptAction): Promise<OnboardingConversationView> {
         const session: ScriptSession = await this.session();
         const prepared: ScriptAction = await this.prepared(session.script, action);
-        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(session.script, prepared);
+        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(session.script, prepared, this.spending.capabilities());
         const cue: SustainCue = { before: session.script, wrote: wroteDataIn(prepared, turn) };
         const saved: ScriptSession = await this.persist(session.record, session.conversationId, turn, cue);
         this.log.scriptAction(action.type, session.script.status, saved.script.status);
@@ -137,7 +137,7 @@ export class OnboardingConversationApplication {
     @UsingTransaction()
     private async routeFile(file: ScriptFile): Promise<FileRoute> {
         const session: ScriptSession = await this.session();
-        const step: FileStep = ONBOARDING_FILES.receive(session.script, file, null);
+        const step: FileStep = ONBOARDING_FILES.receive(session.script, file, null, this.spending.capabilities());
         if (step.kind === 'read') {
             return { read: step, script: session.script };
         }
@@ -147,7 +147,7 @@ export class OnboardingConversationApplication {
     @UsingTransaction()
     private async settleFile(file: ScriptFile, outcome: ScriptFileOutcome): Promise<OnboardingConversationView> {
         const session: ScriptSession = await this.session();
-        const step: FileStep = ONBOARDING_FILES.receive(session.script, file, outcome);
+        const step: FileStep = ONBOARDING_FILES.receive(session.script, file, outcome, this.spending.capabilities());
         if (step.kind === 'read') {
             return this.viewOf(session);
         }

@@ -146,7 +146,16 @@ export interface ScriptTurn {
     readonly effects: readonly ScriptEffect[];
 }
 
+export interface ScriptCapabilities {
+    readonly bankConnectionsEnabled: boolean;
+}
+
+export const DEFAULT_SCRIPT_CAPABILITIES: ScriptCapabilities = {
+    bankConnectionsEnabled: true
+};
+
 export interface ScriptFlow {
+    readonly bankConnectionsEnabled: boolean;
     advance(turn: ScriptTurn): ScriptTurn;
     enter(turn: ScriptTurn, step: string): ScriptTurn;
     labelOf(step: string): string;
@@ -160,7 +169,10 @@ export interface ScriptStepDefinition {
     readonly key: string;
     readonly aliasOf?: string;
     readonly label: string;
-    readonly offScriptCard?: ScriptCard;
+    readonly offScriptCard?: ScriptCard | ((flow: ScriptFlow) => ScriptCard | undefined);
+    readonly onOffScript?: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn | null;
+    readonly filterOffered?: (chips: readonly ScriptChip[], flow: ScriptFlow) => readonly ScriptChip[];
+    readonly textIntent?: (text: string, flow: ScriptFlow) => ScriptAction | null;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
     readonly resolveResume?: (authorizedConnections: number) => string;
     readonly actions: Partial<Record<StepActionType, ScriptActionHandler>>;

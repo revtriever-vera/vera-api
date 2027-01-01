@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BankConnectionReaderService } from '../../bank-connections/services/bank-connection-reader.service';
+import { MalvoAvailabilityService } from '../../bank-connections/services/malvo-availability.service';
 import { SpendingSettingsWriterService } from '../../spending-summary/services/spending-settings-writer.service';
 import { IMPORT_CHANNELS } from '../../transactions/services/transaction-import.service';
 import {
@@ -11,7 +12,7 @@ import {
 } from '../../statement-import/services/statement-file-intake.service';
 import { bankLabelOf } from '../domain/script/spending/spending-turn';
 import { GoalBps, LEGACY_SPENDING_STEPS, SPENDING_STEPS, SpendingAction, SpendingReview } from '../domain/script/spending/spending.types';
-import { SCRIPT_STATUSES, ScriptAction, ScriptState } from '../domain/script/script.types';
+import { SCRIPT_STATUSES, ScriptAction, ScriptCapabilities, ScriptState } from '../domain/script/script.types';
 
 type ConfirmStatement = Extract<SpendingAction, { type: 'CONFIRM_STATEMENT' }>;
 
@@ -35,8 +36,13 @@ export class SpendingScriptService {
     public constructor(
         private readonly statements: StatementFileIntakeService,
         private readonly settings: SpendingSettingsWriterService,
-        private readonly connections: BankConnectionReaderService
+        private readonly connections: BankConnectionReaderService,
+        private readonly availability: MalvoAvailabilityService
     ) {}
+
+    public capabilities(): ScriptCapabilities {
+        return { bankConnectionsEnabled: this.availability.enabled };
+    }
 
     public formatOf(bytes: Buffer): StatementFileFormat | null {
         return this.statements.formatOf(bytes);

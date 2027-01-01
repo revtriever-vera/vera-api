@@ -9,7 +9,7 @@ import { evolutionPreviewMessage } from './portfolio/evolution-preview';
 import { PORTFOLIO_PENDING, PORTFOLIO_STEPS } from './portfolio/portfolio.types';
 import { FileStep, ScriptFile, ScriptFileOutcome } from './script-files';
 import { stepPendingLabelOf } from './script-pending';
-import { ScriptAction, ScriptMessage, ScriptState, ScriptTurn, WELCOME_STEPS } from './script.types';
+import { ScriptAction, ScriptCapabilities, ScriptMessage, ScriptState, ScriptTurn, WELCOME_STEPS } from './script.types';
 import { normalizeStoredScriptMessage } from './spending/legacy-message';
 import { LEGACY_SPENDING_STEPS, SPENDING_PENDING, SPENDING_STEPS } from './spending/spending.types';
 
@@ -151,11 +151,15 @@ function visibleFromMessages(messages: readonly ScriptMessage[]): string[] {
     ]);
 }
 
-function runSequence(start: ScriptState, actions: readonly ScriptAction[]): { state: ScriptState; messages: ScriptMessage[] } {
+function runSequence(
+    start: ScriptState,
+    actions: readonly ScriptAction[],
+    capabilities: ScriptCapabilities = { bankConnectionsEnabled: true }
+): { state: ScriptState; messages: ScriptMessage[] } {
     let state: ScriptState = start;
     const messages: ScriptMessage[] = [];
     for (const action of actions) {
-        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(state, action);
+        const turn: ScriptTurn = ONBOARDING_SCRIPT.reduce(state, action, capabilities);
         state = turn.state;
         messages.push(...turn.messages);
     }
@@ -310,6 +314,28 @@ function collectSpendingMessages(opened: ScriptState): ScriptMessage[] {
         ...runSequence({ ...start.state, step: LEGACY_SPENDING_STEPS.pluggyRange, plan: [] }, [{ type: 'PLUGGY_RANGE', connections: 1 }])
             .messages
     ];
+    const disabled: ScriptMessage[] = [
+        ...runSequence(
+            opened,
+            [
+                { type: 'CHOOSE_MODULES', portfolio: false, spending: true },
+                { type: 'SPEND_PATH', path: 'bank' }
+            ],
+            {
+                bankConnectionsEnabled: false
+            }
+        ).messages,
+        ...runSequence(
+            opened,
+            [
+                { type: 'CHOOSE_MODULES', portfolio: false, spending: true },
+                { type: 'SPEND_PATH', path: 'later' }
+            ],
+            {
+                bankConnectionsEnabled: false
+            }
+        ).messages
+    ];
     return [
         ...start.messages,
         ...bankPath.messages,
@@ -321,7 +347,8 @@ function collectSpendingMessages(opened: ScriptState): ScriptMessage[] {
         ...fixed.messages,
         ...denied.messages,
         ...later.messages,
-        ...legacy
+        ...legacy,
+        ...disabled
     ];
 }
 

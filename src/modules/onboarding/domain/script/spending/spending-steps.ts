@@ -1,6 +1,6 @@
 import { OnboardingActionOutOfStepError } from '../../onboarding.errors';
 import { addPending, dropPending, emit, me, say, sys, withState } from '../script-turn';
-import { ScriptAction, ScriptChip, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
+import { ScriptAction, ScriptCard, ScriptChip, ScriptFlow, ScriptStepDefinition, ScriptTurn } from '../script.types';
 import { STATEMENT_STEP } from './spending-file-steps';
 import { bankLabelOf, toGoal, withSpending } from './spending-turn';
 import {
@@ -28,6 +28,17 @@ const PATH_LABELS: Readonly<Record<SpendPath, string>> = {
     later: 'Depois'
 };
 
+const SPEND_PATH_TEXT_WITH_BANK: string =
+    'Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.';
+
+const SPEND_PATH_TEXT_WITHOUT_BANK: string = 'Agora os gastos. Você pode mandar o extrato em OFX ou CSV, ou deixar para depois.';
+
+const LATER_TEXT_WITH_BANK: string = 'Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.';
+
+const LATER_TEXT_WITHOUT_BANK: string = 'Ok. Os gastos ficam ligados, vazios até você trazer o extrato.';
+
+const BANK_SYNC_WORDS: RegExp = /sincroniz|open\s*finance|conex[ãa]o|conectar.*banco|ligar.*banco|pluggy/;
+
 const PREFER_STATEMENT_CHIP: ScriptChip = {
     id: 'spendPath.statement',
     label: 'Prefiro mandar o extrato',
@@ -36,6 +47,9 @@ const PREFER_STATEMENT_CHIP: ScriptChip = {
 };
 
 export const BANK_CONNECT_STEP_LABEL: string = 'Conectar o banco';
+
+export const BANK_CONNECT_UNAVAILABLE_TEXT: string =
+    'A sincronização automática está indisponível por enquanto. Vamos pelo extrato do banco.';
 
 export const BANK_CONNECT_INTRO_PARAGRAPHS: readonly string[] = [
     'Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance. É só leitura: nada sai da sua conta.',
@@ -78,18 +92,39 @@ function isBankConnectedAction(action: ScriptAction): action is BankConnectedAct
     return action.type === 'BANK_CONNECTED' || action.type === 'PLUGGY_CONNECTED' || action.type === 'CREDENTIALS_SAVED';
 }
 
+function isBankSpendPathChip(chip: ScriptChip): boolean {
+    return chip.action.type === 'SPEND_PATH' && (chip.action.path === 'bank' || chip.action.path === 'pluggy');
+}
+
+function filterBankSpendPathChips(chips: readonly ScriptChip[], flow: ScriptFlow): readonly ScriptChip[] {
+    return flow.bankConnectionsEnabled ? chips : chips.filter((chip: ScriptChip): boolean => !isBankSpendPathChip(chip));
+}
+
+function spendPathChips(bankConnectionsEnabled: boolean): readonly ScriptChip[] {
+    const base: ScriptChip[] = [
+        { id: 'spendPath.statement', label: PATH_LABELS.statement, action: { type: 'SPEND_PATH', path: 'statement' } },
+        { id: 'spendPath.later', label: PATH_LABELS.later, quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
+    ];
+    if (!bankConnectionsEnabled) {
+        return base;
+    }
+    return [{ id: 'spendPath.bank', label: PATH_LABELS.bank, action: { type: 'SPEND_PATH', path: 'bank' } }, ...base];
+}
+
+function redirectToStatement(turn: ScriptTurn, flow: ScriptFlow): ScriptTurn {
+    return flow.enter(say(turn, BANK_CONNECT_UNAVAILABLE_TEXT), SPENDING_STEPS.statementBank);
+}
+
 function spendPath(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
     if (action.type !== 'SPEND_PATH') {
         throw outOfStep(turn, action);
     }
     const preferred: boolean = action.path === 'statement' && BANK_CONNECT_STEPS.has(turn.state.step);
-    const answered: ScriptTurn = me(turn, preferred ? PREFER_STATEMENT_CHIP.label : PATH_LABELS[action.path]);
+    const label: string = action.typed ?? (preferred ? PREFER_STATEMENT_CHIP.label : PATH_LABELS[action.path]);
+    const answered: ScriptTurn = me(turn, label);
     if (action.path === 'later') {
         const noted: ScriptTurn = addPending(answered, SPENDING_PENDING.transactions);
-        return toGoal(
-            say(noted, 'Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.'),
-            flow
-        );
+        return toGoal(say(noted, flow.bankConnectionsEnabled ? LATER_TEXT_WITH_BANK : LATER_TEXT_WITHOUT_BANK), flow);
     }
     const next: string = action.path === 'statement' ? SPENDING_STEPS.statementBank : SPENDING_STEPS.bankConnect;
     return flow.enter(answered, next);
@@ -100,6 +135,9 @@ function bankConnected(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow)
         throw outOfStep(turn, action);
     }
     const connections: number = action.connections ?? 0;
+    if (connections === 0 && !flow.bankConnectionsEnabled) {
+        return redirectToStatement(turn, flow);
+    }
     if (connections === 0) {
         return say(withState(turn, { step: SPENDING_STEPS.bankConnect }), BANK_CONNECT_RETRY_TEXT, {
             card: BANK_CONNECT_CARD,
@@ -167,27 +205,27 @@ function goalChips(): readonly ScriptChip[] {
 const SPEND_PATH_STEP: ScriptStepDefinition = {
     key: SPENDING_STEPS.spendPath,
     label: 'Como trazer os gastos',
-    enter: (turn: ScriptTurn): ScriptTurn =>
-        say(
-            turn,
-            'Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.',
-            {
-                chips: [
-                    { id: 'spendPath.bank', label: PATH_LABELS.bank, action: { type: 'SPEND_PATH', path: 'bank' } },
-                    { id: 'spendPath.statement', label: PATH_LABELS.statement, action: { type: 'SPEND_PATH', path: 'statement' } },
-                    { id: 'spendPath.later', label: PATH_LABELS.later, quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
-                ]
-            }
-        ),
+    enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn =>
+        say(turn, flow.bankConnectionsEnabled ? SPEND_PATH_TEXT_WITH_BANK : SPEND_PATH_TEXT_WITHOUT_BANK, {
+            chips: spendPathChips(flow.bankConnectionsEnabled)
+        }),
+    filterOffered: filterBankSpendPathChips,
+    textIntent: (text: string, flow: ScriptFlow): ScriptAction | null =>
+        !flow.bankConnectionsEnabled && BANK_SYNC_WORDS.test(text.toLowerCase()) ? { type: 'SPEND_PATH', path: 'bank', typed: text } : null,
     actions: { SPEND_PATH: spendPath }
 };
 
 const BANK_CONNECT_STEP: ScriptStepDefinition = {
     key: SPENDING_STEPS.bankConnect,
     label: BANK_CONNECT_STEP_LABEL,
-    offScriptCard: BANK_CONNECT_CARD,
-    enter: (turn: ScriptTurn): ScriptTurn =>
-        say(turn, BANK_CONNECT_INTRO_PARAGRAPHS, { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] }),
+    offScriptCard: (flow: ScriptFlow): ScriptCard | undefined => (flow.bankConnectionsEnabled ? BANK_CONNECT_CARD : undefined),
+    onOffScript: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn | null =>
+        flow.bankConnectionsEnabled ? null : redirectToStatement(turn, flow),
+    filterOffered: filterBankSpendPathChips,
+    enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn =>
+        flow.bankConnectionsEnabled
+            ? say(turn, BANK_CONNECT_INTRO_PARAGRAPHS, { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] })
+            : redirectToStatement(turn, flow),
     actions: {
         BANK_CONNECTED: bankConnected,
         PLUGGY_CONNECTED: bankConnected,
@@ -232,6 +270,8 @@ function legacyBankConnectStep(key: string): ScriptStepDefinition {
 const LEGACY_PLUGGY_RANGE_STEP: ScriptStepDefinition = {
     key: LEGACY_SPENDING_STEPS.pluggyRange,
     label: BANK_CONNECT_STEP.label,
+    onOffScript: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn | null =>
+        flow.bankConnectionsEnabled ? null : redirectToStatement(turn, flow),
     enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn => flow.enter(turn, SPENDING_STEPS.bankConnect),
     resolveResume: (authorizedConnections: number): string =>
         authorizedConnections > 0 ? SPENDING_STEPS.goal : SPENDING_STEPS.bankConnect,

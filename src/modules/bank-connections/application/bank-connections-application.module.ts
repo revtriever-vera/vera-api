@@ -118,6 +118,7 @@ function malvoClientOf(
         MalvoWebhookApplication,
         BankConnectionLockService,
         BankConnectionReaderService,
+        MalvoAvailabilityService,
         MalvoClientPort
     ]
 })
