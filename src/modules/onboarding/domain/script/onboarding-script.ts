@@ -138,26 +138,41 @@ function scriptPayloadOf(card: ScriptCard | undefined, chips: readonly ScriptChi
     return presentChips === undefined ? { card } : { card, chips: presentChips };
 }
 
-function isModuleOfferPayload(payload: ScriptPayload): boolean {
-    return (
-        payload.chips?.some(
-            (chip: ScriptChip): boolean => chip.action.type === 'ENABLE_MODULE' || chip.action.type === 'CONFIGURE_MODULE'
-        ) ?? false
-    );
+function offeredBank(payload: ScriptPayload, filteredChips: readonly ScriptChip[] | undefined): boolean {
+    if (payload.card?.type === 'bankConnect') {
+        return true;
+    }
+    if (payload.chips === undefined || filteredChips === undefined) {
+        return false;
+    }
+    const kept: ReadonlySet<ScriptChip> = new Set<ScriptChip>(filteredChips);
+    return payload.chips.some((chip: ScriptChip): boolean => !kept.has(chip));
 }
 
-function disabledTextOf(role: ScriptRole, text: string, payload: ScriptPayload, step: ScriptStepDefinition | undefined): string {
-    if (role !== SCRIPT_ROLES.vera || step?.disabledText === undefined || isModuleOfferPayload(payload)) {
+function disabledTextOf(role: ScriptRole, text: string, step: ScriptStepDefinition | undefined, offered: boolean): string {
+    if (!offered || role !== SCRIPT_ROLES.vera || step?.disabledText === undefined) {
         return text;
     }
     return step.disabledText;
 }
 
-function disabledPayloadOf(payload: ScriptPayload, step: ScriptStepDefinition | undefined, flow: ScriptFlow): ScriptPayload {
+function disabledDisplayOf(
+    role: ScriptRole,
+    text: string,
+    payload: ScriptPayload,
+    step: ScriptStepDefinition | undefined,
+    flow: ScriptFlow
+): DisplayedScriptMessage {
+    if (payload.card === undefined && payload.chips === undefined) {
+        return { text, payload };
+    }
     const card: ScriptCard | undefined = payload.card?.type === 'bankConnect' ? undefined : payload.card;
     const chips: readonly ScriptChip[] | undefined =
         step?.filterOffered === undefined ? payload.chips : step.filterOffered(payload.chips ?? [], flow);
-    return scriptPayloadOf(card, chips);
+    return {
+        text: disabledTextOf(role, text, step, offeredBank(payload, chips)),
+        payload: scriptPayloadOf(card, chips)
+    };
 }
 
 export interface DisplayedScriptMessage {
@@ -254,10 +269,7 @@ export class OnboardingScript implements ScriptFlow {
             return { text, payload };
         }
         const step: ScriptStepDefinition | undefined = this.stepDefinitionOf(view.step);
-        return {
-            text: disabledTextOf(role, text, payload, step),
-            payload: disabledPayloadOf(payload, step, this.flowWith(capabilities))
-        };
+        return disabledDisplayOf(role, text, payload, step, this.flowWith(capabilities));
     }
 
     private advanceWith(turn: ScriptTurn, capabilities: ScriptCapabilities): ScriptTurn {

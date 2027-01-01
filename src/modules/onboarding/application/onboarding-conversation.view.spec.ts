@@ -340,4 +340,74 @@ describe('conversationViewOf', () => {
         });
         expect(paused.messages[0]?.text).toBe('Tudo bem. Guardei a conversa.');
     });
+
+    it('em spendPath com integração desligada, preserva o próprio texto quando a última mensagem não oferecia banco', () => {
+        const statementChips = [
+            { id: 'spendPath.statement', label: 'Mandar o extrato', action: { type: 'SPEND_PATH', path: 'statement' } },
+            { id: 'spendPath.later', label: 'Depois', quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
+        ];
+        const preservedCases: readonly {
+            readonly name: string;
+            readonly text: string;
+            readonly payload: Record<string, unknown>;
+            readonly expectedChipIds: readonly string[];
+        }[] = [
+            {
+                name: 'pergunta solta',
+                text: 'Aqui eu sigo um roteiro curto para montar a conta, então ainda não respondo perguntas soltas.',
+                payload: { chips: statementChips },
+                expectedChipIds: ['spendPath.statement', 'spendPath.later']
+            },
+            {
+                name: 'recusa de arquivo de investimentos',
+                text: 'Esse parece um arquivo de investimentos, e você deixou Investimentos desligado.\n\nQuer ligar agora e eu leio esse arquivo?',
+                payload: {
+                    chips: [
+                        {
+                            id: 'enable.portfolio',
+                            label: 'Ligar Investimentos e ler',
+                            action: { type: 'ENABLE_MODULE', module: 'portfolio', fromFile: true }
+                        },
+                        {
+                            id: 'enable.portfolio.skip',
+                            label: 'Agora não',
+                            quiet: true,
+                            action: { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false }
+                        }
+                    ]
+                },
+                expectedChipIds: ['enable.portfolio', 'enable.portfolio.skip']
+            },
+            {
+                name: 'confirmação de descarte',
+                text: 'Descartei o arquivo. Seguimos de onde paramos.',
+                payload: { chips: statementChips },
+                expectedChipIds: ['spendPath.statement', 'spendPath.later']
+            }
+        ];
+
+        for (const entry of preservedCases) {
+            const view: OnboardingConversationView = conversationViewOf({
+                conversationId: '01970000-0000-7000-8000-000000000050',
+                script: { status: 'active', step: 'spendPath', remainingSteps: 1, pending: [] },
+                modules: { portfolio: false, spending: true },
+                capabilities: OFF,
+                messages: [
+                    {
+                        id: '01970000-0000-7000-8000-000000000051',
+                        role: 'vera',
+                        text: entry.text,
+                        payload: entry.payload,
+                        createdAt: AT
+                    }
+                ]
+            });
+
+            expect(view.messages[0]?.text, entry.name).toBe(entry.text);
+            expect(
+                view.messages[0]?.payload?.chips?.map((chip) => chip.id),
+                entry.name
+            ).toEqual(entry.expectedChipIds);
+        }
+    });
 });

@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { AddressInfo, Server } from 'node:net';
+import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { MockLlmDriver } from '../../../src/core/llm/drivers/mock-llm.driver';
@@ -37,6 +39,16 @@ interface Reply<T> {
 const ACTIONS: string = '/onboarding/conversation/actions';
 const OFX_NAME: string = 'itau-conta-1.02.ofx';
 const OFX_TRANSACTIONS: number = 4;
+const B3_NEGOTIATION_FIXTURE: string = join(
+    __dirname,
+    '..',
+    '..',
+    'fixtures',
+    'investment-import',
+    'generated',
+    'b3',
+    'b3-negociacao.xlsx'
+);
 
 const READ_TRANSACTIONS: unknown[] = [
     { date: '2026-10-01', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
@@ -736,5 +748,49 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
                 entry.step
             ).toBe(true);
         }
+    });
+
+    it('em spendPath com integração desligada, GET /onboarding/conversation preserva o texto de pergunta solta, recusa de arquivo de investimentos e confirmação de descarte', async () => {
+        const askedAccount: Account = await harness.signUp('off_get_spend_path_text');
+        await act(askedAccount, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        await act(askedAccount, { type: 'TEXT', text: 'quanto rendeu?' });
+        const askedOpened = await harness.call<Conversation>(askedAccount.token, 'GET', '/onboarding/conversation');
+        expect(askedOpened.status).toBe(200);
+        expect(last(askedOpened.body)?.text).toContain('ainda não respondo perguntas soltas');
+        expect(last(askedOpened.body)?.text).not.toBe(SPEND_PATH_TEXT_WITHOUT_BANK);
+        expect(last(askedOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'spendPath.statement',
+            'spendPath.later'
+        ]);
+
+        const fileAccount: Account = await harness.signUp('off_get_spend_path_investment_file');
+        await act(fileAccount, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        await send(fileAccount, readFileSync(B3_NEGOTIATION_FIXTURE), 'b3-negociacao.xlsx');
+        const refusedOpened = await harness.call<Conversation>(fileAccount.token, 'GET', '/onboarding/conversation');
+        expect(refusedOpened.status).toBe(200);
+        expect(last(refusedOpened.body)?.text).toContain('Esse parece um arquivo de investimentos, e você deixou Investimentos desligado.');
+        expect(last(refusedOpened.body)?.text).not.toBe(SPEND_PATH_TEXT_WITHOUT_BANK);
+        expect(last(refusedOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'enable.portfolio',
+            'enable.portfolio.skip'
+        ]);
+
+        await act(fileAccount, { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false });
+        const discardedOpened = await harness.call<Conversation>(fileAccount.token, 'GET', '/onboarding/conversation');
+        expect(discardedOpened.status).toBe(200);
+        expect(last(discardedOpened.body)?.text).toBe('Descartei o arquivo. Seguimos de onde paramos.');
+        expect(last(discardedOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'spendPath.statement',
+            'spendPath.later'
+        ]);
+
+        await act(fileAccount, { type: 'TEXT', text: 'quero ligar gastos' });
+        const alreadyOnOpened = await harness.call<Conversation>(fileAccount.token, 'GET', '/onboarding/conversation');
+        expect(alreadyOnOpened.status).toBe(200);
+        expect(last(alreadyOnOpened.body)?.text).toBe('Gastos já está ligado.');
+        expect(last(alreadyOnOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'spendPath.statement',
+            'spendPath.later'
+        ]);
     });
 });
