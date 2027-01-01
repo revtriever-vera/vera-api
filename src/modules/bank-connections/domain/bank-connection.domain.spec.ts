@@ -429,4 +429,60 @@ describe('BankConnectionDomain', () => {
             provider: 'malvo'
         });
     });
+
+    it('discardAwaiting descarta apenas tentativa sem Item e isExpiredWithoutHistory distingue vencidas com e sem histórico', async () => {
+        const fixture: Fixture = buildFixture();
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const unbound = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+        const bound = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+
+        expect(await fixture.connectionDomain.discardAwaiting(bound.id, t1)).toBeNull();
+        expect(await fixture.connectionDomain.find(bound.id)).toMatchObject({
+            id: bound.id,
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization'
+        });
+        expect(await fixture.connectionDomain.discardAwaiting(unbound.id, t1)).toMatchObject({
+            id: unbound.id,
+            status: 'disconnected'
+        });
+        expect(await fixture.connectionDomain.find(unbound.id)).toBeNull();
+
+        const expiredNoHistory = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            status: 'expired',
+            lastSuccessAt: null
+        });
+        const expiredWithSuccess = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a081',
+            status: 'expired',
+            lastSuccessAt: t1
+        });
+        const expiredWithAccount = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a082',
+            status: 'expired',
+            lastSuccessAt: null
+        });
+        fixture.links.link(expiredWithAccount.id, 'account-1');
+        const activeNoHistory = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a083',
+            status: 'active',
+            lastSuccessAt: null
+        });
+
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(expiredNoHistory)).toBe(true);
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(expiredWithSuccess)).toBe(false);
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(expiredWithAccount)).toBe(false);
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(activeNoHistory)).toBe(false);
+    });
 });

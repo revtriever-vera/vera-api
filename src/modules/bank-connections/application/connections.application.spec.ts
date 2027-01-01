@@ -1133,4 +1133,96 @@ describe('ConnectionsApplication', () => {
             `bank-auth:connection:${awaiting.id}`
         ]);
     });
+
+    it('reauthorize de tentativa vencida sem histórico devolve 422 sem chamar renovação nem revogar e limpa no novo início; com histórico renova ou revoga se Item sumir', async () => {
+        const fixture: Fixture = buildFixture();
+        const overdueAt: Date = new Date(Date.now() - 61 * 60_000);
+        const overdueNoHistory = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt,
+            lastSuccessAt: null
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_NUBANK,
+            clientUserId: overdueNoHistory.id,
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING'
+        });
+        const getItemSpy = vi.spyOn(fixture.client, 'getItem');
+        const reauthSpy = vi.spyOn(fixture.client, 'reauthorizeItem');
+
+        await expect(fixture.connectionsApplication.reauthorize(overdueNoHistory.id)).rejects.toMatchObject({
+            code: 'connections.item_not_found',
+            status: 422
+        });
+        expect(reauthSpy).not.toHaveBeenCalled();
+        expect(getItemSpy).toHaveBeenCalledTimes(2);
+        expect(fixture.mockDriver.deletedItemIds()).toContain(ITEM_NUBANK.toLowerCase());
+        expect(fixture.connections.rows.find((row) => row.id === overdueNoHistory.id)).toMatchObject({
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            deletedAt: null
+        });
+
+        const fresh = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+        expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([fresh.connection.id]);
+
+        const alreadyExpiredMissingItem: string = '00000000-0000-4000-8000-00000000a444';
+        const alreadyExpiredNoHistory = fixture.seedConnection({
+            externalItemId: alreadyExpiredMissingItem,
+            connectorId: 202,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        await fixture.mockDriver.deleteItem({ headerValue: () => 'k' } as never, alreadyExpiredMissingItem);
+        await expect(fixture.connectionsApplication.reauthorize(alreadyExpiredNoHistory.id)).rejects.toMatchObject({
+            code: 'connections.item_not_found',
+            status: 422
+        });
+        expect(fixture.connections.rows.find((row) => row.id === alreadyExpiredNoHistory.id)).toMatchObject({
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+
+        const overdueWithHistory = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: overdueAt,
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
+        });
+        fixture.mockDriver.registerItem({
+            id: ITEM_ITAU,
+            clientUserId: overdueWithHistory.id,
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING',
+            reauthorizeStatus: 'LOGIN_IN_PROGRESS',
+            reauthorizeUrl: 'https://bank.example/reauth-with-history'
+        });
+        const renewedWithHistory = await fixture.connectionsApplication.reauthorize(overdueWithHistory.id);
+        expect(renewedWithHistory.authorizationUrl).toBe('https://bank.example/reauth-with-history');
+        expect(renewedWithHistory.connection.status).toBe('awaiting_authorization');
+        expect(fixture.mockDriver.deletedItemIds()).not.toContain(ITEM_ITAU.toLowerCase());
+
+        const expiredWithHistoryMissingItem: string = '00000000-0000-4000-8000-00000000a445';
+        const expiredWithHistory = fixture.seedConnection({
+            externalItemId: expiredWithHistoryMissingItem,
+            connectorId: 203,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
+        });
+        await fixture.mockDriver.deleteItem({ headerValue: () => 'k' } as never, expiredWithHistoryMissingItem);
+        await expect(fixture.connectionsApplication.reauthorize(expiredWithHistory.id)).rejects.toMatchObject({
+            code: 'connections.item_not_found',
+            status: 422
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredWithHistory.id)).toMatchObject({
+            status: 'revoked',
+            statusReason: 'item_not_found'
+        });
+    });
 });

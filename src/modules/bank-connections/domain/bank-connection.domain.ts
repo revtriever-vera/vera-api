@@ -119,6 +119,10 @@ export class BankConnectionDomain {
         return links.length > 0;
     }
 
+    public async isExpiredWithoutHistory(connection: Pick<BankConnection, 'id' | 'status' | 'lastSuccessAt'>): Promise<boolean> {
+        return connection.status === CONNECTION_STATUSES.expired && !(await this.hasHistory(connection));
+    }
+
     public async hasRunningSync(id: string, since: Date, now: Date = new Date()): Promise<boolean> {
         const floor: Date = DateUtil.addMinutes(now, -RECENT_RUN_MINUTES);
         const effectiveSince: Date = since.getTime() > floor.getTime() ? since : floor;
@@ -187,8 +191,8 @@ export class BankConnectionDomain {
         });
     }
 
-    public async discardAwaiting(id: string, expectedVersion?: Date | null): Promise<void> {
-        await this.connections.disconnectIfMatches(id, CONNECTION_STATUSES.awaitingAuthorization, expectedVersion);
+    public async discardAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        return this.connections.disconnectIfAwaitingWithoutItem(id, expectedVersion);
     }
 
     public async markReauthorizing(

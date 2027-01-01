@@ -138,6 +138,13 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return this.patchFirst({ ...versionedWhere(id, expectedVersion), status: expectedStatus }, disconnectedPatch());
     }
 
+    public async disconnectIfAwaitingWithoutItem(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        return this.patchFirst(
+            { ...versionedWhere(id, expectedVersion), status: CONNECTION_STATUSES.awaitingAuthorization, externalItemId: null },
+            disconnectedPatch()
+        );
+    }
+
     public async adoptItemIfAwaiting(
         id: string,
         state: ConnectionStatePatch,

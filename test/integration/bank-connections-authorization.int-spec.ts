@@ -1243,6 +1243,68 @@ describe('bank connections authorization', () => {
         );
         expect(newRow.rows[0]).toEqual({ status: 'awaiting_authorization', deletedAt: null });
     });
+
+    it('reauthorize de aguardando vencida sem histórico devolve 422 sem revogar e novo início limpa a lista; com histórico revoga se Item sumir', async () => {
+        const owner: Account = await harness.signUp('reauth-vencida-r3');
+        mockDriver.configureConnector(MOCK_CONNECTOR_NUBANK, {
+            status: 'LOGIN_IN_PROGRESS',
+            executionStatus: 'USER_AUTHORIZATION_PENDING'
+        });
+        const started = await harness.call<AuthorizationBody>(owner.token, 'POST', CONNECTIONS, {
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            cpf: VALID_CPF
+        });
+        const connId: string = started.body.connection.id;
+        const itemId: string =
+            (await harness.pg.query<{ externalItemId: string }>('SELECT "externalItemId" FROM "BankConnections" WHERE "id" = $1', [connId]))
+                .rows[0]?.externalItemId ?? '';
+        await harness.pg.query(`UPDATE "BankConnections" SET "authorizationRequestedAt" = now() - interval '61 minutes' WHERE "id" = $1`, [
+            connId
+        ]);
+
+        const getItemSpy = vi.spyOn(client, 'getItem');
+        const reauthSpy = vi.spyOn(client, 'reauthorizeItem');
+        try {
+            const response = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/${connId}/reauthorize`);
+            expect(response).toMatchObject({ status: 422, body: { type: 'connections.item_not_found' } });
+            expect(reauthSpy).not.toHaveBeenCalled();
+            expect(getItemSpy).toHaveBeenCalledTimes(2);
+        } finally {
+            getItemSpy.mockRestore();
+            reauthSpy.mockRestore();
+        }
+
+        expect(mockDriver.deletedItemIds()).toContain(itemId.toLowerCase());
+        const afterReauth = await harness.pg.query<{ status: string; statusReason: string | null; deletedAt: Date | null }>(
+            'SELECT "status", "statusReason", "deletedAt" FROM "BankConnections" WHERE "id" = $1',
+            [connId]
+        );
+        expect(afterReauth.rows[0]).toEqual({ status: 'expired', statusReason: 'authorization_expired', deletedAt: null });
+
+        const fresh = await harness.call<AuthorizationBody>(owner.token, 'POST', CONNECTIONS, {
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            cpf: VALID_CPF
+        });
+        expect(fresh.status).toBe(201);
+        const overview = await harness.call<OverviewBody>(owner.token, 'GET', CONNECTIONS);
+        expect(overview.body.connections.map((entry) => entry.id)).toEqual([fresh.body.connection.id]);
+
+        const expiredWithHistoryId: string = crypto.randomUUID();
+        const missingHistoryItemId: string = crypto.randomUUID();
+        await harness.pg.query(
+            `INSERT INTO "BankConnections"
+               ("id", "companyId", "provider", "externalItemId", "connectorId", "connectorName", "status", "statusReason", "authorizationRequestedAt", "lastSuccessAt")
+             VALUES ($1, $2, 'malvo', $3, $4, 'Itaú', 'expired', 'authorization_expired', now() - interval '2 hours', now() - interval '1 day')`,
+            [expiredWithHistoryId, owner.company.id, missingHistoryItemId, MOCK_CONNECTOR_ITAU]
+        );
+        const historyMissing = await harness.call<ProblemBody>(owner.token, 'POST', `${CONNECTIONS}/${expiredWithHistoryId}/reauthorize`);
+        expect(historyMissing).toMatchObject({ status: 422, body: { type: 'connections.item_not_found' } });
+        const historyAfter = await harness.pg.query<{ status: string; statusReason: string | null }>(
+            'SELECT "status", "statusReason" FROM "BankConnections" WHERE "id" = $1',
+            [expiredWithHistoryId]
+        );
+        expect(historyAfter.rows[0]).toEqual({ status: 'revoked', statusReason: 'item_not_found' });
+    });
 });
 
 describe('bank connections authorization — fila real (BullMQ)', () => {

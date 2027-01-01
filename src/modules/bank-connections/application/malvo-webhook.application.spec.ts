@@ -1183,4 +1183,130 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
         expect(fixture.publisher.published).toHaveLength(0);
         expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([retried.connection.id]);
     });
+
+    it('se um aviso adotar o Item antes de createItem falhar, handleStartError preserva a conexão e verificações e nova tentativa substitui o Item', async () => {
+        const fixture: Fixture = liveFixture();
+        const adoptedItemId: string = '00000000-0000-4000-8000-00000000e504';
+        let firstConnectionId: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce(async (_session, input) => {
+            firstConnectionId = input.clientUserId;
+            fixture.mockDriver.registerItem({
+                id: adoptedItemId,
+                clientUserId: input.clientUserId,
+                status: 'LOGIN_IN_PROGRESS',
+                executionStatus: 'USER_AUTHORIZATION_PENDING'
+            });
+            fixture.lockRedis.held.delete(`bank-auth:connection:${input.clientUserId.toLowerCase()}`);
+            await fixture.webhookApplication.process({
+                event: 'item/created',
+                eventId: 'evt-adopt-before-503',
+                itemId: adoptedItemId
+            });
+            throw new MalvoUnavailableError('timeout', null, null);
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25')).rejects.toMatchObject({
+            code: 'connections.provider_unavailable',
+            status: 503
+        });
+
+        expect(fixture.connections.rows[0]).toMatchObject({
+            id: firstConnectionId,
+            externalItemId: adoptedItemId,
+            status: 'awaiting_authorization',
+            deletedAt: null
+        });
+        expect(fixture.publisher.removed).toHaveLength(0);
+        expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([firstConnectionId]);
+
+        const retried = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25');
+        expect(retried.connection.id).not.toBe(firstConnectionId);
+        expect(retried.connection.status).toBe('awaiting_authorization');
+        expect(fixture.mockDriver.deletedItemIds()).toContain(adoptedItemId);
+        expect(fixture.connections.rows.find((row) => row.id === firstConnectionId)).toMatchObject({
+            status: 'disconnected',
+            deletedAt: expect.any(Date)
+        });
+        expect(fixture.publisher.removed).toHaveLength(4);
+    });
+
+    it('item/deleted mantém vencida sem histórico como expired e revoga vencida com histórico', async () => {
+        const fixture: Fixture = liveFixture();
+        const itemNoHistory: string = '00000000-0000-4000-8000-00000000e601';
+        const itemWithSuccess: string = '00000000-0000-4000-8000-00000000e602';
+        const itemWithAccount: string = '00000000-0000-4000-8000-00000000e603';
+        const itemDisappeared: string = '00000000-0000-4000-8000-00000000e604';
+
+        const expiredNoHistory = fixture.seedConnection({
+            externalItemId: itemNoHistory,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        const expiredWithSuccess = fixture.seedConnection({
+            externalItemId: itemWithSuccess,
+            connectorId: 201,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
+        });
+        const expiredWithAccount = fixture.seedConnection({
+            externalItemId: itemWithAccount,
+            connectorId: 202,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        fixture.links.link(expiredWithAccount.id, 'account-1');
+        const expiredDisappeared = fixture.seedConnection({
+            externalItemId: itemDisappeared,
+            connectorId: 203,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+
+        await fixture.mockDriver.deleteItem({ headerValue: () => 'k' } as never, itemNoHistory);
+        await fixture.mockDriver.deleteItem({ headerValue: () => 'k' } as never, itemWithSuccess);
+        await fixture.mockDriver.deleteItem({ headerValue: () => 'k' } as never, itemWithAccount);
+
+        await fixture.webhookApplication.process({ event: 'item/deleted', eventId: 'evt-exp-no-hist', itemId: itemNoHistory });
+        await fixture.webhookApplication.process({ event: 'item/deleted', eventId: 'evt-exp-success', itemId: itemWithSuccess });
+        await fixture.webhookApplication.process({ event: 'item/deleted', eventId: 'evt-exp-account', itemId: itemWithAccount });
+
+        fixture.mockDriver.registerItem({ id: itemDisappeared, clientUserId: expiredDisappeared.id, status: 'LOGIN_IN_PROGRESS' });
+        const originalGet = fixture.client.getItem.bind(fixture.client);
+        vi.spyOn(fixture.client, 'getItem')
+            .mockImplementationOnce(async (session, id) => originalGet(session, id))
+            .mockResolvedValueOnce(null);
+        await fixture.webhookApplication.process({ event: 'item/updated', eventId: 'evt-exp-gone', itemId: itemDisappeared });
+
+        expect(fixture.connections.rows.find((row) => row.id === expiredNoHistory.id)).toMatchObject({
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredDisappeared.id)).toMatchObject({
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredWithSuccess.id)).toMatchObject({
+            status: 'revoked',
+            statusReason: 'item_not_found'
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredWithAccount.id)).toMatchObject({
+            status: 'revoked',
+            statusReason: 'item_not_found'
+        });
+
+        const webhookLogs = fixture.logCalls
+            .filter((entry) => (entry as { identifier?: string }).identifier === 'bank-connections-webhook')
+            .map((entry) => (entry as { meta?: { eventId?: string; reason?: string; outcome?: string } }).meta);
+        expect(webhookLogs).toEqual([
+            expect.objectContaining({ eventId: 'evt-exp-no-hist', reason: 'expired_without_history' }),
+            expect.objectContaining({ eventId: 'evt-exp-success', outcome: 'revoked' }),
+            expect.objectContaining({ eventId: 'evt-exp-account', outcome: 'revoked' }),
+            expect.objectContaining({ eventId: 'evt-exp-gone', reason: 'expired_without_history' })
+        ]);
+    });
 });

@@ -242,8 +242,10 @@ export class ConnectionAuthorizationService {
     }
 
     private async handleStartError(error: unknown, connection: BankConnection, connectorId: number): Promise<Error> {
-        await this.connections.discardAwaiting(connection.id, connection.authorizationRequestedAt);
-        await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
+        const discarded: BankConnection | null = await this.connections.discardAwaiting(connection.id, connection.authorizationRequestedAt);
+        if (discarded !== null) {
+            await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
+        }
         return this.translateProviderError(error, connection.id, connectorId);
     }
 
@@ -266,7 +268,11 @@ export class ConnectionAuthorizationService {
 
     private async reauthorizeLocked(connectionId: string): Promise<StartedAuthorization> {
         const loaded: BankConnection = await this.connections.require(connectionId);
-        const connection: BankConnection = isAuthorizationExpired(loaded) ? await this.checker.checkLocked(loaded) : loaded;
+        const overdue: boolean = isAuthorizationExpired(loaded);
+        const connection: BankConnection = overdue ? await this.checker.checkLocked(loaded) : loaded;
+        if (overdue && (await this.connections.isExpiredWithoutHistory(connection))) {
+            throw new ItemNotFoundError(connection.id);
+        }
         const externalItemId: string = this.requireReauthorizableItemId(connection);
         if (shouldSkipReauthorization(loaded, connection)) {
             if (loaded.status === CONNECTION_STATUSES.active) {
@@ -356,7 +362,7 @@ export class ConnectionAuthorizationService {
     ): Promise<MalvoItemWithAuthorization> {
         const current: MalvoItem | null = await client.getItem(session, externalItemId);
         if (current === null) {
-            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
+            await this.revokeMissingOnReauthorize(connection);
             throw new ItemNotFoundError(connection.id);
         }
         if (current.clientUserId !== connection.id) {
@@ -372,9 +378,15 @@ export class ConnectionAuthorizationService {
             return error;
         }
         if (error instanceof MalvoNotFoundError) {
-            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
+            await this.revokeMissingOnReauthorize(connection);
             return new ItemNotFoundError(connection.id);
         }
         return this.translateProviderError(error, connection.id, connection.connectorId ?? 0);
+    }
+
+    private async revokeMissingOnReauthorize(connection: BankConnection): Promise<void> {
+        if (!(await this.connections.isExpiredWithoutHistory(connection))) {
+            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
+        }
     }
 }

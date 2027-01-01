@@ -167,6 +167,10 @@ export class MalvoWebhookService {
             this.logs.webhookIgnored(request.event, request.eventId, 'already_revoked');
             return;
         }
+        if (await this.connections.isExpiredWithoutHistory(connection)) {
+            this.logs.webhookIgnored(request.event, request.eventId, 'expired_without_history');
+            return;
+        }
         if (connection.status === CONNECTION_STATUSES.awaitingAuthorization) {
             const result: OutcomeResult = await this.checker.settleAwaitingFromItem(connection, null);
             this.logRevokeOutcome(connection.id, request, result.outcome === 'revoked');

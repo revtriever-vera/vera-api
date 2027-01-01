@@ -261,6 +261,19 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(changed[0] ?? null);
     }
 
+    public disconnectIfAwaitingWithoutItem(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        const changed: BankConnection[] = this.mutate(
+            (row: BankConnection): boolean =>
+                row.id === id &&
+                row.provider === MALVO_PROVIDER &&
+                row.status === 'awaiting_authorization' &&
+                row.externalItemId === null &&
+                matchesVersion(row, expectedVersion),
+            { status: 'disconnected', statusReason: null, deletedAt: new Date() }
+        );
+        return Promise.resolve(changed[0] ?? null);
+    }
+
     public adoptItemIfAwaiting(id: string, state: Partial<BankConnection>, expectedVersion: Date | null): Promise<BankConnection | null> {
         const changed: BankConnection[] = this.mutate(
             (row: BankConnection): boolean =>
