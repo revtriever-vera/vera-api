@@ -5,6 +5,7 @@ import { GoalNoticesApplication } from '../../src/modules/goal-notices/applicati
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
 import { GoalsReaderService } from '../../src/modules/goals/services/goals-reader.service';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
+import { CompanyTimezoneService } from '../../src/modules/identity/services/company-timezone.service';
 import { NoticeClock } from '../../src/modules/notices/services/notice-clock.service';
 import { monthEndOf, monthOfDate } from '../../src/shared/utils/month.util';
 import { DateUtil } from '../../src/shared/utils/date.util';
@@ -136,24 +137,32 @@ describe('aviso de objetivo atrasado por e-mail', () => {
     });
 
     it('quem desligou o aviso não recebe, e o objetivo em dia ou fora do dia não gera e-mail', async () => {
+        const midMonth: string = `${TODAY.slice(0, 7)}-15`;
+        const leadDate: string = addDays(midMonth, 30);
         const muted: Account = await harness.signUp('muted');
-        await createBehind(muted, 'Viagem');
+        await createBehind(muted, 'Viagem', leadDate);
         await harness.call(muted.token, 'PATCH', '/notifications/preferences', { type: 'goal_behind', enabled: false });
         const onTrack: Account = await harness.signUp('ontrack');
         const created = await harness.call<IdBody>(onTrack.token, 'POST', '/goals', {
             kind: 'travel',
             name: 'Em dia',
             targetMinor: 1_200_000,
-            targetDate: IN_THIRTY_DAYS,
+            targetDate: leadDate,
             holdings: []
         });
         expect(created.status).toBe(201);
         const farAway: Account = await harness.signUp('far');
-        await createBehind(farAway, 'Longe', addDays(TODAY, 400));
+        await createBehind(farAway, 'Longe', addDays(midMonth, 400));
+        const timezones: CompanyTimezoneService = harness.app.get(CompanyTimezoneService, { strict: false });
+        const todaySpy = vi.spyOn(timezones, 'todayInCompany').mockResolvedValue(midMonth);
 
-        await evaluate(muted);
-        await evaluate(onTrack);
-        await evaluate(farAway);
+        try {
+            await evaluate(muted);
+            await evaluate(onTrack);
+            await evaluate(farAway);
+        } finally {
+            todaySpy.mockRestore();
+        }
 
         expect(mails()).toHaveLength(0);
     });
