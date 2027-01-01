@@ -288,7 +288,6 @@ describe('ConnectionSyncApplication', () => {
         expect(
             await fixture.syncApplication.handle({ connectionId: malvo.id, companyId: COMPANY_ID, trigger: 'credentials_rotated' })
         ).toEqual({ retryAfterSeconds: null, failure: null });
-        fixture.syncApplication.ignoreLegacyJob('bank-connections.pluggy-item.created');
 
         const disabled: SyncFixture = buildSyncFixture({}, { MALVO_DRIVER: 'off' });
         const disabledConn = disabled.seedConnection({ externalItemId: ITEM_NUBANK });

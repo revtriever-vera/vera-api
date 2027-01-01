@@ -12,7 +12,6 @@ const SPENDING_TABLES: readonly string[] = [
     'BankSyncRuns',
     'CategoryRules',
     'FinancialAccounts',
-    'PluggyCredentials',
     'SpendingCategories',
     'SpendingSettings',
     'TransactionImports',
@@ -34,11 +33,6 @@ describe('spending account deletion', () => {
     });
 
     async function populate(owner: Account): Promise<void> {
-        await harness.pg.query(
-            `INSERT INTO "PluggyCredentials" ("id", "companyId", "sealed", "sealerDriver", "clientIdHint", "status", "lastVerifiedAt")
-             VALUES (gen_random_uuid(), $1, 'legacy-sealed-payload', 'local', '3f9a…a5b6', 'valid', now())`,
-            [owner.company.id]
-        );
         await harness.pg.query(
             `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "status")
              VALUES (gen_random_uuid(), $1, 'malvo', $2, 'Nubank', 'active')`,
@@ -106,10 +100,11 @@ describe('spending account deletion', () => {
         return counts;
     }
 
-    it('as dez tabelas de gastos têm companyId', async () => {
+    it('as nove tabelas de gastos têm companyId', async () => {
         const tables: string[] = await tablesWithCompanyId(harness.pg);
 
         expect(tables).toEqual(expect.arrayContaining([...SPENDING_TABLES]));
+        expect(tables).not.toContain('PluggyCredentials');
     });
 
     it('excluir a conta apaga tudo de gastos da company e deixa a outra intacta', async () => {

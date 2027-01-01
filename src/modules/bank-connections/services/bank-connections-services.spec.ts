@@ -205,16 +205,7 @@ describe('BankSyncPublisherService', () => {
     });
 });
 
-describe('PluggyCredentialsEraser e BankConnectionsExporter', () => {
-    it('mantém o eraser das credenciais legadas da Pluggy e é idempotente', async () => {
-        const fixture: Fixture = buildFixture();
-        fixture.credentials.seed(COMPANY_ID);
-
-        expect(fixture.eraser.area).toBe('pluggy_credentials');
-        expect(await fixture.eraser.eraseAll(COMPANY_ID)).toBe(1);
-        expect(await fixture.eraser.eraseAll(COMPANY_ID)).toBe(0);
-    });
-
+describe('BankConnectionsExporter', () => {
     it('exporta credentials null e apenas conexões da Malvo com itemIdHint', async () => {
         const fixture: Fixture = withConnections();
         fixture.connections.seed({ provider: 'pluggy', externalItemId: '00000000-0000-4000-8000-00000000bbbb', connectorName: 'Legado' });
@@ -258,7 +249,6 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
 
         logs.syncFanout(2);
         logs.syncSkipped('c1', 'provider_disabled');
-        logs.legacyJobIgnored('bank-connections.pluggy-item.created');
         logs.syncFinished({
             connectionId: 'c1',
             runId: 'r1',
@@ -312,7 +302,6 @@ describe('BankConnectionsLogService e BankConnectionsMetricsService', () => {
 
         expect(info.mock.calls.map((call: unknown[]) => (call[0] as { identifier: string }).identifier)).toEqual([
             'bank-connections-sync-fanout',
-            'bank-connections-sync',
             'bank-connections-sync',
             'bank-connections-sync',
             'bank-connections-webhook',
