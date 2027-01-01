@@ -623,7 +623,7 @@ describe('identity members and invites', () => {
         expect((await pg.query('SELECT id FROM "PortfolioIncomeLedger" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
     });
 
-    it('convite recusado com 409 para assinatura viva ou cancelada no período pago, e aceito quando já expirou ou falhou', async () => {
+    it('convite recusado com 409 para assinatura viva, vencida além da carência ou cancelada no período pago, e aceito quando encerrada de vez ou falhou', async () => {
         const owner = await signUp('owner');
         const active = await signUp('sub-ativa');
         await seedBillingSubscription(active.companyId, 'active', new Date(Date.now() + 864_000_000));
@@ -635,6 +635,34 @@ describe('identity members and invites', () => {
         expect(activeReply.status).toBe(409);
         expect(activeReply.body.type).toBe('members.account_not_empty');
         expect((await pg.query('SELECT id FROM "BillingSubscriptions" WHERE "companyId" = $1', [active.companyId])).rowCount).toBe(1);
+
+        const pastGrace = await signUp('sub-vencida-alem-carencia');
+        const pastGraceSubId: string = await seedBillingSubscription(pastGrace.companyId, 'active', new Date(Date.now() - 432_000_000));
+        await pg.query(
+            `INSERT INTO "BillingInvoices"
+               ("id", "companyId", "subscriptionId", "engine", "engineInvoiceId", "status", "totalCents", "method", "dueDate", "overdueAt")
+             VALUES ($1, $2, $3, 'fake', $4, 'overdue', 1490, 'pix', now() - interval '5 days', now() - interval '4 days')`,
+            [crypto.randomUUID(), pastGrace.companyId, pastGraceSubId, `late-${pastGraceSubId}`]
+        );
+        await pg.query(
+            `INSERT INTO "CompanyBillingStandings" ("id", "companyId", "status", "reason", "startsAt", "endsAt")
+             VALUES ($1, $2, 'expired', 'grace_expired', now() - interval '1 day', NULL)`,
+            [crypto.randomUUID(), pastGrace.companyId]
+        );
+        const mePastGrace = await call<{ plan: string; subscription: { status: string } | null }>(pastGrace.token, 'GET', '/billing/me');
+        expect(mePastGrace.status).toBe(200);
+        expect(mePastGrace.body.subscription?.status).toBe('expired');
+        const sentPastGrace = await invite(owner, pastGrace.email, 'editor');
+        const pastGraceReply = await loginWith(
+            google.register({ subject: pastGrace.subject, email: pastGrace.email, name: 'Vencida' }),
+            sentPastGrace.token
+        );
+        expect(pastGraceReply.status).toBe(409);
+        expect(pastGraceReply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [pastGrace.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT status FROM "BillingSubscriptions" WHERE id = $1', [pastGraceSubId])).rows[0]).toEqual({
+            status: 'active'
+        });
 
         const canceledLive = await signUp('sub-cancelada-viva');
         await seedBillingSubscription(canceledLive.companyId, 'canceled', new Date(Date.now() + 864_000_000));
@@ -648,6 +676,11 @@ describe('identity members and invites', () => {
 
         const ended = await signUp('sub-encerrada');
         await seedBillingSubscription(ended.companyId, 'canceled', new Date(Date.now() - 86_400_000));
+        await pg.query(
+            `INSERT INTO "CompanyBillingStandings" ("id", "companyId", "status", "reason", "startsAt", "endsAt")
+             VALUES ($1, $2, 'expired', 'canceled_period_ended', now() - interval '1 day', NULL)`,
+            [crypto.randomUUID(), ended.companyId]
+        );
         const sentEnded = await invite(owner, ended.email, 'editor');
         const endedReply = await loginWith(
             google.register({ subject: ended.subject, email: ended.email, name: 'Encerrada' }),

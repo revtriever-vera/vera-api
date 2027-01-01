@@ -15,7 +15,7 @@ import { BanksOnboardingSummary } from '../../../src/modules/bank-connections/se
 import { GoalsAccountPresence } from '../../../src/modules/goals/services/goals-account.presence';
 import { GoalsSampleDataService } from '../../../src/modules/goals/services/goals-sample-data.service';
 import { NetWorthAccountPresence } from '../../../src/modules/net-worth/services/net-worth-account.presence';
-import { SubscriptionAccountPresence } from '../../../src/modules/plans/services/subscription-account.presence';
+import { BillingSubscriptionAccountPresence } from '../../../src/modules/billing/services/billing-subscription-account.presence';
 import { PortfolioWatchAccountPresence } from '../../../src/modules/portfolio-watch/services/portfolio-watch-account.presence';
 import { PositionsAccountPresence } from '../../../src/modules/positions/services/positions-account.presence';
 import { RecurringAccountExporter } from '../../../src/modules/recurring/services/recurring-account.exporter';
@@ -40,7 +40,7 @@ function withoutPresencePorts(builder: TestingModuleBuilder): TestingModuleBuild
         .useValue({})
         .overrideProvider(PortfolioWatchAccountPresence)
         .useValue({})
-        .overrideProvider(SubscriptionAccountPresence)
+        .overrideProvider(BillingSubscriptionAccountPresence)
         .useValue({});
 }
 

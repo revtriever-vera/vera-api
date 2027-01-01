@@ -15,7 +15,6 @@ import { PaidFeatureAvailabilityRegistry } from '../services/paid-feature-availa
 import { PaidUsageStatePort } from '../services/paid-usage-state.port';
 import { PaidUsageReader } from '../services/paid-usage-reader.service';
 import { BillingMeService } from '../services/billing-me.service';
-import { SubscriptionAccountPresence } from '../services/subscription-account.presence';
 import { SubscriptionSummaryRegistry } from '../services/subscription-summary.registry';
 import { PlanContractService } from '../services/plan-contract.service';
 import { PlanGateService } from '../services/plan-gate.service';
@@ -60,7 +59,6 @@ import { PremiumEndedRetryApplication } from './premium-ended-retry.application'
         PaidFeatureAvailabilityRegistry,
         BillingOfferRegistry,
         SubscriptionSummaryRegistry,
-        SubscriptionAccountPresence,
         BillingMeService,
         PremiumLifecycleRegistry,
         PaidUsageReader,
