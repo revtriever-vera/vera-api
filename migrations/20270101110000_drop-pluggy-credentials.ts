@@ -18,10 +18,17 @@ export async function down(db: Kysely<unknown>): Promise<void> {
         .addColumn('createdAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`now()`))
         .addColumn('updatedAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`now()`))
         .addColumn('deletedAt', 'timestamptz')
-        .addColumn('verifiedWith', 'text', (col) => col.notNull().defaultTo('mock').check(sql`"verifiedWith" IN ('live', 'mock')`))
+        .addColumn('verifiedWith', 'text', (col) =>
+            col
+                .notNull()
+                .defaultTo('mock')
+                .check(sql`"verifiedWith" IN ('live', 'mock')`)
+        )
         .execute();
 
-    await sql`CREATE UNIQUE INDEX "PluggyCredentials_companyId_unique" ON "PluggyCredentials" ("companyId") WHERE "deletedAt" IS NULL`.execute(
-        db
-    );
+    await sql`
+        CREATE UNIQUE INDEX "PluggyCredentials_companyId_unique"
+        ON "PluggyCredentials" ("companyId")
+        WHERE "deletedAt" IS NULL
+    `.execute(db);
 }
