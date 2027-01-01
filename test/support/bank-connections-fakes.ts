@@ -163,7 +163,7 @@ export class InMemoryConnectionsRepository {
     }
 
     public listAll(): Promise<BankConnection[]> {
-        return Promise.resolve(this.activeMalvo());
+        return Promise.resolve(this.activeMalvo().filter((row: BankConnection): boolean => row.companyId === COMPANY_ID));
     }
 
     public lockAllIncludingDeleted(): Promise<BankConnection[]> {
@@ -209,6 +209,37 @@ export class InMemoryConnectionsRepository {
         );
     }
 
+    public listExpiredWithoutSuccessByConnector(connectorId: number): Promise<BankConnection[]> {
+        return Promise.resolve(
+            this.activeMalvo().filter(
+                (row: BankConnection): boolean =>
+                    row.companyId === COMPANY_ID &&
+                    row.connectorId === connectorId &&
+                    row.status === 'expired' &&
+                    row.lastSuccessAt === null
+            )
+        );
+    }
+
+    public disconnectExpiredWithoutSuccess(ids: readonly string[], connectorId: number): Promise<BankConnection[]> {
+        if (ids.length === 0) {
+            return Promise.resolve([]);
+        }
+        const idSet: Set<string> = new Set<string>(ids);
+        return Promise.resolve(
+            this.mutate(
+                (row: BankConnection): boolean =>
+                    row.companyId === COMPANY_ID &&
+                    idSet.has(row.id) &&
+                    row.provider === MALVO_PROVIDER &&
+                    row.connectorId === connectorId &&
+                    row.status === 'expired' &&
+                    row.lastSuccessAt === null,
+                { status: 'disconnected', statusReason: null, deletedAt: new Date() }
+            )
+        );
+    }
+
     public createAwaiting(input: NewAwaitingConnection): Promise<BankConnection> {
         const conflict: boolean = this.activeMalvo().some(
             (row: BankConnection): boolean => row.connectorId === input.connectorId && row.status === 'awaiting_authorization'
@@ -225,6 +256,19 @@ export class InMemoryConnectionsRepository {
         const changed: BankConnection[] = this.mutate(
             (row: BankConnection): boolean =>
                 row.id === id && row.provider === MALVO_PROVIDER && row.status === expectedStatus && matchesVersion(row, expectedVersion),
+            { status: 'disconnected', statusReason: null, deletedAt: new Date() }
+        );
+        return Promise.resolve(changed[0] ?? null);
+    }
+
+    public disconnectIfAwaitingWithoutItem(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        const changed: BankConnection[] = this.mutate(
+            (row: BankConnection): boolean =>
+                row.id === id &&
+                row.provider === MALVO_PROVIDER &&
+                row.status === 'awaiting_authorization' &&
+                row.externalItemId === null &&
+                matchesVersion(row, expectedVersion),
             { status: 'disconnected', statusReason: null, deletedAt: new Date() }
         );
         return Promise.resolve(changed[0] ?? null);

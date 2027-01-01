@@ -119,6 +119,10 @@ export class BankConnectionDomain {
         return links.length > 0;
     }
 
+    public async isExpiredWithoutHistory(connection: Pick<BankConnection, 'id' | 'status' | 'lastSuccessAt'>): Promise<boolean> {
+        return connection.status === CONNECTION_STATUSES.expired && !(await this.hasHistory(connection));
+    }
+
     public async hasRunningSync(id: string, since: Date, now: Date = new Date()): Promise<boolean> {
         const floor: Date = DateUtil.addMinutes(now, -RECENT_RUN_MINUTES);
         const effectiveSince: Date = since.getTime() > floor.getTime() ? since : floor;
@@ -133,6 +137,7 @@ export class BankConnectionDomain {
     ): Promise<PreparedAwaitingConnection> {
         const replaced: BankConnection | null = await this.replaceExpected(replacing, input.connectorId);
         const connection: BankConnection = await this.insertAwaiting(input);
+        await this.discardExpiredWithoutHistory(input.connectorId);
         return { connection, replaced };
     }
 
@@ -186,8 +191,8 @@ export class BankConnectionDomain {
         });
     }
 
-    public async discardAwaiting(id: string, expectedVersion?: Date | null): Promise<void> {
-        await this.connections.disconnectIfMatches(id, CONNECTION_STATUSES.awaitingAuthorization, expectedVersion);
+    public async discardAwaiting(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        return this.connections.disconnectIfAwaitingWithoutItem(id, expectedVersion);
     }
 
     public async markReauthorizing(
@@ -301,6 +306,22 @@ export class BankConnectionDomain {
             }
             throw error;
         }
+    }
+
+    private async discardExpiredWithoutHistory(connectorId: number): Promise<void> {
+        const expired: BankConnection[] = await this.connections.listExpiredWithoutSuccessByConnector(connectorId);
+        if (expired.length === 0) {
+            return;
+        }
+        const ids: string[] = expired.map((connection: BankConnection): string => connection.id);
+        const linked: Set<string> = new Set<string>(
+            (await this.links.listByConnections(ids)).map((link: BankConnectionAccount): string => link.connectionId)
+        );
+        const withoutHistory: string[] = ids.filter((id: string): boolean => !linked.has(id));
+        if (withoutHistory.length === 0) {
+            return;
+        }
+        await this.connections.disconnectExpiredWithoutSuccess(withoutHistory, connectorId);
     }
 
     private async unlinkAfter(connections: readonly BankConnection[]): Promise<Disconnection> {

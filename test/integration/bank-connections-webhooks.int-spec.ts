@@ -4,10 +4,13 @@ import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { down, up } from '../../migrations/20261231100000_allow-webhook-trigger-on-bank-sync-runs';
 import { AppContext } from '../../src/core/context/app-context.port';
+import { LogService } from '../../src/core/observability/log.service';
+import { RedisConnection } from '../../src/core/queue/redis.connection';
 import { ConnectionSyncApplication } from '../../src/modules/bank-connections/application/connection-sync.application';
 import { MalvoWebhookApplication } from '../../src/modules/bank-connections/application/malvo-webhook.application';
 import { BankConnectionDomain } from '../../src/modules/bank-connections/domain/bank-connection.domain';
 import { MalvoSession } from '../../src/modules/bank-connections/drivers/malvo-session';
+import { MalvoUnavailableError } from '../../src/modules/bank-connections/ports/malvo-client.errors';
 import {
     MalvoAccount,
     MalvoClientPort,
@@ -16,6 +19,7 @@ import {
     MalvoTransaction
 } from '../../src/modules/bank-connections/ports/malvo-client.port';
 import { MalvoWebhookVerifierService } from '../../src/modules/bank-connections/services/malvo-webhook-verifier.service';
+import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { MESSAGE_TYPES, QUEUES } from '../../src/shared/constants/queues.constants';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { Account, AllocationHarness } from './support/allocation-harness';
@@ -602,6 +606,228 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
             });
         }
     );
+
+    it('503 na criação libera nova tentativa 201 e aviso atrasado do Item antigo exclui só o órfão sem mexer na conexão nova', async () => {
+        const owner: Account = await harness.signUp('webhook-503-retry');
+        const orphanItemId: string = crypto.randomUUID();
+        const freshItemId: string = crypto.randomUUID();
+        let failedConnId: string = '';
+        const createSpy = vi
+            .spyOn(client, 'createItem')
+            .mockImplementationOnce((_session, input) => {
+                failedConnId = input.clientUserId;
+                liveItems.set(orphanItemId, itemOf(orphanItemId, input.clientUserId, 'UPDATED', 'SUCCESS'));
+                return Promise.reject(new MalvoUnavailableError('timeout', null, null));
+            })
+            .mockImplementationOnce((_session, input) => {
+                const freshItem: MalvoItem = itemOf(freshItemId, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING');
+                liveItems.set(freshItemId, freshItem);
+                return Promise.resolve({ item: freshItem, authorizationUrl: 'https://bank.example/oauth/retry-ok' });
+            });
+
+        try {
+            const failed = await harness.call<{ type: string }>(owner.token, 'POST', CONNECTIONS_PATH, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: '529.982.247-25'
+            });
+            expect(failed).toMatchObject({ status: 503, body: { type: 'connections.provider_unavailable' } });
+            expect(publisher.removed).toHaveLength(4);
+            const overviewAfterFail = await harness.call<{ connections: { id: string }[] }>(owner.token, 'GET', CONNECTIONS_PATH);
+            expect(overviewAfterFail.body.connections).toEqual([]);
+
+            const retried = await harness.call<{
+                connection: { id: string; status: string };
+                authorizationUrl: string | null;
+            }>(owner.token, 'POST', CONNECTIONS_PATH, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: '529.982.247-25'
+            });
+            expect(retried.status).toBe(201);
+            expect(retried.body.authorizationUrl).toBe('https://bank.example/oauth/retry-ok');
+            expect(retried.body.connection.id).not.toBe(failedConnId);
+            expect(retried.body.connection.status).toBe('awaiting_authorization');
+
+            publisher.published.length = 0;
+            const lateRaw: string = JSON.stringify({ event: 'item/created', eventId: 'evt-late-503-int', itemId: orphanItemId });
+            expect((await postWebhook(lateRaw, signBody(lateRaw))).status).toBe(200);
+            const lateMsg: PublishedMessage | undefined = publisher.published.find(
+                (entry) => entry.type === MESSAGE_TYPES.bankConnectionsWebhookReceived
+            );
+            expect(await runAsWorker(async () => webhookApp.process(lateMsg?.payload))).toEqual({
+                retryAfterSeconds: null,
+                failure: null
+            });
+
+            expect(deletedItems).toEqual([orphanItemId]);
+            expect(liveItems.has(orphanItemId)).toBe(false);
+            expect(liveItems.has(freshItemId)).toBe(true);
+            expect(publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)).toHaveLength(0);
+
+            const failedRow = await harness.pg.query<{
+                externalItemId: string | null;
+                status: string;
+                deletedAt: Date | null;
+            }>('SELECT "externalItemId", "status", "deletedAt" FROM "BankConnections" WHERE "id" = $1', [failedConnId]);
+            expect(failedRow.rows[0]).toMatchObject({ externalItemId: null, status: 'disconnected' });
+            expect(failedRow.rows[0]?.deletedAt).not.toBeNull();
+
+            const freshRow = await harness.pg.query<{
+                externalItemId: string | null;
+                status: string;
+                statusReason: string | null;
+                deletedAt: Date | null;
+            }>('SELECT "externalItemId", "status", "statusReason", "deletedAt" FROM "BankConnections" WHERE "id" = $1', [
+                retried.body.connection.id
+            ]);
+            expect(freshRow.rows[0]).toEqual({
+                externalItemId: freshItemId,
+                status: 'awaiting_authorization',
+                statusReason: null,
+                deletedAt: null
+            });
+
+            const overviewAfterLate = await harness.call<{ connections: { id: string }[] }>(owner.token, 'GET', CONNECTIONS_PATH);
+            expect(overviewAfterLate.body.connections.map((entry) => entry.id)).toEqual([retried.body.connection.id]);
+        } finally {
+            createSpy.mockRestore();
+        }
+    });
+
+    it('aviso que adota Item antes de createItem devolver 503 preserva conexão e verificações e nova tentativa exclui o Item adotado', async () => {
+        const owner: Account = await harness.signUp('webhook-adopt-before-503');
+        const redis: RedisConnection = harness.app.get(RedisConnection, { strict: false });
+        const adoptedItemId: string = crypto.randomUUID();
+        const freshItemId: string = crypto.randomUUID();
+        let firstConnId: string = '';
+        const createSpy = vi
+            .spyOn(client, 'createItem')
+            .mockImplementationOnce(async (_session, input) => {
+                firstConnId = input.clientUserId;
+                liveItems.set(adoptedItemId, itemOf(adoptedItemId, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING'));
+                await redis.connection.del(`bank-auth:connection:${input.clientUserId.toLowerCase()}`);
+                await runAsWorker(async () =>
+                    webhookApp.process({ event: 'item/created', eventId: `evt-adopt-503-${adoptedItemId}`, itemId: adoptedItemId })
+                );
+                throw new MalvoUnavailableError('timeout', null, null);
+            })
+            .mockImplementationOnce((_session, input) => {
+                const freshItem: MalvoItem = itemOf(freshItemId, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING');
+                liveItems.set(freshItemId, freshItem);
+                return Promise.resolve({ item: freshItem, authorizationUrl: 'https://bank.example/oauth/after-adopt' });
+            });
+
+        try {
+            const failed = await harness.call<{ type: string }>(owner.token, 'POST', CONNECTIONS_PATH, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: '529.982.247-25'
+            });
+            expect(failed).toMatchObject({ status: 503, body: { type: 'connections.provider_unavailable' } });
+            expect(publisher.removed).toHaveLength(0);
+
+            const keptRow = await harness.pg.query<{
+                externalItemId: string | null;
+                status: string;
+                deletedAt: Date | null;
+            }>('SELECT "externalItemId", "status", "deletedAt" FROM "BankConnections" WHERE "id" = $1', [firstConnId]);
+            expect(keptRow.rows[0]).toEqual({
+                externalItemId: adoptedItemId,
+                status: 'awaiting_authorization',
+                deletedAt: null
+            });
+
+            const retried = await harness.call<{ connection: { id: string; status: string } }>(owner.token, 'POST', CONNECTIONS_PATH, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: '529.982.247-25'
+            });
+            expect(retried.status).toBe(201);
+            expect(retried.body.connection.id).not.toBe(firstConnId);
+            expect(deletedItems).toContain(adoptedItemId);
+            expect(liveItems.has(adoptedItemId)).toBe(false);
+            expect(liveItems.has(freshItemId)).toBe(true);
+            expect(publisher.removed).toHaveLength(4);
+
+            const overview = await harness.call<{ connections: { id: string }[] }>(owner.token, 'GET', CONNECTIONS_PATH);
+            expect(overview.body.connections.map((entry) => entry.id)).toEqual([retried.body.connection.id]);
+        } finally {
+            createSpy.mockRestore();
+        }
+    });
+
+    it('item/deleted após vencimento sem histórico mantém expired (ignorado) e com histórico marca revoked', async () => {
+        const owner: Account = await harness.signUp('webhook-expired-deleted');
+        const accounts: FinancialAccountService = harness.app.get(FinancialAccountService, { strict: false });
+        const logService: LogService = harness.app.get(LogService, { strict: false });
+        const noHistoryId: string = crypto.randomUUID();
+        const noHistoryItemId: string = crypto.randomUUID();
+        const withSuccessId: string = crypto.randomUUID();
+        const withSuccessItemId: string = crypto.randomUUID();
+        const withAccountId: string = crypto.randomUUID();
+        const withAccountItemId: string = crypto.randomUUID();
+
+        await harness.pg.query(
+            `INSERT INTO "BankConnections"
+               ("id", "companyId", "provider", "externalItemId", "connectorId", "connectorName", "status", "statusReason", "authorizationRequestedAt", "lastSuccessAt")
+             VALUES ($1, $2, 'malvo', $3, 612, 'Nubank', 'expired', 'authorization_expired', now() - interval '2 hours', NULL),
+                    ($4, $2, 'malvo', $5, 612, 'Nubank', 'expired', 'authorization_expired', now() - interval '2 hours', now() - interval '1 day'),
+                    ($6, $2, 'malvo', $7, 612, 'Nubank', 'expired', 'authorization_expired', now() - interval '2 hours', NULL)`,
+            [noHistoryId, owner.company.id, noHistoryItemId, withSuccessId, withSuccessItemId, withAccountId, withAccountItemId]
+        );
+        const linked = await harness.inCompany(owner.company.id, async () =>
+            accounts.upsertProviderAccount({
+                provider: 'malvo',
+                externalId: `malvo:wh-exp-${withAccountId}`,
+                kind: 'checking',
+                name: 'Conta Vencida',
+                currency: 'BRL'
+            })
+        );
+        await harness.pg.query(
+            'INSERT INTO "BankConnectionAccounts" ("id", "companyId", "connectionId", "accountId", "externalAccountId") VALUES (gen_random_uuid(), $1, $2, $3, $4)',
+            [owner.company.id, withAccountId, linked.id, `ext-${withAccountId}`]
+        );
+
+        const infoSpy = vi.spyOn(logService, 'info');
+        try {
+            await runAsWorker(async () =>
+                webhookApp.process({ event: 'item/deleted', eventId: 'evt-wh-exp-no-hist', itemId: noHistoryItemId })
+            );
+            await runAsWorker(async () =>
+                webhookApp.process({ event: 'item/deleted', eventId: 'evt-wh-exp-success', itemId: withSuccessItemId })
+            );
+            await runAsWorker(async () =>
+                webhookApp.process({ event: 'item/deleted', eventId: 'evt-wh-exp-account', itemId: withAccountItemId })
+            );
+            expect(infoSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: 'malvo webhook event ignored',
+                    identifier: 'bank-connections-webhook',
+                    meta: { event: 'item/deleted', eventId: 'evt-wh-exp-no-hist', reason: 'expired_without_history' }
+                })
+            );
+        } finally {
+            infoSpy.mockRestore();
+        }
+
+        const states = await harness.pg.query<{ id: string; status: string; statusReason: string | null }>(
+            'SELECT "id", "status", "statusReason" FROM "BankConnections" WHERE "id" = ANY($1)',
+            [[noHistoryId, withSuccessId, withAccountId]]
+        );
+        expect(states.rows.find((row) => row.id === noHistoryId)).toEqual({
+            id: noHistoryId,
+            status: 'expired',
+            statusReason: 'authorization_expired'
+        });
+        expect(states.rows.find((row) => row.id === withSuccessId)).toEqual({
+            id: withSuccessId,
+            status: 'revoked',
+            statusReason: 'item_not_found'
+        });
+        expect(states.rows.find((row) => row.id === withAccountId)).toEqual({
+            id: withAccountId,
+            status: 'revoked',
+            statusReason: 'item_not_found'
+        });
+    });
 });
 
 describe('bank sync runs webhook trigger migration', () => {

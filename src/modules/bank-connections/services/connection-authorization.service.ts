@@ -33,8 +33,6 @@ export interface StartedAuthorization {
     readonly authorizationUrl: string | null;
 }
 
-const HTTP_TOO_MANY_REQUESTS: number = 429;
-
 function newAwaitingInput(id: string, connector: MalvoConnector, authorizationRequestedAt: Date): NewAwaitingConnection {
     return {
         id,
@@ -43,13 +41,6 @@ function newAwaitingInput(id: string, connector: MalvoConnector, authorizationRe
         institutionLogoUrl: connector.institutionLogoUrl,
         authorizationRequestedAt
     };
-}
-
-function isCertainCreationRejection(error: unknown): boolean {
-    if (error instanceof MalvoRequestRejectedError || error instanceof MalvoAuthRejectedError || error instanceof MalvoNotFoundError) {
-        return true;
-    }
-    return error instanceof MalvoUnavailableError && (error.reason === 'rate_limited' || error.httpStatus === HTTP_TOO_MANY_REQUESTS);
 }
 
 function shouldSkipReauthorization(loaded: BankConnection, settled: BankConnection): boolean {
@@ -233,7 +224,6 @@ export class ConnectionAuthorizationService {
         connectorId: number,
         cpf: TaxpayerCpf
     ): Promise<MalvoItemWithAuthorization> {
-        const state: { uncertain: boolean } = { uncertain: false };
         const input: MalvoCreateItemInput = {
             connectorId,
             cpf,
@@ -244,39 +234,18 @@ export class ConnectionAuthorizationService {
         try {
             return await this.authenticator.withSession(
                 async (session: MalvoSession, client: MalvoClientPort): Promise<MalvoItemWithAuthorization> =>
-                    this.attemptCreateItem(session, client, input, state)
+                    client.createItem(session, input)
             );
         } catch (error: unknown) {
-            throw await this.handleStartError(error, connection, connectorId, state.uncertain);
+            throw await this.handleStartError(error, connection, connectorId);
         }
     }
 
-    private async attemptCreateItem(
-        session: MalvoSession,
-        client: MalvoClientPort,
-        input: MalvoCreateItemInput,
-        state: { uncertain: boolean }
-    ): Promise<MalvoItemWithAuthorization> {
-        state.uncertain = true;
-        try {
-            return await client.createItem(session, input);
-        } catch (error: unknown) {
-            state.uncertain = !isCertainCreationRejection(error);
-            throw error;
+    private async handleStartError(error: unknown, connection: BankConnection, connectorId: number): Promise<Error> {
+        const discarded: BankConnection | null = await this.connections.discardAwaiting(connection.id, connection.authorizationRequestedAt);
+        if (discarded !== null) {
+            await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
         }
-    }
-
-    private async handleStartError(error: unknown, connection: BankConnection, connectorId: number, uncertain: boolean): Promise<Error> {
-        if (uncertain) {
-            this.logs.connectionStartUncertain(
-                connection.id,
-                connectorId,
-                error instanceof MalvoUnavailableError ? error.reason : 'unexpected'
-            );
-            return this.translateProviderError(error, connection.id, connectorId);
-        }
-        await this.connections.discardAwaiting(connection.id, connection.authorizationRequestedAt);
-        await this.checker.cancelChecks(connection.id, connection.authorizationRequestedAt);
         return this.translateProviderError(error, connection.id, connectorId);
     }
 
@@ -299,7 +268,11 @@ export class ConnectionAuthorizationService {
 
     private async reauthorizeLocked(connectionId: string): Promise<StartedAuthorization> {
         const loaded: BankConnection = await this.connections.require(connectionId);
-        const connection: BankConnection = isAuthorizationExpired(loaded) ? await this.checker.checkLocked(loaded) : loaded;
+        const overdue: boolean = isAuthorizationExpired(loaded);
+        const connection: BankConnection = overdue ? await this.checker.checkLocked(loaded) : loaded;
+        if (overdue && (await this.connections.isExpiredWithoutHistory(connection))) {
+            throw new ItemNotFoundError(connection.id);
+        }
         const externalItemId: string = this.requireReauthorizableItemId(connection);
         if (shouldSkipReauthorization(loaded, connection)) {
             if (loaded.status === CONNECTION_STATUSES.active) {
@@ -389,7 +362,7 @@ export class ConnectionAuthorizationService {
     ): Promise<MalvoItemWithAuthorization> {
         const current: MalvoItem | null = await client.getItem(session, externalItemId);
         if (current === null) {
-            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
+            await this.revokeMissingOnReauthorize(connection);
             throw new ItemNotFoundError(connection.id);
         }
         if (current.clientUserId !== connection.id) {
@@ -405,9 +378,15 @@ export class ConnectionAuthorizationService {
             return error;
         }
         if (error instanceof MalvoNotFoundError) {
-            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
+            await this.revokeMissingOnReauthorize(connection);
             return new ItemNotFoundError(connection.id);
         }
         return this.translateProviderError(error, connection.id, connection.connectorId ?? 0);
+    }
+
+    private async revokeMissingOnReauthorize(connection: BankConnection): Promise<void> {
+        if (!(await this.connections.isExpiredWithoutHistory(connection))) {
+            await this.connections.revoke(connection.id, connection.authorizationRequestedAt);
+        }
     }
 }

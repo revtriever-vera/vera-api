@@ -190,6 +190,127 @@ describe('BankConnectionDomain', () => {
         expect(await fixture.connectionDomain.find(first.connection.id)).toBeNull();
     });
 
+    it('prepareAwaiting remove vencidas sem histórico do mesmo banco e empresa e preserva com histórico, outro banco e outra empresa', async () => {
+        const fixture: Fixture = buildFixture();
+        const otherCompanyId: string = '00000000-0000-4000-8000-0000000000c2';
+        const expiredNoItem = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 612,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        const expiredWithItem = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 612,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        const expiredWithSuccess = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: 612,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
+        });
+        const expiredWithAccount = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a010',
+            connectorId: 612,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        fixture.links.link(expiredWithAccount.id, 'account-1');
+        const expiredOtherBank = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 201,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        const expiredOtherCompany = fixture.seedConnection({
+            companyId: otherCompanyId,
+            externalItemId: null,
+            connectorId: 612,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        const expiredLegacy = fixture.connections.seed({
+            provider: 'pluggy',
+            externalItemId: '00000000-0000-4000-8000-00000000a011',
+            connectorId: 612,
+            status: 'expired',
+            lastSuccessAt: null
+        });
+
+        const prepared = await fixture.connectionDomain.prepareAwaiting({
+            id: crypto.randomUUID(),
+            connectorId: 612,
+            connectorName: 'Nubank',
+            institutionLogoUrl: null,
+            authorizationRequestedAt: new Date()
+        });
+
+        expect(fixture.connections.rows.find((row) => row.id === expiredNoItem.id)).toMatchObject({
+            status: 'disconnected',
+            statusReason: null,
+            deletedAt: expect.any(Date)
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredWithItem.id)).toMatchObject({
+            status: 'disconnected',
+            statusReason: null,
+            externalItemId: ITEM_NUBANK,
+            deletedAt: expect.any(Date)
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredWithSuccess.id)).toMatchObject({
+            status: 'expired',
+            deletedAt: null
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredWithAccount.id)).toMatchObject({
+            status: 'expired',
+            deletedAt: null
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredOtherBank.id)).toMatchObject({
+            status: 'expired',
+            deletedAt: null
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredOtherCompany.id)).toMatchObject({
+            status: 'expired',
+            deletedAt: null
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredLegacy.id)).toMatchObject({
+            status: 'expired',
+            deletedAt: null
+        });
+        expect((await fixture.connectionDomain.listDetails()).map((entry) => entry.connection.id)).toEqual([
+            expiredWithSuccess.id,
+            expiredWithAccount.id,
+            expiredOtherBank.id,
+            prepared.connection.id
+        ]);
+
+        await fixture.connectionDomain.disconnect(prepared.connection.id);
+        const onlyHistoryLeft = await fixture.connectionDomain.prepareAwaiting({
+            id: crypto.randomUUID(),
+            connectorId: 612,
+            connectorName: 'Nubank',
+            institutionLogoUrl: null,
+            authorizationRequestedAt: new Date()
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredWithAccount.id)).toMatchObject({
+            status: 'expired',
+            deletedAt: null
+        });
+        expect((await fixture.connectionDomain.listDetails()).map((entry) => entry.connection.id)).toEqual([
+            expiredWithSuccess.id,
+            expiredWithAccount.id,
+            expiredOtherBank.id,
+            onlyHistoryLeft.connection.id
+        ]);
+    });
+
     it('expireIfAwaiting, markReauthorizing e applyItemIfStatusMatches respeitam versão, revogação e o índice único', async () => {
         const fixture: Fixture = buildFixture();
         const t1: Date = new Date('2026-12-31T10:00:00.000Z');
@@ -307,5 +428,61 @@ describe('BankConnectionDomain', () => {
             companyId: secondUnbound.companyId,
             provider: 'malvo'
         });
+    });
+
+    it('discardAwaiting descarta apenas tentativa sem Item e isExpiredWithoutHistory distingue vencidas com e sem histórico', async () => {
+        const fixture: Fixture = buildFixture();
+        const t1: Date = new Date('2026-12-31T10:00:00.000Z');
+        const unbound = fixture.seedConnection({
+            externalItemId: null,
+            connectorId: 612,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+        const bound = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: 201,
+            status: 'awaiting_authorization',
+            authorizationRequestedAt: t1
+        });
+
+        expect(await fixture.connectionDomain.discardAwaiting(bound.id, t1)).toBeNull();
+        expect(await fixture.connectionDomain.find(bound.id)).toMatchObject({
+            id: bound.id,
+            externalItemId: ITEM_NUBANK,
+            status: 'awaiting_authorization'
+        });
+        expect(await fixture.connectionDomain.discardAwaiting(unbound.id, t1)).toMatchObject({
+            id: unbound.id,
+            status: 'disconnected'
+        });
+        expect(await fixture.connectionDomain.find(unbound.id)).toBeNull();
+
+        const expiredNoHistory = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            status: 'expired',
+            lastSuccessAt: null
+        });
+        const expiredWithSuccess = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a081',
+            status: 'expired',
+            lastSuccessAt: t1
+        });
+        const expiredWithAccount = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a082',
+            status: 'expired',
+            lastSuccessAt: null
+        });
+        fixture.links.link(expiredWithAccount.id, 'account-1');
+        const activeNoHistory = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a083',
+            status: 'active',
+            lastSuccessAt: null
+        });
+
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(expiredNoHistory)).toBe(true);
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(expiredWithSuccess)).toBe(false);
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(expiredWithAccount)).toBe(false);
+        expect(await fixture.connectionDomain.isExpiredWithoutHistory(activeNoHistory)).toBe(false);
     });
 });

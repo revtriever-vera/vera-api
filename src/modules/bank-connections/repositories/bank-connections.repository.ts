@@ -91,6 +91,33 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return this.findOne({ provider: MALVO_PROVIDER, connectorId, status: CONNECTION_STATUSES.awaitingAuthorization });
     }
 
+    public async listExpiredWithoutSuccessByConnector(connectorId: number): Promise<BankConnection[]> {
+        return this.selectScoped()
+            .selectAll()
+            .where('provider', '=', MALVO_PROVIDER)
+            .where('connectorId', '=', connectorId)
+            .where('status', '=', CONNECTION_STATUSES.expired)
+            .where('lastSuccessAt', 'is', null)
+            .forUpdate()
+            .execute();
+    }
+
+    public async disconnectExpiredWithoutSuccess(ids: readonly string[], connectorId: number): Promise<BankConnection[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        return this.updateManyRows(
+            {
+                id: [...ids],
+                provider: MALVO_PROVIDER,
+                connectorId,
+                status: CONNECTION_STATUSES.expired,
+                lastSuccessAt: null
+            },
+            disconnectedPatch()
+        );
+    }
+
     public async createAwaiting(input: NewAwaitingConnection): Promise<BankConnection> {
         return this.createRow({
             id: input.id,
@@ -109,6 +136,13 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
 
     public async disconnectIfMatches(id: string, expectedStatus: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
         return this.patchFirst({ ...versionedWhere(id, expectedVersion), status: expectedStatus }, disconnectedPatch());
+    }
+
+    public async disconnectIfAwaitingWithoutItem(id: string, expectedVersion?: Date | null): Promise<BankConnection | null> {
+        return this.patchFirst(
+            { ...versionedWhere(id, expectedVersion), status: CONNECTION_STATUSES.awaitingAuthorization, externalItemId: null },
+            disconnectedPatch()
+        );
     }
 
     public async adoptItemIfAwaiting(
