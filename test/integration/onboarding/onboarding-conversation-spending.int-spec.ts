@@ -575,4 +575,154 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
         expect(recovered.messages.at(-2)?.text).toContain('indisponível');
         await assertStoredWithoutNewFormat(legacy);
     });
+
+    async function seedStoppedConversation(
+        label: string,
+        step: string,
+        text: string,
+        payload: Record<string, unknown>
+    ): Promise<{ readonly account: Account; readonly conversationId: string }> {
+        const account: Account = await harness.signUp(label);
+        await act(account, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        const conversation = await harness.pg.query<{ id: string }>(
+            'SELECT "id" FROM "AssistantConversations" WHERE "companyId" = $1 AND "kind" = \'onboarding\'',
+            [account.company.id]
+        );
+        const conversationId: string = conversation.rows[0]?.id ?? '';
+        await harness.pg.query(
+            `UPDATE "AssistantMessages" SET "createdAt" = "createdAt" - interval '5 seconds' WHERE "conversationId" = $1`,
+            [conversationId]
+        );
+        await harness.pg.query(
+            `INSERT INTO "AssistantMessages" ("id", "companyId", "conversationId", "role", "status", "text", "payload", "createdAt", "updatedAt")
+             VALUES ($1, $2, $3, 'vera', 'done', $4, $5::jsonb, now() - interval '1 second', now() - interval '1 second')`,
+            [crypto.randomUUID(), account.company.id, conversationId, text, JSON.stringify(payload)]
+        );
+        await harness.pg.query(
+            `UPDATE "OnboardingStates" SET "script" = jsonb_set("script", '{step}', to_jsonb($2::text)) WHERE "companyId" = $1`,
+            [account.company.id, step]
+        );
+        return { account, conversationId };
+    }
+
+    async function snapshotConversation(account: Account, conversationId: string): Promise<string> {
+        const state = await harness.pg.query('SELECT "script", "updatedAt" FROM "OnboardingStates" WHERE "companyId" = $1', [
+            account.company.id
+        ]);
+        const messages = await harness.pg.query(
+            'SELECT "id", "text", "payload", "updatedAt" FROM "AssistantMessages" WHERE "conversationId" = $1 ORDER BY "createdAt" ASC',
+            [conversationId]
+        );
+        return JSON.stringify({ state: state.rows, messages: messages.rows });
+    }
+
+    it('GET /onboarding/conversation sem ação antes oculta cartão e botão de banco nos passos antigos e em bankConnect, sem gravar no banco, e o botão mostrado funciona', async () => {
+        const cases: readonly {
+            readonly label: string;
+            readonly step: string;
+            readonly text: string;
+            readonly payload: Record<string, unknown>;
+        }[] = [
+            {
+                label: 'off_get_spend_path',
+                step: 'spendPath',
+                text: 'Agora os gastos. Você pode ligar a sincronização automática ou mandar o extrato.',
+                payload: {
+                    chips: [
+                        { id: 'spendPath.pluggy', label: 'Sincronização automática', action: { type: 'SPEND_PATH', path: 'pluggy' } },
+                        { id: 'spendPath.statement', label: 'Mandar o extrato', action: { type: 'SPEND_PATH', path: 'statement' } },
+                        { id: 'spendPath.later', label: 'Depois', quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
+                    ]
+                }
+            },
+            {
+                label: 'off_get_pluggy_secret',
+                step: 'pluggySecret',
+                text: 'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
+                payload: {
+                    card: {
+                        type: 'credentials',
+                        provider: 'pluggy',
+                        submit: 'PUT /spending/connections/credentials',
+                        guide: { key: 'pluggy', title: 'Meu Pluggy' }
+                    }
+                }
+            },
+            {
+                label: 'off_get_pluggy_widget',
+                step: 'pluggyWidget',
+                text: 'Guardei a chave cifrada e testei: está funcionando.\n\nAgora abre a janela do Meu Pluggy aqui mesmo e entra com a sua conta. Eu pego seus bancos sozinha, sem você copiar nada.',
+                payload: {
+                    card: {
+                        type: 'pluggyConnect',
+                        connector: 'MeuPluggy',
+                        token: 'POST /spending/connections/connect-token',
+                        result: 'POST /spending/connections/connect-result'
+                    }
+                }
+            },
+            {
+                label: 'off_get_pluggy_range',
+                step: 'pluggyRange',
+                text: 'Recebi 1 conexão do Meu Pluggy.\n\nNa primeira sincronização eu trago o histórico que o banco liberar; depois, atualizo sozinha.',
+                payload: {
+                    chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
+                }
+            },
+            {
+                label: 'off_get_bank_connect',
+                step: 'bankConnect',
+                text: 'Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance.',
+                payload: {
+                    card: {
+                        type: 'bankConnect',
+                        institutions: 'GET /spending/connections/institutions',
+                        start: 'POST /spending/connections',
+                        check: 'POST /spending/connections/:id/check'
+                    },
+                    chips: [
+                        {
+                            id: 'spendPath.statement',
+                            label: 'Prefiro mandar o extrato',
+                            quiet: true,
+                            action: { type: 'SPEND_PATH', path: 'statement' }
+                        }
+                    ]
+                }
+            }
+        ];
+
+        for (const entry of cases) {
+            const { account, conversationId } = await seedStoppedConversation(entry.label, entry.step, entry.text, entry.payload);
+            const beforeGet: string = await snapshotConversation(account, conversationId);
+
+            const opened = await harness.call<Conversation>(account.token, 'GET', '/onboarding/conversation');
+
+            expect(opened.status, entry.step).toBe(200);
+            expect(await snapshotConversation(account, conversationId), entry.step).toBe(beforeGet);
+            const tail: Message | undefined = last(opened.body);
+            expect(tail?.payload?.card, entry.step).toBeUndefined();
+            expect(tail?.payload?.open, entry.step).toBe(true);
+            const chips: Chip[] = tail?.payload?.chips ?? [];
+            expect(
+                chips.some(
+                    (chip: Chip): boolean =>
+                        chip.action['type'] === 'PLUGGY_RANGE' ||
+                        (chip.action['type'] === 'SPEND_PATH' && (chip.action['path'] === 'bank' || chip.action['path'] === 'pluggy'))
+                ),
+                entry.step
+            ).toBe(false);
+            const statementChip: Chip | undefined = chips.find(
+                (chip: Chip): boolean => chip.action['type'] === 'SPEND_PATH' && chip.action['path'] === 'statement'
+            );
+            expect(statementChip, entry.step).toBeDefined();
+
+            const clicked: Conversation = await act(account, statementChip?.action ?? {});
+            expect(clicked.step, entry.step).toBe('statementBank');
+            expect(
+                last(clicked)?.payload?.chips?.some((chip: Chip): boolean => chip.action['type'] === 'PICK_BANK'),
+                entry.step
+            ).toBe(true);
+        }
+    });
 });

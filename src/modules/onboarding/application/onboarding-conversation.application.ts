@@ -232,7 +232,8 @@ export class OnboardingConversationApplication {
             conversationId: session.conversationId,
             script: ONBOARDING_SCRIPT.view(session.script),
             modules,
-            messages
+            messages,
+            capabilities: this.spending.capabilities()
         });
     }
 }

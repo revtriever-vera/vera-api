@@ -128,6 +128,14 @@ function chipsBelongToStep(offered: readonly ScriptChip[], step: ScriptStepDefin
     );
 }
 
+function scriptPayloadOf(card: ScriptCard | undefined, chips: readonly ScriptChip[] | undefined): ScriptPayload {
+    const presentChips: readonly ScriptChip[] | undefined = chips !== undefined && chips.length > 0 ? chips : undefined;
+    if (card === undefined) {
+        return presentChips === undefined ? {} : { chips: presentChips };
+    }
+    return presentChips === undefined ? { card } : { card, chips: presentChips };
+}
+
 export class OnboardingScript implements ScriptFlow {
     public readonly bankConnectionsEnabled: boolean = true;
     private readonly steps: ReadonlyMap<string, ScriptStepDefinition>;
@@ -206,6 +214,22 @@ export class OnboardingScript implements ScriptFlow {
         return this.offeredPayloadWith(state, DEFAULT_SCRIPT_CAPABILITIES);
     }
 
+    public displayPayload(
+        view: Pick<ScriptView, 'status' | 'step'>,
+        payload: ScriptPayload,
+        capabilities: ScriptCapabilities = DEFAULT_SCRIPT_CAPABILITIES
+    ): ScriptPayload {
+        if (capabilities.bankConnectionsEnabled || view.status !== SCRIPT_STATUSES.active) {
+            return payload;
+        }
+        const step: ScriptStepDefinition | undefined = this.stepDefinitionOf(view.step);
+        const card: ScriptCard | undefined = payload.card?.type === 'bankConnect' ? undefined : payload.card;
+        if (step?.filterOffered === undefined) {
+            return scriptPayloadOf(card, payload.chips);
+        }
+        return scriptPayloadOf(card, step.filterOffered(payload.chips ?? [], this.flowWith(capabilities)));
+    }
+
     private advanceWith(turn: ScriptTurn, capabilities: ScriptCapabilities): ScriptTurn {
         const [next, ...rest] = turn.state.plan;
         if (next === undefined) {
@@ -234,16 +258,16 @@ export class OnboardingScript implements ScriptFlow {
         const flow: ScriptFlow = this.flowWith(capabilities);
         const step: ScriptStepDefinition | undefined = this.activeStepOf(state);
         const chips: readonly ScriptChip[] = step?.filterOffered?.(offered, flow) ?? offered;
-        const card: ScriptCard | undefined = this.offScriptCardOf(state, chips, flow);
-        if (card === undefined) {
-            return chips.length > 0 ? { chips } : {};
-        }
-        return chips.length > 0 ? { card, chips } : { card };
+        return scriptPayloadOf(this.offScriptCardOf(state, chips, flow), chips);
+    }
+
+    private stepDefinitionOf(step: string): ScriptStepDefinition | undefined {
+        const activeStep: string = this.steps.get(step)?.aliasOf ?? step;
+        return this.steps.get(activeStep);
     }
 
     private activeStepOf(state: ScriptState): ScriptStepDefinition | undefined {
-        const activeStep: string = this.steps.get(state.step)?.aliasOf ?? state.step;
-        return this.steps.get(activeStep);
+        return this.stepDefinitionOf(state.step);
     }
 
     private stepHandlerOf(state: ScriptState, action: ScriptAction): ScriptActionHandler | undefined {

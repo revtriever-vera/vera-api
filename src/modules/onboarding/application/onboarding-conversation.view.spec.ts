@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { ScriptCapabilities } from '../domain/script/script.types';
 import { OnboardingConversationView } from '../validation/onboarding-conversation.schemas';
 import { conversationViewOf } from './onboarding-conversation.view';
 
 const AT: Date = new Date('2026-11-28T12:00:00.000Z');
+const ON: ScriptCapabilities = { bankConnectionsEnabled: true };
+const OFF: ScriptCapabilities = { bankConnectionsEnabled: false };
 
 describe('conversationViewOf', () => {
     it('só a última mensagem com botões fica aberta, e a pergunta livre vem sem payload', () => {
@@ -10,6 +13,7 @@ describe('conversationViewOf', () => {
             conversationId: '01970000-0000-7000-8000-000000000001',
             script: { status: 'active', step: 'modules', remainingSteps: 1, pending: [] },
             modules: { portfolio: true, spending: true },
+            capabilities: ON,
             messages: [
                 {
                     id: '01970000-0000-7000-8000-000000000002',
@@ -55,6 +59,7 @@ describe('conversationViewOf', () => {
                 pending: [{ key: 'setup.pluggySecret', label: 'Gastos: salvar a credencial do Meu Pluggy' }]
             },
             modules: { portfolio: false, spending: true },
+            capabilities: ON,
             messages: [
                 {
                     id: '01970000-0000-7000-8000-000000000011',
@@ -136,6 +141,7 @@ describe('conversationViewOf', () => {
             conversationId: '01970000-0000-7000-8000-000000000020',
             script: { status: 'active', step: 'pluggyRange', remainingSteps: 1, pending: [] },
             modules: { portfolio: false, spending: true },
+            capabilities: ON,
             messages: [
                 {
                     id: '01970000-0000-7000-8000-000000000021',
@@ -168,6 +174,7 @@ describe('conversationViewOf', () => {
             conversationId: '01970000-0000-7000-8000-000000000030',
             script: { status: 'active', step: 'bankConnect', remainingSteps: 1, pending: [] },
             modules: { portfolio: true, spending: true },
+            capabilities: ON,
             messages: [
                 {
                     id: '01970000-0000-7000-8000-000000000031',
@@ -192,5 +199,111 @@ describe('conversationViewOf', () => {
             start: 'POST /spending/connections',
             check: 'POST /spending/connections/:id/check'
         });
+    });
+
+    it('com integração desligada, oculta cartão do banco e botão de sincronização na última mensagem e mantém saída para o extrato', () => {
+        const cases: readonly {
+            readonly step: string;
+            readonly payload: Record<string, unknown>;
+            readonly expectedChipIds: readonly string[];
+        }[] = [
+            {
+                step: 'spendPath',
+                payload: {
+                    chips: [
+                        { id: 'spendPath.bank', label: 'Sincronização automática', action: { type: 'SPEND_PATH', path: 'bank' } },
+                        { id: 'spendPath.statement', label: 'Mandar o extrato', action: { type: 'SPEND_PATH', path: 'statement' } },
+                        { id: 'spendPath.later', label: 'Depois', quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
+                    ]
+                },
+                expectedChipIds: ['spendPath.statement', 'spendPath.later']
+            },
+            {
+                step: 'spendPath',
+                payload: {
+                    chips: [
+                        { id: 'spendPath.pluggy', label: 'Sincronização automática', action: { type: 'SPEND_PATH', path: 'pluggy' } },
+                        { id: 'spendPath.statement', label: 'Mandar o extrato', action: { type: 'SPEND_PATH', path: 'statement' } }
+                    ]
+                },
+                expectedChipIds: ['spendPath.statement']
+            },
+            {
+                step: 'pluggySecret',
+                payload: {
+                    card: { type: 'credentials', provider: 'pluggy', submit: 'PUT /spending/connections/credentials' }
+                },
+                expectedChipIds: ['spendPath.statement']
+            },
+            {
+                step: 'pluggyWidget',
+                payload: {
+                    card: {
+                        type: 'pluggyConnect',
+                        connector: 'MeuPluggy',
+                        token: 'POST /spending/connections/connect-token',
+                        result: 'POST /spending/connections/connect-result'
+                    }
+                },
+                expectedChipIds: ['spendPath.statement']
+            },
+            {
+                step: 'pluggyRange',
+                payload: {
+                    chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
+                },
+                expectedChipIds: ['spendPath.statement']
+            },
+            {
+                step: 'bankConnect',
+                payload: {
+                    card: {
+                        type: 'bankConnect',
+                        institutions: 'GET /spending/connections/institutions',
+                        start: 'POST /spending/connections',
+                        check: 'POST /spending/connections/:id/check'
+                    },
+                    chips: [
+                        {
+                            id: 'spendPath.statement',
+                            label: 'Prefiro mandar o extrato',
+                            quiet: true,
+                            action: { type: 'SPEND_PATH', path: 'statement' }
+                        }
+                    ]
+                },
+                expectedChipIds: ['spendPath.statement']
+            }
+        ];
+
+        for (const entry of cases) {
+            const view: OnboardingConversationView = conversationViewOf({
+                conversationId: '01970000-0000-7000-8000-000000000040',
+                script: { status: 'active', step: entry.step, remainingSteps: 1, pending: [] },
+                modules: { portfolio: false, spending: true },
+                capabilities: OFF,
+                messages: [
+                    {
+                        id: '01970000-0000-7000-8000-000000000041',
+                        role: 'vera',
+                        text: 'Mensagem anterior',
+                        payload: entry.payload,
+                        createdAt: AT
+                    }
+                ]
+            });
+
+            const message = view.messages[0];
+            expect(message?.payload?.card, entry.step).toBeUndefined();
+            expect(message?.payload?.open, entry.step).toBe(true);
+            expect(
+                message?.payload?.chips?.map((chip) => chip.id),
+                entry.step
+            ).toEqual(entry.expectedChipIds);
+            expect(
+                message?.payload?.chips?.some((chip) => chip.action.type === 'SPEND_PATH' && chip.action.path === 'statement'),
+                entry.step
+            ).toBe(true);
+        }
     });
 });

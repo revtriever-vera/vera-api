@@ -75,7 +75,8 @@ export const BANK_CONNECT_CARD: BankConnectCard = {
 const BANK_CONNECT_STEPS: ReadonlySet<string> = new Set<string>([
     SPENDING_STEPS.bankConnect,
     LEGACY_SPENDING_STEPS.pluggySecret,
-    LEGACY_SPENDING_STEPS.pluggyWidget
+    LEGACY_SPENDING_STEPS.pluggyWidget,
+    LEGACY_SPENDING_STEPS.pluggyRange
 ]);
 
 type BankConnectedAction = Extract<SpendingAction, { type: BankConnectedActionType }>;
@@ -96,8 +97,24 @@ function isBankSpendPathChip(chip: ScriptChip): boolean {
     return chip.action.type === 'SPEND_PATH' && (chip.action.path === 'bank' || chip.action.path === 'pluggy');
 }
 
+function isBankConnectOnlyChip(chip: ScriptChip): boolean {
+    return isBankSpendPathChip(chip) || chip.action.type === 'PLUGGY_RANGE' || isBankConnectedAction(chip.action);
+}
+
 function filterBankSpendPathChips(chips: readonly ScriptChip[], flow: ScriptFlow): readonly ScriptChip[] {
-    return flow.bankConnectionsEnabled ? chips : chips.filter((chip: ScriptChip): boolean => !isBankSpendPathChip(chip));
+    if (flow.bankConnectionsEnabled) {
+        return chips;
+    }
+    const filtered: ScriptChip[] = chips.filter((chip: ScriptChip): boolean => !isBankSpendPathChip(chip));
+    return filtered.length > 0 ? filtered : spendPathChips(false);
+}
+
+function filterBankConnectChips(chips: readonly ScriptChip[], flow: ScriptFlow): readonly ScriptChip[] {
+    if (flow.bankConnectionsEnabled) {
+        return chips;
+    }
+    const filtered: ScriptChip[] = chips.filter((chip: ScriptChip): boolean => !isBankConnectOnlyChip(chip));
+    return filtered.length > 0 ? filtered : [PREFER_STATEMENT_CHIP];
 }
 
 function spendPathChips(bankConnectionsEnabled: boolean): readonly ScriptChip[] {
@@ -221,7 +238,7 @@ const BANK_CONNECT_STEP: ScriptStepDefinition = {
     offScriptCard: (flow: ScriptFlow): ScriptCard | undefined => (flow.bankConnectionsEnabled ? BANK_CONNECT_CARD : undefined),
     onOffScript: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn | null =>
         flow.bankConnectionsEnabled ? null : redirectToStatement(turn, flow),
-    filterOffered: filterBankSpendPathChips,
+    filterOffered: filterBankConnectChips,
     enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn =>
         flow.bankConnectionsEnabled
             ? say(turn, BANK_CONNECT_INTRO_PARAGRAPHS, { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] })
@@ -272,10 +289,11 @@ const LEGACY_PLUGGY_RANGE_STEP: ScriptStepDefinition = {
     label: BANK_CONNECT_STEP.label,
     onOffScript: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn | null =>
         flow.bankConnectionsEnabled ? null : redirectToStatement(turn, flow),
+    filterOffered: filterBankConnectChips,
     enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn => flow.enter(turn, SPENDING_STEPS.bankConnect),
     resolveResume: (authorizedConnections: number): string =>
         authorizedConnections > 0 ? SPENDING_STEPS.goal : SPENDING_STEPS.bankConnect,
-    actions: { PLUGGY_RANGE: legacyPluggyRange }
+    actions: { PLUGGY_RANGE: legacyPluggyRange, SPEND_PATH: spendPath }
 };
 
 export const SPENDING_STEP_DEFINITIONS: readonly ScriptStepDefinition[] = [

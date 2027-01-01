@@ -5,7 +5,7 @@ import { ONBOARDING_FILES, ONBOARDING_SCRIPT } from '../onboarding-steps';
 import { FileStep, ScriptFile, ScriptFileOutcome } from '../script-files';
 import { ScriptAction, ScriptCapabilities, ScriptCard, ScriptEffect, ScriptMessage, ScriptState, ScriptTurn } from '../script.types';
 import { BANK_CONNECT_CARD, BANK_CONNECT_UNAVAILABLE_TEXT } from './spending-steps';
-import { BANK_IDS, LEGACY_SPENDING_STEPS } from './spending.types';
+import { BANK_IDS, LEGACY_SPENDING_STEPS, SPENDING_STEPS } from './spending.types';
 
 type Move =
     | { readonly action: ScriptAction }
@@ -993,6 +993,22 @@ describe('integração bancária desligada no primeiro uso', () => {
         if (stray.kind === 'turn') {
             expect(stray.turn.state.step).toBe('statementBank');
             assertNoNewFormat(stray.turn.messages, stray.turn.state);
+        }
+
+        for (const stoppedStep of [
+            SPENDING_STEPS.spendPath,
+            SPENDING_STEPS.bankConnect,
+            LEGACY_SPENDING_STEPS.pluggySecret,
+            LEGACY_SPENDING_STEPS.pluggyWidget,
+            LEGACY_SPENDING_STEPS.pluggyRange
+        ]) {
+            const exited: ScriptTurn = ONBOARDING_SCRIPT.reduce(
+                { ...base, step: stoppedStep, plan: [] },
+                { type: 'SPEND_PATH', path: 'statement' },
+                OFF
+            );
+            expect(exited.state.step, stoppedStep).toBe('statementBank');
+            assertNoNewFormat(exited.messages, exited.state);
         }
     });
 
