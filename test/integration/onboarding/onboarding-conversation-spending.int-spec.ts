@@ -2,7 +2,9 @@ import { AddressInfo, Server } from 'node:net';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { MockLlmDriver } from '../../../src/core/llm/drivers/mock-llm.driver';
-import { fixture } from '../../support/statement-fixtures';
+import { DateUtil } from '../../../src/shared/utils/date.util';
+import { monthEndOf, monthOfDate, shiftMonth } from '../../../src/shared/utils/month.util';
+import { ofxInClosedMonth } from '../../support/statement-fixtures';
 import { Account, AllocationHarness } from '../support/allocation-harness';
 
 interface Chip {
@@ -32,12 +34,16 @@ interface Reply<T> {
 
 const ACTIONS: string = '/onboarding/conversation/actions';
 const OFX_NAME: string = 'itau-conta-1.02.ofx';
+const OFX_FILE: Buffer = ofxInClosedMonth(OFX_NAME);
 const OFX_TRANSACTIONS: number = 4;
+const CLOSED_MONTH: string = shiftMonth(monthOfDate(DateUtil.todayInBrazil()), -1);
+const CLOSED_MONTH_BR: string = `${CLOSED_MONTH.slice(5, 7)}/${CLOSED_MONTH.slice(0, 4)}`;
+const CLOSED_END_DAY: string = monthEndOf(CLOSED_MONTH).slice(8, 10);
 
 const READ_TRANSACTIONS: unknown[] = [
-    { date: '2026-10-01', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
-    { date: '2026-10-03', description: 'PADARIA EXEMPLO', amountMinor: -1290 },
-    { date: '2026-10-05', description: 'PIX ENVIADO FULANA', amountMinor: -15000 }
+    { date: `${CLOSED_MONTH}-01`, description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
+    { date: `${CLOSED_MONTH}-03`, description: 'PADARIA EXEMPLO', amountMinor: -1290 },
+    { date: `${CLOSED_MONTH}-05`, description: 'PIX ENVIADO FULANA', amountMinor: -15000 }
 ];
 
 async function statementPdf(marker: string): Promise<Buffer> {
@@ -46,10 +52,10 @@ async function statementPdf(marker: string): Promise<Buffer> {
     const page = document.addPage([595, 842]);
     const lines: string[] = [
         `BANCO EXEMPLO - EXTRATO ${marker}`,
-        'Periodo: 01/10/2026 a 31/10/2026',
-        '01/10/2026 SALARIO EMPRESA EXEMPLO 5.000,00',
-        '03/10/2026 PADARIA EXEMPLO -12,90',
-        '05/10/2026 PIX ENVIADO FULANA -150,00'
+        `Periodo: 01/${CLOSED_MONTH_BR} a ${CLOSED_END_DAY}/${CLOSED_MONTH_BR}`,
+        `01/${CLOSED_MONTH_BR} SALARIO EMPRESA EXEMPLO 5.000,00`,
+        `03/${CLOSED_MONTH_BR} PADARIA EXEMPLO -12,90`,
+        `05/${CLOSED_MONTH_BR} PIX ENVIADO FULANA -150,00`
     ];
     lines.forEach((line: string, row: number): void => {
         page.drawText(line, { x: 20, y: 800 - row * 14, size: 10, font });
@@ -153,7 +159,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         const asked: Conversation = await toStatement(owner, 'itau');
         expect(last(asked)?.payload?.card).toMatchObject({ type: 'upload', guide: { key: 'itau', checked: false } });
 
-        const read: Conversation = await send(owner, fixture(OFX_NAME), OFX_NAME);
+        const read: Conversation = await send(owner, OFX_FILE, OFX_NAME);
 
         const period = await harness.pg.query<{ start: string; end: string }>(
             `SELECT to_char("periodStart", 'DD/MM/YYYY') AS "start", to_char("periodEnd", 'DD/MM/YYYY') AS "end" FROM "TransactionImports" WHERE "companyId" = $1`,
@@ -193,7 +199,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         form.append('format', 'ofx');
         form.append('newAccountName', 'Minha conta Itaú');
         form.append('newAccountKind', 'checking');
-        form.append('file', new Blob([new Uint8Array(fixture(OFX_NAME))]), OFX_NAME);
+        form.append('file', new Blob([new Uint8Array(OFX_FILE)]), OFX_NAME);
         const first: Response = await fetch(`${origin}/spending/imports`, {
             method: 'POST',
             body: form,
@@ -202,7 +208,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(first.status).toBe(201);
         await toStatement(owner, 'itau');
 
-        const again: Conversation = await send(owner, fixture(OFX_NAME), OFX_NAME);
+        const again: Conversation = await send(owner, OFX_FILE, OFX_NAME);
 
         expect(again.messages.at(-2)?.text).toBe('Li o extrato, mas essas transações já estavam aqui: nada novo foi salvo. Seguindo.');
         expect(again.step).toBe('goal');
@@ -226,7 +232,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
 
         expect(generate).toHaveBeenCalledTimes(1);
         expect(last(review)?.text.split('\n\n')[0]).toBe(
-            'Foi isso que eu vi no arquivo: 3 transações de 01/10/2026 a 05/10/2026, com R$ 162,90 de saídas e R$ 5.000,00 de entradas. Confere antes de eu salvar nos gastos.'
+            `Foi isso que eu vi no arquivo: 3 transações de 01/${CLOSED_MONTH_BR} a 05/${CLOSED_MONTH_BR}, com R$\u00a0162,90 de saídas e R$\u00a05.000,00 de entradas. Confere antes de eu salvar nos gastos.`
         );
         expect(last(review)?.payload?.card).toMatchObject({ type: 'review', module: 'spending', transactions: 3, outflowMinor: 16290 });
         expect(await count('StatementImportPreviews', owner)).toBe(1);
@@ -238,7 +244,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
 
         expect(
             saved.messages.some((message: Message): boolean =>
-                message.text.startsWith('Li 3 transações de 01/10/2026 a 05/10/2026 e salvei em Nubank.')
+                message.text.startsWith(`Li 3 transações de 01/${CLOSED_MONTH_BR} a 05/${CLOSED_MONTH_BR} e salvei em Nubank.`)
             )
         ).toBe(true);
         expect(await count('Transactions', owner)).toBe(3);
@@ -259,7 +265,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         form.append('format', 'ofx');
         form.append('newAccountName', accountName);
         form.append('newAccountKind', 'checking');
-        form.append('file', new Blob([new Uint8Array(fixture(OFX_NAME))]), OFX_NAME);
+        form.append('file', new Blob([new Uint8Array(OFX_FILE)]), OFX_NAME);
         const response: Response = await fetch(`${origin}/spending/imports`, {
             method: 'POST',
             body: form,
@@ -326,12 +332,12 @@ describe('conversa do onboarding: etapas de gastos', () => {
         const owner: Account = await harness.signUp('spending_off');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
 
-        const offered: Conversation = await send(owner, fixture(OFX_NAME), OFX_NAME);
+        const offered: Conversation = await send(owner, OFX_FILE, OFX_NAME);
 
         expect(last(offered)?.payload?.chips?.map((chip: Chip): string => chip.label)).toEqual(['Ligar Gastos e ler', 'Agora não']);
         expect(await count('Transactions', owner)).toBe(0);
 
-        const enabled: Conversation = await send(owner, fixture(OFX_NAME), OFX_NAME, { enableModule: 'spending' });
+        const enabled: Conversation = await send(owner, OFX_FILE, OFX_NAME, { enableModule: 'spending' });
 
         expect(enabled.modules).toEqual({ portfolio: true, spending: true });
         expect(await count('Transactions', owner)).toBe(OFX_TRANSACTIONS);
