@@ -2,7 +2,7 @@ import { AddressInfo, Server } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { MockLlmDriver } from '../../../src/core/llm/drivers/mock-llm.driver';
 import { sustainMoneyOf, sustainPercentOf } from '../../../src/modules/self-sustain/domain/sustain-text';
-import { fixture } from '../../support/statement-fixtures';
+import { ofxInClosedMonth } from '../../support/statement-fixtures';
 import { Account, AllocationHarness } from '../support/allocation-harness';
 import { seedPrototypeAssets, seedUsdRate } from '../support/portfolio-seed';
 
@@ -70,7 +70,7 @@ describe('conversa do onboarding: a Vera diz o número do sustento', () => {
 
     async function sendOfx(account: Account): Promise<Conversation> {
         const form: FormData = new FormData();
-        form.append('file', new Blob([new Uint8Array(fixture(OFX_NAME))]), OFX_NAME);
+        form.append('file', new Blob([new Uint8Array(ofxInClosedMonth(OFX_NAME))]), OFX_NAME);
         const response: Response = await fetch(`${origin}/onboarding/conversation/files`, {
             method: 'POST',
             body: form,
