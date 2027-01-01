@@ -21,4 +21,8 @@ export class ManualPriceDomain {
     public async listAll(): Promise<ManualPrice[]> {
         return this.prices.listAll();
     }
+
+    public async hasAny(): Promise<boolean> {
+        return this.prices.hasAny();
+    }
 }

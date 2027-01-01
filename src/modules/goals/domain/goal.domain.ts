@@ -29,6 +29,10 @@ export class GoalDomain {
         return this.goals.countAll();
     }
 
+    public async hasReal(): Promise<boolean> {
+        return this.goals.hasReal();
+    }
+
     public async list(filter: HolderFilter): Promise<Goal[]> {
         const rows: GoalRow[] = await this.goals.listByHolder(filter);
         const links: Map<string, GoalHoldingRow[]> = groupByGoal(

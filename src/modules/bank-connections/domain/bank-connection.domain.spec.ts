@@ -486,12 +486,12 @@ describe('BankConnectionDomain', () => {
         expect(await fixture.connectionDomain.isExpiredWithoutHistory(activeNoHistory)).toBe(false);
     });
 
-    it('hasAny considera qualquer conexão não removida, independente de provedor ou estado', async () => {
+    it('hasAny considera apenas conexões não removidas do provedor novo em qualquer estado e ignora Pluggy', async () => {
         const empty: Fixture = buildFixture();
         expect(await empty.connectionDomain.hasAny()).toBe(false);
 
         empty.seedConnection({
-            provider: 'pluggy',
+            provider: 'malvo',
             externalItemId: '00000000-0000-4000-8000-00000000a090',
             status: 'disconnected'
         });
@@ -502,9 +502,9 @@ describe('BankConnectionDomain', () => {
         withLegacy.seedConnection({
             provider: 'pluggy',
             externalItemId: '00000000-0000-4000-8000-00000000a091',
-            status: 'paused'
+            status: 'active'
         });
-        expect(await withLegacy.connectionDomain.hasAny()).toBe(true);
+        expect(await withLegacy.connectionDomain.hasAny()).toBe(false);
 
         const withExpired: Fixture = buildFixture();
         withExpired.seedConnection({
@@ -513,5 +513,13 @@ describe('BankConnectionDomain', () => {
             status: 'expired'
         });
         expect(await withExpired.connectionDomain.hasAny()).toBe(true);
+
+        const withAwaiting: Fixture = buildFixture();
+        withAwaiting.seedConnection({
+            provider: 'malvo',
+            externalItemId: null,
+            status: 'awaiting_authorization'
+        });
+        expect(await withAwaiting.connectionDomain.hasAny()).toBe(true);
     });
 });

@@ -333,10 +333,12 @@ describe('identity members and invites', () => {
         expect(rows.rowCount).toBe(1);
     });
 
-    it('quem tem conta própria vazia entra, e a company antiga some com o onboarding', async () => {
+    it('quem tem conta própria vazia entra mesmo após abrir telas com padrões, e a company antiga some com o onboarding', async () => {
         const owner = await signUp('owner');
         const visitor = await signUp('vazia');
         await call(visitor.token, 'GET', '/onboarding');
+        await call(visitor.token, 'GET', '/spending/summary');
+        await call(visitor.token, 'GET', '/portfolio');
         const sent = await invite(owner, visitor.email, 'editor');
 
         const response = await loginWith(google.register({ subject: visitor.subject, email: visitor.email, name: 'Vazia' }), sent.token);
@@ -449,7 +451,55 @@ describe('identity members and invites', () => {
         expect((await pg.query('SELECT id FROM "Transactions" WHERE "companyId" = $1', [disconnected.companyId])).rowCount).toBe(1);
     });
 
-    it('convite recusado com 409 quando há só conexão antiga sem gastos', async () => {
+    async function seedAsset(symbol: string): Promise<string> {
+        const assetId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "Assets"
+               ("id", "market", "externalId", "symbol", "name", "kind", "typeGroup", "currency", "quotesProvider", "quantityDecimals")
+             VALUES ($1, 'B3', $2, $3, $4, 'stock', 'equities', 'BRL', 'brapi', 0)`,
+            [assetId, `${symbol}-${assetId}`, symbol, `Ativo ${symbol}`]
+        );
+        return assetId;
+    }
+
+    async function seedInvestmentImport(companyId: string, status: 'completed' | 'undone' = 'completed'): Promise<string> {
+        const importId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "InvestmentImports"
+               ("id", "companyId", "source", "fileSha256", "fileName", "status")
+             VALUES ($1, $2, 'b3', $3, 'negociacoes.xlsx', $4)`,
+            [importId, companyId, `sha-${importId}`, status]
+        );
+        return importId;
+    }
+
+    async function seedInvestmentOperation(companyId: string, importId: string, assetId: string, kind: 'buy' | 'sell'): Promise<string> {
+        const opId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "InvestmentOperations"
+               ("id", "companyId", "importId", "assetId", "kind", "tradeDate", "quantity", "unitPrice", "grossMinor", "currency", "fingerprint")
+             VALUES ($1, $2, $3, $4, $5, '2026-10-10', 10, 25, 25000, 'BRL', $6)`,
+            [opId, companyId, importId, assetId, kind, `fp-${opId}`]
+        );
+        return opId;
+    }
+
+    async function seedBillingSubscription(
+        companyId: string,
+        status: 'pending' | 'active' | 'failed' | 'canceled',
+        paidThrough: Date | null = null
+    ): Promise<string> {
+        const subId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "BillingSubscriptions"
+               ("id", "companyId", "engine", "status", "planId", "paymentMethod", "paidThrough", "firstPaidAt")
+             VALUES ($1, $2, 'fake', $3, 'fake-premium-monthly', 'card', $4, $5)`,
+            [subId, companyId, status, paidThrough, paidThrough === null ? null : new Date('2026-10-01T00:00:00Z')]
+        );
+        return subId;
+    }
+
+    it('convite aceito com 200 quando há só conexão antiga da Pluggy sem gastos', async () => {
         const owner = await signUp('owner');
         const visitor = await signUp('pluggy-sem-gastos');
         await seedBankConnection(visitor.companyId, 'pluggy', 'paused');
@@ -460,10 +510,161 @@ describe('identity members and invites', () => {
             sent.token
         );
 
+        expect(response.status).toBe(200);
+        expect(response.body.user.companyId).toBe(owner.companyId);
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(0);
+        expect((await pg.query('SELECT id FROM "BankConnections" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(0);
+    });
+
+    it('convite recusado com 409 para carteira toda vendida, importação concluída ou preço manual, e aceito se importação foi desfeita', async () => {
+        const owner = await signUp('owner');
+        const sold = await signUp('carteira-vendida');
+        const assetId: string = await seedAsset('PETR4');
+        await pg.query(
+            `INSERT INTO "Positions" ("id", "companyId", "assetId", "quantity", "averagePrice", "isSample")
+             VALUES ($1, $2, $3, 0, 25, false)`,
+            [crypto.randomUUID(), sold.companyId, assetId]
+        );
+        const importId: string = await seedInvestmentImport(sold.companyId);
+        await seedInvestmentOperation(sold.companyId, importId, assetId, 'buy');
+        await seedInvestmentOperation(sold.companyId, importId, assetId, 'sell');
+        const summary = await call<{ assets: { items: number } | null }>(sold.token, 'GET', '/onboarding/summary');
+        const sentSold = await invite(owner, sold.email, 'editor');
+
+        const soldReply = await loginWith(google.register({ subject: sold.subject, email: sold.email, name: 'Vendida' }), sentSold.token);
+
+        expect(summary.body.assets?.items).toBe(0);
+        expect(soldReply.status).toBe(409);
+        expect(soldReply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [sold.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "InvestmentOperations" WHERE "companyId" = $1', [sold.companyId])).rowCount).toBe(2);
+
+        const priced = await signUp('preco-manual');
+        await pg.query(
+            `INSERT INTO "ManualPrices" ("id", "companyId", "assetId", "price", "currency", "priceDate")
+             VALUES ($1, $2, $3, 42.5, 'BRL', '2026-10-10')`,
+            [crypto.randomUUID(), priced.companyId, assetId]
+        );
+        const sentPriced = await invite(owner, priced.email, 'editor');
+        const pricedReply = await loginWith(
+            google.register({ subject: priced.subject, email: priced.email, name: 'Preco' }),
+            sentPriced.token
+        );
+        expect(pricedReply.status).toBe(409);
+        expect(pricedReply.body.type).toBe('members.account_not_empty');
+
+        const undone = await signUp('import-desfeito');
+        await seedInvestmentImport(undone.companyId, 'undone');
+        const sentUndone = await invite(owner, undone.email, 'editor');
+        const undoneReply = await loginWith(
+            google.register({ subject: undone.subject, email: undone.email, name: 'Desfeito' }),
+            sentUndone.token
+        );
+        expect(undoneReply.status).toBe(200);
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [undone.companyId])).rowCount).toBe(0);
+    });
+
+    it('convite recusado com 409 e patrimônio preservado quando há item em NetWorthItems', async () => {
+        const owner = await signUp('owner');
+        const visitor = await signUp('patrimonio');
+        const created = await call(visitor.token, 'POST', '/net-worth/items', { kind: 'real_estate', valueMinor: 50_000_000 });
+        expect(created.status).toBe(201);
+        const sent = await invite(owner, visitor.email, 'editor');
+
+        const response = await loginWith(
+            google.register({ subject: visitor.subject, email: visitor.email, name: 'Patrimonio' }),
+            sent.token
+        );
+
         expect(response.status).toBe(409);
         expect(response.body.type).toBe('members.account_not_empty');
         expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(1);
-        expect((await pg.query('SELECT id FROM "BankConnections" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "NetWorthItems" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+    });
+
+    it('convite recusado com 409 quando há objetivo real definido em Goals', async () => {
+        const owner = await signUp('owner');
+        const visitor = await signUp('objetivo');
+        const created = await call(visitor.token, 'POST', '/goals', {
+            kind: 'travel',
+            name: 'Viagem',
+            targetMinor: 1_000_000,
+            targetDate: '2028-06-15',
+            holdings: []
+        });
+        expect(created.status).toBe(201);
+        const sent = await invite(owner, visitor.email, 'editor');
+
+        const response = await loginWith(google.register({ subject: visitor.subject, email: visitor.email, name: 'Objetivo' }), sent.token);
+
+        expect(response.status).toBe(409);
+        expect(response.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "Goals" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+    });
+
+    it('convite recusado com 409 quando há provento registrado em PortfolioIncomeLedger sem posição aberta', async () => {
+        const owner = await signUp('owner');
+        const visitor = await signUp('provento');
+        const assetId: string = await seedAsset('ITUB4');
+        await pg.query(
+            `INSERT INTO "PortfolioIncomeLedger"
+               ("id", "companyId", "eventId", "assetId", "quantityAtExDate", "amountMinor", "currency", "paymentDate")
+             VALUES ($1, $2, $3, $4, 100, 5000, 'BRL', '2026-10-15')`,
+            [crypto.randomUUID(), visitor.companyId, crypto.randomUUID(), assetId]
+        );
+        const sent = await invite(owner, visitor.email, 'editor');
+
+        const response = await loginWith(google.register({ subject: visitor.subject, email: visitor.email, name: 'Provento' }), sent.token);
+
+        expect(response.status).toBe(409);
+        expect(response.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "PortfolioIncomeLedger" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+    });
+
+    it('convite recusado com 409 para assinatura viva ou cancelada no período pago, e aceito quando já expirou ou falhou', async () => {
+        const owner = await signUp('owner');
+        const active = await signUp('sub-ativa');
+        await seedBillingSubscription(active.companyId, 'active', new Date(Date.now() + 864_000_000));
+        const sentActive = await invite(owner, active.email, 'editor');
+        const activeReply = await loginWith(
+            google.register({ subject: active.subject, email: active.email, name: 'Ativa' }),
+            sentActive.token
+        );
+        expect(activeReply.status).toBe(409);
+        expect(activeReply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "BillingSubscriptions" WHERE "companyId" = $1', [active.companyId])).rowCount).toBe(1);
+
+        const canceledLive = await signUp('sub-cancelada-viva');
+        await seedBillingSubscription(canceledLive.companyId, 'canceled', new Date(Date.now() + 864_000_000));
+        const sentCanceledLive = await invite(owner, canceledLive.email, 'editor');
+        const canceledLiveReply = await loginWith(
+            google.register({ subject: canceledLive.subject, email: canceledLive.email, name: 'Cancelada Viva' }),
+            sentCanceledLive.token
+        );
+        expect(canceledLiveReply.status).toBe(409);
+        expect(canceledLiveReply.body.type).toBe('members.account_not_empty');
+
+        const ended = await signUp('sub-encerrada');
+        await seedBillingSubscription(ended.companyId, 'canceled', new Date(Date.now() - 86_400_000));
+        const sentEnded = await invite(owner, ended.email, 'editor');
+        const endedReply = await loginWith(
+            google.register({ subject: ended.subject, email: ended.email, name: 'Encerrada' }),
+            sentEnded.token
+        );
+        expect(endedReply.status).toBe(200);
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [ended.companyId])).rowCount).toBe(0);
+
+        const failed = await signUp('sub-falha');
+        await seedBillingSubscription(failed.companyId, 'failed');
+        const sentFailed = await invite(owner, failed.email, 'editor');
+        const failedReply = await loginWith(
+            google.register({ subject: failed.subject, email: failed.email, name: 'Falha' }),
+            sentFailed.token
+        );
+        expect(failedReply.status).toBe(200);
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [failed.companyId])).rowCount).toBe(0);
     });
 
     it('convite recusado com 409 para conexão nova em renovação com histórico e para conexão nova vencida', async () => {

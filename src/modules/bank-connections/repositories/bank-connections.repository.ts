@@ -69,7 +69,11 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
     }
 
     public async hasAny(): Promise<boolean> {
-        const row: { id: string } | undefined = await this.selectScoped().select('id').limit(1).executeTakeFirst();
+        const row: { id: string } | undefined = await this.selectScoped()
+            .select('id')
+            .where('provider', '=', MALVO_PROVIDER)
+            .limit(1)
+            .executeTakeFirst();
         return row !== undefined;
     }
 

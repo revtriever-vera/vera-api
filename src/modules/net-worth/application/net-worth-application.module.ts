@@ -8,6 +8,7 @@ import { PortfolioWatchApplicationModule } from '../../portfolio-watch/applicati
 import { RecurringApplicationModule } from '../../recurring/application/recurring-application.module';
 import { NetWorthDomainModule } from '../domain/net-worth-domain.module';
 import { NetWorthAccountExporter } from '../services/net-worth-account.exporter';
+import { NetWorthAccountPresence } from '../services/net-worth-account.presence';
 import { NetWorthAccountSpreadsheet } from '../services/net-worth-account.spreadsheet';
 import { NetWorthHolderDepartureHandler } from '../services/net-worth-holder-departure.handler';
 import { NetWorthOverviewTool } from '../services/net-worth-overview.tool';
@@ -29,6 +30,7 @@ import { NetWorthApplication } from './net-worth.application';
         NetWorthApplication,
         NetWorthReaderService,
         NetWorthAccountExporter,
+        NetWorthAccountPresence,
         NetWorthAccountSpreadsheet,
         NetWorthHolderDepartureHandler,
         NetWorthOverviewTool

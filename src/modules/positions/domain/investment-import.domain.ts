@@ -48,4 +48,8 @@ export class InvestmentImportDomain {
     public async markUndone(id: string): Promise<void> {
         await this.imports.markUndone(id);
     }
+
+    public async hasCompleted(): Promise<boolean> {
+        return this.imports.hasCompleted();
+    }
 }
