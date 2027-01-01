@@ -34,6 +34,7 @@ interface Reply<T> {
 
 const ACTIONS: string = '/onboarding/conversation/actions';
 const OFX_NAME: string = 'itau-conta-1.02.ofx';
+const OFX_FILE: Buffer = ofxInClosedMonth(OFX_NAME);
 const OFX_TRANSACTIONS: number = 4;
 const CLOSED_MONTH: string = shiftMonth(monthOfDate(DateUtil.todayInBrazil()), -1);
 const CLOSED_MONTH_BR: string = `${CLOSED_MONTH.slice(5, 7)}/${CLOSED_MONTH.slice(0, 4)}`;
@@ -158,7 +159,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         const asked: Conversation = await toStatement(owner, 'itau');
         expect(last(asked)?.payload?.card).toMatchObject({ type: 'upload', guide: { key: 'itau', checked: false } });
 
-        const read: Conversation = await send(owner, ofxInClosedMonth(OFX_NAME), OFX_NAME);
+        const read: Conversation = await send(owner, OFX_FILE, OFX_NAME);
 
         const period = await harness.pg.query<{ start: string; end: string }>(
             `SELECT to_char("periodStart", 'DD/MM/YYYY') AS "start", to_char("periodEnd", 'DD/MM/YYYY') AS "end" FROM "TransactionImports" WHERE "companyId" = $1`,
@@ -198,7 +199,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         form.append('format', 'ofx');
         form.append('newAccountName', 'Minha conta Itaú');
         form.append('newAccountKind', 'checking');
-        form.append('file', new Blob([new Uint8Array(ofxInClosedMonth(OFX_NAME))]), OFX_NAME);
+        form.append('file', new Blob([new Uint8Array(OFX_FILE)]), OFX_NAME);
         const first: Response = await fetch(`${origin}/spending/imports`, {
             method: 'POST',
             body: form,
@@ -207,7 +208,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(first.status).toBe(201);
         await toStatement(owner, 'itau');
 
-        const again: Conversation = await send(owner, ofxInClosedMonth(OFX_NAME), OFX_NAME);
+        const again: Conversation = await send(owner, OFX_FILE, OFX_NAME);
 
         expect(again.messages.at(-2)?.text).toBe('Li o extrato, mas essas transações já estavam aqui: nada novo foi salvo. Seguindo.');
         expect(again.step).toBe('goal');
@@ -264,7 +265,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
         form.append('format', 'ofx');
         form.append('newAccountName', accountName);
         form.append('newAccountKind', 'checking');
-        form.append('file', new Blob([new Uint8Array(ofxInClosedMonth(OFX_NAME))]), OFX_NAME);
+        form.append('file', new Blob([new Uint8Array(OFX_FILE)]), OFX_NAME);
         const response: Response = await fetch(`${origin}/spending/imports`, {
             method: 'POST',
             body: form,
@@ -331,12 +332,12 @@ describe('conversa do onboarding: etapas de gastos', () => {
         const owner: Account = await harness.signUp('spending_off');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
 
-        const offered: Conversation = await send(owner, ofxInClosedMonth(OFX_NAME), OFX_NAME);
+        const offered: Conversation = await send(owner, OFX_FILE, OFX_NAME);
 
         expect(last(offered)?.payload?.chips?.map((chip: Chip): string => chip.label)).toEqual(['Ligar Gastos e ler', 'Agora não']);
         expect(await count('Transactions', owner)).toBe(0);
 
-        const enabled: Conversation = await send(owner, ofxInClosedMonth(OFX_NAME), OFX_NAME, { enableModule: 'spending' });
+        const enabled: Conversation = await send(owner, OFX_FILE, OFX_NAME, { enableModule: 'spending' });
 
         expect(enabled.modules).toEqual({ portfolio: true, spending: true });
         expect(await count('Transactions', owner)).toBe(OFX_TRANSACTIONS);
