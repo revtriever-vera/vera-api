@@ -2,6 +2,10 @@ import { AddressInfo, Server } from 'node:net';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { MockLlmDriver } from '../../../src/core/llm/drivers/mock-llm.driver';
+import {
+    BANK_CONNECT_UNAVAILABLE_TEXT,
+    SPEND_PATH_TEXT_WITHOUT_BANK
+} from '../../../src/modules/onboarding/domain/script/spending/spending-steps';
 import { fixture } from '../../support/statement-fixtures';
 import { Account, AllocationHarness } from '../support/allocation-harness';
 
@@ -616,17 +620,19 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
         return JSON.stringify({ state: state.rows, messages: messages.rows });
     }
 
-    it('GET /onboarding/conversation sem ação antes oculta cartão e botão de banco nos passos antigos e em bankConnect, sem gravar no banco, e o botão mostrado funciona', async () => {
+    it('GET /onboarding/conversation sem ação antes oculta cartão, botão e texto do banco nos passos antigos e em bankConnect, sem gravar no banco, e o botão mostrado funciona', async () => {
         const cases: readonly {
             readonly label: string;
             readonly step: string;
             readonly text: string;
+            readonly expectedText: string;
             readonly payload: Record<string, unknown>;
         }[] = [
             {
                 label: 'off_get_spend_path',
                 step: 'spendPath',
                 text: 'Agora os gastos. Você pode ligar a sincronização automática ou mandar o extrato.',
+                expectedText: SPEND_PATH_TEXT_WITHOUT_BANK,
                 payload: {
                     chips: [
                         { id: 'spendPath.pluggy', label: 'Sincronização automática', action: { type: 'SPEND_PATH', path: 'pluggy' } },
@@ -639,6 +645,7 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
                 label: 'off_get_pluggy_secret',
                 step: 'pluggySecret',
                 text: 'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
                 payload: {
                     card: {
                         type: 'credentials',
@@ -652,6 +659,7 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
                 label: 'off_get_pluggy_widget',
                 step: 'pluggyWidget',
                 text: 'Guardei a chave cifrada e testei: está funcionando.\n\nAgora abre a janela do Meu Pluggy aqui mesmo e entra com a sua conta. Eu pego seus bancos sozinha, sem você copiar nada.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
                 payload: {
                     card: {
                         type: 'pluggyConnect',
@@ -665,6 +673,7 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
                 label: 'off_get_pluggy_range',
                 step: 'pluggyRange',
                 text: 'Recebi 1 conexão do Meu Pluggy.\n\nNa primeira sincronização eu trago o histórico que o banco liberar; depois, atualizo sozinha.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
                 payload: {
                     chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
                 }
@@ -673,6 +682,7 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
                 label: 'off_get_bank_connect',
                 step: 'bankConnect',
                 text: 'Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
                 payload: {
                     card: {
                         type: 'bankConnect',
@@ -701,6 +711,8 @@ describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER
             expect(opened.status, entry.step).toBe(200);
             expect(await snapshotConversation(account, conversationId), entry.step).toBe(beforeGet);
             const tail: Message | undefined = last(opened.body);
+            expect(tail?.text, entry.step).toBe(entry.expectedText);
+            expect(tail?.text.toLowerCase(), entry.step).not.toContain('escolha seu banco');
             expect(tail?.payload?.card, entry.step).toBeUndefined();
             expect(tail?.payload?.open, entry.step).toBe(true);
             const chips: Chip[] = tail?.payload?.chips ?? [];

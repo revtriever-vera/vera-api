@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ScriptCapabilities } from '../domain/script/script.types';
+import { BANK_CONNECT_UNAVAILABLE_TEXT, SPEND_PATH_TEXT_WITHOUT_BANK } from '../domain/script/spending/spending-steps';
 import { OnboardingConversationView } from '../validation/onboarding-conversation.schemas';
 import { conversationViewOf } from './onboarding-conversation.view';
 
@@ -201,11 +202,12 @@ describe('conversationViewOf', () => {
         });
     });
 
-    it('com integração desligada, oculta cartão do banco e botão de sincronização na última mensagem e mantém saída para o extrato', () => {
+    it('com integração desligada, oculta cartão e botão do banco e troca o texto só na última mensagem ativa, mantendo histórico e saída para o extrato', () => {
         const cases: readonly {
             readonly step: string;
             readonly payload: Record<string, unknown>;
             readonly expectedChipIds: readonly string[];
+            readonly expectedText: string;
         }[] = [
             {
                 step: 'spendPath',
@@ -216,7 +218,8 @@ describe('conversationViewOf', () => {
                         { id: 'spendPath.later', label: 'Depois', quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
                     ]
                 },
-                expectedChipIds: ['spendPath.statement', 'spendPath.later']
+                expectedChipIds: ['spendPath.statement', 'spendPath.later'],
+                expectedText: SPEND_PATH_TEXT_WITHOUT_BANK
             },
             {
                 step: 'spendPath',
@@ -226,14 +229,16 @@ describe('conversationViewOf', () => {
                         { id: 'spendPath.statement', label: 'Mandar o extrato', action: { type: 'SPEND_PATH', path: 'statement' } }
                     ]
                 },
-                expectedChipIds: ['spendPath.statement']
+                expectedChipIds: ['spendPath.statement'],
+                expectedText: SPEND_PATH_TEXT_WITHOUT_BANK
             },
             {
                 step: 'pluggySecret',
                 payload: {
                     card: { type: 'credentials', provider: 'pluggy', submit: 'PUT /spending/connections/credentials' }
                 },
-                expectedChipIds: ['spendPath.statement']
+                expectedChipIds: ['spendPath.statement'],
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT
             },
             {
                 step: 'pluggyWidget',
@@ -245,14 +250,16 @@ describe('conversationViewOf', () => {
                         result: 'POST /spending/connections/connect-result'
                     }
                 },
-                expectedChipIds: ['spendPath.statement']
+                expectedChipIds: ['spendPath.statement'],
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT
             },
             {
                 step: 'pluggyRange',
                 payload: {
                     chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
                 },
-                expectedChipIds: ['spendPath.statement']
+                expectedChipIds: ['spendPath.statement'],
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT
             },
             {
                 step: 'bankConnect',
@@ -272,7 +279,8 @@ describe('conversationViewOf', () => {
                         }
                     ]
                 },
-                expectedChipIds: ['spendPath.statement']
+                expectedChipIds: ['spendPath.statement'],
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT
             }
         ];
 
@@ -284,16 +292,25 @@ describe('conversationViewOf', () => {
                 capabilities: OFF,
                 messages: [
                     {
+                        id: '01970000-0000-7000-8000-000000000042',
+                        role: 'vera',
+                        text: 'Histórico antigo preservado',
+                        payload: {},
+                        createdAt: AT
+                    },
+                    {
                         id: '01970000-0000-7000-8000-000000000041',
                         role: 'vera',
-                        text: 'Mensagem anterior',
+                        text: 'Escolha seu banco abaixo para sincronizar.',
                         payload: entry.payload,
                         createdAt: AT
                     }
                 ]
             });
 
-            const message = view.messages[0];
+            expect(view.messages[0]?.text, entry.step).toBe('Histórico antigo preservado');
+            const message = view.messages[1];
+            expect(message?.text, entry.step).toBe(entry.expectedText);
             expect(message?.payload?.card, entry.step).toBeUndefined();
             expect(message?.payload?.open, entry.step).toBe(true);
             expect(
@@ -305,5 +322,22 @@ describe('conversationViewOf', () => {
                 entry.step
             ).toBe(true);
         }
+
+        const paused: OnboardingConversationView = conversationViewOf({
+            conversationId: '01970000-0000-7000-8000-000000000045',
+            script: { status: 'paused', step: 'bankConnect', remainingSteps: 1, pending: [] },
+            modules: { portfolio: false, spending: true },
+            capabilities: OFF,
+            messages: [
+                {
+                    id: '01970000-0000-7000-8000-000000000046',
+                    role: 'vera',
+                    text: 'Tudo bem. Guardei a conversa.',
+                    payload: {},
+                    createdAt: AT
+                }
+            ]
+        });
+        expect(paused.messages[0]?.text).toBe('Tudo bem. Guardei a conversa.');
     });
 });

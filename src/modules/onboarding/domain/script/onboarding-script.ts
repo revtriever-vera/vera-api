@@ -11,6 +11,7 @@ import {
     MODULE_ENTRY_STEPS,
     PendingItem,
     SCRIPT_ACTION_TYPES,
+    SCRIPT_ROLES,
     SCRIPT_STATUSES,
     SCRIPT_VERSION,
     ScriptAction,
@@ -23,6 +24,7 @@ import {
     ScriptGlobalActions,
     ScriptModules,
     ScriptPayload,
+    ScriptRole,
     ScriptState,
     ScriptStepDefinition,
     ScriptTurn,
@@ -136,6 +138,33 @@ function scriptPayloadOf(card: ScriptCard | undefined, chips: readonly ScriptChi
     return presentChips === undefined ? { card } : { card, chips: presentChips };
 }
 
+function isModuleOfferPayload(payload: ScriptPayload): boolean {
+    return (
+        payload.chips?.some(
+            (chip: ScriptChip): boolean => chip.action.type === 'ENABLE_MODULE' || chip.action.type === 'CONFIGURE_MODULE'
+        ) ?? false
+    );
+}
+
+function disabledTextOf(role: ScriptRole, text: string, payload: ScriptPayload, step: ScriptStepDefinition | undefined): string {
+    if (role !== SCRIPT_ROLES.vera || step?.disabledText === undefined || isModuleOfferPayload(payload)) {
+        return text;
+    }
+    return step.disabledText;
+}
+
+function disabledPayloadOf(payload: ScriptPayload, step: ScriptStepDefinition | undefined, flow: ScriptFlow): ScriptPayload {
+    const card: ScriptCard | undefined = payload.card?.type === 'bankConnect' ? undefined : payload.card;
+    const chips: readonly ScriptChip[] | undefined =
+        step?.filterOffered === undefined ? payload.chips : step.filterOffered(payload.chips ?? [], flow);
+    return scriptPayloadOf(card, chips);
+}
+
+export interface DisplayedScriptMessage {
+    readonly text: string;
+    readonly payload: ScriptPayload;
+}
+
 export class OnboardingScript implements ScriptFlow {
     public readonly bankConnectionsEnabled: boolean = true;
     private readonly steps: ReadonlyMap<string, ScriptStepDefinition>;
@@ -214,20 +243,21 @@ export class OnboardingScript implements ScriptFlow {
         return this.offeredPayloadWith(state, DEFAULT_SCRIPT_CAPABILITIES);
     }
 
-    public displayPayload(
+    public displayLastMessage(
         view: Pick<ScriptView, 'status' | 'step'>,
+        role: ScriptRole,
+        text: string,
         payload: ScriptPayload,
         capabilities: ScriptCapabilities = DEFAULT_SCRIPT_CAPABILITIES
-    ): ScriptPayload {
+    ): DisplayedScriptMessage {
         if (capabilities.bankConnectionsEnabled || view.status !== SCRIPT_STATUSES.active) {
-            return payload;
+            return { text, payload };
         }
         const step: ScriptStepDefinition | undefined = this.stepDefinitionOf(view.step);
-        const card: ScriptCard | undefined = payload.card?.type === 'bankConnect' ? undefined : payload.card;
-        if (step?.filterOffered === undefined) {
-            return scriptPayloadOf(card, payload.chips);
-        }
-        return scriptPayloadOf(card, step.filterOffered(payload.chips ?? [], this.flowWith(capabilities)));
+        return {
+            text: disabledTextOf(role, text, payload, step),
+            payload: disabledPayloadOf(payload, step, this.flowWith(capabilities))
+        };
     }
 
     private advanceWith(turn: ScriptTurn, capabilities: ScriptCapabilities): ScriptTurn {

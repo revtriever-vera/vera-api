@@ -1,4 +1,5 @@
 import type { ScriptedMessage } from '../../assistant-chat/services/scripted-conversation.service';
+import { DisplayedScriptMessage } from '../domain/script/onboarding-script';
 import { ONBOARDING_SCRIPT } from '../domain/script/onboarding-steps';
 import { canonicalPendingLabelOf } from '../domain/script/script-pending';
 import { SCRIPT_ROLES, ScriptCapabilities, ScriptModules, ScriptRole, ScriptView } from '../domain/script/script.types';
@@ -25,20 +26,26 @@ function roleOf(role: string): ScriptRole {
     return SCRIPT_ROLES.person;
 }
 
-function payloadOf(
-    raw: Record<string, unknown> | null,
+function openPayloadOf(parsed: ConvertedPayload, last: boolean): ConversationMessageView['payload'] {
+    return { ...parsed, open: last && (parsed.chips !== undefined || parsed.card !== undefined) };
+}
+
+function displayedOf(
+    role: ScriptRole,
+    normalized: NormalizedScriptMessage,
     last: boolean,
     script: ScriptView,
     capabilities: ScriptCapabilities
-): ConversationMessageView['payload'] {
-    if (raw === null) {
-        return undefined;
+): Pick<ConversationMessageView, 'text' | 'payload'> {
+    if (normalized.payload === null) {
+        return { text: normalized.text, payload: undefined };
     }
-    const parsed: ConvertedPayload = convertedPayloadSchema.parse(raw);
-    const displayed: ConvertedPayload = last
-        ? convertedPayloadSchema.parse(ONBOARDING_SCRIPT.displayPayload(script, parsed, capabilities))
-        : parsed;
-    return { ...displayed, open: last && (displayed.chips !== undefined || displayed.card !== undefined) };
+    const parsed: ConvertedPayload = convertedPayloadSchema.parse(normalized.payload);
+    if (!last) {
+        return { text: normalized.text, payload: openPayloadOf(parsed, false) };
+    }
+    const displayed: DisplayedScriptMessage = ONBOARDING_SCRIPT.displayLastMessage(script, role, normalized.text, parsed, capabilities);
+    return { text: displayed.text, payload: openPayloadOf(convertedPayloadSchema.parse(displayed.payload), true) };
 }
 
 function messageViewOf(
@@ -52,9 +59,8 @@ function messageViewOf(
     return {
         id: message.id,
         role,
-        text: normalized.text,
         createdAt: message.createdAt.toISOString(),
-        payload: payloadOf(normalized.payload, last, script, capabilities)
+        ...displayedOf(role, normalized, last, script, capabilities)
     };
 }
 

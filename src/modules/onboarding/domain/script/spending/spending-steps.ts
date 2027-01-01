@@ -31,7 +31,7 @@ const PATH_LABELS: Readonly<Record<SpendPath, string>> = {
 const SPEND_PATH_TEXT_WITH_BANK: string =
     'Agora os gastos. Você pode ligar a sincronização automática, que traz as transações do banco sozinha todo dia, ou mandar o extrato em OFX ou CSV.';
 
-const SPEND_PATH_TEXT_WITHOUT_BANK: string = 'Agora os gastos. Você pode mandar o extrato em OFX ou CSV, ou deixar para depois.';
+export const SPEND_PATH_TEXT_WITHOUT_BANK: string = 'Agora os gastos. Você pode mandar o extrato em OFX ou CSV, ou deixar para depois.';
 
 const LATER_TEXT_WITH_BANK: string = 'Ok. Os gastos ficam ligados, vazios até você trazer o extrato ou ligar a sincronização automática.';
 
@@ -227,6 +227,7 @@ const SPEND_PATH_STEP: ScriptStepDefinition = {
             chips: spendPathChips(flow.bankConnectionsEnabled)
         }),
     filterOffered: filterBankSpendPathChips,
+    disabledText: SPEND_PATH_TEXT_WITHOUT_BANK,
     textIntent: (text: string, flow: ScriptFlow): ScriptAction | null =>
         !flow.bankConnectionsEnabled && BANK_SYNC_WORDS.test(text.toLowerCase()) ? { type: 'SPEND_PATH', path: 'bank', typed: text } : null,
     actions: { SPEND_PATH: spendPath }
@@ -239,6 +240,7 @@ const BANK_CONNECT_STEP: ScriptStepDefinition = {
     onOffScript: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn | null =>
         flow.bankConnectionsEnabled ? null : redirectToStatement(turn, flow),
     filterOffered: filterBankConnectChips,
+    disabledText: BANK_CONNECT_UNAVAILABLE_TEXT,
     enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn =>
         flow.bankConnectionsEnabled
             ? say(turn, BANK_CONNECT_INTRO_PARAGRAPHS, { card: BANK_CONNECT_CARD, chips: [PREFER_STATEMENT_CHIP] })
@@ -290,6 +292,7 @@ const LEGACY_PLUGGY_RANGE_STEP: ScriptStepDefinition = {
     onOffScript: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn | null =>
         flow.bankConnectionsEnabled ? null : redirectToStatement(turn, flow),
     filterOffered: filterBankConnectChips,
+    disabledText: BANK_CONNECT_UNAVAILABLE_TEXT,
     enter: (turn: ScriptTurn, flow: ScriptFlow): ScriptTurn => flow.enter(turn, SPENDING_STEPS.bankConnect),
     resolveResume: (authorizedConnections: number): string =>
         authorizedConnections > 0 ? SPENDING_STEPS.goal : SPENDING_STEPS.bankConnect,

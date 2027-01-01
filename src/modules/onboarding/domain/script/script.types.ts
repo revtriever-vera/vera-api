@@ -172,6 +172,7 @@ export interface ScriptStepDefinition {
     readonly offScriptCard?: ScriptCard | ((flow: ScriptFlow) => ScriptCard | undefined);
     readonly onOffScript?: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn | null;
     readonly filterOffered?: (chips: readonly ScriptChip[], flow: ScriptFlow) => readonly ScriptChip[];
+    readonly disabledText?: string;
     readonly textIntent?: (text: string, flow: ScriptFlow) => ScriptAction | null;
     readonly enter: (turn: ScriptTurn, flow: ScriptFlow) => ScriptTurn;
     readonly resolveResume?: (authorizedConnections: number) => string;
