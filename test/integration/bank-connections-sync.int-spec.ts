@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppContext } from '../../src/core/context/app-context.port';
 import { LogService } from '../../src/core/observability/log.service';
-import { LegacyPluggyItemHandler } from '../../src/modules/bank-connections/access/queue/legacy-pluggy-item.handler';
 import { ConnectionSyncApplication, SyncDirective } from '../../src/modules/bank-connections/application/connection-sync.application';
 import { SyncFanoutApplication } from '../../src/modules/bank-connections/application/sync-fanout.application';
 import { ITEM_IN_PROGRESS_RETRY_SECONDS } from '../../src/modules/bank-connections/domain/bank-connections.types';
@@ -92,7 +91,6 @@ describe('bank connections sync', () => {
     let harness: AllocationHarness;
     let sync: ConnectionSyncApplication;
     let fanout: SyncFanoutApplication;
-    let legacyHandler: LegacyPluggyItemHandler;
     let client: MalvoClientPort;
     let mockDriver: MockMalvoClientDriver;
     let authenticator: MalvoAuthenticatorService;
@@ -102,7 +100,6 @@ describe('bank connections sync', () => {
         harness = await AllocationHarness.start('bank_sync', publisher);
         sync = harness.app.get(ConnectionSyncApplication, { strict: false });
         fanout = harness.app.get(SyncFanoutApplication, { strict: false });
-        legacyHandler = harness.app.get(LegacyPluggyItemHandler, { strict: false });
         client = harness.app.get(MalvoClientPort, { strict: false });
         mockDriver = harness.app.get(MockMalvoClientDriver, { strict: false });
         authenticator = harness.app.get(MalvoAuthenticatorService, { strict: false });
@@ -424,7 +421,7 @@ describe('bank connections sync', () => {
         expect((await overview(account))[0]?.lastRun?.status).toBe('succeeded');
     });
 
-    it('conexão legada da Pluggy não sincroniza nem aparece na lista, suas transações ficam e fila legada termina limpa', async () => {
+    it('conexão legada da Pluggy não sincroniza nem aparece na lista e suas transações ficam', async () => {
         const account: Account = await harness.signUp('legado-pluggy');
         const legacyConnectionId: string = crypto.randomUUID();
         await harness.pg.query(
@@ -467,19 +464,6 @@ describe('bank connections sync', () => {
         await runAsWorker(async () => fanout.handleTick());
         expect(messagesOf('daily', account.company.id)).toEqual([]);
         expect(await syncConnection(account, legacyConnectionId, 'daily')).toEqual({ retryAfterSeconds: null, failure: null });
-
-        await expect(
-            runAsWorker(async () =>
-                legacyHandler.handle({
-                    type: MESSAGE_TYPES.bankConnectionsPluggyItemCreated,
-                    requestId: 'legacy-req',
-                    companyId: account.company.id,
-                    occurredAt: new Date().toISOString(),
-                    trace: {},
-                    payload: { companyId: account.company.id, itemId: crypto.randomUUID() }
-                })
-            )
-        ).resolves.toBeUndefined();
 
         const listed = await harness.call<{ data: { description: string }[] }>(
             account.token,

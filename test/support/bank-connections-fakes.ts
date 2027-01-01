@@ -28,7 +28,6 @@ import {
 } from '../../src/modules/bank-connections/domain/bank-connections.types';
 import { sameTimestamp } from '../../src/modules/bank-connections/domain/connection-status';
 import { PendingItemDeletionDomain } from '../../src/modules/bank-connections/domain/pending-item-deletion.domain';
-import { PluggyCredentialsDomain } from '../../src/modules/bank-connections/domain/pluggy-credentials.domain';
 import { DisabledMalvoClientDriver } from '../../src/modules/bank-connections/drivers/disabled-malvo-client.driver';
 import { MockMalvoClientDriver } from '../../src/modules/bank-connections/drivers/mock-malvo-client.driver';
 import { ObservedMalvoClient } from '../../src/modules/bank-connections/drivers/observed-malvo-client';
@@ -49,7 +48,6 @@ import { MalvoInstitutionsService } from '../../src/modules/bank-connections/ser
 import { MalvoItemDeletionService } from '../../src/modules/bank-connections/services/malvo-item-deletion.service';
 import { MalvoWebhookVerifierService } from '../../src/modules/bank-connections/services/malvo-webhook-verifier.service';
 import { MalvoWebhookService } from '../../src/modules/bank-connections/services/malvo-webhook.service';
-import { PluggyCredentialsEraser } from '../../src/modules/bank-connections/services/pluggy-credentials.eraser';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { InstitutionLogoService } from '../../src/modules/transactions/services/institution-logo.service';
 import { SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
@@ -69,20 +67,6 @@ let sequence: number = 0;
 function nextId(): string {
     sequence += 1;
     return `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`;
-}
-
-export class InMemoryCredentialsRepository {
-    public rows: { id: string; companyId: string }[] = [];
-
-    public seed(companyId: string = COMPANY_ID): void {
-        this.rows = [...this.rows, { id: nextId(), companyId }];
-    }
-
-    public eraseAll(): Promise<number> {
-        const erased: number = this.rows.length;
-        this.rows = [];
-        return Promise.resolve(erased);
-    }
 }
 
 export interface ConnectionSeed {
@@ -859,7 +843,6 @@ export function configOf(overrides: Partial<ConfigType<typeof bankConnectionsCon
 }
 
 export interface Fixture {
-    readonly credentials: InMemoryCredentialsRepository;
     readonly connections: InMemoryConnectionsRepository;
     readonly links: InMemoryLinksRepository;
     readonly runs: InMemoryRunsRepository;
@@ -879,10 +862,8 @@ export interface Fixture {
     readonly webhookVerifier: MalvoWebhookVerifierService;
     readonly webhookService: MalvoWebhookService;
     readonly webhookApplication: MalvoWebhookApplication;
-    readonly eraser: PluggyCredentialsEraser;
     readonly connectionsEraser: BankConnectionsAccountEraser;
     readonly exporter: BankConnectionsExporter;
-    readonly credentialsDomain: PluggyCredentialsDomain;
     readonly connectionDomain: BankConnectionDomain;
     readonly pendingDeletionDomain: PendingItemDeletionDomain;
     readonly seedConnection: (input: ConnectionSeed, ownerId?: string | null) => BankConnection;
@@ -951,29 +932,24 @@ function selectClient(
 }
 
 interface Stores {
-    readonly credentials: InMemoryCredentialsRepository;
     readonly connections: InMemoryConnectionsRepository;
     readonly links: InMemoryLinksRepository;
     readonly runs: InMemoryRunsRepository;
     readonly pendingDeletions: InMemoryPendingItemDeletionsRepository;
-    readonly credentialsDomain: PluggyCredentialsDomain;
     readonly connectionDomain: BankConnectionDomain;
     readonly pendingDeletionDomain: PendingItemDeletionDomain;
 }
 
 function newStores(): Stores {
-    const credentials: InMemoryCredentialsRepository = new InMemoryCredentialsRepository();
     const connections: InMemoryConnectionsRepository = new InMemoryConnectionsRepository();
     const links: InMemoryLinksRepository = new InMemoryLinksRepository();
     const runs: InMemoryRunsRepository = new InMemoryRunsRepository();
     const pendingDeletions: InMemoryPendingItemDeletionsRepository = new InMemoryPendingItemDeletionsRepository();
     return {
-        credentials,
         connections,
         links,
         runs,
         pendingDeletions,
-        credentialsDomain: new PluggyCredentialsDomain(credentials as never),
         connectionDomain: new BankConnectionDomain(connections as never, links as never, runs as never),
         pendingDeletionDomain: new PendingItemDeletionDomain(pendingDeletions as never)
     };
@@ -1168,9 +1144,8 @@ function connectionsAppOf(
     );
 }
 
-function accountHooksOf(stores: Stores, services: AuthServices): Pick<Fixture, 'eraser' | 'connectionsEraser' | 'exporter'> {
+function accountHooksOf(stores: Stores, services: AuthServices): Pick<Fixture, 'connectionsEraser' | 'exporter'> {
     return {
-        eraser: new PluggyCredentialsEraser(stores.credentialsDomain),
         connectionsEraser: new BankConnectionsAccountEraser(stores.connectionDomain, services.checker, services.itemDeletion),
         exporter: new BankConnectionsExporter(stores.connectionDomain)
     };

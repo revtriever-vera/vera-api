@@ -26,10 +26,10 @@ import {
 } from '../../src/modules/bank-connections/services/authorization-check-publisher.service';
 import { BankConnectionsAccountEraser } from '../../src/modules/bank-connections/services/bank-connections-account.eraser';
 import { itemDeletionJobId } from '../../src/modules/bank-connections/services/malvo-item-deletion.service';
-import { PluggyCredentialsEraser } from '../../src/modules/bank-connections/services/pluggy-credentials.eraser';
 import { CompanyDomain } from '../../src/modules/identity/domain/company.domain';
 import { AccountDataRegistry } from '../../src/modules/identity/services/account-data.registry';
 import { AccountEmptinessService } from '../../src/modules/identity/services/account-emptiness.service';
+import { PortfolioWatchAccountEraser } from '../../src/modules/portfolio-watch/services/portfolio-watch-account.eraser';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { bullPrefixFromEnvironment } from '../../src/shared/config/bull-prefix';
 import { MESSAGE_TYPES, QUEUES } from '../../src/shared/constants/queues.constants';
@@ -843,11 +843,11 @@ describe('bank connections item deletion (MALVO_DRIVER=live)', () => {
 
         const registry: AccountDataRegistry = harness.app.get(AccountDataRegistry, { strict: false });
         const areas: string[] = registry.eraseAreas();
-        expect(areas.indexOf('pluggy_credentials')).toBeGreaterThan(areas.indexOf('bank_connections'));
+        expect(areas.indexOf('portfolio-watch')).toBeGreaterThan(areas.indexOf('bank_connections'));
         const bankEraser: BankConnectionsAccountEraser = harness.app.get(BankConnectionsAccountEraser, { strict: false });
         const bankEraseSpy = vi.spyOn(bankEraser, 'eraseAll');
-        const pluggyEraser: PluggyCredentialsEraser = harness.app.get(PluggyCredentialsEraser, { strict: false });
-        const failingEraser = vi.spyOn(pluggyEraser, 'eraseAll').mockRejectedValueOnce(new Error('area fora do ar'));
+        const portfolioWatchEraser: PortfolioWatchAccountEraser = harness.app.get(PortfolioWatchAccountEraser, { strict: false });
+        const failingEraser = vi.spyOn(portfolioWatchEraser, 'eraseAll').mockRejectedValueOnce(new Error('area fora do ar'));
         try {
             const aborted = await harness.call(ownerAbort.token, 'DELETE', '/account', { confirmEmail: ownerAbort.user.email });
             expect(aborted.status).toBe(500);

@@ -42,7 +42,6 @@ export const MESSAGE_TYPES = {
     bankConnectionsAuthorizationCheckRequested: 'bank-connections.authorization-check.requested',
     bankConnectionsItemDeletionRequested: 'bank-connections.item-deletion.requested',
     bankConnectionsWebhookReceived: 'bank-connections.webhook.received',
-    bankConnectionsPluggyItemCreated: 'bank-connections.pluggy-item.created',
     plansPremiumEndedSweepRequested: 'plans.premium-ended.sweep.requested',
     plansPremiumEndedRetryRequested: 'plans.premium-ended.retry.requested',
     plansTrialSweepRequested: 'plans.trial.sweep.requested',

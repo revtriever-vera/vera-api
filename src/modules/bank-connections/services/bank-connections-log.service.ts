@@ -96,14 +96,6 @@ export class BankConnectionsLogService {
         });
     }
 
-    public legacyJobIgnored(type: string): void {
-        this.logService.info({
-            message: 'legacy bank provider job ignored',
-            identifier: SYNC,
-            meta: { type, reason: 'legacy_provider' }
-        });
-    }
-
     public providerCall(endpoint: ProviderEndpoint, status: number | null, reason: string | null, retryAfterSeconds: number | null): void {
         const entry: LogEntry = {
             message: 'malvo request finished',

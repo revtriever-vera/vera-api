@@ -196,16 +196,10 @@ describe('bank connections items', () => {
         expect((await harness.call<OverviewBody>(account.token, 'GET', CONNECTIONS)).body.connections).toEqual([]);
     });
 
-    it('isola as companies: B não vê nem remove as conexões de A e o eraser da tabela legada segue funcionando', async () => {
+    it('isola as companies: B não vê nem remove as conexões de A e a exclusão não registra mais a área legada', async () => {
         const owner: Account = await harness.signUp('dona');
         const outsider: Account = await harness.signUp('intrusa');
         const connectionId: string = await seedConnection(harness, owner.company.id, 'malvo', NUBANK_ITEM, 'Nubank');
-        await harness.pg.query(
-            `INSERT INTO "PluggyCredentials" ("id", "companyId", "sealed", "sealerDriver", "clientIdHint", "status", "lastVerifiedAt")
-             VALUES (gen_random_uuid(), $1, 'legacy-sealed', 'local', '3f9a…a5b6', 'valid', now()),
-                    (gen_random_uuid(), $2, 'legacy-sealed-b', 'local', '1111…2222', 'valid', now())`,
-            [owner.company.id, outsider.company.id]
-        );
 
         const seen = await harness.call<OverviewBody>(outsider.token, 'GET', CONNECTIONS);
         const removed = await harness.call<ProblemBody>(outsider.token, 'DELETE', `${CONNECTIONS}/${connectionId}`);
@@ -215,12 +209,10 @@ describe('bank connections items', () => {
         expect((await harness.call<OverviewBody>(owner.token, 'GET', CONNECTIONS)).body.connections).toHaveLength(1);
 
         const registry: AccountDataRegistry = harness.app.get(AccountDataRegistry, { strict: false });
+        expect(registry.eraseAreas()).not.toContain('pluggy_credentials');
         const erased = await harness.inCompany(owner.company.id, async () => registry.eraseAll(owner.company.id));
-        expect(erased).toContainEqual({ area: 'pluggy_credentials', erased: 1 });
-        const leftOwner = await harness.pg.query('SELECT 1 FROM "PluggyCredentials" WHERE "companyId" = $1', [owner.company.id]);
-        const leftOutsider = await harness.pg.query('SELECT 1 FROM "PluggyCredentials" WHERE "companyId" = $1', [outsider.company.id]);
-        expect(leftOwner.rowCount).toBe(0);
-        expect(leftOutsider.rowCount).toBe(1);
+        expect(erased).toContainEqual({ area: 'bank_connections', erased: 1 });
+        expect(erased.some((entry) => entry.area === 'pluggy_credentials')).toBe(false);
     });
 });
 

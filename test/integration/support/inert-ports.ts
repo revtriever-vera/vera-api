@@ -10,7 +10,6 @@ import { PositionsAccountExporter } from '../../../src/modules/positions/service
 import { SpendingCategoriesAccountExporter } from '../../../src/modules/spending-categories/services/spending-categories-account.exporter';
 import { BankConnectionsAccountPresence } from '../../../src/modules/bank-connections/services/bank-connections-account.presence';
 import { BankConnectionsExporter } from '../../../src/modules/bank-connections/services/bank-connections.exporter';
-import { PluggyCredentialsEraser } from '../../../src/modules/bank-connections/services/pluggy-credentials.eraser';
 import { BanksOnboardingSummary } from '../../../src/modules/bank-connections/services/banks-onboarding.summary';
 import { GoalsAccountPresence } from '../../../src/modules/goals/services/goals-account.presence';
 import { GoalsSampleDataService } from '../../../src/modules/goals/services/goals-sample-data.service';
@@ -93,8 +92,6 @@ function withoutBankPorts(builder: TestingModuleBuilder): TestingModuleBuilder {
         .overrideProvider(BankConnectionsExporter)
         .useValue({})
         .overrideProvider(BankConnectionsAccountPresence)
-        .useValue({})
-        .overrideProvider(PluggyCredentialsEraser)
         .useValue({})
         .overrideProvider(BanksOnboardingSummary)
         .useValue({});
