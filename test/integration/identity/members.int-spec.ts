@@ -462,13 +462,17 @@ describe('identity members and invites', () => {
         return assetId;
     }
 
-    async function seedInvestmentImport(companyId: string, status: 'completed' | 'undone' = 'completed'): Promise<string> {
+    async function seedInvestmentImport(
+        companyId: string,
+        status: 'completed' | 'undone' = 'completed',
+        deletedAt: Date | null = null
+    ): Promise<string> {
         const importId: string = crypto.randomUUID();
         await pg.query(
             `INSERT INTO "InvestmentImports"
-               ("id", "companyId", "source", "fileSha256", "fileName", "status")
-             VALUES ($1, $2, 'b3', $3, 'negociacoes.xlsx', $4)`,
-            [importId, companyId, `sha-${importId}`, status]
+               ("id", "companyId", "source", "fileSha256", "fileName", "status", "deletedAt")
+             VALUES ($1, $2, 'b3', $3, 'negociacoes.xlsx', $4, $5)`,
+            [importId, companyId, `sha-${importId}`, status, deletedAt]
         );
         return importId;
     }
@@ -516,28 +520,63 @@ describe('identity members and invites', () => {
         expect((await pg.query('SELECT id FROM "BankConnections" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(0);
     });
 
-    it('convite recusado com 409 para carteira toda vendida, importação concluída ou preço manual, e aceito se importação foi desfeita', async () => {
+    it('convite recusado com 409 quando há apenas operações em InvestmentOperations, sem posição nem importação ativa', async () => {
         const owner = await signUp('owner');
-        const sold = await signUp('carteira-vendida');
+        const opsOnly = await signUp('so-operacoes');
         const assetId: string = await seedAsset('PETR4');
+        const archivedImportId: string = await seedInvestmentImport(opsOnly.companyId, 'undone', new Date());
+        await seedInvestmentOperation(opsOnly.companyId, archivedImportId, assetId, 'buy');
+        await seedInvestmentOperation(opsOnly.companyId, archivedImportId, assetId, 'sell');
+        const summary = await call<{ assets: { items: number } | null }>(opsOnly.token, 'GET', '/onboarding/summary');
+        const sent = await invite(owner, opsOnly.email, 'editor');
+
+        const reply = await loginWith(
+            google.register({ subject: opsOnly.subject, email: opsOnly.email, name: 'So Operacoes' }),
+            sent.token
+        );
+
+        expect(summary.body.assets?.items).toBe(0);
+        expect((await pg.query('SELECT id FROM "Positions" WHERE "companyId" = $1', [opsOnly.companyId])).rowCount).toBe(0);
+        expect(
+            (await pg.query('SELECT id FROM "InvestmentImports" WHERE "companyId" = $1 AND "deletedAt" IS NULL', [opsOnly.companyId]))
+                .rowCount
+        ).toBe(0);
+        expect(reply.status).toBe(409);
+        expect(reply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [opsOnly.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "InvestmentOperations" WHERE "companyId" = $1', [opsOnly.companyId])).rowCount).toBe(2);
+    });
+
+    it('convite recusado com 409 para posição zerada, importação concluída ou preço manual isolados, e aceito se importação foi desfeita', async () => {
+        const owner = await signUp('owner');
+        const assetId: string = await seedAsset('VALE3');
+
+        const zeroed = await signUp('posicao-zerada');
         await pg.query(
             `INSERT INTO "Positions" ("id", "companyId", "assetId", "quantity", "averagePrice", "isSample")
              VALUES ($1, $2, $3, 0, 25, false)`,
-            [crypto.randomUUID(), sold.companyId, assetId]
+            [crypto.randomUUID(), zeroed.companyId, assetId]
         );
-        const importId: string = await seedInvestmentImport(sold.companyId);
-        await seedInvestmentOperation(sold.companyId, importId, assetId, 'buy');
-        await seedInvestmentOperation(sold.companyId, importId, assetId, 'sell');
-        const summary = await call<{ assets: { items: number } | null }>(sold.token, 'GET', '/onboarding/summary');
-        const sentSold = await invite(owner, sold.email, 'editor');
-
-        const soldReply = await loginWith(google.register({ subject: sold.subject, email: sold.email, name: 'Vendida' }), sentSold.token);
-
+        const summary = await call<{ assets: { items: number } | null }>(zeroed.token, 'GET', '/onboarding/summary');
+        const sentZeroed = await invite(owner, zeroed.email, 'editor');
+        const zeroedReply = await loginWith(
+            google.register({ subject: zeroed.subject, email: zeroed.email, name: 'Zerada' }),
+            sentZeroed.token
+        );
         expect(summary.body.assets?.items).toBe(0);
-        expect(soldReply.status).toBe(409);
-        expect(soldReply.body.type).toBe('members.account_not_empty');
-        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [sold.companyId])).rowCount).toBe(1);
-        expect((await pg.query('SELECT id FROM "InvestmentOperations" WHERE "companyId" = $1', [sold.companyId])).rowCount).toBe(2);
+        expect(zeroedReply.status).toBe(409);
+        expect(zeroedReply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Positions" WHERE "companyId" = $1', [zeroed.companyId])).rowCount).toBe(1);
+
+        const imported = await signUp('import-concluido');
+        await seedInvestmentImport(imported.companyId, 'completed');
+        const sentImported = await invite(owner, imported.email, 'editor');
+        const importedReply = await loginWith(
+            google.register({ subject: imported.subject, email: imported.email, name: 'Importado' }),
+            sentImported.token
+        );
+        expect(importedReply.status).toBe(409);
+        expect(importedReply.body.type).toBe('members.account_not_empty');
 
         const priced = await signUp('preco-manual');
         await pg.query(
