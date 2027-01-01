@@ -124,10 +124,6 @@ export class ConnectionSyncApplication {
         return this.dispatch(parsed.data);
     }
 
-    public ignoreLegacyJob(type: string): void {
-        this.logs.legacyJobIgnored(type);
-    }
-
     private async dispatch(request: SyncRequestedBody): Promise<SyncDirective> {
         if (!this.authenticator.enabled) {
             this.logs.syncSkipped(request.connectionId, 'provider_disabled');

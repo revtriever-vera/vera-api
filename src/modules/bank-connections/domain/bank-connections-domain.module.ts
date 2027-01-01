@@ -3,12 +3,11 @@ import { BankConnectionsRepositoryModule } from '../repositories/bank-connection
 import { BankConnectionDomain } from './bank-connection.domain';
 import { ConnectionLinkDomain } from './connection-link.domain';
 import { PendingItemDeletionDomain } from './pending-item-deletion.domain';
-import { PluggyCredentialsDomain } from './pluggy-credentials.domain';
 import { SyncRunDomain } from './sync-run.domain';
 
 @Module({
     imports: [BankConnectionsRepositoryModule],
-    providers: [PluggyCredentialsDomain, BankConnectionDomain, ConnectionLinkDomain, SyncRunDomain, PendingItemDeletionDomain],
-    exports: [PluggyCredentialsDomain, BankConnectionDomain, ConnectionLinkDomain, SyncRunDomain, PendingItemDeletionDomain]
+    providers: [BankConnectionDomain, ConnectionLinkDomain, SyncRunDomain, PendingItemDeletionDomain],
+    exports: [BankConnectionDomain, ConnectionLinkDomain, SyncRunDomain, PendingItemDeletionDomain]
 })
 export class BankConnectionsDomainModule {}

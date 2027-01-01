@@ -5,23 +5,10 @@ import { BankConnectionAccountsRepository } from './bank-connection-accounts.rep
 import { BankConnectionsRepository } from './bank-connections.repository';
 import { BankPendingItemDeletionsRepository } from './bank-pending-item-deletions.repository';
 import { BankSyncRunsRepository } from './bank-sync-runs.repository';
-import { PluggyCredentialsRepository } from './pluggy-credentials.repository';
 
 @Module({
     imports: [DatabaseModule, ContextModule],
-    providers: [
-        PluggyCredentialsRepository,
-        BankConnectionsRepository,
-        BankConnectionAccountsRepository,
-        BankSyncRunsRepository,
-        BankPendingItemDeletionsRepository
-    ],
-    exports: [
-        PluggyCredentialsRepository,
-        BankConnectionsRepository,
-        BankConnectionAccountsRepository,
-        BankSyncRunsRepository,
-        BankPendingItemDeletionsRepository
-    ]
+    providers: [BankConnectionsRepository, BankConnectionAccountsRepository, BankSyncRunsRepository, BankPendingItemDeletionsRepository],
+    exports: [BankConnectionsRepository, BankConnectionAccountsRepository, BankSyncRunsRepository, BankPendingItemDeletionsRepository]
 })
 export class BankConnectionsRepositoryModule {}

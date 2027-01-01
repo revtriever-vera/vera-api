@@ -34,7 +34,6 @@ import { MalvoItemDeletionService } from '../services/malvo-item-deletion.servic
 import { MalvoTransactionSyncService } from '../services/malvo-transaction-sync.service';
 import { MalvoWebhookVerifierService } from '../services/malvo-webhook-verifier.service';
 import { MalvoWebhookService } from '../services/malvo-webhook.service';
-import { PluggyCredentialsEraser } from '../services/pluggy-credentials.eraser';
 import { ConnectionSyncApplication } from './connection-sync.application';
 import { ConnectionsApplication } from './connections.application';
 import { MalvoWebhookApplication } from './malvo-webhook.application';
@@ -91,7 +90,6 @@ function malvoClientOf(
         BankConnectionReaderService,
         BankConnectionsAccountEraser,
         BankConnectionsAccountPresence,
-        PluggyCredentialsEraser,
         BankConnectionsExporter,
         BanksOnboardingSummary,
         LiveMalvoClientDriver,

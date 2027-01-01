@@ -2,11 +2,11 @@
 
 Checklist executado antes de ligar `MALVO_DRIVER=live` em produção. Ele é executado no QA do épico de Gastos (revtriever-vera/vera#81, seção F), e o resultado de cada item é anotado no PR de cada card que toca credencial (#13, #71, #15, #19). Os cards #13, #71, #15, #19 e #81 citam este arquivo.
 
-Na integração com a Malvo, as credenciais da instalação (`MALVO_CLIENT_ID`, `MALVO_CLIENT_SECRET`, `MALVO_WEBHOOK_SECRET`) vêm do ambiente/SSM e nunca são gravadas no banco por empresa; `MALVO_WEBHOOK_BASE_URL` (opcional, em `https` sem `localhost`) define a URL enviada em `webhookUrl` na criação do Item, e `POST /webhooks/malvo` só fica ativa em `live` exigindo HMAC-SHA256 válido no cabeçalho `Malvo-Signature`. A tabela legada `PluggyCredentials` permanece apenas para limpeza na exclusão de conta até a remoção definitiva, e o cofre por envelope (`SecretSealerPort` em `src/core/crypto`) segue documentado abaixo para os segredos selados da plataforma.
+Na integração com a Malvo, as credenciais da instalação (`MALVO_CLIENT_ID`, `MALVO_CLIENT_SECRET`, `MALVO_WEBHOOK_SECRET`) vêm do ambiente/SSM e nunca são gravadas no banco por empresa; `MALVO_WEBHOOK_BASE_URL` (opcional, em `https` sem `localhost`) define a URL enviada em `webhookUrl` na criação do Item, e `POST /webhooks/malvo` só fica ativa em `live` exigindo HMAC-SHA256 válido no cabeçalho `Malvo-Signature`. A tabela legada `PluggyCredentials` foi removida, e o cofre por envelope (`SecretSealerPort` em `src/core/crypto`) segue documentado abaixo para os segredos selados da plataforma.
 
 ## Como o cofre protege o segredo
 
-- `SecretSealerPort.seal(plain, { companyId, purpose })` e `open(sealed, { companyId, purpose })`. O `purpose` é uma constante do módulo dono (por exemplo `pluggy-credentials`), para que um segredo de uma finalidade não abra em outra.
+- `SecretSealerPort.seal(plain, { companyId, purpose })` e `open(sealed, { companyId, purpose })`. O `purpose` é uma constante do módulo dono (por exemplo `integration-credentials`), para que um segredo de uma finalidade não abra em outra.
 - Driver `kms` (versão hospedada): cada `seal` pede uma chave de dados nova ao KMS (`GenerateDataKey`, AES-256) com o contexto de criptografia `{ companyId, purpose, app: 'vera' }`, cifra localmente com AES-256-GCM (AAD `companyId|purpose`), zera a chave em claro e guarda só a chave cifrada. O `open` pede o `Decrypt` com o mesmo contexto, e o KMS recusa se a company não bater.
 - Driver `local` (desenvolvimento, testes e quem hospeda sozinho): deriva uma chave por company e finalidade com HKDF-SHA256 a partir de `CRYPTO_KEY_HEX` e cifra com AES-256-GCM. A segurança é a do segredo `CRYPTO_KEY_HEX`.
 - Formato selado versionado: base64url de um JSON compacto com a versão, o driver, a referência da chave, a chave cifrada (só no `kms`), o IV, a tag e o texto cifrado.
@@ -24,7 +24,7 @@ Na integração com a Malvo, as credenciais da instalação (`MALVO_CLIENT_ID`, 
 1. O segredo não aparece em log, traço, métrica, resposta, export de conta nem payload de fila. Cada card que toca credencial tem um spec de sigilo com segredo-sentinela (`vera-sentinel-<uuid>`) que confere a saída capturada (#22, #13 e #71).
 2. `GET /spending/connections` mantém `credentials.configured: false` por compatibilidade e nunca expõe segredos da instalação nem o `externalItemId` inteiro.
 3. Rotação: as credenciais da Malvo (`MALVO_CLIENT_ID`, `MALVO_CLIENT_SECRET`, `MALVO_WEBHOOK_SECRET`) giram por variável de ambiente/SSM; as rotas legadas de credenciais por empresa foram removidas.
-4. Remoção: a exclusão de conta passa pelo `PluggyCredentialsEraser` (para registros legados) e o spec de cascata está verde (`account-deletion-cascade.int-spec.ts` e `spending-account-deletion.int-spec.ts`).
+4. Remoção: a exclusão de conta passa pelo `BankConnectionsAccountEraser` (cancela verificações e registra exclusão dos itens na Malvo) e o spec de cascata está verde (`account-deletion-cascade.int-spec.ts` e `spending-account-deletion.int-spec.ts`).
 5. Isolamento: toda leitura de Item confere `item.clientUserId === connection.id` (divergência revoga com `item_owner_mismatch` sem importar nada), a rota com o id de outra company devolve 404 e o job resolve a company pela linha.
 6. Só leitura: o cliente HTTP da Malvo (`MalvoHttp`) só tem `POST /auth` e `GET` neste card (teste do driver).
 7. Limite de tentativa: `@RateLimit` em "sincronizar agora" (`POST /spending/connections/:id/sync` e `POST /spending/connections/sync`).
