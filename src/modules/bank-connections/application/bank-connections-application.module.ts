@@ -16,6 +16,7 @@ import { AuthorizationCheckPublisherService } from '../services/authorization-ch
 import { BankConnectionLockService } from '../services/bank-connection-lock.service';
 import { BankConnectionReaderService } from '../services/bank-connection-reader.service';
 import { BankConnectionsAccountEraser } from '../services/bank-connections-account.eraser';
+import { BankConnectionsAccountPresence } from '../services/bank-connections-account.presence';
 import { BankConnectionsExporter } from '../services/bank-connections.exporter';
 import { BankConnectionsLogService } from '../services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../services/bank-connections-metrics.service';
@@ -89,6 +90,7 @@ function malvoClientOf(
         ConnectionViewService,
         BankConnectionReaderService,
         BankConnectionsAccountEraser,
+        BankConnectionsAccountPresence,
         PluggyCredentialsEraser,
         BankConnectionsExporter,
         BanksOnboardingSummary,

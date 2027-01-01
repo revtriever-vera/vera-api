@@ -186,6 +186,10 @@ export class InMemoryConnectionsRepository {
         return Promise.resolve(this.activeMalvo().length);
     }
 
+    public hasAny(): Promise<boolean> {
+        return Promise.resolve(this.rows.some((row: BankConnection): boolean => row.companyId === COMPANY_ID && row.deletedAt === null));
+    }
+
     public countConnected(): Promise<number> {
         return Promise.resolve(
             this.activeMalvo().filter((row: BankConnection): boolean => row.status === 'active' || row.status === 'needs_attention').length

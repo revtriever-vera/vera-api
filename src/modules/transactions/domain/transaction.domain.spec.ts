@@ -18,6 +18,7 @@ function build(
         'listPage',
         'listAfter',
         'totals',
+        'hasReal',
         'countUncategorizedOutgoing',
         'statsByAccount',
         'monthlyNetByCategory',
@@ -110,6 +111,7 @@ describe('TransactionDomain', () => {
         await domain.listPage(filter, 1, 50);
         await domain.listAfter(filter, null, 1000);
         await domain.totals(filter);
+        await domain.hasReal();
         await domain.countUncategorizedOutgoing();
         await domain.statsByAccount(['a']);
         await domain.statsByAccount([]);

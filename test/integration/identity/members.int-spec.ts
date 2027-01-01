@@ -369,6 +369,174 @@ describe('identity members and invites', () => {
         assets.withData.delete(visitor.companyId);
     });
 
+    async function seedFinancialAccount(companyId: string, kind: string = 'checking', name: string = 'Conta'): Promise<string> {
+        const accountId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "currency")
+             VALUES ($1, $2, $3, $4, 'BRL')`,
+            [accountId, companyId, kind, name]
+        );
+        return accountId;
+    }
+
+    async function seedTransaction(companyId: string, accountId: string, source: string, isSample: boolean = false): Promise<string> {
+        const txId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "Transactions"
+               ("id", "companyId", "accountId", "source", "externalId", "date", "amountMinor", "currency",
+                "description", "normalizedDescription", "categorySource", "isSample")
+             VALUES ($1, $2, $3, $4, $5, '2026-10-10', -4500, 'BRL', 'Compra', 'COMPRA', 'none', $6)`,
+            [txId, companyId, accountId, source, `${source}:${txId}`, isSample]
+        );
+        return txId;
+    }
+
+    async function seedBankConnection(
+        companyId: string,
+        provider: string,
+        status: string,
+        options: { readonly lastSuccessAt?: Date | null; readonly deletedAt?: Date | null } = {}
+    ): Promise<string> {
+        const connId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "BankConnections"
+               ("id", "companyId", "provider", "externalItemId", "connectorName", "status", "lastSuccessAt", "deletedAt")
+             VALUES ($1, $2, $3, $4, 'Nubank', $5, $6, $7)`,
+            [connId, companyId, provider, `item-${connId}`, status, options.lastSuccessAt ?? null, options.deletedAt ?? null]
+        );
+        return connId;
+    }
+
+    it('convite recusado com 409 e dados preservados para conexão antiga com gastos, mesmo desconectada ou com resumo banks zerado', async () => {
+        const owner = await signUp('owner');
+        const visitor = await signUp('pluggy-gastos');
+        const accountId: string = await seedFinancialAccount(visitor.companyId);
+        await seedBankConnection(visitor.companyId, 'pluggy', 'active');
+        await seedTransaction(visitor.companyId, accountId, 'pluggy');
+        const summary = await call<{ banks: { items: number; breakdown: { connections: number; imports: number } } | null }>(
+            visitor.token,
+            'GET',
+            '/onboarding/summary'
+        );
+        const sent = await invite(owner, visitor.email, 'editor');
+
+        const response = await loginWith(
+            google.register({ subject: visitor.subject, email: visitor.email, name: 'Pluggy Gastos' }),
+            sent.token
+        );
+
+        expect(summary.body.banks).toEqual({ items: 0, amountCents: null, currency: null, breakdown: { connections: 0, imports: 0 } });
+        expect(response.status).toBe(409);
+        expect(response.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "Transactions" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "BankConnections" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+
+        const disconnected = await signUp('pluggy-desconectada-com-gastos');
+        const disconnectedAcc: string = await seedFinancialAccount(disconnected.companyId);
+        await seedBankConnection(disconnected.companyId, 'pluggy', 'disconnected', { deletedAt: new Date() });
+        await seedTransaction(disconnected.companyId, disconnectedAcc, 'pluggy');
+        const sentDisconnected = await invite(owner, disconnected.email, 'editor');
+
+        const disconnectedReply = await loginWith(
+            google.register({ subject: disconnected.subject, email: disconnected.email, name: 'Pluggy Desconectada' }),
+            sentDisconnected.token
+        );
+
+        expect(disconnectedReply.status).toBe(409);
+        expect(disconnectedReply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [disconnected.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "Transactions" WHERE "companyId" = $1', [disconnected.companyId])).rowCount).toBe(1);
+    });
+
+    it('convite recusado com 409 quando há só conexão antiga sem gastos', async () => {
+        const owner = await signUp('owner');
+        const visitor = await signUp('pluggy-sem-gastos');
+        await seedBankConnection(visitor.companyId, 'pluggy', 'paused');
+        const sent = await invite(owner, visitor.email, 'editor');
+
+        const response = await loginWith(
+            google.register({ subject: visitor.subject, email: visitor.email, name: 'Pluggy Sem Gastos' }),
+            sent.token
+        );
+
+        expect(response.status).toBe(409);
+        expect(response.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "BankConnections" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+    });
+
+    it('convite recusado com 409 para conexão nova em renovação com histórico e para conexão nova vencida', async () => {
+        const owner = await signUp('owner');
+        const renewing = await signUp('malvo-renovando');
+        const accountId: string = await seedFinancialAccount(renewing.companyId);
+        const connId: string = await seedBankConnection(renewing.companyId, 'malvo', 'awaiting_authorization', {
+            lastSuccessAt: new Date(Date.now() - 86_400_000)
+        });
+        await pg.query(
+            `INSERT INTO "BankConnectionAccounts" ("id", "companyId", "connectionId", "accountId", "externalAccountId")
+             VALUES (gen_random_uuid(), $1, $2, $3, 'ext-acc-1')`,
+            [renewing.companyId, connId, accountId]
+        );
+        await seedTransaction(renewing.companyId, accountId, 'bank_connection');
+        const sentRenewing = await invite(owner, renewing.email, 'editor');
+
+        const renewingReply = await loginWith(
+            google.register({ subject: renewing.subject, email: renewing.email, name: 'Renovando' }),
+            sentRenewing.token
+        );
+
+        expect(renewingReply.status).toBe(409);
+        expect(renewingReply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [renewing.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "Transactions" WHERE "companyId" = $1', [renewing.companyId])).rowCount).toBe(1);
+
+        const expired = await signUp('malvo-vencida');
+        await seedBankConnection(expired.companyId, 'malvo', 'expired', {
+            lastSuccessAt: new Date(Date.now() - 86_400_000)
+        });
+        const sentExpired = await invite(owner, expired.email, 'editor');
+
+        const expiredReply = await loginWith(
+            google.register({ subject: expired.subject, email: expired.email, name: 'Vencida' }),
+            sentExpired.token
+        );
+
+        expect(expiredReply.status).toBe(409);
+        expect(expiredReply.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [expired.companyId])).rowCount).toBe(1);
+    });
+
+    it('convite recusado com 409 quando há lançamento manual sem importação nem conexão', async () => {
+        const owner = await signUp('owner');
+        const visitor = await signUp('manual');
+        const accountId: string = await seedFinancialAccount(visitor.companyId, 'cash', 'Carteira');
+        await seedTransaction(visitor.companyId, accountId, 'manual');
+        const sent = await invite(owner, visitor.email, 'editor');
+
+        const response = await loginWith(google.register({ subject: visitor.subject, email: visitor.email, name: 'Manual' }), sent.token);
+
+        expect(response.status).toBe(409);
+        expect(response.body.type).toBe('members.account_not_empty');
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(1);
+        expect((await pg.query('SELECT id FROM "Transactions" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(1);
+    });
+
+    it('convite continua apagando a company que só tem dados de exemplo', async () => {
+        const owner = await signUp('owner');
+        const visitor = await signUp('so-exemplo');
+        expect((await call(visitor.token, 'POST', '/onboarding/sample')).status).toBe(200);
+        expect((await pg.query('SELECT id FROM "Transactions" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBeGreaterThan(0);
+        const sent = await invite(owner, visitor.email, 'editor');
+
+        const response = await loginWith(google.register({ subject: visitor.subject, email: visitor.email, name: 'Exemplo' }), sent.token);
+
+        expect(response.status).toBe(200);
+        expect(response.body.user.companyId).toBe(owner.companyId);
+        expect((await pg.query('SELECT id FROM "Companies" WHERE id = $1', [visitor.companyId])).rowCount).toBe(0);
+        expect((await pg.query('SELECT id FROM "Transactions" WHERE "companyId" = $1', [visitor.companyId])).rowCount).toBe(0);
+    });
+
     it('troca o papel, e rebaixar o único Dono dá 409', async () => {
         const owner = await signUp('owner');
         const editor = await joinAs(owner, 'editor', 'editor');

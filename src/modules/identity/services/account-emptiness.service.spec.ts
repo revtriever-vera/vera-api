@@ -9,6 +9,7 @@ import { CompanyDomain } from '../domain/company.domain';
 import { User } from '../domain/identity.types';
 import { AccountDeletionLogDomain } from '../domain/account-deletion-log.domain';
 import { UserDomain } from '../domain/user.domain';
+import { AccountDataPresencePort } from './account-data-presence.port';
 import { AccountDataRegistry } from './account-data.registry';
 import { AccountEmptinessService } from './account-emptiness.service';
 
@@ -34,6 +35,21 @@ class ScriptedSummary extends OnboardingAreaSummaryPort {
     }
 }
 
+class ScriptedPresence extends AccountDataPresencePort {
+    public constructor(
+        public readonly area: string,
+        private readonly present: boolean | Error
+    ) {
+        super();
+    }
+
+    public hasRealData(): Promise<boolean> {
+        return this.present instanceof Error ? Promise.reject(this.present) : Promise.resolve(this.present);
+    }
+}
+
+type CheckPort = ScriptedSummary | ScriptedPresence;
+
 interface Rig {
     readonly service: AccountEmptinessService;
     readonly eraseAll: ReturnType<typeof vi.fn>;
@@ -43,7 +59,7 @@ interface Rig {
     readonly order: string[];
 }
 
-function build(summaries: readonly ScriptedSummary[], members: number = 1, lockedCompany: unknown = { id: 'c' }): Rig {
+function build(ports: readonly CheckPort[], members: number = 1, lockedCompany: unknown = { id: 'c' }): Rig {
     const order: string[] = [];
     TransactionalContext.set({
         withTransaction: async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -70,7 +86,7 @@ function build(summaries: readonly ScriptedSummary[], members: number = 1, locke
         return Promise.resolve(true);
     });
     const service: AccountEmptinessService = new AccountEmptinessService(
-        { getProviders: () => summaries.map((instance: ScriptedSummary) => ({ instance })) } as unknown as DiscoveryService,
+        { getProviders: () => ports.map((instance: CheckPort) => ({ instance })) } as unknown as DiscoveryService,
         { listMembers: vi.fn().mockResolvedValue(Array.from({ length: members }, (): User => ({}) as User)) } as unknown as UserDomain,
         { lockForRemoval, eraseCompany } as unknown as CompanyDomain,
         {
@@ -85,29 +101,50 @@ function build(summaries: readonly ScriptedSummary[], members: number = 1, locke
 }
 
 describe('AccountEmptinessService', () => {
-    it('é vazia quando nenhuma área tem item e só há uma pessoa', async () => {
-        const rig: Rig = build([new ScriptedSummary('assets', 0), new ScriptedSummary('banks', 0)]);
+    it('é vazia quando nenhuma área tem item, nenhuma presença aponta dado real e só há uma pessoa', async () => {
+        const rig: Rig = build([
+            new ScriptedSummary('assets', 0),
+            new ScriptedSummary('banks', 0),
+            new ScriptedPresence('transactions', false),
+            new ScriptedPresence('bank_connections', false)
+        ]);
 
         expect(await inContext(async () => rig.service.isEmpty('company-1'))).toBe(true);
     });
 
-    it('cada área com dado, e mais de uma pessoa, torna a conta não vazia', async () => {
+    it('cada área com dado, presença de dado real e mais de uma pessoa torna a conta não vazia', async () => {
         expect(
             await inContext(async () => build([new ScriptedSummary('assets', 2), new ScriptedSummary('banks', 0)]).service.isEmpty('c'))
         ).toBe(false);
         expect(
             await inContext(async () => build([new ScriptedSummary('assets', 0), new ScriptedSummary('banks', 1)]).service.isEmpty('c'))
         ).toBe(false);
+        expect(
+            await inContext(async () =>
+                build([new ScriptedSummary('banks', 0), new ScriptedPresence('transactions', true)]).service.isEmpty('c')
+            )
+        ).toBe(false);
+        expect(
+            await inContext(async () =>
+                build([new ScriptedSummary('banks', 0), new ScriptedPresence('bank_connections', true)]).service.isEmpty('c')
+            )
+        ).toBe(false);
         expect(await inContext(async () => build([new ScriptedSummary('assets', 0)], 2).service.isEmpty('c'))).toBe(false);
     });
 
-    it('na dúvida (a porta falhou) a conta não é vazia, e a meta não entra na conta', async () => {
+    it('na dúvida (qualquer porta falhou) a conta não é vazia, e a meta não entra na conta', async () => {
         expect(await inContext(async () => build([new ScriptedSummary('assets', new Error('down'))]).service.isEmpty('c'))).toBe(false);
+        expect(await inContext(async () => build([new ScriptedPresence('transactions', new Error('down'))]).service.isEmpty('c'))).toBe(
+            false
+        );
+        expect(await inContext(async () => build([new ScriptedPresence('bank_connections', new Error('down'))]).service.isEmpty('c'))).toBe(
+            false
+        );
         expect(await inContext(async () => build([new ScriptedSummary('target', 5)]).service.isEmpty('c'))).toBe(true);
     });
 
     it('só apaga a company quando está vazia e bloqueia a company antes da captura', async () => {
-        const empty: Rig = build([new ScriptedSummary('assets', 0)]);
+        const empty: Rig = build([new ScriptedSummary('assets', 0), new ScriptedPresence('transactions', false)]);
         expect(await inContext(async () => empty.service.eraseIfEmpty('c'))).toBe(true);
         expect(empty.lockForRemoval).toHaveBeenCalledWith('c');
         expect(empty.eraseCompany).toHaveBeenCalledWith('c');
@@ -126,5 +163,10 @@ describe('AccountEmptinessService', () => {
         expect(full.lockForRemoval).not.toHaveBeenCalled();
         expect(full.captureBeforeRemoval).not.toHaveBeenCalled();
         expect(full.eraseCompany).not.toHaveBeenCalled();
+
+        const withRealTx: Rig = build([new ScriptedSummary('banks', 0), new ScriptedPresence('transactions', true)]);
+        expect(await inContext(async () => withRealTx.service.eraseIfEmpty('c'))).toBe(false);
+        expect(withRealTx.eraseAll).not.toHaveBeenCalled();
+        expect(withRealTx.eraseCompany).not.toHaveBeenCalled();
     });
 });

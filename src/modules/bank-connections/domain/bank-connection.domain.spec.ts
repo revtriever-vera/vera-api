@@ -485,4 +485,33 @@ describe('BankConnectionDomain', () => {
         expect(await fixture.connectionDomain.isExpiredWithoutHistory(expiredWithAccount)).toBe(false);
         expect(await fixture.connectionDomain.isExpiredWithoutHistory(activeNoHistory)).toBe(false);
     });
+
+    it('hasAny considera qualquer conexão não removida, independente de provedor ou estado', async () => {
+        const empty: Fixture = buildFixture();
+        expect(await empty.connectionDomain.hasAny()).toBe(false);
+
+        empty.seedConnection({
+            provider: 'pluggy',
+            externalItemId: '00000000-0000-4000-8000-00000000a090',
+            status: 'disconnected'
+        });
+        empty.connections.rows = empty.connections.rows.map((row) => ({ ...row, deletedAt: new Date() }));
+        expect(await empty.connectionDomain.hasAny()).toBe(false);
+
+        const withLegacy: Fixture = buildFixture();
+        withLegacy.seedConnection({
+            provider: 'pluggy',
+            externalItemId: '00000000-0000-4000-8000-00000000a091',
+            status: 'paused'
+        });
+        expect(await withLegacy.connectionDomain.hasAny()).toBe(true);
+
+        const withExpired: Fixture = buildFixture();
+        withExpired.seedConnection({
+            provider: 'malvo',
+            externalItemId: '00000000-0000-4000-8000-00000000a092',
+            status: 'expired'
+        });
+        expect(await withExpired.connectionDomain.hasAny()).toBe(true);
+    });
 });

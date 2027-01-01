@@ -271,6 +271,10 @@ export class BankConnectionDomain {
         return this.connections.countAll();
     }
 
+    public async hasAny(): Promise<boolean> {
+        return this.connections.hasAny();
+    }
+
     public async countConnected(): Promise<number> {
         return this.connections.countConnected();
     }
