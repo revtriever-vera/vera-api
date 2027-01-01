@@ -33,6 +33,7 @@ describe('account deletion cascade guard', () => {
                 'InboxAttachments',
                 'InboxItems',
                 'InboxSenders',
+                'PluggyCredentials',
                 'Sessions',
                 'SpendingCategories',
                 'SpendingSettings',
@@ -41,7 +42,6 @@ describe('account deletion cascade guard', () => {
                 'Users'
             ])
         );
-        expect(tenantTables).not.toContain('PluggyCredentials');
         expect(await tablesWithoutCompanyCascade(pg)).toEqual([]);
     });
 
