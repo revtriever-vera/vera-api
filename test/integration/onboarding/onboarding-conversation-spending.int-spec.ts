@@ -231,7 +231,7 @@ describe('conversa do onboarding: etapas de gastos', () => {
 
         expect(generate).toHaveBeenCalledTimes(1);
         expect(last(review)?.text.split('\n\n')[0]).toBe(
-            `Foi isso que eu vi no arquivo: 3 transações de 01/${CLOSED_MONTH_BR} a 05/${CLOSED_MONTH_BR}, com R$ 162,90 de saídas e R$ 5.000,00 de entradas. Confere antes de eu salvar nos gastos.`
+            `Foi isso que eu vi no arquivo: 3 transações de 01/${CLOSED_MONTH_BR} a 05/${CLOSED_MONTH_BR}, com R$\u00a0162,90 de saídas e R$\u00a05.000,00 de entradas. Confere antes de eu salvar nos gastos.`
         );
         expect(last(review)?.payload?.card).toMatchObject({ type: 'review', module: 'spending', transactions: 3, outflowMinor: 16290 });
         expect(await count('StatementImportPreviews', owner)).toBe(1);
