@@ -8,6 +8,7 @@ import { ConnectionSyncApplication } from '../../src/modules/bank-connections/ap
 import { MalvoWebhookApplication } from '../../src/modules/bank-connections/application/malvo-webhook.application';
 import { BankConnectionDomain } from '../../src/modules/bank-connections/domain/bank-connection.domain';
 import { MalvoSession } from '../../src/modules/bank-connections/drivers/malvo-session';
+import { MalvoUnavailableError } from '../../src/modules/bank-connections/ports/malvo-client.errors';
 import {
     MalvoAccount,
     MalvoClientPort,
@@ -602,6 +603,92 @@ describe('bank connections webhooks (MALVO_DRIVER=live)', () => {
             });
         }
     );
+
+    it('503 na criação libera nova tentativa 201 e aviso atrasado do Item antigo exclui só o órfão sem mexer na conexão nova', async () => {
+        const owner: Account = await harness.signUp('webhook-503-retry');
+        const orphanItemId: string = crypto.randomUUID();
+        const freshItemId: string = crypto.randomUUID();
+        let failedConnId: string = '';
+        const createSpy = vi
+            .spyOn(client, 'createItem')
+            .mockImplementationOnce((_session, input) => {
+                failedConnId = input.clientUserId;
+                liveItems.set(orphanItemId, itemOf(orphanItemId, input.clientUserId, 'UPDATED', 'SUCCESS'));
+                return Promise.reject(new MalvoUnavailableError('timeout', null, null));
+            })
+            .mockImplementationOnce((_session, input) => {
+                const freshItem: MalvoItem = itemOf(freshItemId, input.clientUserId, 'LOGIN_IN_PROGRESS', 'USER_AUTHORIZATION_PENDING');
+                liveItems.set(freshItemId, freshItem);
+                return Promise.resolve({ item: freshItem, authorizationUrl: 'https://bank.example/oauth/retry-ok' });
+            });
+
+        try {
+            const failed = await harness.call<{ type: string }>(owner.token, 'POST', CONNECTIONS_PATH, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: '529.982.247-25'
+            });
+            expect(failed).toMatchObject({ status: 503, body: { type: 'connections.provider_unavailable' } });
+            expect(publisher.removed).toHaveLength(4);
+            const overviewAfterFail = await harness.call<{ connections: { id: string }[] }>(owner.token, 'GET', CONNECTIONS_PATH);
+            expect(overviewAfterFail.body.connections).toEqual([]);
+
+            const retried = await harness.call<{
+                connection: { id: string; status: string };
+                authorizationUrl: string | null;
+            }>(owner.token, 'POST', CONNECTIONS_PATH, {
+                connectorId: NUBANK_CONNECTOR.id,
+                cpf: '529.982.247-25'
+            });
+            expect(retried.status).toBe(201);
+            expect(retried.body.authorizationUrl).toBe('https://bank.example/oauth/retry-ok');
+            expect(retried.body.connection.id).not.toBe(failedConnId);
+            expect(retried.body.connection.status).toBe('awaiting_authorization');
+
+            publisher.published.length = 0;
+            const lateRaw: string = JSON.stringify({ event: 'item/created', eventId: 'evt-late-503-int', itemId: orphanItemId });
+            expect((await postWebhook(lateRaw, signBody(lateRaw))).status).toBe(200);
+            const lateMsg: PublishedMessage | undefined = publisher.published.find(
+                (entry) => entry.type === MESSAGE_TYPES.bankConnectionsWebhookReceived
+            );
+            expect(await runAsWorker(async () => webhookApp.process(lateMsg?.payload))).toEqual({
+                retryAfterSeconds: null,
+                failure: null
+            });
+
+            expect(deletedItems).toEqual([orphanItemId]);
+            expect(liveItems.has(orphanItemId)).toBe(false);
+            expect(liveItems.has(freshItemId)).toBe(true);
+            expect(publisher.published.filter((entry) => entry.type === MESSAGE_TYPES.bankConnectionsSyncRequested)).toHaveLength(0);
+
+            const failedRow = await harness.pg.query<{
+                externalItemId: string | null;
+                status: string;
+                deletedAt: Date | null;
+            }>('SELECT "externalItemId", "status", "deletedAt" FROM "BankConnections" WHERE "id" = $1', [failedConnId]);
+            expect(failedRow.rows[0]).toMatchObject({ externalItemId: null, status: 'disconnected' });
+            expect(failedRow.rows[0]?.deletedAt).not.toBeNull();
+
+            const freshRow = await harness.pg.query<{
+                externalItemId: string | null;
+                status: string;
+                statusReason: string | null;
+                deletedAt: Date | null;
+            }>('SELECT "externalItemId", "status", "statusReason", "deletedAt" FROM "BankConnections" WHERE "id" = $1', [
+                retried.body.connection.id
+            ]);
+            expect(freshRow.rows[0]).toEqual({
+                externalItemId: freshItemId,
+                status: 'awaiting_authorization',
+                statusReason: null,
+                deletedAt: null
+            });
+
+            const overviewAfterLate = await harness.call<{ connections: { id: string }[] }>(owner.token, 'GET', CONNECTIONS_PATH);
+            expect(overviewAfterLate.body.connections.map((entry) => entry.id)).toEqual([retried.body.connection.id]);
+        } finally {
+            createSpy.mockRestore();
+        }
+    });
 });
 
 describe('bank sync runs webhook trigger migration', () => {

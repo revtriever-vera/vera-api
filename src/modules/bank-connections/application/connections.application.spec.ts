@@ -204,7 +204,8 @@ describe('ConnectionsApplication', () => {
         };
         const restarted = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
         expect(restarted.connection.status).toBe('awaiting_authorization');
-        expect(fixture.connections.rows[0]).toMatchObject({ status: 'expired', statusReason: 'authorization_expired' });
+        expect(fixture.connections.rows[0]).toMatchObject({ status: 'disconnected', statusReason: null, deletedAt: expect.any(Date) });
+        expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([restarted.connection.id]);
     });
 
     it('omite oauthRedirectUri quando APP_URL não é https e aceita authorizationUrl nula', async () => {
@@ -339,8 +340,8 @@ describe('ConnectionsApplication', () => {
         expect(withSuccessFixture.connections.rows.find((row) => row.id === withSuccess.id)?.deletedAt).toBeNull();
     });
 
-    it('mantém aguardando só em resultado incerto da criação; descarta e cancela verificações em recusa certa e erro antes do POST /items', async () => {
-        for (const uncertain of [
+    it('descarta e cancela verificações em qualquer falha na criação e libera nova tentativa imediata', async () => {
+        for (const failure of [
             new MalvoUnavailableError('timeout', null, null),
             new MalvoUnavailableError('timeout', 201, null),
             new MalvoUnavailableError('server_error', 504, null),
@@ -348,18 +349,26 @@ describe('ConnectionsApplication', () => {
             new MalvoUnavailableError('unreachable', null, null)
         ]) {
             const fixture: Fixture = buildFixture();
-            vi.spyOn(fixture.client, 'createItem').mockRejectedValueOnce(uncertain);
+            vi.spyOn(fixture.client, 'createItem').mockRejectedValueOnce(failure);
             await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF)).rejects.toMatchObject({
                 code: 'connections.provider_unavailable',
                 status: 503
             });
             expect(fixture.connections.rows[0]).toMatchObject({
-                status: 'awaiting_authorization',
-                externalItemId: null,
-                deletedAt: null
+                status: 'disconnected',
+                statusReason: null,
+                externalItemId: null
             });
+            expect(fixture.connections.rows[0]?.deletedAt).not.toBeNull();
             expect(fixture.publisher.published).toHaveLength(4);
-            expect(fixture.publisher.removed).toHaveLength(0);
+            expect(fixture.publisher.removed).toHaveLength(4);
+            expect((await fixture.connectionsApplication.overview()).connections).toEqual([]);
+
+            const retried = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+            expect(retried.connection.status).toBe('awaiting_authorization');
+            expect(retried.connection.id).not.toBe(fixture.connections.rows[0]?.id);
+            expect(fixture.connections.rows[1]?.externalItemId).not.toBeNull();
+            expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([retried.connection.id]);
         }
 
         const other: Fixture = buildFixture();
@@ -418,6 +427,78 @@ describe('ConnectionsApplication', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('nova conexão tira da lista vencida sem histórico, mantém pendência de exclusão e preserva com histórico e de outra empresa', async () => {
+        const fixture: Fixture = buildFixture();
+        const otherCompanyId: string = '00000000-0000-4000-8000-0000000000c2';
+        const expiredAt: Date = new Date('2026-12-30T10:00:00.000Z');
+        const expiredNoHistory = fixture.seedConnection({
+            externalItemId: ITEM_NUBANK,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            authorizationRequestedAt: expiredAt,
+            lastSuccessAt: null
+        });
+        const pending = await fixture.pendingDeletionDomain.record({
+            connectionId: expiredNoHistory.id,
+            externalItemId: ITEM_NUBANK,
+            reason: 'expired',
+            expectedAuthorizationRequestedAt: expiredAt
+        });
+        const expiredWithSuccess = fixture.seedConnection({
+            externalItemId: ITEM_ITAU,
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: new Date('2026-10-10T10:00:00.000Z')
+        });
+        const expiredWithAccount = fixture.seedConnection({
+            externalItemId: '00000000-0000-4000-8000-00000000a077',
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+        fixture.links.link(expiredWithAccount.id, 'account-1');
+        const expiredOtherCompany = fixture.seedConnection({
+            companyId: otherCompanyId,
+            externalItemId: '00000000-0000-4000-8000-00000000a078',
+            connectorId: MOCK_CONNECTOR_NUBANK,
+            status: 'expired',
+            statusReason: 'authorization_expired',
+            lastSuccessAt: null
+        });
+
+        const started = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, VALID_CPF);
+
+        expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([
+            expiredWithSuccess.id,
+            expiredWithAccount.id,
+            started.connection.id
+        ]);
+        expect(fixture.connections.rows.find((row) => row.id === expiredNoHistory.id)).toMatchObject({
+            status: 'disconnected',
+            statusReason: null,
+            deletedAt: expect.any(Date)
+        });
+        expect(fixture.connections.rows.find((row) => row.id === expiredOtherCompany.id)).toMatchObject({
+            status: 'expired',
+            deletedAt: null
+        });
+        expect(fixture.pendingDeletions.rows).toHaveLength(1);
+
+        expect(await fixture.connectionsApplication.handlePendingDeletion({ pendingId: pending.id })).toEqual({
+            retryAfterSeconds: null,
+            failure: null
+        });
+        expect(fixture.mockDriver.deletedItemIds()).toContain(ITEM_NUBANK.toLowerCase());
+        expect(fixture.pendingDeletions.rows).toHaveLength(0);
+        expect(fixture.connections.rows.find((row) => row.id === started.connection.id)).toMatchObject({
+            status: 'awaiting_authorization',
+            deletedAt: null
+        });
     });
 
     it('se a conexão for removida durante createItem exclui o Item órfão e devolve 404; em markReauthorizing nulo devolve 404 sem excluir Item', async () => {

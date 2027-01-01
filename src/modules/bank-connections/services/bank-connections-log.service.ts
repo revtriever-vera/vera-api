@@ -125,14 +125,6 @@ export class BankConnectionsLogService {
         });
     }
 
-    public connectionStartUncertain(connectionId: string, connectorId: number, outcome: string): void {
-        this.logService.warn({
-            message: 'bank connection creation outcome uncertain; kept awaiting confirmation',
-            identifier: ITEM,
-            meta: { connectionId, connectorId, outcome }
-        });
-    }
-
     public connectionReauthorized(connectionId: string, hasRedirect: boolean): void {
         this.logService.info({
             message: 'bank connection reauthorization started',

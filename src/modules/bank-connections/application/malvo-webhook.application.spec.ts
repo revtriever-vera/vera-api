@@ -1126,4 +1126,61 @@ describe('MalvoWebhookApplication — processamento na fila', () => {
         expect(fixture.mockDriver.deletedItemIds()).not.toContain(unknownItem);
         expect(fixture.pendingDeletions.rows).toHaveLength(0);
     });
+
+    it('aviso atrasado de Item criado antes de um 503 exclui o Item órfão e não mexe na conexão da nova tentativa', async () => {
+        const fixture: Fixture = liveFixture();
+        const orphanItemId: string = '00000000-0000-4000-8000-00000000e503';
+        let failedConnectionId: string = '';
+        vi.spyOn(fixture.client, 'createItem').mockImplementationOnce((_session, input) => {
+            failedConnectionId = input.clientUserId;
+            fixture.mockDriver.registerItem({
+                id: orphanItemId,
+                clientUserId: input.clientUserId,
+                status: 'UPDATED',
+                executionStatus: 'SUCCESS'
+            });
+            return Promise.reject(new MalvoUnavailableError('timeout', null, null));
+        });
+
+        await expect(fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25')).rejects.toMatchObject({
+            code: 'connections.provider_unavailable',
+            status: 503
+        });
+        expect(fixture.connections.rows[0]).toMatchObject({
+            id: failedConnectionId,
+            status: 'disconnected',
+            externalItemId: null,
+            deletedAt: expect.any(Date)
+        });
+        expect(fixture.publisher.removed).toHaveLength(4);
+        expect((await fixture.connectionsApplication.overview()).connections).toEqual([]);
+
+        const retried = await fixture.connectionsApplication.start(MOCK_CONNECTOR_NUBANK, '529.982.247-25');
+        const newRow = fixture.connections.rows.find((row) => row.id === retried.connection.id);
+        const newItemId: string = newRow?.externalItemId ?? '';
+        expect(retried.connection.id).not.toBe(failedConnectionId);
+        expect(newItemId.length).toBeGreaterThan(0);
+
+        fixture.publisher.published.length = 0;
+        const directive = await fixture.webhookApplication.process({
+            event: 'item/created',
+            eventId: 'evt-late-orphan-503',
+            itemId: orphanItemId
+        });
+
+        expect(directive).toEqual({ retryAfterSeconds: null, failure: null });
+        expect(fixture.mockDriver.deletedItemIds()).toEqual([orphanItemId]);
+        expect(fixture.mockDriver.deletedItemIds()).not.toContain(newItemId.toLowerCase());
+        expect(fixture.connections.rows.find((row) => row.id === failedConnectionId)).toMatchObject({
+            status: 'disconnected',
+            externalItemId: null
+        });
+        expect(fixture.connections.rows.find((row) => row.id === retried.connection.id)).toMatchObject({
+            externalItemId: newItemId,
+            status: 'awaiting_authorization',
+            deletedAt: null
+        });
+        expect(fixture.publisher.published).toHaveLength(0);
+        expect((await fixture.connectionsApplication.overview()).connections.map((entry) => entry.id)).toEqual([retried.connection.id]);
+    });
 });

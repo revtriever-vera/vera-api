@@ -163,7 +163,7 @@ export class InMemoryConnectionsRepository {
     }
 
     public listAll(): Promise<BankConnection[]> {
-        return Promise.resolve(this.activeMalvo());
+        return Promise.resolve(this.activeMalvo().filter((row: BankConnection): boolean => row.companyId === COMPANY_ID));
     }
 
     public lockAllIncludingDeleted(): Promise<BankConnection[]> {
@@ -206,6 +206,37 @@ export class InMemoryConnectionsRepository {
             this.activeMalvo().find(
                 (row: BankConnection): boolean => row.connectorId === connectorId && row.status === 'awaiting_authorization'
             ) ?? null
+        );
+    }
+
+    public listExpiredWithoutSuccessByConnector(connectorId: number): Promise<BankConnection[]> {
+        return Promise.resolve(
+            this.activeMalvo().filter(
+                (row: BankConnection): boolean =>
+                    row.companyId === COMPANY_ID &&
+                    row.connectorId === connectorId &&
+                    row.status === 'expired' &&
+                    row.lastSuccessAt === null
+            )
+        );
+    }
+
+    public disconnectExpiredWithoutSuccess(ids: readonly string[], connectorId: number): Promise<BankConnection[]> {
+        if (ids.length === 0) {
+            return Promise.resolve([]);
+        }
+        const idSet: Set<string> = new Set<string>(ids);
+        return Promise.resolve(
+            this.mutate(
+                (row: BankConnection): boolean =>
+                    row.companyId === COMPANY_ID &&
+                    idSet.has(row.id) &&
+                    row.provider === MALVO_PROVIDER &&
+                    row.connectorId === connectorId &&
+                    row.status === 'expired' &&
+                    row.lastSuccessAt === null,
+                { status: 'disconnected', statusReason: null, deletedAt: new Date() }
+            )
         );
     }
 
