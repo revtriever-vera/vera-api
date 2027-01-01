@@ -7,8 +7,10 @@ import { PaidUsageMeter } from '../../src/core/usage/services/paid-usage-meter.s
 import { CapReachedError } from '../../src/core/usage/usage.errors';
 import { NoticeDeliveryApplication } from '../../src/modules/notices/application/notice-delivery.application';
 import { NoticesApplicationModule } from '../../src/modules/notices/application/notices-application.module';
+import { NoticeMessageDomain } from '../../src/modules/notices/domain/notice-message.domain';
 import { NoticeData, NoticeLine } from '../../src/modules/notices/domain/notices.types';
 import { NoticeCenterService } from '../../src/modules/notices/services/notice-center.service';
+import { NoticeClock } from '../../src/modules/notices/services/notice-clock.service';
 import { NoticesAccountExporter, NoticesExport } from '../../src/modules/notices/services/notices-account.exporter';
 import { NoticesMemberLifecycle } from '../../src/modules/notices/services/notices-member.lifecycle';
 import { NoticeTypeRegistry } from '../../src/modules/notices/services/notice-type.registry';
@@ -114,10 +116,17 @@ describe('avisos da central pelo WhatsApp para o Premium (driver mock)', () => {
     let harness: AllocationHarness;
     let outbox: MockOutbox;
     let enqueue: MockInstance<(request: EnqueueMailRequest) => Promise<void>>;
+    let clock: MockInstance<() => Date>;
+    let currentDate: string = todayIn('America/Sao_Paulo');
     let mails: EnqueueMailRequest[];
     let cursor: number = 0;
     let counter: number = 0;
     let phoneCounter: number = 0;
+
+    function at(date: string): void {
+        currentDate = date;
+        clock.mockReturnValue(new Date(`${date}T15:00:00Z`));
+    }
 
     function envelopeOf(message: PublishedMessage, companyId: string | null): QueueEnvelope {
         return {
@@ -210,20 +219,18 @@ describe('avisos da central pelo WhatsApp para o Premium (driver mock)', () => {
                 type,
                 key: crypto.randomUUID(),
                 data: { text },
-                expiresOn: todayIn('America/Sao_Paulo'),
+                expiresOn: currentDate,
                 userId: account.user.id
             })
         );
     }
 
     async function deliver(account: Account): Promise<NoticeMessageRow> {
-        await harness.app
-            .get(AppContext)
-            .run({ requestId: 'worker', locale: 'pt-BR' }, async () =>
-                harness.app
-                    .get(NoticeDeliveryApplication, { strict: false })
-                    .deliver(account.company.id, account.user.id, todayIn('America/Sao_Paulo'))
-            );
+        const context: AppContext = harness.app.get(AppContext);
+        const delivery: NoticeDeliveryApplication = harness.app.get(NoticeDeliveryApplication, { strict: false });
+        await context.run({ requestId: 'worker', locale: 'pt-BR' }, async () =>
+            delivery.deliver(account.company.id, account.user.id, currentDate)
+        );
         await drain();
         const rows = await harness.pg.query<NoticeMessageRow>(
             'SELECT "id","channel","format","status","body","providerMessageId" FROM "NoticeMessages" WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 1',
@@ -262,12 +269,15 @@ describe('avisos da central pelo WhatsApp para o Premium (driver mock)', () => {
         await seedUsdRate(harness);
         outbox = harness.app.get(MockOutbox, { strict: false });
         enqueue = vi.spyOn(harness.app.get(MailerPort, { strict: false }), 'enqueue');
+        clock = vi.spyOn(harness.app.get(NoticeClock, { strict: false }), 'now');
+        at(todayIn('America/Sao_Paulo'));
         const maintenance: ChannelMaintenanceApplication = harness.app.get(ChannelMaintenanceApplication, { strict: false });
         await inWorker(async () => maintenance.syncTemplates());
         await inWorker(async () => maintenance.syncTemplates());
     });
 
     afterAll(async () => {
+        clock.mockRestore();
         for (const key of Object.keys(ENV)) {
             Reflect.deleteProperty(process.env, key);
         }
@@ -276,6 +286,7 @@ describe('avisos da central pelo WhatsApp para o Premium (driver mock)', () => {
 
     beforeEach(() => {
         mails = [];
+        at(todayIn('America/Sao_Paulo'));
         enqueue.mockReset();
         enqueue.mockImplementation((request: EnqueueMailRequest): Promise<void> => {
             mails.push(request);
@@ -428,16 +439,25 @@ describe('avisos da central pelo WhatsApp para o Premium (driver mock)', () => {
     it('teto de templates no mês atingido, ou cota paga esgotada: o aviso sai por e-mail', async () => {
         const capped = await linked('wa-cap');
         await closeWindow(capped.phone);
-        const today: string = todayIn('America/Sao_Paulo');
+        const month: string = todayIn('America/Sao_Paulo').slice(0, 7);
+        const firstDay: string = `${month}-01`;
+        const midMonth: string = `${month}-15`;
+        at(midMonth);
         for (const slot of [1, 2, 3]) {
             await harness.pg.query(
                 `INSERT INTO "NoticeMessages" ("id","companyId","userId","kind","localDate","slot","channel","status","title","body","format")
                  VALUES (gen_random_uuid(), $1, $2, 'notice', $3, $4, 'whatsapp', 'delivered', 't', 'b', 'template')`,
-                [capped.account.company.id, capped.account.user.id, `${today.slice(0, 7)}-01`, slot + 10]
+                [capped.account.company.id, capped.account.user.id, firstDay, slot + 10]
             );
         }
+        const messages: NoticeMessageDomain = harness.app.get(NoticeMessageDomain, { strict: false });
+        const usedOnFirst: number = await harness.inCompany(capped.account.company.id, async () =>
+            messages.templatesOfUserBetween(capped.account.user.id, firstDay, firstDay)
+        );
+        expect(usedOnFirst).toBe(3);
         await raise(capped.account, BILL, 'Amanhã vence Conta de luz: R$ 189,90.');
         expect(await deliver(capped.account)).toMatchObject({ channel: 'email' });
+        expect(mailsTo(capped.account)).toHaveLength(1);
 
         const broke = await linked('wa-quota');
         await closeWindow(broke.phone);
