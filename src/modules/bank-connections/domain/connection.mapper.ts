@@ -6,11 +6,9 @@ import {
     ConnectionDetails,
     ConnectionStatus,
     ConnectionView,
-    CredentialStatus,
     CredentialsView,
     LastRunView,
     LinkedAccountView,
-    PluggyCredential,
     SYNC_RUN_STATUSES
 } from './bank-connections.types';
 
@@ -21,21 +19,16 @@ export interface LinkedAccountSource {
     readonly numberLast4: string | null;
 }
 
+export const UNCONFIGURED_CREDENTIALS: CredentialsView = {
+    configured: false,
+    clientIdHint: null,
+    status: null,
+    lastVerifiedAt: null,
+    updatedAt: null
+};
+
 function isoOrNull(value: Date | null): string | null {
     return value === null ? null : value.toISOString();
-}
-
-export function toCredentialsView(credential: PluggyCredential | null): CredentialsView {
-    if (credential === null) {
-        return { configured: false, clientIdHint: null, status: null, lastVerifiedAt: null, updatedAt: null };
-    }
-    return {
-        configured: true,
-        clientIdHint: credential.clientIdHint,
-        status: credential.status as CredentialStatus,
-        lastVerifiedAt: credential.lastVerifiedAt.toISOString(),
-        updatedAt: credential.updatedAt.toISOString()
-    };
 }
 
 function toLastRunView(run: BankSyncRun | null): LastRunView | null {

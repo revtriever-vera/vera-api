@@ -20,6 +20,7 @@ import { PortfolioIncomeHistoryService } from '../services/portfolio-income-hist
 import { PortfolioIncomeLedgerService } from '../services/portfolio-income-ledger.service';
 import { PortfolioWatchAccountEraser } from '../services/portfolio-watch-account.eraser';
 import { PortfolioWatchAccountExporter } from '../services/portfolio-watch-account.exporter';
+import { PortfolioWatchAccountPresence } from '../services/portfolio-watch-account.presence';
 import { AiAssistantApplicationModule } from '../../ai-assistant/application/ai-assistant-application.module';
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { MonthlyReviewAnnouncerService } from '../services/monthly-review-announcer.service';
@@ -112,6 +113,7 @@ import { PortfolioWatchSnapshotApplication } from './portfolio-watch-snapshot.ap
         PortfolioIncomeHistoryService,
         PortfolioWatchAccountEraser,
         PortfolioWatchAccountExporter,
+        PortfolioWatchAccountPresence,
         PortfolioWatchLogService,
         PortfolioWatchPublisherService,
         PortfolioWatchMetricsService,

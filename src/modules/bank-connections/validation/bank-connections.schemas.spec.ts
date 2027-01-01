@@ -1,55 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { connectItemsSchema, purgeQuerySchema, saveCredentialsSchema } from './bank-connections.schemas';
-import { SecretSafeValidationPipe } from './secret-safe-validation.pipe';
+import {
+    authorizationCheckPayloadSchema,
+    connectionAuthorizationResponseSchema,
+    connectionIdParamsSchema,
+    connectionsOverviewSchema,
+    institutionsListSchema,
+    itemDeletionPayloadSchema,
+    malvoWebhookBodySchema,
+    malvoWebhookJobPayloadSchema,
+    purgeQuerySchema,
+    startConnectionSchema,
+    syncRequestedPayloadSchema
+} from './bank-connections.schemas';
 
-const CLIENT_ID: string = '3f9a1b2c-4d5e-4f60-8a9b-c2e1d3f4a5b6';
-const ITEM: string = '00000000-0000-4000-8000-00000000a001';
-
-describe('saveCredentialsSchema', () => {
-    it('aceita uuid e segredo imprimível de 16 a 256 caracteres, aparando as pontas', () => {
-        expect(saveCredentialsSchema.parse({ clientId: ` ${CLIENT_ID} `, clientSecret: ' abcdefghijklmnop \n' })).toEqual({
-            clientId: CLIENT_ID,
-            clientSecret: 'abcdefghijklmnop'
-        });
-        expect(saveCredentialsSchema.safeParse({ clientId: CLIENT_ID, clientSecret: 'x'.repeat(256) }).success).toBe(true);
-    });
-
-    it.each([
-        ['client id fora do formato uuid', { clientId: 'abc', clientSecret: 'abcdefghijklmnop' }],
-        ['segredo curto', { clientId: CLIENT_ID, clientSecret: 'abcdefghijklmno' }],
-        ['segredo longo', { clientId: CLIENT_ID, clientSecret: 'x'.repeat(257) }],
-        ['segredo com espaço no meio', { clientId: CLIENT_ID, clientSecret: 'abcdefgh ijklmnop' }],
-        ['segredo com acento', { clientId: CLIENT_ID, clientSecret: 'abcdefghijklmnopç' }],
-        ['campos ausentes', {}]
-    ])('recusa %s', (_label, body) => {
-        expect(saveCredentialsSchema.safeParse(body).success).toBe(false);
-    });
-});
-
-describe('connectItemsSchema', () => {
-    it('apara, põe em minúsculas e junta os repetidos mantendo a ordem', () => {
-        const parsed = connectItemsSchema.parse({ itemIds: [ITEM.toUpperCase(), `  ${ITEM} `, '00000000-0000-4000-8000-00000000a002'] });
-
-        expect(parsed.itemIds).toEqual([ITEM, '00000000-0000-4000-8000-00000000a002']);
-    });
-
-    it.each([
-        ['lista vazia', { itemIds: [] }],
-        [
-            'mais de 10',
-            {
-                itemIds: Array.from(
-                    { length: 11 },
-                    (_unused, index) => `00000000-0000-4000-8000-0000000000${String(index).padStart(2, '0')}`
-                )
-            }
-        ],
-        ['id que não é uuid', { itemIds: ['segredo-colado-no-campo-errado-123'] }],
-        ['sem lista', {}]
-    ])('recusa %s', (_label, body) => {
-        expect(connectItemsSchema.safeParse(body).success).toBe(false);
-    });
-});
+const UUID_ONE: string = '00000000-0000-4000-8000-00000000a001';
+const UUID_TWO: string = '00000000-0000-4000-8000-0000000000c1';
 
 describe('purgeQuerySchema', () => {
     it('assume false e aceita true', () => {
@@ -59,40 +24,172 @@ describe('purgeQuerySchema', () => {
     });
 });
 
-describe('SecretSafeValidationPipe', () => {
-    const pipe: SecretSafeValidationPipe<{ clientId: string; clientSecret: string }> = new SecretSafeValidationPipe(saveCredentialsSchema);
+describe('connectionIdParamsSchema', () => {
+    it('aceita uuid e recusa identificador inválido', () => {
+        expect(connectionIdParamsSchema.parse({ id: UUID_ONE })).toEqual({ id: UUID_ONE });
+        expect(connectionIdParamsSchema.safeParse({ id: 'nao-e-uuid' }).success).toBe(false);
+    });
+});
 
-    it('devolve o corpo validado', () => {
-        expect(pipe.transform({ clientId: CLIENT_ID, clientSecret: 'abcdefghijklmnop' })).toEqual({
-            clientId: CLIENT_ID,
-            clientSecret: 'abcdefghijklmnop'
+describe('syncRequestedPayloadSchema', () => {
+    it.each(['initial', 'daily', 'manual', 'webhook', 'credentials_rotated'])('aceita gatilho %s', (trigger: string) => {
+        expect(syncRequestedPayloadSchema.parse({ connectionId: UUID_ONE, companyId: UUID_TWO, trigger })).toEqual({
+            connectionId: UUID_ONE,
+            companyId: UUID_TWO,
+            trigger
         });
     });
 
-    it('reporta só o caminho e a regra, sem ecoar o valor enviado', () => {
-        const sentinel: string = 'vera-sentinel-com espaço-que-falha-a-regra';
-        let thrown: unknown = null;
-        try {
-            pipe.transform({ clientId: sentinel, clientSecret: sentinel });
-        } catch (error: unknown) {
-            thrown = error;
+    it.each([
+        ['gatilho desconhecido', { connectionId: UUID_ONE, companyId: UUID_TWO, trigger: 'other' }],
+        ['connectionId inválido', { connectionId: 'bad', companyId: UUID_TWO, trigger: 'daily' }],
+        ['companyId ausente', { connectionId: UUID_ONE, trigger: 'daily' }]
+    ])('recusa %s', (_label: string, payload: unknown) => {
+        expect(syncRequestedPayloadSchema.safeParse(payload).success).toBe(false);
+    });
+});
+
+describe('connectionsOverviewSchema', () => {
+    it('mantém credentials compatível com o front publicado e aceita estados awaiting_authorization e expired', () => {
+        const parsed = connectionsOverviewSchema.parse({
+            credentials: {
+                configured: false,
+                clientIdHint: null,
+                status: null,
+                lastVerifiedAt: null,
+                updatedAt: null
+            },
+            connections: [
+                {
+                    id: UUID_ONE,
+                    itemIdHint: '0000…a001',
+                    connectorName: 'Nubank',
+                    institutionLogoUrl: '/spending/institution-logos/sig-1',
+                    status: 'awaiting_authorization',
+                    statusReason: null,
+                    consentExpiresAt: null,
+                    lastSyncAt: '2026-10-10T10:00:00.000Z',
+                    lastSuccessAt: null,
+                    syncing: false,
+                    accounts: [],
+                    lastRun: null
+                },
+                {
+                    id: UUID_TWO,
+                    itemIdHint: '…',
+                    connectorName: 'Itaú',
+                    institutionLogoUrl: null,
+                    status: 'expired',
+                    statusReason: 'authorization_expired',
+                    consentExpiresAt: null,
+                    lastSyncAt: null,
+                    lastSuccessAt: null,
+                    syncing: false,
+                    accounts: [],
+                    lastRun: null
+                }
+            ]
+        });
+
+        expect(parsed.credentials.configured).toBe(false);
+        expect(parsed.connections.map((entry) => entry.status)).toEqual(['awaiting_authorization', 'expired']);
+    });
+});
+
+describe('novos schemas de instituições, autorização e verificação', () => {
+    it('valida startConnectionSchema, institutionsListSchema, authorizationCheckPayloadSchema e resposta de autorização', () => {
+        expect(startConnectionSchema.parse({ connectorId: 612, cpf: '529.982.247-25' })).toEqual({
+            connectorId: 612,
+            cpf: '529.982.247-25'
+        });
+        expect(startConnectionSchema.safeParse({ connectorId: 0, cpf: '52998224725' }).success).toBe(false);
+        expect(startConnectionSchema.safeParse({ itemIds: [UUID_ONE] }).success).toBe(false);
+
+        const list = institutionsListSchema.parse({
+            institutions: [{ id: 612, name: 'Nubank', logoUrl: '/spending/institution-logos/a.b', availability: 'online' }]
+        });
+        expect(list.institutions).toHaveLength(1);
+
+        const requestedAt: string = '2026-12-31T10:00:00.000Z';
+        expect(
+            authorizationCheckPayloadSchema.parse({
+                connectionId: UUID_ONE,
+                companyId: UUID_TWO,
+                authorizationRequestedAt: requestedAt,
+                stepMinutes: 60,
+                final: true
+            })
+        ).toEqual({
+            connectionId: UUID_ONE,
+            companyId: UUID_TWO,
+            authorizationRequestedAt: requestedAt,
+            stepMinutes: 60,
+            final: true
+        });
+        expect(
+            authorizationCheckPayloadSchema.safeParse({ connectionId: UUID_ONE, companyId: UUID_TWO, stepMinutes: 60, final: true }).success
+        ).toBe(false);
+        expect(
+            authorizationCheckPayloadSchema.safeParse({
+                connectionId: 'bad',
+                companyId: UUID_TWO,
+                authorizationRequestedAt: requestedAt,
+                stepMinutes: 2,
+                final: false
+            }).success
+        ).toBe(false);
+
+        const response = connectionAuthorizationResponseSchema.parse({
+            connection: {
+                id: UUID_ONE,
+                itemIdHint: '0000…a001',
+                connectorName: 'Nubank',
+                institutionLogoUrl: null,
+                status: 'awaiting_authorization',
+                statusReason: null,
+                consentExpiresAt: null,
+                lastSyncAt: null,
+                lastSuccessAt: null,
+                syncing: false,
+                accounts: [],
+                lastRun: null
+            },
+            authorizationUrl: null
+        });
+        expect(response.authorizationUrl).toBeNull();
+    });
+
+    it('valida os envelopes HTTP e de fila dos avisos da Malvo', () => {
+        expect(
+            malvoWebhookBodySchema.parse({
+                event: 'item/created',
+                eventId: 'evt_1',
+                link: 'https://a.test/?x=1&y=2'
+            })
+        ).toEqual({ event: 'item/created', eventId: 'evt_1' });
+        expect(
+            malvoWebhookBodySchema.parse({
+                event: 'item/updated',
+                eventId: 'evt-2',
+                itemId: UUID_ONE,
+                clientUserId: UUID_TWO
+            })
+        ).toEqual({ event: 'item/updated', eventId: 'evt-2', itemId: UUID_ONE });
+        expect(malvoWebhookBodySchema.safeParse({ event: 'item/updated' }).success).toBe(false);
+        expect(malvoWebhookBodySchema.safeParse({ eventId: 'evt-1' }).success).toBe(false);
+
+        for (const event of ['item/created', 'item/updated', 'item/error', 'item/deleted'] as const) {
+            expect(malvoWebhookJobPayloadSchema.parse({ event, eventId: 'evt-1', itemId: UUID_ONE })).toEqual({
+                event,
+                eventId: 'evt-1',
+                itemId: UUID_ONE
+            });
         }
-
-        expect(thrown).toMatchObject({
-            code: 'validation_failed',
-            status: 400,
-            meta: {
-                errors: [
-                    { path: 'clientId', code: 'invalid_string' },
-                    { path: 'clientSecret', code: 'invalid_string' }
-                ]
-            }
-        });
-        expect(JSON.stringify(thrown)).not.toContain('sentinel');
-        expect((thrown as Error).message).not.toContain('sentinel');
-    });
-
-    it('reporta corpo que nem é objeto', () => {
-        expect(() => pipe.transform('vera-sentinel')).toThrowError('validation_failed');
+        expect(malvoWebhookJobPayloadSchema.safeParse({ event: 'transactions/created', eventId: 'evt-1', itemId: UUID_ONE }).success).toBe(
+            false
+        );
+        expect(malvoWebhookJobPayloadSchema.safeParse({ event: 'item/created', eventId: 'evt-1' }).success).toBe(false);
+        expect(itemDeletionPayloadSchema.parse({ pendingId: UUID_ONE })).toEqual({ pendingId: UUID_ONE });
+        expect(itemDeletionPayloadSchema.safeParse({ pendingId: 'bad' }).success).toBe(false);
     });
 });

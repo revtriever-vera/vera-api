@@ -78,6 +78,15 @@ export class GoalsRepository extends TenantRepository<'Goals'> {
         return Number(row?.total ?? 0);
     }
 
+    public async hasReal(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped()
+            .select('id')
+            .where('isSample', '=', false)
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
+    }
+
     public async companyIdsWithRealGoalsAcrossTenants(targetDate: string | null): Promise<string[]> {
         const rows: { companyId: string }[] = await this.selectSkipConstraint()
             .select('companyId')

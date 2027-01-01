@@ -57,7 +57,7 @@ describe('transactions ingestion', () => {
     async function ingest(
         owner: Account,
         accountId: string,
-        source: 'pluggy' | 'ofx' | 'csv' | 'sample',
+        source: 'pluggy' | 'bank_connection' | 'ofx' | 'csv' | 'sample',
         items: IncomingTransaction[],
         importId: string | null = null
     ): Promise<IngestionResult> {
@@ -312,6 +312,73 @@ describe('transactions ingestion', () => {
         expect(reimport).toMatchObject({ inserted: 0, duplicates: 1 });
     });
 
+    it('OFX depois de linhas pluggy e bank_connection absorve ambas sem duplicar e mantém as duas origens gravadas', async () => {
+        const owner: Account = await harness.signUp('ofx-after-both');
+        const accountId: string = await providerAccount(owner, 'acc-both-1');
+        await ingest(owner, accountId, 'pluggy', [item('pluggy:m1', '2026-09-10', -5000, 'COMPRA LEGADO')]);
+        await ingest(owner, accountId, 'bank_connection', [item('malvo:m2', '2026-09-12', -7000, 'COMPRA MALVO')]);
+        const file: IncomingTransaction[] = [
+            item('ofx:m1', '2026-09-11', -5000, 'COMPRA LEGADO'),
+            item('ofx:m2', '2026-09-12', -7000, 'COMPRA MALVO'),
+            item('ofx:m3', '2026-09-20', -999, 'COMPRA NOVA')
+        ];
+
+        const first: IngestionResult = await ingest(owner, accountId, 'ofx', file);
+        const second: IngestionResult = await ingest(owner, accountId, 'ofx', file);
+
+        expect(first).toMatchObject({ inserted: 1, duplicates: 2, superseded: 0 });
+        expect(second).toMatchObject({ inserted: 0, duplicates: 3 });
+        const stored = await harness.pg.query<{ source: string; absorbedExternalId: string | null }>(
+            `SELECT "source", "absorbedExternalId" FROM "Transactions"
+              WHERE "companyId" = $1 AND "accountId" = $2 AND "deletedAt" IS NULL ORDER BY "date", "externalId"`,
+            [owner.company.id, accountId]
+        );
+        expect(stored.rows).toEqual([
+            { source: 'pluggy', absorbedExternalId: 'ofx:m1' },
+            { source: 'bank_connection', absorbedExternalId: 'ofx:m2' },
+            { source: 'ofx', absorbedExternalId: null }
+        ]);
+    });
+
+    it('bank_connection depois do OFX substitui o arquivo, herda a categoria do usuário e não duplica na reimportação', async () => {
+        const owner: Account = await harness.signUp('bank-after-ofx');
+        const accountId: string = await providerAccount(owner, 'acc-both-2');
+        await ingest(owner, accountId, 'pluggy', [item('pluggy:keep', '2026-09-01', -1500, 'ANTIGA')]);
+        await ingest(owner, accountId, 'ofx', [item('ofx:b1', '2026-09-05', -3000, 'PAGTO MISTERIOSO')]);
+        const reader = harness.app.get(CategoryReaderService, { strict: false });
+        const recategorize = harness.app.get(TransactionWriteApplication, { strict: false });
+        const categories = await harness.inCompany(owner.company.id, async () => reader.listForCompany());
+        const groceries: string = categories.find((category) => category.systemKey === 'groceries')?.id as string;
+        const fileRow = await harness.pg.query<{ id: string }>(
+            `SELECT "id" FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = 'ofx:b1'`,
+            [owner.company.id]
+        );
+        await harness.inCompany(owner.company.id, async () =>
+            recategorize.recategorize(fileRow.rows[0]?.id as string, { categoryId: groceries })
+        );
+
+        const result: IngestionResult = await ingest(owner, accountId, 'bank_connection', [
+            item('malvo:b1', '2026-09-06', -3000, 'PAGTO MISTERIOSO')
+        ]);
+
+        expect(result).toMatchObject({ inserted: 0, superseded: 1 });
+        expect(await rows(owner, accountId)).toEqual([
+            { externalId: 'malvo:b1', systemKey: 'groceries', categorySource: 'user' },
+            { externalId: 'pluggy:keep', systemKey: null, categorySource: 'none' }
+        ]);
+        const sources = await harness.pg.query<{ externalId: string; source: string; absorbedExternalId: string | null }>(
+            `SELECT "externalId", "source", "absorbedExternalId" FROM "Transactions"
+              WHERE "companyId" = $1 AND "accountId" = $2 AND "deletedAt" IS NULL ORDER BY "externalId"`,
+            [owner.company.id, accountId]
+        );
+        expect(sources.rows).toEqual([
+            { externalId: 'malvo:b1', source: 'bank_connection', absorbedExternalId: 'ofx:b1' },
+            { externalId: 'pluggy:keep', source: 'pluggy', absorbedExternalId: null }
+        ]);
+        const reimport: IngestionResult = await ingest(owner, accountId, 'ofx', [item('ofx:b1', '2026-09-05', -3000, 'PAGTO MISTERIOSO')]);
+        expect(reimport).toMatchObject({ inserted: 0, duplicates: 1 });
+    });
+
     it('desfazer um lote remove as linhas e devolve à linha da Pluggy a chance de casar de novo', async () => {
         const owner: Account = await harness.signUp('undo');
         const accountId: string = await providerAccount(owner, 'acc-6');
@@ -385,6 +452,41 @@ describe('transactions ingestion', () => {
 
         expect(second.id).toBe(first);
         expect(second).toMatchObject({ name: 'Meu nome', kind: 'savings', numberLast4: '9999' });
+    });
+
+    it('upsertProviderAccount com provider malvo e externalId malvo:<id> mantém nome do usuário e ingere bank_connection', async () => {
+        const owner: Account = await harness.signUp('malvo-account');
+        const created = await harness.inCompany(owner.company.id, async () =>
+            accounts.upsertProviderAccount({
+                provider: 'malvo',
+                externalId: 'malvo:acc-1',
+                kind: 'checking',
+                name: 'Conta Malvo',
+                institutionName: 'Nubank',
+                numberLast4: '1234',
+                currency: 'BRL'
+            })
+        );
+        await harness.call(owner.token, 'PATCH', `/spending/accounts/${created.id}`, { name: 'Conta Principal' });
+
+        const refreshed = await harness.inCompany(owner.company.id, async () =>
+            accounts.upsertProviderAccount({
+                provider: 'malvo',
+                externalId: 'malvo:acc-1',
+                kind: 'checking',
+                name: 'Outro Nome',
+                institutionName: 'Nubank',
+                numberLast4: '5678',
+                currency: 'BRL'
+            })
+        );
+        const result: IngestionResult = await ingest(owner, refreshed.id, 'bank_connection', [
+            item('malvo:tx-1', '2026-09-10', -2500, 'PADARIA')
+        ]);
+
+        expect(refreshed.id).toBe(created.id);
+        expect(refreshed).toMatchObject({ provider: 'malvo', externalId: 'malvo:acc-1', name: 'Conta Principal', numberLast4: '5678' });
+        expect(result).toMatchObject({ inserted: 1, rejected: 0 });
     });
 
     it('excluir a company remove contas, lotes e transações em cascata', async () => {

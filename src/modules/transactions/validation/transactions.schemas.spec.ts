@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listQuerySchema, recategorizeSchema, renameAccountSchema } from './transactions.schemas';
+import { accountViewSchema, listQuerySchema, recategorizeSchema, renameAccountSchema, transactionViewSchema } from './transactions.schemas';
 
 describe('listQuerySchema', () => {
     it('aplica os padrões e converte página e tamanho', () => {
@@ -62,5 +62,15 @@ describe('renameAccountSchema', () => {
         expect(renameAccountSchema.safeParse({ name: '   ' }).success).toBe(false);
         expect(renameAccountSchema.safeParse({ name: 'a'.repeat(61) }).success).toBe(false);
         expect(renameAccountSchema.safeParse({ name: 'a\u0000b' }).success).toBe(false);
+    });
+});
+
+describe('public source schemas', () => {
+    it('aceita bank_connection e recusa pluggy na origem de transações e contas', () => {
+        expect(transactionViewSchema.shape.source.safeParse('bank_connection').success).toBe(true);
+        expect(transactionViewSchema.shape.source.safeParse('pluggy').success).toBe(false);
+        expect(accountViewSchema.shape.source.safeParse('bank_connection').success).toBe(true);
+        expect(accountViewSchema.shape.source.safeParse('file').success).toBe(true);
+        expect(accountViewSchema.shape.source.safeParse('pluggy').success).toBe(false);
     });
 });

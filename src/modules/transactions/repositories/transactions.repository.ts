@@ -9,6 +9,7 @@ import { likePattern } from '../../../shared/utils/like.util';
 import { firstDayOf, lastDayOf } from '../domain/calendar';
 import {
     AccountStats,
+    BANK_CONNECTION_SOURCES,
     BASE_CURRENCY,
     CategorizationOutcome,
     CategoryNet,
@@ -18,11 +19,11 @@ import {
     MonthlyCategoryNet,
     MonthRange,
     NewTransaction,
-    TRANSACTION_SOURCES,
     Transaction,
     TransactionFilter,
     TransactionPatch,
     TransactionTotals,
+    TRANSACTION_SOURCES,
     RULE_SCOPES,
     UncategorizedFilter,
     UncategorizedGroupMatch,
@@ -125,7 +126,7 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
     public async listUnabsorbedProviderRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
         return this.inDateRange(this.scopedSelect().selectAll(), fromDate, toDate)
             .where('accountId', '=', accountId)
-            .where('source', '=', TRANSACTION_SOURCES.pluggy)
+            .where('source', 'in', BANK_CONNECTION_SOURCES)
             .where('absorbedExternalId', 'is', null)
             .execute();
     }
@@ -174,6 +175,16 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
 
     public async countReal(): Promise<number> {
         return this.countBySample(false);
+    }
+
+    public async hasReal(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.scopedSelect()
+            .select('id')
+            .where('isSample', '=', false)
+            .where('source', '<>', TRANSACTION_SOURCES.sample)
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
     }
 
     public async companyIdsWithRealAcrossTenants(): Promise<string[]> {

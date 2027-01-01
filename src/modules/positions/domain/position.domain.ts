@@ -65,6 +65,10 @@ export class PositionDomain {
         return this.positions.countReal();
     }
 
+    public async hasReal(): Promise<boolean> {
+        return this.positions.hasReal();
+    }
+
     public async hasSamples(): Promise<boolean> {
         return (await this.positions.listAll()).some((position: Position): boolean => position.isSample);
     }

@@ -12,6 +12,7 @@ import { LoginProvider, SocialIdentity } from '../../src/modules/identity/domain
 import { SocialIdentityVerifierPort } from '../../src/modules/identity/ports/social-identity-verifier.port';
 import { GoogleIdentityVerifier } from '../../src/modules/identity/services/google-identity.verifier';
 import { PlatformSeedService } from '../../src/modules/identity/services/platform-seed.service';
+import { accountDataSchema } from '../../src/modules/platform-admin/validation/platform-accounts.schemas';
 import { createIsolatedDatabase, IsolatedDatabase } from './support/isolated-database';
 import { isolateRedisForWorker } from './support/queue';
 
@@ -268,5 +269,56 @@ describe('contas e acesso com motivo (hospedada)', () => {
         };
 
         expect(overview.revenue.estimatedMonthlyCents).toBe(2000 + 1000 + 2000);
+    });
+
+    it('admin devolve bank_connection para contas e transações pluggy e bank_connection', async () => {
+        const legacyAccountId: string = crypto.randomUUID();
+        const malvoAccountId: string = crypto.randomUUID();
+        const fileAccountId: string = crypto.randomUUID();
+        await pg.query(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "currency", "provider", "externalId", "createdAt")
+             VALUES ($1, $4, 'checking', 'Legado', 'BRL', 'pluggy', 'pluggy:acc-1', '2026-09-01T00:00:00Z'),
+                    ($2, $4, 'checking', 'Malvo', 'BRL', 'malvo', 'malvo:acc-1', '2026-09-02T00:00:00Z'),
+                    ($3, $4, 'checking', 'Arquivo', 'BRL', NULL, NULL, '2026-09-03T00:00:00Z')`,
+            [legacyAccountId, malvoAccountId, fileAccountId, customerCompanyId]
+        );
+        await pg.query(
+            `INSERT INTO "Transactions"
+               ("id", "companyId", "accountId", "source", "externalId", "date", "amountMinor", "currency",
+                "description", "normalizedDescription", "categorySource")
+             VALUES ($1, $4, $5, 'pluggy', 'pluggy:t1', '2026-09-10', -1000, 'BRL', 'Compra A', 'COMPRA A', 'none'),
+                    ($2, $4, $6, 'bank_connection', 'malvo:t2', '2026-09-11', -2000, 'BRL', 'Compra B', 'COMPRA B', 'none'),
+                    ($3, $4, $7, 'ofx', 'ofx:t3', '2026-09-12', -3000, 'BRL', 'Compra C', 'COMPRA C', 'none')`,
+            [
+                crypto.randomUUID(),
+                crypto.randomUUID(),
+                crypto.randomUUID(),
+                customerCompanyId,
+                legacyAccountId,
+                malvoAccountId,
+                fileAccountId
+            ]
+        );
+
+        const response: Response = await request(
+            'POST',
+            `/platform/accounts/${customerCompanyId}/access`,
+            { reason: 'Conferir origem das transações', layers: ['data'] },
+            adminToken
+        );
+        const body = (await response.json()) as AccessBody;
+        const parsed = accountDataSchema.shape.transactions.parse(body.data?.['transactions']);
+
+        expect(response.status).toBe(200);
+        expect(parsed.accounts.map((account) => [account.name, account.source])).toEqual([
+            ['Legado', 'bank_connection'],
+            ['Malvo', 'bank_connection'],
+            ['Arquivo', 'file']
+        ]);
+        expect(parsed.transactions.map((transaction) => [transaction.description, transaction.source])).toEqual([
+            ['Compra A', 'bank_connection'],
+            ['Compra B', 'bank_connection'],
+            ['Compra C', 'ofx']
+        ]);
     });
 });

@@ -20,6 +20,7 @@ import { TransactionCreateExecutor, TransactionCreateTool } from '../services/ma
 import { TransactionRecategorizeService } from '../services/transaction-recategorize.service';
 import { TransactionRemovalService } from '../services/transaction-removal.service';
 import { TransactionsAccountExporter } from '../services/transactions-account.exporter';
+import { TransactionsAccountPresence } from '../services/transactions-account.presence';
 import { TransactionAggregatesService } from '../services/transaction-aggregates.service';
 import { TransactionFingerprintService } from '../services/transaction-fingerprint.service';
 import { TransactionImportService } from '../services/transaction-import.service';
@@ -76,6 +77,7 @@ import { TransactionWriteApplication } from './transaction-write.application';
         SpendingDatasetService,
         SpendingSampleDatasetService,
         TransactionsAccountExporter,
+        TransactionsAccountPresence,
         SpendingSampleDataService
     ],
     exports: [

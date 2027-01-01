@@ -4,7 +4,16 @@ import { UsingTransaction } from '../../../core/database/using-transaction.decor
 import { CandidatePool } from '../domain/cross-source-matcher';
 import { chunkOf } from '../domain/collections';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
-import { Decision, PlannedItem, PlanContext, RowCandidate, isFileSource, plan, toCandidate } from '../domain/ingestion-planner';
+import {
+    Decision,
+    PlannedItem,
+    PlanContext,
+    RowCandidate,
+    isBankConnectionSource,
+    isFileSource,
+    plan,
+    toCandidate
+} from '../domain/ingestion-planner';
 import { TransactionDomain } from '../domain/transaction.domain';
 import { compareByDateAndExternalId, isIngestible, prepare, PreparationTools } from '../domain/transaction-preparer';
 import {
@@ -72,8 +81,8 @@ function bump(result: IngestionResult, counter: Counter, amount: number = 1): In
 }
 
 function channelOf(batch: IngestionBatch): IngestionChannel | null {
-    if (batch.source === TRANSACTION_SOURCES.pluggy) {
-        return INGESTION_CHANNELS.pluggy;
+    if (isBankConnectionSource(batch.source)) {
+        return INGESTION_CHANNELS.bankConnection;
     }
     if (batch.source === TRANSACTION_SOURCES.sample || batch.isSample === true) {
         return null;
@@ -234,7 +243,7 @@ export class TransactionIngestionService {
         if (first === undefined || last === undefined) {
             return [];
         }
-        if (source === TRANSACTION_SOURCES.pluggy) {
+        if (isBankConnectionSource(source)) {
             return this.transactions.fileRows(accountId, first, last);
         }
         return isFileSource(source) ? this.transactions.unabsorbedProviderRows(accountId, first, last) : [];

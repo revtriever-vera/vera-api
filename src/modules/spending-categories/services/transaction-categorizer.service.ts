@@ -10,7 +10,7 @@ import {
 import { CategoryRuleDomain } from '../domain/category-rule.domain';
 import { DictionaryEntry } from '../validation/data.schemas';
 import { MERCHANT_DICTIONARY, matchDictionary } from '../domain/dictionary-matcher';
-import { PLUGGY_CATEGORY_INDEX, mapPluggyCategory } from '../domain/pluggy-category-mapper';
+import { PROVIDER_CATEGORY_INDEX, mapProviderCategory } from '../domain/provider-category-mapper';
 import { findWinningRule, sortByPrecedence } from '../domain/rule-precedence';
 import { CategoryReaderService } from './category-reader.service';
 import { SpendingCategoriesMetricsService } from './spending-categories-metrics.service';
@@ -80,7 +80,7 @@ export class TransactionCategorizerService {
     }
 
     private byProvider(context: CategorizationContext, input: CategorizationInput): CategorizationResult | null {
-        const systemKey: string | null = mapPluggyCategory(PLUGGY_CATEGORY_INDEX, input.providerCategoryId, input.amountMinor);
+        const systemKey: string | null = mapProviderCategory(PROVIDER_CATEGORY_INDEX, input.providerCategoryId, input.amountMinor);
         return systemKey === null ? null : this.bySystemKey(context, systemKey, CATEGORIZATION_SOURCES.provider);
     }
 

@@ -1,72 +1,73 @@
+import { Request } from 'express';
 import { describe, expect, it, vi } from 'vitest';
 import { RATE_LIMIT_KEY, RateLimitOptions } from '../../../../core/throttle/rate-limit.decorator';
+import { REQUIRED_ROLE_KEY } from '../../../identity/services/requires-role.decorator';
 import { ConnectionsApplication } from '../../application/connections.application';
-import { CredentialsApplication } from '../../application/credentials.application';
+import { MalvoWebhookApplication } from '../../application/malvo-webhook.application';
 import { ManualSyncApplication } from '../../application/manual-sync.application';
+import { UNCONFIGURED_CREDENTIALS } from '../../domain/connection.mapper';
 import { ConnectionsController } from './connections.controller';
-import { CredentialsController } from './credentials.controller';
+import { malvoSignatureOf, MalvoWebhookController } from './malvo-webhook.controller';
 import { SyncController } from './sync.controller';
 
-const VIEW: Record<string, unknown> = {
-    configured: true,
-    clientIdHint: '3f9a…a5b6',
-    status: 'valid',
-    lastVerifiedAt: null,
-    updatedAt: null
-};
+function connectionRateLimitOf(method: 'start'): RateLimitOptions {
+    const handler: object | undefined = Object.getOwnPropertyDescriptor(ConnectionsController.prototype, method)?.value as
+        object | undefined;
+    return Reflect.getMetadata(RATE_LIMIT_KEY, handler as object) as RateLimitOptions;
+}
 
-describe('CredentialsController', () => {
-    function build(): { controller: CredentialsController; application: Record<string, ReturnType<typeof vi.fn>> } {
-        const application: Record<string, ReturnType<typeof vi.fn>> = {
-            get: vi.fn().mockResolvedValue(VIEW),
-            save: vi.fn().mockResolvedValue(VIEW),
-            test: vi.fn().mockResolvedValue(VIEW),
-            remove: vi.fn().mockResolvedValue(undefined)
-        };
-        return { controller: new CredentialsController(application as unknown as CredentialsApplication), application };
-    }
-
-    it('delega leitura, gravação e teste à application', async () => {
-        const { controller, application } = build();
-        const body: { clientId: string; clientSecret: string } = { clientId: 'id', clientSecret: 'secret-secret-123' };
-
-        expect(await controller.get()).toBe(VIEW);
-        expect(await controller.save(body)).toBe(VIEW);
-        expect(await controller.test()).toBe(VIEW);
-
-        expect(application['save']).toHaveBeenCalledWith(body);
-    });
-
-    it('converte purgeTransactions em booleano ao remover', async () => {
-        const { controller, application } = build();
-
-        await controller.remove({ purgeTransactions: 'true' });
-        await controller.remove({ purgeTransactions: 'false' });
-
-        expect(application['remove']).toHaveBeenNthCalledWith(1, true);
-        expect(application['remove']).toHaveBeenNthCalledWith(2, false);
-    });
-});
+function requiredRoleOf(method: 'start' | 'check' | 'reauthorize' | 'disconnect'): string {
+    const handler: object | undefined = Object.getOwnPropertyDescriptor(ConnectionsController.prototype, method)?.value as
+        object | undefined;
+    return Reflect.getMetadata(REQUIRED_ROLE_KEY, handler as object) as string;
+}
 
 describe('ConnectionsController', () => {
     function build(): { controller: ConnectionsController; application: Record<string, ReturnType<typeof vi.fn>> } {
         const application: Record<string, ReturnType<typeof vi.fn>> = {
-            overview: vi.fn().mockResolvedValue({ credentials: VIEW, connections: [] }),
-            connect: vi.fn().mockResolvedValue({ results: [] }),
+            overview: vi.fn().mockResolvedValue({ credentials: UNCONFIGURED_CREDENTIALS, connections: [] }),
+            listInstitutions: vi.fn().mockResolvedValue({ institutions: [] }),
+            start: vi.fn().mockResolvedValue({ connection: { id: 'c1' }, authorizationUrl: null }),
+            check: vi.fn().mockResolvedValue({ connection: { id: 'c1' } }),
+            reauthorize: vi.fn().mockResolvedValue({ connection: { id: 'c1' }, authorizationUrl: 'https://bank.example/reauth' }),
             disconnect: vi.fn().mockResolvedValue(undefined)
         };
         return { controller: new ConnectionsController(application as unknown as ConnectionsApplication), application };
     }
 
-    it('lista, conecta e desconecta pela application', async () => {
+    it('delega listagem, instituições, início, verificação, reautorização e desconexão à application', async () => {
         const { controller, application } = build();
 
-        expect(await controller.overview()).toEqual({ credentials: VIEW, connections: [] });
-        expect(await controller.connect({ itemIds: ['a'] })).toEqual({ results: [] });
+        expect(await controller.overview()).toEqual({ credentials: UNCONFIGURED_CREDENTIALS, connections: [] });
+        expect(await controller.listInstitutions()).toEqual({ institutions: [] });
+        expect(await controller.start({ connectorId: 612, cpf: '52998224725' })).toEqual({
+            connection: { id: 'c1' },
+            authorizationUrl: null
+        });
+        expect(await controller.check({ id: 'c1' })).toEqual({ connection: { id: 'c1' } });
+        expect(await controller.reauthorize({ id: 'c1' })).toEqual({
+            connection: { id: 'c1' },
+            authorizationUrl: 'https://bank.example/reauth'
+        });
         await controller.disconnect({ id: 'c1' }, { purgeTransactions: 'true' });
 
-        expect(application['connect']).toHaveBeenCalledWith(['a']);
+        expect(application['start']).toHaveBeenCalledWith(612, '52998224725');
+        expect(application['check']).toHaveBeenCalledWith('c1');
+        expect(application['reauthorize']).toHaveBeenCalledWith('c1');
         expect(application['disconnect']).toHaveBeenCalledWith('c1', true);
+    });
+
+    it('exige papel editor para iniciar, verificar, renovar e desconectar e limita inícios a 5 por hora por empresa', () => {
+        expect(requiredRoleOf('start')).toBe('editor');
+        expect(requiredRoleOf('check')).toBe('editor');
+        expect(requiredRoleOf('reauthorize')).toBe('editor');
+        expect(requiredRoleOf('disconnect')).toBe('editor');
+
+        const startLimit: RateLimitOptions = connectionRateLimitOf('start');
+        const subject = { body: {}, params: {}, ip: '203.0.113.7', companyId: 'co1' };
+        expect([startLimit.limit, startLimit.windowSeconds]).toEqual([5, 3600]);
+        expect(startLimit.identify(subject)).toBe('co1');
+        expect(startLimit.identify({ ...subject, companyId: undefined })).toBeNull();
     });
 });
 
@@ -100,5 +101,23 @@ describe('SyncController', () => {
         expect(one.identify({ ...subject, params: {} })).toBe('co1:');
         expect(all.identify(subject)).toBe('co1');
         expect(all.identify({ ...subject, companyId: undefined })).toBeNull();
+    });
+});
+
+describe('MalvoWebhookController', () => {
+    it('entrega o corpo cru e o cabeçalho Malvo-Signature à application e devolve received', async () => {
+        const receive: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
+        const controller: MalvoWebhookController = new MalvoWebhookController({ receive } as unknown as MalvoWebhookApplication);
+        const rawBody: Buffer = Buffer.from('{"event":"item/updated","eventId":"evt-1"}', 'utf8');
+        const request = { rawBody, headers: { 'malvo-signature': 't=1700000000,v1=abc' } };
+
+        expect(await controller.receive(request as never)).toEqual({ received: true });
+        expect(receive).toHaveBeenCalledWith(rawBody, 't=1700000000,v1=abc');
+    });
+
+    it('extrai Malvo-Signature apenas quando o cabeçalho é string única', () => {
+        expect(malvoSignatureOf({ headers: { 'malvo-signature': 't=1,v1=a' } } as unknown as Request)).toBe('t=1,v1=a');
+        expect(malvoSignatureOf({ headers: { 'malvo-signature': ['a', 'b'] } } as unknown as Request)).toBeNull();
+        expect(malvoSignatureOf({ headers: {} } as unknown as Request)).toBeNull();
     });
 });

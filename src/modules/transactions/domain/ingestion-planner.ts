@@ -1,6 +1,6 @@
 import { CandidatePool, MatchCandidate } from './cross-source-matcher';
 import { toDateString } from './transaction.mapper';
-import { FILE_SOURCES, PreparedTransaction, TRANSACTION_SOURCES, Transaction, TransactionSource } from './transactions.types';
+import { BANK_CONNECTION_SOURCES, FILE_SOURCES, PreparedTransaction, Transaction, TransactionSource } from './transactions.types';
 
 export interface RowCandidate extends MatchCandidate {
     readonly row: Transaction;
@@ -35,6 +35,10 @@ export function isFileSource(source: TransactionSource): boolean {
     return FILE_SOURCES.includes(source);
 }
 
+export function isBankConnectionSource(source: TransactionSource): boolean {
+    return BANK_CONNECTION_SOURCES.includes(source);
+}
+
 export function hasChanged(row: Transaction, item: PreparedTransaction): boolean {
     return (
         toDateString(row.date) !== item.date ||
@@ -59,7 +63,7 @@ function decideCrossSource(item: PreparedTransaction, context: PlanContext): Dec
     if (match === null) {
         return { kind: 'insert', id: context.newId() };
     }
-    return context.source === TRANSACTION_SOURCES.pluggy
+    return isBankConnectionSource(context.source)
         ? { kind: 'supersede', id: context.newId(), file: match.row }
         : { kind: 'absorb', target: match.row };
 }

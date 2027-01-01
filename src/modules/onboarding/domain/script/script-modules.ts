@@ -10,7 +10,6 @@ import {
     ScriptGlobalActions,
     ScriptModule,
     ScriptModules,
-    ScriptPayload,
     ScriptState,
     ScriptTurn
 } from './script.types';
@@ -21,10 +20,6 @@ export const MODULE_NAMES: Readonly<Record<ScriptModule, string>> = { portfolio:
 
 function outOfStep(state: ScriptState, action: ScriptAction): OnboardingActionOutOfStepError {
     return new OnboardingActionOutOfStepError(action.type, state.step, state.status);
-}
-
-export function offeredOf(state: ScriptState): ScriptPayload {
-    return state.offered === null ? {} : { chips: state.offered };
 }
 
 export function configureChips(module: ScriptModule): readonly ScriptChip[] {
@@ -44,14 +39,14 @@ export function switchOn(turn: ScriptTurn, module: ScriptModule): ScriptTurn {
     return emit(withState(turn, { modules, chosen: true, moduleOffer: null }), { type: 'modules', modules });
 }
 
-function enableModule(turn: ScriptTurn, action: ScriptAction): ScriptTurn {
+function enableModule(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlow): ScriptTurn {
     const state: ScriptState = turn.state;
     if (action.type !== 'ENABLE_MODULE' || action.fromFile === true || !state.chosen) {
         throw outOfStep(state, action);
     }
     const name: string = MODULE_NAMES[action.module];
     if (state.modules[action.module]) {
-        return say(turn, `${name} já está ligado.`, offeredOf(state));
+        return say(turn, `${name} já está ligado.`, flow.offeredPayload(state));
     }
     const answered: ScriptTurn = action.typed === true ? turn : me(turn, `Ligar ${name}`);
     return say(switchOn(answered, action.module), `${name} ligado. Quer configurar agora? Leva uns dois minutos.`, {
@@ -59,13 +54,13 @@ function enableModule(turn: ScriptTurn, action: ScriptAction): ScriptTurn {
     });
 }
 
-function declineFile(turn: ScriptTurn, action: ConfigureModule): ScriptTurn {
+function declineFile(turn: ScriptTurn, action: ConfigureModule, flow: ScriptFlow): ScriptTurn {
     const offer: ScriptState['moduleOffer'] = turn.state.moduleOffer;
     if (offer?.module !== action.module || action.now) {
         throw outOfStep(turn.state, action);
     }
     const resumed: ScriptTurn = withState(me(turn, 'Agora não'), { moduleOffer: null, offered: offer.offered });
-    return say(resumed, 'Descartei o arquivo. Seguimos de onde paramos.', offer.offered === null ? {} : { chips: offer.offered });
+    return say(resumed, 'Descartei o arquivo. Seguimos de onde paramos.', flow.offeredPayload(resumed.state));
 }
 
 function configureNow(turn: ScriptTurn, action: ConfigureModule, flow: ScriptFlow): ScriptTurn {
@@ -89,12 +84,12 @@ function configureModule(turn: ScriptTurn, action: ScriptAction, flow: ScriptFlo
         throw outOfStep(turn.state, action);
     }
     if (!turn.state.modules[action.module]) {
-        return declineFile(turn, action);
+        return declineFile(turn, action, flow);
     }
     return action.now ? configureNow(turn, action, flow) : configureLater(turn, action, flow);
 }
 
 export const MODULE_ACTIONS: ScriptGlobalActions = {
-    ENABLE_MODULE: (turn: ScriptTurn, action: ScriptAction): ScriptTurn => enableModule(turn, action),
+    ENABLE_MODULE: enableModule,
     CONFIGURE_MODULE: configureModule
 };

@@ -61,9 +61,9 @@ export class OnboardingConversationController {
         description:
             'Sends what a button stands for (its `action`) or a typed text (`TEXT`). The script answers, the modules chosen are saved ' +
             'on the account, and concluding stamps the onboarding as completed. Answers with the whole conversation. ' +
-            'Spending: `CREDENTIALS_SAVED` is sent after PUT /spending/connections/credentials answered 200, and `PLUGGY_CONNECTED` after ' +
-            'POST /spending/connections/connect-result; both carry no field, the server checks the saved credential and the connections ' +
-            'itself, and the credential value never enters the conversation. `CONFIRM_STATEMENT` saves the statement read by the model ' +
+            'Spending: `BANK_CONNECTED` is sent after a bank connection is authorized through POST /spending/connections and ' +
+            'POST /spending/connections/:id/check; it carries no field and the server checks authorized connections itself. ' +
+            '`CONFIRM_STATEMENT` saves the statement read by the model ' +
             'in the suggested account, or in a new account named after the bank chosen. `GOAL` saves `savingsGoalBps` through the same ' +
             'service as PUT /spending/settings; `goalBps: null` saves nothing.'
     })

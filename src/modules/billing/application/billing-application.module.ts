@@ -27,6 +27,7 @@ import { BillingMetricsService } from '../services/billing-metrics.service';
 import { BillingProvisioningService } from '../services/billing-provisioning.service';
 import { BillingStandingService } from '../services/billing-standing.service';
 import { BillingTrialService } from '../services/billing-trial.service';
+import { BillingSubscriptionAccountPresence } from '../services/billing-subscription-account.presence';
 import { BillingSubscriptionSummary } from '../services/billing-subscription-summary';
 import { BillingViewMapper } from '../services/billing-view.mapper';
 import { RevtrieverEventIngestService } from '../services/revtriever-event-ingest.service';
@@ -75,6 +76,7 @@ import { SubscriptionApplication } from './subscription.application';
         RevtrieverEventIngestService,
         RevtrieverEventProcessor,
         BillingSubscriptionSummary,
+        BillingSubscriptionAccountPresence,
         BillingAccountEraser,
         BillingAccountExporter,
         BillingTemplates,

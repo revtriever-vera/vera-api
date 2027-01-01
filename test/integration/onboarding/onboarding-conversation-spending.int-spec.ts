@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { AddressInfo, Server } from 'node:net';
+import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { MockLlmDriver } from '../../../src/core/llm/drivers/mock-llm.driver';
+import {
+    BANK_CONNECT_UNAVAILABLE_TEXT,
+    SPEND_PATH_TEXT_WITHOUT_BANK
+} from '../../../src/modules/onboarding/domain/script/spending/spending-steps';
 import { DateUtil } from '../../../src/shared/utils/date.util';
 import { monthEndOf, monthOfDate, shiftMonth } from '../../../src/shared/utils/month.util';
 import { ofxInClosedMonth } from '../../support/statement-fixtures';
@@ -36,6 +42,16 @@ const ACTIONS: string = '/onboarding/conversation/actions';
 const OFX_NAME: string = 'itau-conta-1.02.ofx';
 const OFX_FILE: Buffer = ofxInClosedMonth(OFX_NAME);
 const OFX_TRANSACTIONS: number = 4;
+const B3_NEGOTIATION_FIXTURE: string = join(
+    __dirname,
+    '..',
+    '..',
+    'fixtures',
+    'investment-import',
+    'generated',
+    'b3',
+    'b3-negociacao.xlsx'
+);
 const CLOSED_MONTH: string = shiftMonth(monthOfDate(DateUtil.todayInBrazil()), -1);
 const CLOSED_MONTH_BR: string = `${CLOSED_MONTH.slice(5, 7)}/${CLOSED_MONTH.slice(0, 4)}`;
 const CLOSED_END_DAY: string = monthEndOf(CLOSED_MONTH).slice(8, 10);
@@ -359,27 +375,428 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(me.body.modules.spending).toBe(true);
     });
 
-    it('"Sem meta" não grava nada, e CREDENTIALS_SAVED sem credencial salva pede o cartão de novo', async () => {
+    async function insertConnection(account: Account, status: string, consentExpiresAt: Date | null = null): Promise<string> {
+        const id: string = crypto.randomUUID();
+        await harness.pg.query(
+            `INSERT INTO "BankConnections" ("id", "companyId", "provider", "externalItemId", "connectorName", "status", "consentExpiresAt")
+             VALUES ($1, $2, 'malvo', $3, 'Nubank', $4, $5)`,
+            [id, account.company.id, `item-${id}`, status, consentExpiresAt]
+        );
+        return id;
+    }
+
+    it('"Sem meta" não grava nada, e sincronização automática só avança com conexão ativa e consentimento válido', async () => {
         const owner: Account = await harness.signUp('spending_nogoal');
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
-        await act(owner, { type: 'SPEND_PATH', path: 'pluggy' });
+        const connectStep: Conversation = await act(owner, { type: 'SPEND_PATH', path: 'bank' });
 
-        const missing: Conversation = await act(owner, { type: 'CREDENTIALS_SAVED' });
-
-        expect(missing.step).toBe('pluggySecret');
-        expect(last(missing)?.payload?.card).toMatchObject({
-            type: 'credentials',
-            retry: true,
-            submit: 'PUT /spending/connections/credentials'
+        expect(connectStep.step).toBe('bankConnect');
+        expect(last(connectStep)?.text).toContain('só leitura');
+        expect(last(connectStep)?.text).toContain('Celcoin');
+        expect(last(connectStep)?.payload?.card).toEqual({
+            type: 'bankConnect',
+            institutions: 'GET /spending/connections/institutions',
+            start: 'POST /spending/connections',
+            check: 'POST /spending/connections/:id/check'
         });
 
-        await act(owner, { type: 'SPEND_PATH', path: 'statement' });
-        await act(owner, { type: 'PICK_BANK', bank: 'nubank' });
-        await act(owner, { type: 'NO_FILE' });
+        await insertConnection(owner, 'awaiting_authorization');
+        await insertConnection(owner, 'expired');
+        await insertConnection(owner, 'needs_attention');
+        await insertConnection(owner, 'active', new Date(Date.now() - 60_000));
+        const waiting: Conversation = await act(owner, { type: 'BANK_CONNECTED' });
+
+        expect(waiting.step).toBe('bankConnect');
+        expect(last(waiting)?.payload?.card).toMatchObject({ type: 'bankConnect' });
+
+        await insertConnection(owner, 'active', new Date(Date.now() + 86_400_000));
+        const connected: Conversation = await act(owner, { type: 'BANK_CONNECTED' });
+
+        expect(connected.step).toBe('goal');
+        expect(connected.messages.at(-2)?.text).toBe('Banco conectado. Os gastos aparecem aqui assim que chegarem.');
         const done: Conversation = await act(owner, { type: 'GOAL', goalBps: null });
 
         expect(done.status).toBe('done');
         expect(await savingsGoalBps(owner)).toBeNull();
         expect((await harness.call(owner.token, 'POST', ACTIONS, { type: 'GOAL', goalBps: 1500 })).status).toBe(400);
+    });
+
+    it('conversa salva em passo antigo converte cartão e texto nos dois endpoints e só avança pluggyRange com conexão válida', async () => {
+        const owner: Account = await harness.signUp('spending_legacy_pluggy');
+        const opened: Conversation = await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        const conversationRows = await harness.pg.query<{ id: string }>(
+            'SELECT "id" FROM "AssistantConversations" WHERE "companyId" = $1 AND "kind" = $2',
+            [owner.company.id, 'onboarding']
+        );
+        const conversationId: string = conversationRows.rows[0]?.id ?? '';
+        const legacyText: string =
+            'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.';
+        const legacyPayload = {
+            card: {
+                type: 'credentials',
+                provider: 'pluggy',
+                submit: 'PUT /spending/connections/credentials',
+                guide: { key: 'pluggy', title: 'Meu Pluggy', links: [{ label: 'Meu Pluggy', url: 'https://meu.pluggy.ai' }] }
+            },
+            chips: [
+                {
+                    id: 'spendPath.statement',
+                    label: 'Prefiro mandar o extrato',
+                    quiet: true,
+                    action: { type: 'SPEND_PATH', path: 'statement' }
+                }
+            ]
+        };
+        await harness.pg.query(
+            `INSERT INTO "AssistantMessages" ("id", "companyId", "conversationId", "role", "status", "text", "payload", "createdAt", "updatedAt")
+             VALUES ($1, $2, $3, 'vera', 'done', $4, $5::jsonb, now() + interval '1 second', now() + interval '1 second')`,
+            [crypto.randomUUID(), owner.company.id, conversationId, legacyText, JSON.stringify(legacyPayload)]
+        );
+        await harness.pg.query(
+            `UPDATE "OnboardingStates" SET "script" = jsonb_set("script", '{step}', '"pluggySecret"') WHERE "companyId" = $1`,
+            [owner.company.id]
+        );
+
+        const expectedCard = {
+            type: 'bankConnect',
+            institutions: 'GET /spending/connections/institutions',
+            start: 'POST /spending/connections',
+            check: 'POST /spending/connections/:id/check'
+        };
+        const read = await harness.call<Conversation>(owner.token, 'GET', '/onboarding/conversation');
+        expect(read.status).toBe(200);
+        expect(read.body.step).toBe('bankConnect');
+        expect(last(read.body)?.payload?.card).toEqual(expectedCard);
+        expect(last(read.body)?.text).toContain('só leitura');
+        expect(last(read.body)?.text).toContain('Celcoin');
+        expect(last(read.body)?.text.toLowerCase()).not.toContain('pluggy');
+
+        const current = await harness.call<{ messages: Message[] }>(owner.token, 'GET', '/assistant/conversations/current');
+        expect(current.status).toBe(200);
+        const currentLast: Message | undefined = current.body.messages.at(-1);
+        expect(currentLast?.payload?.card).toEqual(expectedCard);
+        expect(currentLast?.text).toContain('só leitura');
+        expect(currentLast?.text).toContain('Celcoin');
+        expect(currentLast?.text.toLowerCase()).not.toContain('pluggy');
+        expect(JSON.stringify(currentLast?.payload).toLowerCase()).not.toContain('pluggy');
+
+        const storedPayload = await harness.pg.query<{ cardType: string; text: string }>(
+            `SELECT "payload"->'card'->>'type' AS "cardType", "text" FROM "AssistantMessages"
+             WHERE "conversationId" = $1 AND "payload"->'card' IS NOT NULL ORDER BY "createdAt" DESC LIMIT 1`,
+            [conversationId]
+        );
+        expect(storedPayload.rows[0]?.cardType).toBe('credentials');
+        expect(storedPayload.rows[0]?.text).toBe(legacyText);
+
+        await harness.pg.query(
+            `UPDATE "OnboardingStates" SET "script" = jsonb_set("script", '{step}', '"pluggyRange"') WHERE "companyId" = $1`,
+            [owner.company.id]
+        );
+        const rangeBlocked: Conversation = await act(owner, { type: 'PLUGGY_RANGE' });
+        expect(rangeBlocked.step).toBe('bankConnect');
+
+        await insertConnection(owner, 'active', new Date(Date.now() + 86_400_000));
+        const continued: Conversation = await act(owner, { type: 'BANK_CONNECTED' });
+        expect(continued.step).toBe('goal');
+        expect(opened.status).toBe('active');
+    });
+});
+
+describe('conversa do onboarding: integração bancária desligada (MALVO_DRIVER=off)', () => {
+    const previousDriver: string | undefined = process.env['MALVO_DRIVER'];
+    let harness: AllocationHarness;
+    let origin: string;
+
+    beforeAll(async () => {
+        harness = await AllocationHarness.start('onboarding_spending_off', undefined, [], { MALVO_DRIVER: 'off' });
+        origin = `http://127.0.0.1:${String(((harness.app.getHttpServer() as Server).address() as AddressInfo).port)}`;
+    });
+
+    afterAll(async () => {
+        await harness.stop();
+        if (previousDriver === undefined) {
+            delete process.env['MALVO_DRIVER'];
+        } else {
+            process.env['MALVO_DRIVER'] = previousDriver;
+        }
+    });
+
+    async function act(account: Account, body: Record<string, unknown>): Promise<Conversation> {
+        const response = await harness.call<Conversation>(account.token, 'POST', ACTIONS, body);
+        expect(response.status).toBe(200);
+        return response.body;
+    }
+
+    async function send(account: Account, file: Buffer, name: string): Promise<Conversation> {
+        const form: FormData = new FormData();
+        form.append('file', new Blob([new Uint8Array(file)]), name);
+        const response: Response = await fetch(`${origin}/onboarding/conversation/files`, {
+            method: 'POST',
+            body: form,
+            headers: { authorization: `Bearer ${account.token}` }
+        });
+        expect(response.status).toBe(200);
+        return (await response.json()) as Conversation;
+    }
+
+    async function assertStoredWithoutNewFormat(account: Account): Promise<void> {
+        const stateRows = await harness.pg.query<{ script: unknown }>('SELECT "script" FROM "OnboardingStates" WHERE "companyId" = $1', [
+            account.company.id
+        ]);
+        const messageRows = await harness.pg.query<{ payload: unknown }>(
+            'SELECT "payload" FROM "AssistantMessages" WHERE "companyId" = $1 ORDER BY "createdAt" ASC',
+            [account.company.id]
+        );
+        const raw: string = JSON.stringify({ state: stateRows.rows, messages: messageRows.rows });
+        expect(raw).not.toContain('"bankConnect"');
+        expect(raw).not.toContain('"path":"bank"');
+        expect(raw).not.toContain('"BANK_CONNECTED"');
+    }
+
+    it('não oferece sincronização automática, completa o fluxo pelo extrato e não grava nenhum valor do formato novo no banco', async () => {
+        const owner: Account = await harness.signUp('spending_off_flow');
+
+        const chosen: Conversation = await act(owner, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        expect(chosen.step).toBe('spendPath');
+        expect(last(chosen)?.text).toBe('Agora os gastos. Você pode mandar o extrato em OFX ou CSV, ou deixar para depois.');
+        expect(last(chosen)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual(['spendPath.statement', 'spendPath.later']);
+
+        await act(owner, { type: 'SPEND_PATH', path: 'statement' });
+        await act(owner, { type: 'PICK_BANK', bank: 'itau' });
+        await send(owner, OFX_FILE, OFX_NAME);
+        await act(owner, { type: 'REVIEW_UNCATEGORIZED', now: false });
+        const done: Conversation = await act(owner, { type: 'GOAL', goalBps: 2000 });
+
+        expect(done.status).toBe('done');
+        await assertStoredWithoutNewFormat(owner);
+    });
+
+    it('redireciona path bank, botão antigo, texto digitado e conversa parada em passo antigo para o extrato sem gravar bankConnect', async () => {
+        const byBank: Account = await harness.signUp('spending_off_bank');
+        await act(byBank, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        const redirected: Conversation = await act(byBank, { type: 'SPEND_PATH', path: 'bank' });
+        expect(redirected.step).toBe('statementBank');
+        expect(redirected.messages.at(-2)?.text).toContain('indisponível');
+        await assertStoredWithoutNewFormat(byBank);
+
+        const byText: Account = await harness.signUp('spending_off_text');
+        await act(byText, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        const typedRedirect: Conversation = await act(byText, { type: 'TEXT', text: 'quero sincronização automática' });
+        expect(typedRedirect.step).toBe('statementBank');
+        expect(typedRedirect.messages.at(-2)?.text).toContain('indisponível');
+        await assertStoredWithoutNewFormat(byText);
+
+        const legacy: Account = await harness.signUp('spending_off_legacy');
+        await act(legacy, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        await harness.pg.query(
+            `UPDATE "OnboardingStates" SET "script" = jsonb_set("script", '{step}', '"pluggySecret"') WHERE "companyId" = $1`,
+            [legacy.company.id]
+        );
+        const recovered: Conversation = await act(legacy, { type: 'CREDENTIALS_SAVED' });
+        expect(recovered.step).toBe('statementBank');
+        expect(recovered.messages.at(-2)?.text).toContain('indisponível');
+        await assertStoredWithoutNewFormat(legacy);
+    });
+
+    async function seedStoppedConversation(
+        label: string,
+        step: string,
+        text: string,
+        payload: Record<string, unknown>
+    ): Promise<{ readonly account: Account; readonly conversationId: string }> {
+        const account: Account = await harness.signUp(label);
+        await act(account, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        const conversation = await harness.pg.query<{ id: string }>(
+            'SELECT "id" FROM "AssistantConversations" WHERE "companyId" = $1 AND "kind" = \'onboarding\'',
+            [account.company.id]
+        );
+        const conversationId: string = conversation.rows[0]?.id ?? '';
+        await harness.pg.query(
+            `UPDATE "AssistantMessages" SET "createdAt" = "createdAt" - interval '5 seconds' WHERE "conversationId" = $1`,
+            [conversationId]
+        );
+        await harness.pg.query(
+            `INSERT INTO "AssistantMessages" ("id", "companyId", "conversationId", "role", "status", "text", "payload", "createdAt", "updatedAt")
+             VALUES ($1, $2, $3, 'vera', 'done', $4, $5::jsonb, now() - interval '1 second', now() - interval '1 second')`,
+            [crypto.randomUUID(), account.company.id, conversationId, text, JSON.stringify(payload)]
+        );
+        await harness.pg.query(
+            `UPDATE "OnboardingStates" SET "script" = jsonb_set("script", '{step}', to_jsonb($2::text)) WHERE "companyId" = $1`,
+            [account.company.id, step]
+        );
+        return { account, conversationId };
+    }
+
+    async function snapshotConversation(account: Account, conversationId: string): Promise<string> {
+        const state = await harness.pg.query('SELECT "script", "updatedAt" FROM "OnboardingStates" WHERE "companyId" = $1', [
+            account.company.id
+        ]);
+        const messages = await harness.pg.query(
+            'SELECT "id", "text", "payload", "updatedAt" FROM "AssistantMessages" WHERE "conversationId" = $1 ORDER BY "createdAt" ASC',
+            [conversationId]
+        );
+        return JSON.stringify({ state: state.rows, messages: messages.rows });
+    }
+
+    it('GET /onboarding/conversation sem ação antes oculta cartão, botão e texto do banco nos passos antigos e em bankConnect, sem gravar no banco, e o botão mostrado funciona', async () => {
+        const cases: readonly {
+            readonly label: string;
+            readonly step: string;
+            readonly text: string;
+            readonly expectedText: string;
+            readonly payload: Record<string, unknown>;
+        }[] = [
+            {
+                label: 'off_get_spend_path',
+                step: 'spendPath',
+                text: 'Agora os gastos. Você pode ligar a sincronização automática ou mandar o extrato.',
+                expectedText: SPEND_PATH_TEXT_WITHOUT_BANK,
+                payload: {
+                    chips: [
+                        { id: 'spendPath.pluggy', label: 'Sincronização automática', action: { type: 'SPEND_PATH', path: 'pluggy' } },
+                        { id: 'spendPath.statement', label: 'Mandar o extrato', action: { type: 'SPEND_PATH', path: 'statement' } },
+                        { id: 'spendPath.later', label: 'Depois', quiet: true, action: { type: 'SPEND_PATH', path: 'later' } }
+                    ]
+                }
+            },
+            {
+                label: 'off_get_pluggy_secret',
+                step: 'pluggySecret',
+                text: 'A sincronização automática funciona pelo Meu Pluggy, com a sua própria conta. É só leitura: nada sai do seu banco. O passo a passo está abaixo; quando tiver os códigos, cola no cartão.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
+                payload: {
+                    card: {
+                        type: 'credentials',
+                        provider: 'pluggy',
+                        submit: 'PUT /spending/connections/credentials',
+                        guide: { key: 'pluggy', title: 'Meu Pluggy' }
+                    }
+                }
+            },
+            {
+                label: 'off_get_pluggy_widget',
+                step: 'pluggyWidget',
+                text: 'Guardei a chave cifrada e testei: está funcionando.\n\nAgora abre a janela do Meu Pluggy aqui mesmo e entra com a sua conta. Eu pego seus bancos sozinha, sem você copiar nada.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
+                payload: {
+                    card: {
+                        type: 'pluggyConnect',
+                        connector: 'MeuPluggy',
+                        token: 'POST /spending/connections/connect-token',
+                        result: 'POST /spending/connections/connect-result'
+                    }
+                }
+            },
+            {
+                label: 'off_get_pluggy_range',
+                step: 'pluggyRange',
+                text: 'Recebi 1 conexão do Meu Pluggy.\n\nNa primeira sincronização eu trago o histórico que o banco liberar; depois, atualizo sozinha.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
+                payload: {
+                    chips: [{ id: 'pluggyRange.ok', label: 'Combinado', action: { type: 'PLUGGY_RANGE' } }]
+                }
+            },
+            {
+                label: 'off_get_bank_connect',
+                step: 'bankConnect',
+                text: 'Escolha seu banco abaixo para trazer os gastos automaticamente pelo Open Finance.',
+                expectedText: BANK_CONNECT_UNAVAILABLE_TEXT,
+                payload: {
+                    card: {
+                        type: 'bankConnect',
+                        institutions: 'GET /spending/connections/institutions',
+                        start: 'POST /spending/connections',
+                        check: 'POST /spending/connections/:id/check'
+                    },
+                    chips: [
+                        {
+                            id: 'spendPath.statement',
+                            label: 'Prefiro mandar o extrato',
+                            quiet: true,
+                            action: { type: 'SPEND_PATH', path: 'statement' }
+                        }
+                    ]
+                }
+            }
+        ];
+
+        for (const entry of cases) {
+            const { account, conversationId } = await seedStoppedConversation(entry.label, entry.step, entry.text, entry.payload);
+            const beforeGet: string = await snapshotConversation(account, conversationId);
+
+            const opened = await harness.call<Conversation>(account.token, 'GET', '/onboarding/conversation');
+
+            expect(opened.status, entry.step).toBe(200);
+            expect(await snapshotConversation(account, conversationId), entry.step).toBe(beforeGet);
+            const tail: Message | undefined = last(opened.body);
+            expect(tail?.text, entry.step).toBe(entry.expectedText);
+            expect(tail?.text.toLowerCase(), entry.step).not.toContain('escolha seu banco');
+            expect(tail?.payload?.card, entry.step).toBeUndefined();
+            expect(tail?.payload?.open, entry.step).toBe(true);
+            const chips: Chip[] = tail?.payload?.chips ?? [];
+            expect(
+                chips.some(
+                    (chip: Chip): boolean =>
+                        chip.action['type'] === 'PLUGGY_RANGE' ||
+                        (chip.action['type'] === 'SPEND_PATH' && (chip.action['path'] === 'bank' || chip.action['path'] === 'pluggy'))
+                ),
+                entry.step
+            ).toBe(false);
+            const statementChip: Chip | undefined = chips.find(
+                (chip: Chip): boolean => chip.action['type'] === 'SPEND_PATH' && chip.action['path'] === 'statement'
+            );
+            expect(statementChip, entry.step).toBeDefined();
+
+            const clicked: Conversation = await act(account, statementChip?.action ?? {});
+            expect(clicked.step, entry.step).toBe('statementBank');
+            expect(
+                last(clicked)?.payload?.chips?.some((chip: Chip): boolean => chip.action['type'] === 'PICK_BANK'),
+                entry.step
+            ).toBe(true);
+        }
+    });
+
+    it('em spendPath com integração desligada, GET /onboarding/conversation preserva o texto de pergunta solta, recusa de arquivo de investimentos e confirmação de descarte', async () => {
+        const askedAccount: Account = await harness.signUp('off_get_spend_path_text');
+        await act(askedAccount, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        await act(askedAccount, { type: 'TEXT', text: 'quanto rendeu?' });
+        const askedOpened = await harness.call<Conversation>(askedAccount.token, 'GET', '/onboarding/conversation');
+        expect(askedOpened.status).toBe(200);
+        expect(last(askedOpened.body)?.text).toContain('ainda não respondo perguntas soltas');
+        expect(last(askedOpened.body)?.text).not.toBe(SPEND_PATH_TEXT_WITHOUT_BANK);
+        expect(last(askedOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'spendPath.statement',
+            'spendPath.later'
+        ]);
+
+        const fileAccount: Account = await harness.signUp('off_get_spend_path_investment_file');
+        await act(fileAccount, { type: 'CHOOSE_MODULES', portfolio: false, spending: true });
+        await send(fileAccount, readFileSync(B3_NEGOTIATION_FIXTURE), 'b3-negociacao.xlsx');
+        const refusedOpened = await harness.call<Conversation>(fileAccount.token, 'GET', '/onboarding/conversation');
+        expect(refusedOpened.status).toBe(200);
+        expect(last(refusedOpened.body)?.text).toContain('Esse parece um arquivo de investimentos, e você deixou Investimentos desligado.');
+        expect(last(refusedOpened.body)?.text).not.toBe(SPEND_PATH_TEXT_WITHOUT_BANK);
+        expect(last(refusedOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'enable.portfolio',
+            'enable.portfolio.skip'
+        ]);
+
+        await act(fileAccount, { type: 'CONFIGURE_MODULE', module: 'portfolio', now: false });
+        const discardedOpened = await harness.call<Conversation>(fileAccount.token, 'GET', '/onboarding/conversation');
+        expect(discardedOpened.status).toBe(200);
+        expect(last(discardedOpened.body)?.text).toBe('Descartei o arquivo. Seguimos de onde paramos.');
+        expect(last(discardedOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'spendPath.statement',
+            'spendPath.later'
+        ]);
+
+        await act(fileAccount, { type: 'TEXT', text: 'quero ligar gastos' });
+        const alreadyOnOpened = await harness.call<Conversation>(fileAccount.token, 'GET', '/onboarding/conversation');
+        expect(alreadyOnOpened.status).toBe(200);
+        expect(last(alreadyOnOpened.body)?.text).toBe('Gastos já está ligado.');
+        expect(last(alreadyOnOpened.body)?.payload?.chips?.map((chip: Chip): string => chip.id)).toEqual([
+            'spendPath.statement',
+            'spendPath.later'
+        ]);
     });
 });

@@ -246,12 +246,14 @@ export interface BankConnectionAccounts {
 }
 
 export interface BankConnections {
+    authorizationRequestedAt: Timestamp | null;
     companyId: string;
+    connectorId: number | null;
     connectorName: string | null;
     consentExpiresAt: Timestamp | null;
     createdAt: Generated<Timestamp>;
     deletedAt: Timestamp | null;
-    externalItemId: string;
+    externalItemId: string | null;
     id: string;
     institutionLogoUrl: string | null;
     lastSuccessAt: Timestamp | null;
@@ -260,6 +262,19 @@ export interface BankConnections {
     providerStatus: string | null;
     status: string;
     statusReason: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface BankPendingItemDeletions {
+    attempts: Generated<number>;
+    connectionId: string;
+    createdAt: Generated<Timestamp>;
+    expectedAuthorizationRequestedAt: Timestamp | null;
+    externalItemId: string;
+    id: string;
+    lastAttemptAt: Timestamp | null;
+    lastFailureReason: string | null;
+    reason: string;
     updatedAt: Generated<Timestamp>;
 }
 
@@ -1659,6 +1674,7 @@ export interface DB {
     AuthIdentities: AuthIdentities;
     BankConnectionAccounts: BankConnectionAccounts;
     BankConnections: BankConnections;
+    BankPendingItemDeletions: BankPendingItemDeletions;
     BankSyncRuns: BankSyncRuns;
     BillingInvoices: BillingInvoices;
     BillingNotifications: BillingNotifications;

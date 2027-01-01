@@ -17,6 +17,7 @@ import { InvestmentOperationsReaderService } from '../services/investment-operat
 import { InvestmentOperationsAccountExporter } from '../services/investment-operations-account.exporter';
 import { PositionOperationsService } from '../services/position-operations.service';
 import { PositionsAccountExporter } from '../services/positions-account.exporter';
+import { PositionsAccountPresence } from '../services/positions-account.presence';
 import { PositionsSampleDataService } from '../services/positions-sample-data.service';
 import { PositionsLogService } from '../services/positions-log.service';
 import { PositionsHoldingsEventsService } from '../services/positions-holdings-events.service';
@@ -49,6 +50,7 @@ import { PositionBuyApplication } from './position-buy.application';
         PositionReaderService,
         HeldAssetsService,
         PositionsAccountExporter,
+        PositionsAccountPresence,
         InvestmentOperationsAccountExporter,
         InvestmentOperationsReaderService,
         PositionHistoryService,

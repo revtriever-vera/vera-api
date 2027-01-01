@@ -49,7 +49,9 @@ describe('TransactionRemovalService', () => {
     it('recusa com 409 a transação de outra fonte, sem apagar nem avisar', async () => {
         const { service, remove, notify } = build(makeTransaction({ id: 't2', source: 'pluggy' }));
 
-        await expect(service.removeManual('t2')).rejects.toBeInstanceOf(TransactionNotManualError);
+        await expect(service.removeManual('t2')).rejects.toSatisfy(
+            (error: unknown) => error instanceof TransactionNotManualError && error.meta?.['source'] === 'bank_connection'
+        );
         expect(remove).not.toHaveBeenCalled();
         expect(notify).not.toHaveBeenCalled();
     });

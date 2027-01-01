@@ -1,5 +1,4 @@
 import { ConfigType } from '@nestjs/config';
-import { DateUtil } from '../../src/shared/utils/date.util';
 import { AppContext } from '../../src/core/context/app-context.port';
 import { LogService } from '../../src/core/observability/log.service';
 import { MetricsService } from '../../src/core/observability/metrics.service';
@@ -10,15 +9,16 @@ import { bankConnectionsConfig } from '../../src/modules/bank-connections/config
 import { BankConnection } from '../../src/modules/bank-connections/domain/bank-connections.types';
 import { ConnectionLinkDomain } from '../../src/modules/bank-connections/domain/connection-link.domain';
 import { SyncRunDomain } from '../../src/modules/bank-connections/domain/sync-run.domain';
+import { AuthorizationCheckPublisherService } from '../../src/modules/bank-connections/services/authorization-check-publisher.service';
 import { BankConnectionReaderService } from '../../src/modules/bank-connections/services/bank-connection-reader.service';
 import { BankConnectionsLogService } from '../../src/modules/bank-connections/services/bank-connections-log.service';
 import { BankConnectionsMetricsService } from '../../src/modules/bank-connections/services/bank-connections-metrics.service';
 import { BankSyncPublisherService } from '../../src/modules/bank-connections/services/bank-sync-publisher.service';
 import { ConnectionDataSyncService } from '../../src/modules/bank-connections/services/connection-data-sync.service';
-import { PluggyAccountSyncService } from '../../src/modules/bank-connections/services/pluggy-account-sync.service';
-import { PluggyAuthenticatorService } from '../../src/modules/bank-connections/services/pluggy-authenticator.service';
-import { PluggyAvailabilityService } from '../../src/modules/bank-connections/services/pluggy-availability.service';
-import { PluggyTransactionSyncService } from '../../src/modules/bank-connections/services/pluggy-transaction-sync.service';
+import { MalvoAccountSyncService } from '../../src/modules/bank-connections/services/malvo-account-sync.service';
+import { MalvoAuthenticatorService } from '../../src/modules/bank-connections/services/malvo-authenticator.service';
+import { MalvoAvailabilityService } from '../../src/modules/bank-connections/services/malvo-availability.service';
+import { MalvoTransactionSyncService } from '../../src/modules/bank-connections/services/malvo-transaction-sync.service';
 import { CompanyTimezoneService } from '../../src/modules/identity/services/company-timezone.service';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import {
@@ -26,10 +26,12 @@ import {
     IngestionResult,
     TransactionIngestionService
 } from '../../src/modules/transactions/services/transaction-ingestion.service';
+import { DateUtil } from '../../src/shared/utils/date.util';
 import { buildFixture, COMPANY_ID, configOf, Fixture } from './bank-connections-fakes';
 
 export interface FakeAccount {
     readonly id: string;
+    readonly provider: string;
     readonly externalId: string;
     readonly kind: string;
     readonly name: string;
@@ -38,24 +40,28 @@ export interface FakeAccount {
     readonly institutionName: string | null;
 }
 
+interface ProviderAccountInput {
+    readonly provider: string;
+    readonly externalId: string;
+    readonly kind: string;
+    readonly name: string;
+    readonly currency: string;
+    readonly numberLast4?: string | null;
+    readonly institutionName?: string | null;
+}
+
 export class FakeFinancialAccounts {
     public readonly rows: Map<string, FakeAccount> = new Map<string, FakeAccount>();
     public failFor: ReadonlySet<string> = new Set<string>();
 
-    public upsertProviderAccount(input: {
-        externalId: string;
-        kind: string;
-        name: string;
-        currency: string;
-        numberLast4?: string | null;
-        institutionName?: string | null;
-    }): Promise<FakeAccount> {
+    public upsertProviderAccount(input: ProviderAccountInput): Promise<FakeAccount> {
         if (this.failFor.has(input.externalId)) {
             return Promise.reject(new Error('account limit'));
         }
         const existing: FakeAccount | undefined = this.rows.get(input.externalId);
         const row: FakeAccount = {
             id: existing?.id ?? `account-${input.externalId}`,
+            provider: input.provider,
             externalId: input.externalId,
             kind: input.kind,
             name: existing?.name ?? input.name,
@@ -103,6 +109,7 @@ export interface SyncFixture extends Fixture {
     readonly today: { value: string };
     readonly logEntries: unknown[];
     readonly metricEntries: unknown[];
+    readonly authenticator: MalvoAuthenticatorService;
     readonly syncApplication: ConnectionSyncApplication;
     readonly fanoutApplication: SyncFanoutApplication;
     readonly manualApplication: ManualSyncApplication;
@@ -152,61 +159,58 @@ function collaboratorsOf(fixture: Fixture): Collaborators {
     };
 }
 
-function dataSyncOf(
-    fixture: Fixture,
-    parts: Collaborators,
-    observability: SyncObservability,
-    config: ConfigType<typeof bankConnectionsConfig>
-): ConnectionDataSyncService {
-    const accountSync: PluggyAccountSyncService = new PluggyAccountSyncService(
+function accountSyncOf(fixture: Fixture, parts: Collaborators, observability: SyncObservability): MalvoAccountSyncService {
+    return new MalvoAccountSyncService(
         fixture.client,
         parts.financialAccounts as unknown as FinancialAccountService,
         parts.linkDomain,
         observability.logs
     );
-    const transactionSync: PluggyTransactionSyncService = new PluggyTransactionSyncService(
+}
+
+function transactionSyncOf(
+    fixture: Fixture,
+    parts: Collaborators,
+    observability: SyncObservability,
+    config: ConfigType<typeof bankConnectionsConfig>
+): MalvoTransactionSyncService {
+    return new MalvoTransactionSyncService(
         fixture.client,
         parts.ingestion as unknown as TransactionIngestionService,
         parts.linkDomain,
         observability.logs,
         config
     );
-    const timezone: CompanyTimezoneService = {
-        todayInCompany: () => Promise.resolve(parts.today.value)
-    } as unknown as CompanyTimezoneService;
-    return new ConnectionDataSyncService(fixture.client, fixture.connectionDomain, accountSync, transactionSync, timezone);
 }
 
-function applicationsOf(
+function dataSyncOf(
     fixture: Fixture,
     parts: Collaborators,
     observability: SyncObservability,
     config: ConfigType<typeof bankConnectionsConfig>
-): Pick<SyncFixture, 'syncApplication' | 'fanoutApplication' | 'manualApplication' | 'reader'> {
-    const reader: BankConnectionReaderService = new BankConnectionReaderService(fixture.connectionDomain);
-    const context: AppContext = { getOrNull: () => ({ companyId: COMPANY_ID }) } as unknown as AppContext;
-    const publisher: BankSyncPublisherService = new BankSyncPublisherService(fixture.publisher, context, observability.logs);
-    const { logs, metrics } = observability;
-    return {
-        reader,
-        syncApplication: syncApplicationOf(fixture, parts, observability, config, reader),
-        fanoutApplication: new SyncFanoutApplication(reader, publisher, logs, metrics, config),
-        manualApplication: new ManualSyncApplication(fixture.vault, fixture.connectionDomain, parts.runDomain, publisher)
-    };
+): ConnectionDataSyncService {
+    const timezone: CompanyTimezoneService = {
+        todayInCompany: () => Promise.resolve(parts.today.value)
+    } as unknown as CompanyTimezoneService;
+    return new ConnectionDataSyncService(
+        fixture.client,
+        fixture.connectionDomain,
+        accountSyncOf(fixture, parts, observability),
+        transactionSyncOf(fixture, parts, observability, config),
+        timezone,
+        fixture.locks,
+        observability.logs
+    );
 }
 
-function syncApplicationOf(
+function syncAppOf(
     fixture: Fixture,
     parts: Collaborators,
     observability: SyncObservability,
     config: ConfigType<typeof bankConnectionsConfig>,
-    reader: BankConnectionReaderService
+    reader: BankConnectionReaderService,
+    authenticator: MalvoAuthenticatorService
 ): ConnectionSyncApplication {
-    const authenticator: PluggyAuthenticatorService = new PluggyAuthenticatorService(
-        fixture.client,
-        fixture.vault,
-        new PluggyAvailabilityService(config)
-    );
     return new ConnectionSyncApplication(
         reader,
         fixture.connectionDomain,
@@ -214,17 +218,55 @@ function syncApplicationOf(
         authenticator,
         dataSyncOf(fixture, parts, observability, config),
         observability.logs,
-        observability.metrics,
-        fixture.vault
+        observability.metrics
     );
+}
+
+function fanoutAppOf(
+    fixture: Fixture,
+    reader: BankConnectionReaderService,
+    publisher: BankSyncPublisherService,
+    availability: MalvoAvailabilityService,
+    observability: SyncObservability
+): SyncFanoutApplication {
+    return new SyncFanoutApplication(
+        reader,
+        publisher,
+        new AuthorizationCheckPublisherService(fixture.publisher, observability.logs),
+        availability,
+        fixture.itemDeletion,
+        observability.logs,
+        observability.metrics
+    );
+}
+
+function applicationsOf(
+    fixture: Fixture,
+    parts: Collaborators,
+    observability: SyncObservability,
+    config: ConfigType<typeof bankConnectionsConfig>
+): Pick<SyncFixture, 'authenticator' | 'syncApplication' | 'fanoutApplication' | 'manualApplication' | 'reader'> {
+    const reader: BankConnectionReaderService = new BankConnectionReaderService(fixture.connectionDomain);
+    const context: AppContext = { getOrNull: () => ({ companyId: COMPANY_ID }) } as unknown as AppContext;
+    const publisher: BankSyncPublisherService = new BankSyncPublisherService(fixture.publisher, context, observability.logs);
+    const availability: MalvoAvailabilityService = new MalvoAvailabilityService(config);
+    const authenticator: MalvoAuthenticatorService = new MalvoAuthenticatorService(fixture.client, availability, config);
+    return {
+        reader,
+        authenticator,
+        syncApplication: syncAppOf(fixture, parts, observability, config, reader, authenticator),
+        fanoutApplication: fanoutAppOf(fixture, reader, publisher, availability, observability),
+        manualApplication: new ManualSyncApplication(availability, fixture.connectionDomain, parts.runDomain, publisher)
+    };
 }
 
 export function buildSyncFixture(
     options: Parameters<typeof buildFixture>[0] = {},
     overrides: Partial<ConfigType<typeof bankConnectionsConfig>> = {}
 ): SyncFixture {
-    const fixture: Fixture = buildFixture(options);
-    const config: ConfigType<typeof bankConnectionsConfig> = configOf({ ...options.config, ...overrides });
+    const mergedConfig: Partial<ConfigType<typeof bankConnectionsConfig>> = { ...options.config, ...overrides };
+    const fixture: Fixture = buildFixture({ ...options, config: mergedConfig });
+    const config: ConfigType<typeof bankConnectionsConfig> = configOf(mergedConfig);
     const observability: SyncObservability = syncObservability();
     const parts: Collaborators = collaboratorsOf(fixture);
     return {

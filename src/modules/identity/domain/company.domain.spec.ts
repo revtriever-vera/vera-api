@@ -34,10 +34,13 @@ describe('CompanyDomain', () => {
         await expect(domain.findById('company-1')).resolves.toEqual({ id: 'company-1' });
     });
 
-    it('apaga a company fisicamente pelo id', async () => {
+    it('apaga a company fisicamente pelo id e bloqueia para remoção', async () => {
         const hardDeleteById: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(true);
-        const domain: CompanyDomain = new CompanyDomain({ hardDeleteById } as unknown as CompaniesRepository);
+        const lockForRemoval: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue({ id: 'company-1' });
+        const domain: CompanyDomain = new CompanyDomain({ hardDeleteById, lockForRemoval } as unknown as CompaniesRepository);
 
+        await expect(domain.lockForRemoval('company-1')).resolves.toEqual({ id: 'company-1' });
+        expect(lockForRemoval).toHaveBeenCalledWith('company-1');
         await expect(domain.eraseCompany('company-1')).resolves.toBe(true);
         expect(hardDeleteById).toHaveBeenCalledWith('company-1');
     });

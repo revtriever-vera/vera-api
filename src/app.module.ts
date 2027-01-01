@@ -69,6 +69,7 @@ import { WhatsAppModule } from './modules/whatsapp/whatsapp.module';
 const REDACTED_PATHS: string[] = [
     'req.headers.authorization',
     'req.headers.cookie',
+    'req.headers["malvo-signature"]',
     'req.headers["x-revtriever-signature"]',
     'req.headers["x-vera-signature"]',
     'req.headers["x-vera-recipient"]',

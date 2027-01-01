@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { makeTransaction } from '../../../../test/support/spending-factories';
 import { CandidatePool } from './cross-source-matcher';
-import { decide, hasChanged, isFileSource, needsRecategorization, plan, PlanContext, RowCandidate, toCandidate } from './ingestion-planner';
+import {
+    decide,
+    hasChanged,
+    isBankConnectionSource,
+    isFileSource,
+    needsRecategorization,
+    plan,
+    PlanContext,
+    RowCandidate,
+    toCandidate
+} from './ingestion-planner';
 import { PreparedTransaction, Transaction, TransactionSource } from './transactions.types';
 
 function prepared(overrides: Partial<PreparedTransaction> = {}): PreparedTransaction {
@@ -85,9 +95,10 @@ describe('decide', () => {
 
         expect(decide(prepared({ externalId: 'ofx:9' }), context('ofx', { absorbedIds }))).toEqual({ kind: 'duplicate' });
         expect(decide(prepared({ externalId: 'ofx:9' }), context('pluggy', { absorbedIds })).kind).toBe('insert');
+        expect(decide(prepared({ externalId: 'ofx:9' }), context('bank_connection', { absorbedIds })).kind).toBe('insert');
     });
 
-    it('arquivo chegando casa com a linha da Pluggy e a absorve', () => {
+    it('arquivo chegando casa com a linha da conexão bancária e a absorve', () => {
         const target: Transaction = makeTransaction({ id: 'p1', amountMinor: '-5000', date: new Date(2026, 8, 11) });
 
         const decision = decide(prepared({ externalId: 'ofx:1' }), context('ofx', {}, [target]));
@@ -95,12 +106,15 @@ describe('decide', () => {
         expect(decision).toEqual({ kind: 'absorb', target });
     });
 
-    it('Pluggy chegando casa com a linha de arquivo e a substitui', () => {
+    it('pluggy ou bank_connection chegando casa com a linha de arquivo e a substitui', () => {
         const file: Transaction = makeTransaction({ id: 'f1', source: 'ofx', amountMinor: '-5000' });
 
-        const decision = decide(prepared(), context('pluggy', {}, [file]));
-
-        expect(decision).toEqual({ kind: 'supersede', id: 'new-1', file });
+        expect(decide(prepared(), context('pluggy', {}, [file]))).toEqual({ kind: 'supersede', id: 'new-1', file });
+        expect(decide(prepared({ externalId: 'malvo:1' }), context('bank_connection', {}, [file]))).toEqual({
+            kind: 'supersede',
+            id: 'new-1',
+            file
+        });
     });
 
     it('sem par insere com id novo', () => {
@@ -119,10 +133,15 @@ describe('plan', () => {
         expect(planned.map((entry) => entry.decision.kind)).toEqual(['absorb', 'insert']);
     });
 
-    it('reconhece fontes de arquivo', () => {
+    it('reconhece fontes de arquivo e de conexão bancária', () => {
         expect(isFileSource('ofx')).toBe(true);
         expect(isFileSource('csv')).toBe(true);
         expect(isFileSource('pluggy')).toBe(false);
+        expect(isFileSource('bank_connection')).toBe(false);
         expect(isFileSource('sample')).toBe(false);
+        expect(isBankConnectionSource('pluggy')).toBe(true);
+        expect(isBankConnectionSource('bank_connection')).toBe(true);
+        expect(isBankConnectionSource('ofx')).toBe(false);
+        expect(isBankConnectionSource('sample')).toBe(false);
     });
 });

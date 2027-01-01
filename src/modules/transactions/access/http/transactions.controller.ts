@@ -50,7 +50,7 @@ const TRANSACTION_EXAMPLE: Record<string, unknown> = {
     categoryId: '0199c3a0-1111-7c52-9d0e-3f6a1b2c4d5e',
     categorySource: 'provider',
     ruleId: null,
-    source: 'pluggy',
+    source: 'bank_connection',
     installment: null,
     isSample: false
 };

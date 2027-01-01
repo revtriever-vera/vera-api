@@ -1,7 +1,7 @@
 import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { InstanceWrapper } from '@nestjs/core/injector/instance-wrapper';
-import { Job, Worker } from 'bullmq';
+import { Job, UnrecoverableError, Worker } from 'bullmq';
 import { v7 as uuidV7 } from 'uuid';
 import { AppLocale, DEFAULT_LOCALE } from '../../shared/i18n/locale';
 import { QueueName } from '../../shared/constants/queues.constants';
@@ -9,10 +9,33 @@ import { AppContext } from '../context/app-context.port';
 import { TracingService } from '../observability/tracing.service';
 import { QueueLogService } from './queue-log.service';
 import { RedisConnection } from './redis.connection';
-import { QueueEnvelope, QueueHandlerPort, QueueWorkerOptions } from './queue.types';
+import { QueueEnvelope, QueueHandlerPort, QueueWorkerOptions, RunningJob } from './queue.types';
 import { bullPrefixFromEnvironment } from '../../shared/config/bull-prefix';
 
 const CONCURRENCY: number = 5;
+
+function isExhausted(job: Job, maxAttempts: number, error: Error): boolean {
+    return job.attemptsMade >= maxAttempts || error instanceof UnrecoverableError || error.name === 'UnrecoverableError';
+}
+
+function busyYieldsOf(job: Job): number {
+    const raw: unknown = (job.data as { busyYields?: unknown } | undefined)?.busyYields;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+function runningJobOf(job: Job): RunningJob {
+    const yields: number = busyYieldsOf(job);
+    return {
+        id: String(job.id),
+        attemptsStarted: Math.max(1, job.attemptsStarted - yields),
+        maxAttempts: job.opts.attempts ?? 1,
+        moveToDelayed: async (at: number): Promise<void> => job.moveToDelayed(at),
+        yieldToDelayed: async (at: number): Promise<void> => {
+            await job.updateData({ ...(job.data as Record<string, unknown>), busyYields: yields + 1 });
+            await job.moveToDelayed(at);
+        }
+    };
+}
 
 @Injectable()
 export class BullWorkerService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -78,7 +101,7 @@ export class BullWorkerService implements OnApplicationBootstrap, OnModuleDestro
         }
         const maxAttempts: number = job.opts.attempts ?? 1;
         const type: string = (job.data as QueueEnvelope | undefined)?.type ?? job.name;
-        if (job.attemptsMade >= maxAttempts) {
+        if (isExhausted(job, maxAttempts, error)) {
             this.logs.jobExhausted(queue, String(job.id), type, maxAttempts, error);
             return;
         }
@@ -128,14 +151,7 @@ export class BullWorkerService implements OnApplicationBootstrap, OnModuleDestro
             this.logs.commandTicked(job.repeatJobKey, queue);
         }
         await this.tracing.continueFrom(envelope.trace, `queue ${queue}`, { 'queue.name': queue, 'queue.type': envelope.type }, async () =>
-            this.context.run(this.jobContextOf(job, envelope), async () =>
-                handler.handle(envelope, {
-                    id: String(job.id),
-                    attemptsStarted: job.attemptsStarted,
-                    maxAttempts: job.opts.attempts ?? 1,
-                    moveToDelayed: async (at: number) => job.moveToDelayed(at)
-                })
-            )
+            this.context.run(this.jobContextOf(job, envelope), async () => handler.handle(envelope, runningJobOf(job)))
         );
     }
 }

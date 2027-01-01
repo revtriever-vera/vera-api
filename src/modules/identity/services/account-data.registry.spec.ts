@@ -8,10 +8,12 @@ import { IdentityLogService } from './identity-log.service';
 
 class FakeEraser extends AccountDataEraserPort {
     public readonly calls: string[] = [];
+    public readonly captured: string[] = [];
 
     public constructor(
         public readonly area: string,
-        private readonly outcome: number | Error
+        private readonly outcome: number | Error,
+        private readonly captureError?: Error
     ) {
         super();
     }
@@ -19,6 +21,19 @@ class FakeEraser extends AccountDataEraserPort {
     public eraseAll(companyId: string): Promise<number> {
         this.calls.push(companyId);
         return this.outcome instanceof Error ? Promise.reject(this.outcome) : Promise.resolve(this.outcome);
+    }
+
+    public override captureBeforeRemoval(companyId: string): Promise<void> {
+        this.captured.push(companyId);
+        return this.captureError === undefined ? Promise.resolve() : Promise.reject(this.captureError);
+    }
+}
+
+class DefaultCaptureEraser extends AccountDataEraserPort {
+    public readonly area: string = 'default_capture';
+
+    public eraseAll(): Promise<number> {
+        return Promise.resolve(0);
     }
 }
 
@@ -111,5 +126,24 @@ describe('AccountDataRegistry', () => {
 
         expect(error).toBeInstanceOf(AccountExportFailedError);
         expect((error as AccountExportFailedError).meta).toEqual({ area: 'spending' });
+    });
+
+    it('captureBeforeRemoval usa implementação vazia por padrão, corre na ordem e embrulha falha', async () => {
+        const first: FakeEraser = new FakeEraser('banks', 0);
+        const failure: Error = new Error('capture boom');
+        const failing: FakeEraser = new FakeEraser('assets', 0, failure);
+        const after: FakeEraser = new FakeEraser('spending', 0);
+        const { registry: okRegistry } = build([new DefaultCaptureEraser(), first]);
+
+        await expect(okRegistry.captureBeforeRemoval('company-1')).resolves.toBeUndefined();
+        expect(first.captured).toEqual(['company-1']);
+
+        const { registry: failRegistry, logs } = build([failing, after]);
+        const error: unknown = await failRegistry.captureBeforeRemoval('company-1').catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(AccountErasureFailedError);
+        expect((error as AccountErasureFailedError).meta).toEqual({ area: 'assets' });
+        expect((error as AccountErasureFailedError).cause).toBe(failure);
+        expect(after.captured).toEqual([]);
+        expect(logs['erasureAreaFailed']).toHaveBeenCalledWith('assets', failure);
     });
 });

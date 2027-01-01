@@ -3,7 +3,16 @@ import type { StatementFileFormat, StatementFileOutcome } from '../../../stateme
 import { moduleChips } from './script-chips';
 import { MODULE_NAMES } from './script-modules';
 import { me, say, startTurn, withState } from './script-turn';
-import { SCRIPT_STATUSES, ScriptChip, ScriptFlow, ScriptModule, ScriptState, ScriptTurn } from './script.types';
+import {
+    DEFAULT_SCRIPT_CAPABILITIES,
+    SCRIPT_STATUSES,
+    ScriptCapabilities,
+    ScriptChip,
+    ScriptFlow,
+    ScriptModule,
+    ScriptState,
+    ScriptTurn
+} from './script.types';
 
 export type ScriptFileFormat = InvestmentFileFormat | StatementFileFormat;
 
@@ -75,42 +84,53 @@ export function offerModule(turn: ScriptTurn, file: ScriptFile, module: ScriptMo
     );
 }
 
+export interface ScriptFlowSource {
+    flowWith(capabilities: ScriptCapabilities): ScriptFlow;
+}
+
 export class ScriptFileRouter {
     public constructor(
-        private readonly flow: ScriptFlow,
+        private readonly flowSource: ScriptFlowSource,
         private readonly intakes: readonly ScriptFileIntake[]
     ) {}
 
-    public receive(state: ScriptState, file: ScriptFile, outcome: ScriptFileOutcome | null): FileStep {
+    public receive(
+        state: ScriptState,
+        file: ScriptFile,
+        outcome: ScriptFileOutcome | null,
+        capabilities: ScriptCapabilities = DEFAULT_SCRIPT_CAPABILITIES
+    ): FileStep {
         const turn: ScriptTurn = startTurn(state);
+        const flow: ScriptFlow = this.flowSource.flowWith(capabilities);
         const enabling: ScriptFileIntake | undefined = this.enablingOf(state, file);
         if (enabling !== undefined) {
-            return enabling.enable(turn, file, outcome, this.flow);
+            return enabling.enable(turn, file, outcome, flow);
         }
         const owner: ScriptFileIntake | undefined = this.ownerOfStep(state);
         if (owner?.reads(file) === true) {
-            return owner.atStep(turn, file, outcome, this.flow);
+            return owner.atStep(turn, file, outcome, flow);
         }
         const family: ScriptFileIntake | undefined = this.intakes.find((intake: ScriptFileIntake): boolean => intake.owns(file));
-        const elsewhere: FileStep | null = this.offerOrStep(turn, file, outcome, { owner, family });
+        const elsewhere: FileStep | null = this.offerOrStep(turn, file, outcome, { owner, family }, flow);
         if (elsewhere !== null) {
             return elsewhere;
         }
-        const welcome: FileStep | null = family !== undefined && !state.chosen ? family.atWelcome(turn, file, outcome, this.flow) : null;
-        return welcome ?? replied(this.stray(turn, file));
+        const welcome: FileStep | null = family !== undefined && !state.chosen ? family.atWelcome(turn, file, outcome, flow) : null;
+        return welcome ?? replied(this.stray(turn, file, flow));
     }
 
     private offerOrStep(
         turn: ScriptTurn,
         file: ScriptFile,
         outcome: ScriptFileOutcome | null,
-        intakes: { readonly owner: ScriptFileIntake | undefined; readonly family: ScriptFileIntake | undefined }
+        intakes: { readonly owner: ScriptFileIntake | undefined; readonly family: ScriptFileIntake | undefined },
+        flow: ScriptFlow
     ): FileStep | null {
         const state: ScriptState = turn.state;
         if (intakes.family !== undefined && state.chosen && !state.modules[intakes.family.module]) {
             return replied(offerModule(turn, file, intakes.family.module));
         }
-        return intakes.owner === undefined ? null : intakes.owner.atStep(turn, file, outcome, this.flow);
+        return intakes.owner === undefined ? null : intakes.owner.atStep(turn, file, outcome, flow);
     }
 
     private enablingOf(state: ScriptState, file: ScriptFile): ScriptFileIntake | undefined {
@@ -128,7 +148,7 @@ export class ScriptFileRouter {
         return this.intakes.find((intake: ScriptFileIntake): boolean => intake.steps.has(state.step));
     }
 
-    private stray(turn: ScriptTurn, file: ScriptFile): ScriptTurn {
+    private stray(turn: ScriptTurn, file: ScriptFile, flow: ScriptFlow): ScriptTurn {
         const state: ScriptState = turn.state;
         const received: ScriptTurn = me(turn, file.name);
         if (!state.chosen) {
@@ -141,8 +161,8 @@ export class ScriptFileRouter {
         }
         const told: ScriptTurn = say(
             received,
-            `Recebi ${file.name}, mas agora estamos em outra etapa (${this.flow.labelOf(state.step)}). Termina esta que eu te peço o arquivo na hora certa.`
+            `Recebi ${file.name}, mas agora estamos em outra etapa (${flow.labelOf(state.step)}). Termina esta que eu te peço o arquivo na hora certa.`
         );
-        return this.flow.enter(told, state.step);
+        return flow.enter(told, state.step);
     }
 }

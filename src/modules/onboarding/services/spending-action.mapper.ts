@@ -3,12 +3,14 @@ import { ConversationActionBody } from '../validation/onboarding-conversation.sc
 
 function signalOf(body: ConversationActionBody): SpendingAction | null {
     switch (body.type) {
+        case 'BANK_CONNECTED':
         case 'CREDENTIALS_SAVED':
-            return { type: body.type };
         case 'PLUGGY_CONNECTED':
             return { type: body.type };
+        case 'PLUGGY_RANGE':
+            return { type: 'PLUGGY_RANGE' };
         case 'CONFIRM_STATEMENT':
-            return { type: body.type };
+            return { type: 'CONFIRM_STATEMENT' };
         default:
             return null;
     }

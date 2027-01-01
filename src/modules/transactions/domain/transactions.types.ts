@@ -21,6 +21,7 @@ export type AccountKind = (typeof ACCOUNT_KINDS)[keyof typeof ACCOUNT_KINDS];
 
 export const TRANSACTION_SOURCES = {
     pluggy: 'pluggy',
+    bankConnection: 'bank_connection',
     ofx: 'ofx',
     csv: 'csv',
     model: 'model',
@@ -29,6 +30,26 @@ export const TRANSACTION_SOURCES = {
 } as const;
 
 export type TransactionSource = (typeof TRANSACTION_SOURCES)[keyof typeof TRANSACTION_SOURCES];
+
+export const BANK_CONNECTION_SOURCES: readonly TransactionSource[] = [TRANSACTION_SOURCES.pluggy, TRANSACTION_SOURCES.bankConnection];
+
+export const PUBLIC_TRANSACTION_SOURCES = {
+    bankConnection: 'bank_connection',
+    ofx: 'ofx',
+    csv: 'csv',
+    model: 'model',
+    sample: 'sample',
+    manual: 'manual'
+} as const;
+
+export type PublicTransactionSource = (typeof PUBLIC_TRANSACTION_SOURCES)[keyof typeof PUBLIC_TRANSACTION_SOURCES];
+
+export const ACCOUNT_SOURCES = {
+    bankConnection: 'bank_connection',
+    file: 'file'
+} as const;
+
+export type AccountSource = (typeof ACCOUNT_SOURCES)[keyof typeof ACCOUNT_SOURCES];
 
 export const FILE_SOURCES: readonly TransactionSource[] = [TRANSACTION_SOURCES.ofx, TRANSACTION_SOURCES.csv, TRANSACTION_SOURCES.model];
 
@@ -61,7 +82,7 @@ export type ImportChannel = (typeof IMPORT_CHANNELS)[keyof typeof IMPORT_CHANNEL
 
 export const INGESTION_CHANNELS = {
     ...IMPORT_CHANNELS,
-    pluggy: 'pluggy'
+    bankConnection: 'bank_connection'
 } as const;
 
 export type IngestionChannel = (typeof INGESTION_CHANNELS)[keyof typeof INGESTION_CHANNELS];
@@ -76,7 +97,8 @@ export const IMPORT_STATUSES = {
 export type ImportStatus = (typeof IMPORT_STATUSES)[keyof typeof IMPORT_STATUSES];
 
 export const ACCOUNT_PROVIDERS = {
-    pluggy: 'pluggy'
+    pluggy: 'pluggy',
+    malvo: 'malvo'
 } as const;
 
 export type AccountProvider = (typeof ACCOUNT_PROVIDERS)[keyof typeof ACCOUNT_PROVIDERS];
@@ -267,7 +289,7 @@ export interface ExportTransaction {
     readonly counterpartyName: string | null;
     readonly categoryId: string | null;
     readonly categorySource: CategoryOrigin;
-    readonly source: TransactionSource;
+    readonly source: PublicTransactionSource;
 }
 
 export interface RecurrenceTransaction {
@@ -298,7 +320,7 @@ export interface TransactionView {
     readonly categoryId: string | null;
     readonly categorySource: CategoryOrigin;
     readonly ruleId: string | null;
-    readonly source: TransactionSource;
+    readonly source: PublicTransactionSource;
     readonly installment: { readonly number: number; readonly total: number } | null;
     readonly isSample: boolean;
     readonly isRecurring: boolean;
@@ -312,7 +334,7 @@ export interface AccountView {
     readonly institutionLogoUrl: string | null;
     readonly numberLast4: string | null;
     readonly currency: string;
-    readonly source: 'pluggy' | 'file';
+    readonly source: AccountSource;
     readonly transactionCount: number;
     readonly lastTransactionDate: string | null;
     readonly isSample: boolean;

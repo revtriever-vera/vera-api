@@ -50,6 +50,12 @@ export class AccountDataRegistry {
         return erased;
     }
 
+    public async captureBeforeRemoval(companyId: string): Promise<void> {
+        for (const eraser of this.erasers()) {
+            await this.captureOne(eraser, companyId);
+        }
+    }
+
     private async exportOne(exporter: AccountDataExporterPort, companyId: string): Promise<unknown> {
         try {
             return await exporter.exportAll(companyId);
@@ -63,6 +69,15 @@ export class AccountDataRegistry {
             const erased: number = await eraser.eraseAll(companyId);
             this.logs.erasureAreaDone(eraser.area, erased);
             return { area: eraser.area, erased };
+        } catch (error: unknown) {
+            this.logs.erasureAreaFailed(eraser.area, error);
+            throw new AccountErasureFailedError(eraser.area, error);
+        }
+    }
+
+    private async captureOne(eraser: AccountDataEraserPort, companyId: string): Promise<void> {
+        try {
+            await eraser.captureBeforeRemoval(companyId);
         } catch (error: unknown) {
             this.logs.erasureAreaFailed(eraser.area, error);
             throw new AccountErasureFailedError(eraser.area, error);

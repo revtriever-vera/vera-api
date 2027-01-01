@@ -1,8 +1,8 @@
 # Revisão de segurança do módulo de gastos
 
-Checklist executado antes de ligar `PLUGGY_DRIVER=live` em produção. Ele é executado no QA do épico de Gastos (revtriever-vera/vera#81, seção F), e o resultado de cada item é anotado no PR de cada card que toca credencial (#13, #71, #15, #19). Os cards #13, #71, #15, #19 e #81 citam este arquivo.
+Checklist executado antes de ligar `MALVO_DRIVER=live` em produção. Ele é executado no QA do épico de Gastos (revtriever-vera/vera#81, seção F), e o resultado de cada item é anotado no PR de cada card que toca credencial (#13, #71, #15, #19). Os cards #13, #71, #15, #19 e #81 citam este arquivo.
 
-A credencial do Meu Pluggy de cada usuário (`clientId` e `clientSecret`) dá leitura de toda a vida bancária dele. Por isso ela é selada por envelope pelo `SecretSealerPort` (`src/core/crypto`) e nunca aparece em claro fora da memória do job que a abriu.
+Na integração com a Malvo, as credenciais da instalação (`MALVO_CLIENT_ID`, `MALVO_CLIENT_SECRET`, `MALVO_WEBHOOK_SECRET`) vêm do ambiente/SSM e nunca são gravadas no banco por empresa; `MALVO_WEBHOOK_BASE_URL` (opcional, em `https` sem `localhost`) define a URL enviada em `webhookUrl` na criação do Item, e `POST /webhooks/malvo` só fica ativa em `live` exigindo HMAC-SHA256 válido no cabeçalho `Malvo-Signature`. A tabela legada `PluggyCredentials` permanece apenas para limpeza na exclusão de conta até a remoção definitiva, e o cofre por envelope (`SecretSealerPort` em `src/core/crypto`) segue documentado abaixo para os segredos selados da plataforma.
 
 ## Como o cofre protege o segredo
 
@@ -22,12 +22,12 @@ A credencial do Meu Pluggy de cada usuário (`clientId` e `clientSecret`) dá le
 ## Checklist
 
 1. O segredo não aparece em log, traço, métrica, resposta, export de conta nem payload de fila. Cada card que toca credencial tem um spec de sigilo com segredo-sentinela (`vera-sentinel-<uuid>`) que confere a saída capturada (#22, #13 e #71).
-2. `GET /spending/connections/credentials` nunca devolve `clientSecret` nem `clientId` inteiro.
-3. Rotação: `PUT` testa a credencial nova antes de substituir a antiga, e a antiga é apagada em seguida.
-4. Remoção: `DELETE` apaga o selado, a exclusão de conta passa pelo eraser e o spec de cascata está verde.
-5. Isolamento: abrir o selado de A com o contexto de B falha, a rota com o id de outra company devolve 404 e o job resolve a company pela linha.
-6. Só leitura: o cliente HTTP da Pluggy só tem `POST /auth` e `GET` (teste do driver).
-7. Limite de tentativa: `@RateLimit` em `PUT credentials` (5 por 10 minutos por company) e em "sincronizar agora".
+2. `GET /spending/connections` mantém `credentials.configured: false` por compatibilidade e nunca expõe segredos da instalação nem o `externalItemId` inteiro.
+3. Rotação: as credenciais da Malvo (`MALVO_CLIENT_ID`, `MALVO_CLIENT_SECRET`, `MALVO_WEBHOOK_SECRET`) giram por variável de ambiente/SSM; as rotas legadas de credenciais por empresa foram removidas.
+4. Remoção: a exclusão de conta passa pelo `PluggyCredentialsEraser` (para registros legados) e o spec de cascata está verde (`account-deletion-cascade.int-spec.ts` e `spending-account-deletion.int-spec.ts`).
+5. Isolamento: toda leitura de Item confere `item.clientUserId === connection.id` (divergência revoga com `item_owner_mismatch` sem importar nada), a rota com o id de outra company devolve 404 e o job resolve a company pela linha.
+6. Só leitura: o cliente HTTP da Malvo (`MalvoHttp`) só tem `POST /auth` e `GET` neste card (teste do driver).
+7. Limite de tentativa: `@RateLimit` em "sincronizar agora" (`POST /spending/connections/:id/sync` e `POST /spending/connections/sync`).
 8. Dependências: `npm audit --omit=dev` sem alta ou crítica nos pacotes novos (`@aws-sdk/client-kms` e o parser de OFX/CSV).
 9. Upload: o arquivo de extrato tem limite de tamanho e de linhas, é parseado em memória e nunca gravado em disco nem em bucket. O XML do OFX passa por parser sem entidades externas (XXE).
 10. Exportação: a planilha neutraliza fórmula e tem `Cache-Control: no-store`.
@@ -36,4 +36,4 @@ A credencial do Meu Pluggy de cada usuário (`clientId` e `clientSecret`) dá le
 
 ## Como registrar o resultado
 
-No PR de cada card, uma linha por item aplicável: `item N: ok` com o teste ou o comando que prova, ou `item N: não se aplica` com o motivo. O QA (#81, seção F) repete os itens 1, 2, 5 e 12 contra o ambiente de teste antes de ligar `PLUGGY_DRIVER=live`.
+No PR de cada card, uma linha por item aplicável: `item N: ok` com o teste ou o comando que prova, ou `item N: não se aplica` com o motivo. O QA (#81, seção F) repete os itens 1, 2, 5 e 12 contra o ambiente de teste antes de ligar `MALVO_DRIVER=live`.

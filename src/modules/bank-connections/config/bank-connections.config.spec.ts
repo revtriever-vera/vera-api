@@ -1,111 +1,167 @@
 import { describe, expect, it } from 'vitest';
 import { parseBankConnectionsConfig } from './bank-connections.config';
 
+const LIVE_SECRETS: NodeJS.ProcessEnv = {
+    MALVO_DRIVER: 'live',
+    MALVO_CLIENT_ID: 'client-id-sentinel',
+    MALVO_CLIENT_SECRET: 'client-secret-sentinel',
+    MALVO_WEBHOOK_SECRET: 'whsec_sentinel'
+};
+
 describe('parseBankConnectionsConfig', () => {
-    it('usa mock, a base oficial e o timeout padrão no ambiente local', () => {
+    it('usa mock, a base da Malvo e o timeout padrão no ambiente local', () => {
         expect(parseBankConnectionsConfig({ IS_LOCAL: 'true' })).toEqual({
-            PLUGGY_DRIVER: 'mock',
-            PLUGGY_BASE_URL: 'https://api.pluggy.ai',
-            PLUGGY_HTTP_TIMEOUT_MS: 10_000,
-            PLUGGY_AUTH_PATH: '/auth',
-            PLUGGY_ITEM_PATH: '/items',
-            PLUGGY_CONNECT_TOKEN_PATH: '/connect_token',
-            PLUGGY_WEBHOOK_BASE_URL: null,
-            PLUGGY_ACCOUNTS_PATH: '/accounts',
-            PLUGGY_TRANSACTIONS_V2_PATH: '/v2/transactions',
-            PLUGGY_TRANSACTIONS_LEGACY_PATH: '/transactions',
-            PLUGGY_TRANSACTIONS_API: 'v2',
-            PLUGGY_SYNC_JOBS_PER_MINUTE: 30,
-            PLUGGY_SYNC_SPACING_MS: 2000,
-            PLUGGY_INITIAL_HISTORY_DAYS: 365,
-            PLUGGY_SHIFT_INSTALLMENT_DATES: false,
-            PLUGGY_ENABLED: true,
-            MOCK_PLUGGY_FORCE_401: false,
-            MOCK_PLUGGY_REVOKED_ITEMS: []
+            MALVO_DRIVER: 'mock',
+            MALVO_ENABLED: true,
+            MALVO_CLIENT_ID: null,
+            MALVO_CLIENT_SECRET: null,
+            MALVO_WEBHOOK_SECRET: null,
+            MALVO_WEBHOOK_BASE_URL: null,
+            MALVO_BASE_URL: 'https://api.malvo.io',
+            APP_URL: 'http://localhost:5173',
+            MALVO_HTTP_TIMEOUT_MS: 10_000,
+            MALVO_AUTH_PATH: '/auth',
+            MALVO_CONNECTORS_PATH: '/connectors',
+            MALVO_ITEM_PATH: '/items',
+            MALVO_ACCOUNTS_PATH: '/accounts',
+            MALVO_TRANSACTIONS_PATH: '/v2/transactions',
+            MALVO_INCLUDE_SANDBOX: false,
+            MALVO_SYNC_JOBS_PER_MINUTE: 30,
+            MALVO_SYNC_SPACING_MS: 2000,
+            MALVO_INITIAL_HISTORY_DAYS: 365,
+            MALVO_SHIFT_INSTALLMENT_DATES: false,
+            MOCK_MALVO_FORCE_401: false,
+            MOCK_MALVO_REVOKED_ITEMS: []
         });
+    });
+
+    it('aceita off no ambiente local sem credenciais', () => {
+        const settings = parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_DRIVER: 'off' });
+
+        expect(settings.MALVO_DRIVER).toBe('off');
+        expect(settings.MALVO_ENABLED).toBe(false);
+    });
+
+    it('fora do local, ausente vira off e mock é recusado', () => {
+        expect(parseBankConnectionsConfig({})).toMatchObject({ MALVO_DRIVER: 'off', MALVO_ENABLED: false });
+        expect(parseBankConnectionsConfig({ IS_LOCAL: 'false' })).toMatchObject({ MALVO_DRIVER: 'off', MALVO_ENABLED: false });
+        expect(parseBankConnectionsConfig({ IS_LOCAL: 'false', MALVO_DRIVER: 'off' })).toMatchObject({
+            MALVO_DRIVER: 'off',
+            MALVO_ENABLED: false
+        });
+        expect(() => parseBankConnectionsConfig({ MALVO_DRIVER: 'mock' })).toThrow(/MALVO_DRIVER/);
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'false', MALVO_DRIVER: 'mock' })).toThrow(/MALVO_DRIVER/);
+    });
+
+    it('em live exige MALVO_CLIENT_ID, MALVO_CLIENT_SECRET e MALVO_WEBHOOK_SECRET citando só a variável', () => {
+        const missingCases: [string, NodeJS.ProcessEnv][] = [
+            ['MALVO_CLIENT_ID', { ...LIVE_SECRETS, MALVO_CLIENT_ID: '' }],
+            ['MALVO_CLIENT_SECRET', { ...LIVE_SECRETS, MALVO_CLIENT_SECRET: '  ' }],
+            ['MALVO_WEBHOOK_SECRET', { ...LIVE_SECRETS, MALVO_WEBHOOK_SECRET: undefined }]
+        ];
+
+        for (const [missingVar, env] of missingCases) {
+            let caught: Error | null = null;
+            try {
+                parseBankConnectionsConfig(env);
+            } catch (error: unknown) {
+                caught = error as Error;
+            }
+            expect(caught).toBeInstanceOf(Error);
+            expect(caught?.message).toContain(missingVar);
+            expect(caught?.message).not.toContain('sentinel');
+        }
+    });
+
+    it('em live sem nenhuma chave cita todas as três variáveis', () => {
+        let caught: Error | null = null;
+        try {
+            parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_DRIVER: 'live' });
+        } catch (error: unknown) {
+            caught = error as Error;
+        }
+
+        expect(caught?.message).toContain('MALVO_CLIENT_ID');
+        expect(caught?.message).toContain('MALVO_CLIENT_SECRET');
+        expect(caught?.message).toContain('MALVO_WEBHOOK_SECRET');
     });
 
     it('trata variáveis em branco como ausentes', () => {
         const settings = parseBankConnectionsConfig({
             IS_LOCAL: 'true',
-            PLUGGY_DRIVER: '',
-            PLUGGY_BASE_URL: ' ',
-            PLUGGY_HTTP_TIMEOUT_MS: '',
-            MOCK_PLUGGY_REVOKED_ITEMS: ''
+            MALVO_DRIVER: '',
+            MALVO_BASE_URL: ' ',
+            MALVO_HTTP_TIMEOUT_MS: '',
+            MOCK_MALVO_REVOKED_ITEMS: ''
         });
 
-        expect(settings).toMatchObject({ PLUGGY_DRIVER: 'mock', PLUGGY_BASE_URL: 'https://api.pluggy.ai', PLUGGY_HTTP_TIMEOUT_MS: 10_000 });
+        expect(settings).toMatchObject({ MALVO_DRIVER: 'mock', MALVO_BASE_URL: 'https://api.malvo.io', MALVO_HTTP_TIMEOUT_MS: 10_000 });
     });
 
-    it('lê os valores informados, tira a barra final da base e normaliza os itens revogados', () => {
+    it('lê os valores informados em live, tira a barra final da base e normaliza os itens revogados', () => {
         const settings = parseBankConnectionsConfig({
-            PLUGGY_DRIVER: 'live',
-            PLUGGY_BASE_URL: 'https://pluggy.example/',
-            PLUGGY_HTTP_TIMEOUT_MS: '2500',
-            PLUGGY_AUTH_PATH: '/v2/auth',
-            PLUGGY_ITEM_PATH: '/v2/items',
-            PLUGGY_CONNECT_TOKEN_PATH: '/v2/connect_token',
-            PLUGGY_WEBHOOK_BASE_URL: 'https://api.vera.example/',
-            PLUGGY_ACCOUNTS_PATH: '/v2/accounts',
-            PLUGGY_TRANSACTIONS_API: 'legacy',
-            PLUGGY_SYNC_JOBS_PER_MINUTE: '12',
-            PLUGGY_SYNC_SPACING_MS: '0',
-            PLUGGY_INITIAL_HISTORY_DAYS: '90',
-            PLUGGY_SHIFT_INSTALLMENT_DATES: 'true',
-            MOCK_PLUGGY_FORCE_401: 'true',
-            MOCK_PLUGGY_REVOKED_ITEMS: ' AAA , bbb ,,'
+            ...LIVE_SECRETS,
+            MALVO_BASE_URL: 'https://malvo.example/',
+            MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example/',
+            APP_URL: 'https://app.example.com/',
+            MALVO_HTTP_TIMEOUT_MS: '2500',
+            MALVO_AUTH_PATH: '/v2/auth',
+            MALVO_CONNECTORS_PATH: '/v2/connectors',
+            MALVO_ITEM_PATH: '/v2/items',
+            MALVO_ACCOUNTS_PATH: '/v2/accounts',
+            MALVO_TRANSACTIONS_PATH: '/v3/transactions',
+            MALVO_INCLUDE_SANDBOX: 'true',
+            MALVO_SYNC_JOBS_PER_MINUTE: '12',
+            MALVO_SYNC_SPACING_MS: '0',
+            MALVO_INITIAL_HISTORY_DAYS: '90',
+            MALVO_SHIFT_INSTALLMENT_DATES: 'true',
+            MOCK_MALVO_FORCE_401: 'true',
+            MOCK_MALVO_REVOKED_ITEMS: ' AAA , bbb ,,'
         });
 
         expect(settings).toEqual({
-            PLUGGY_DRIVER: 'live',
-            PLUGGY_BASE_URL: 'https://pluggy.example',
-            PLUGGY_HTTP_TIMEOUT_MS: 2500,
-            PLUGGY_AUTH_PATH: '/v2/auth',
-            PLUGGY_ITEM_PATH: '/v2/items',
-            PLUGGY_CONNECT_TOKEN_PATH: '/v2/connect_token',
-            PLUGGY_WEBHOOK_BASE_URL: 'https://api.vera.example',
-            PLUGGY_ACCOUNTS_PATH: '/v2/accounts',
-            PLUGGY_TRANSACTIONS_V2_PATH: '/v2/transactions',
-            PLUGGY_TRANSACTIONS_LEGACY_PATH: '/transactions',
-            PLUGGY_TRANSACTIONS_API: 'legacy',
-            PLUGGY_SYNC_JOBS_PER_MINUTE: 12,
-            PLUGGY_SYNC_SPACING_MS: 0,
-            PLUGGY_INITIAL_HISTORY_DAYS: 90,
-            PLUGGY_SHIFT_INSTALLMENT_DATES: true,
-            PLUGGY_ENABLED: true,
-            MOCK_PLUGGY_FORCE_401: true,
-            MOCK_PLUGGY_REVOKED_ITEMS: ['aaa', 'bbb']
+            MALVO_DRIVER: 'live',
+            MALVO_ENABLED: true,
+            MALVO_CLIENT_ID: 'client-id-sentinel',
+            MALVO_CLIENT_SECRET: 'client-secret-sentinel',
+            MALVO_WEBHOOK_SECRET: 'whsec_sentinel',
+            MALVO_WEBHOOK_BASE_URL: 'https://api.vera.example',
+            MALVO_BASE_URL: 'https://malvo.example',
+            APP_URL: 'https://app.example.com',
+            MALVO_HTTP_TIMEOUT_MS: 2500,
+            MALVO_AUTH_PATH: '/v2/auth',
+            MALVO_CONNECTORS_PATH: '/v2/connectors',
+            MALVO_ITEM_PATH: '/v2/items',
+            MALVO_ACCOUNTS_PATH: '/v2/accounts',
+            MALVO_TRANSACTIONS_PATH: '/v3/transactions',
+            MALVO_INCLUDE_SANDBOX: true,
+            MALVO_SYNC_JOBS_PER_MINUTE: 12,
+            MALVO_SYNC_SPACING_MS: 0,
+            MALVO_INITIAL_HISTORY_DAYS: 90,
+            MALVO_SHIFT_INSTALLMENT_DATES: true,
+            MOCK_MALVO_FORCE_401: true,
+            MOCK_MALVO_REVOKED_ITEMS: ['aaa', 'bbb']
         });
     });
 
-    it('fora do local o mock nunca é aceito: sem driver ou com mock a Pluggy fica desligada e o boot segue', () => {
-        for (const env of [{}, { IS_LOCAL: 'false' }, { PLUGGY_DRIVER: 'mock' }, { IS_LOCAL: 'false', PLUGGY_DRIVER: 'mock' }]) {
-            const settings = parseBankConnectionsConfig(env);
-
-            expect(settings.PLUGGY_DRIVER).toBe('live');
-            expect(settings.PLUGGY_ENABLED).toBe(false);
-        }
-        expect(parseBankConnectionsConfig({ PLUGGY_DRIVER: 'live' }).PLUGGY_ENABLED).toBe(true);
-    });
-
     it('recusa driver, url, timeout e caminho inválidos', () => {
-        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', PLUGGY_DRIVER: 'sandbox' })).toThrow();
-        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', PLUGGY_BASE_URL: 'not a url' })).toThrow();
-        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', PLUGGY_HTTP_TIMEOUT_MS: '0' })).toThrow();
-        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', PLUGGY_AUTH_PATH: 'auth' })).toThrow();
-    });
-
-    it('aceita o webhook da Pluggy só em https e o desliga quando a URL está em branco', () => {
-        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', PLUGGY_WEBHOOK_BASE_URL: 'http://localhost:3333' })).toThrow();
-        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', PLUGGY_WEBHOOK_BASE_URL: 'not a url' })).toThrow();
-        expect(parseBankConnectionsConfig({ IS_LOCAL: 'true', PLUGGY_WEBHOOK_BASE_URL: ' ' }).PLUGGY_WEBHOOK_BASE_URL).toBeNull();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_DRIVER: 'sandbox' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_BASE_URL: 'not a url' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_HTTP_TIMEOUT_MS: '0' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_AUTH_PATH: 'auth' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'http://api.vera.example' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'https://localhost:3333' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'https://sub.localhost' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'https://u:p@api.vera.example' })).toThrow();
+        expect(() => parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: 'not-a-url' })).toThrow();
+        expect(parseBankConnectionsConfig({ IS_LOCAL: 'true', MALVO_WEBHOOK_BASE_URL: '   ' }).MALVO_WEBHOOK_BASE_URL).toBeNull();
     });
 
     it.each([
-        ['https://pluggy.example///', 'https://pluggy.example'],
-        ['https://pluggy.example/v1/', 'https://pluggy.example/v1'],
-        ['https://pluggy.example', 'https://pluggy.example']
+        ['https://malvo.example///', 'https://malvo.example'],
+        ['https://malvo.example/v1/', 'https://malvo.example/v1'],
+        ['https://malvo.example', 'https://malvo.example']
     ])('tira só as barras finais de %s', (base: string, expected: string) => {
-        expect(parseBankConnectionsConfig({ PLUGGY_DRIVER: 'live', PLUGGY_BASE_URL: base }).PLUGGY_BASE_URL).toBe(expected);
+        expect(parseBankConnectionsConfig({ ...LIVE_SECRETS, MALVO_BASE_URL: base }).MALVO_BASE_URL).toBe(expected);
     });
 });

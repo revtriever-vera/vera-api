@@ -3,92 +3,11 @@ import { z } from 'zod';
 import {
     CONNECTION_STATUSES,
     CREDENTIAL_STATUSES,
-    ITEM_OUTCOMES,
-    MAX_ITEM_IDS_PER_REQUEST,
+    INSTITUTION_AVAILABILITIES,
+    LEGACY_SYNC_TRIGGERS,
+    MALVO_WEBHOOK_EVENTS,
     SYNC_TRIGGERS
 } from '../domain/bank-connections.types';
-
-const CLIENT_SECRET_MIN_LENGTH: number = 16;
-const CLIENT_SECRET_MAX_LENGTH: number = 256;
-const PRINTABLE_WITHOUT_SPACE: RegExp = /^[\x21-\x7E]+$/;
-
-const itemIdSchema = z.string().trim().toLowerCase().uuid().describe('Item ID copied from the Pluggy demo, as an UUID. Case is ignored');
-
-export const saveCredentialsSchema = z.object({
-    clientId: z.string().trim().uuid().describe('Client ID of the Pluggy application, as an UUID'),
-    clientSecret: z
-        .string()
-        .trim()
-        .min(CLIENT_SECRET_MIN_LENGTH)
-        .max(CLIENT_SECRET_MAX_LENGTH)
-        .regex(PRINTABLE_WITHOUT_SPACE)
-        .describe('Client Secret of the Pluggy application, 16 to 256 printable characters without spaces. Never returned by any route')
-});
-
-export type SaveCredentialsBody = z.infer<typeof saveCredentialsSchema>;
-
-export const connectItemsSchema = z.object({
-    itemIds: z
-        .array(itemIdSchema)
-        .min(1)
-        .max(MAX_ITEM_IDS_PER_REQUEST)
-        .transform((ids: string[]): string[] => [...new Set<string>(ids)])
-        .describe('Item IDs to connect, 1 to 10. Repeated ids are collapsed after trimming and lowercasing')
-});
-
-export type ConnectItemsBody = z.infer<typeof connectItemsSchema>;
-
-export const connectResultSchema = z.object({
-    itemIds: z
-        .array(z.string().trim().toLowerCase().uuid().describe('Item ID returned by the Pluggy Connect widget in `onSuccess` (`item.id`)'))
-        .min(1)
-        .max(MAX_ITEM_IDS_PER_REQUEST)
-        .transform((ids: string[]): string[] => [...new Set<string>(ids)])
-        .describe('Item IDs returned by the widget, 1 to 10. Repeated ids are collapsed after trimming and lowercasing')
-});
-
-export type ConnectResultBody = z.infer<typeof connectResultSchema>;
-
-export const connectTokenResponseSchema = z.object({
-    accessToken: z
-        .string()
-        .describe(
-            'Pluggy Connect token generated with the saved credentials, passed to the widget as `connectToken`. Valid for 30 minutes'
-        ),
-    expiresAt: z.string().datetime().describe('When the connect token expires'),
-    webhookEnabled: z
-        .boolean()
-        .describe(
-            'Whether Pluggy will also notify the API through the `item/created` webhook. When false, only `onSuccess` registers items'
-        )
-});
-
-const optionalText = z.preprocess((value: unknown): unknown => (value === null ? undefined : value), z.string().trim().min(1).optional());
-
-export const pluggyWebhookEventSchema = z.object({
-    event: z.string().min(1),
-    eventId: optionalText,
-    itemId: z.preprocess(
-        (value: unknown): unknown => (value === null ? undefined : value),
-        z.string().trim().toLowerCase().uuid().optional()
-    ),
-    clientId: optionalText,
-    clientUserId: optionalText
-});
-
-export type PluggyWebhookEvent = z.infer<typeof pluggyWebhookEventSchema>;
-
-export const itemCreatedPayloadSchema = z.object({
-    itemId: z.string().uuid(),
-    clientId: z.string().nullable(),
-    eventId: z.string().nullable()
-});
-
-export const devItemCreatedSchema = z.object({
-    itemId: z.string().trim().toLowerCase().uuid().describe('Mock Item ID the simulated widget created')
-});
-
-export type DevItemCreatedBody = z.infer<typeof devItemCreatedSchema>;
 
 export const purgeQuerySchema = z.object({
     purgeTransactions: z
@@ -108,17 +27,11 @@ export const connectionIdParamsSchema = z.object({
 export class ConnectionIdParamsDto extends createZodDto(connectionIdParamsSchema) {}
 
 export const credentialsViewSchema = z.object({
-    configured: z.boolean().describe('Whether the company has Pluggy credentials saved'),
-    clientIdHint: z
-        .string()
-        .nullable()
-        .describe('First and last 4 characters of the Client ID. The secret and the full Client ID are never returned'),
-    status: z
-        .nativeEnum(CREDENTIAL_STATUSES)
-        .nullable()
-        .describe('`valid` after a successful test, `invalid` after Pluggy rejected the credentials'),
-    lastVerifiedAt: z.string().datetime().nullable().describe('When the credentials last passed a test'),
-    updatedAt: z.string().datetime().nullable().describe('When the credentials were last saved or changed')
+    configured: z.boolean().describe('Kept for compatibility with older clients; always false'),
+    clientIdHint: z.string().nullable().describe('Always null'),
+    status: z.nativeEnum(CREDENTIAL_STATUSES).nullable().describe('Always null'),
+    lastVerifiedAt: z.string().datetime().nullable().describe('Always null'),
+    updatedAt: z.string().datetime().nullable().describe('Always null')
 });
 
 const linkedAccountSchema = z.object({
@@ -129,7 +42,7 @@ const linkedAccountSchema = z.object({
 });
 
 const lastRunSchema = z.object({
-    trigger: z.string().describe('What started the run: initial, daily, manual or credentials_rotated'),
+    trigger: z.string().describe('What started the run: initial, daily, manual or webhook'),
     status: z.string().describe('running, succeeded, partial or failed'),
     startedAt: z.string().datetime().describe('Start of the run'),
     finishedAt: z.string().datetime().nullable().describe('End of the run, null while running'),
@@ -139,8 +52,8 @@ const lastRunSchema = z.object({
 
 export const connectionViewSchema = z.object({
     id: z.string().uuid().describe('Bank connection id'),
-    itemIdHint: z.string().describe('First and last 4 characters of the Item ID'),
-    connectorName: z.string().nullable().describe('Name of the bank connector'),
+    itemIdHint: z.string().describe('First and last 4 characters of the external connection id'),
+    connectorName: z.string().nullable().describe('Name of the bank institution'),
     institutionLogoUrl: z
         .string()
         .max(800)
@@ -150,12 +63,21 @@ export const connectionViewSchema = z.object({
             'API-relative path of the bank logo, served and cached by the API (the browser never loads a third-party image); null when unknown, the client falls back to initials'
         ),
     status: z
-        .enum([CONNECTION_STATUSES.active, CONNECTION_STATUSES.needsAttention, CONNECTION_STATUSES.revoked, CONNECTION_STATUSES.paused])
+        .enum([
+            CONNECTION_STATUSES.awaitingAuthorization,
+            CONNECTION_STATUSES.active,
+            CONNECTION_STATUSES.needsAttention,
+            CONNECTION_STATUSES.revoked,
+            CONNECTION_STATUSES.paused,
+            CONNECTION_STATUSES.expired
+        ])
         .describe('Connection status'),
     statusReason: z
         .string()
         .nullable()
-        .describe('Why the status is not active: login_error, outdated, waiting_user_input, item_not_found or credentials_invalid'),
+        .describe(
+            'Why the status is not active: login_error, outdated, waiting_user_input, waiting_user_action, item_not_found, item_owner_mismatch or authorization_expired'
+        ),
     consentExpiresAt: z.string().datetime().nullable().describe('When the bank consent expires'),
     lastSyncAt: z.string().datetime().nullable().describe('Last synchronization attempt'),
     lastSuccessAt: z.string().datetime().nullable().describe('Last successful synchronization'),
@@ -169,25 +91,98 @@ export const connectionsOverviewSchema = z.object({
     connections: z.array(connectionViewSchema).describe('Active bank connections, oldest first')
 });
 
-export const connectItemsResponseSchema = z.object({
-    results: z
-        .array(
-            z.object({
-                itemIdHint: z.string().describe('First and last 4 characters of the Item ID'),
-                outcome: z.nativeEnum(ITEM_OUTCOMES).describe('What happened to the Item ID'),
-                connection: connectionViewSchema.nullable().describe('The connection, when connected or already connected')
-            })
-        )
-        .describe('One entry per distinct Item ID, in the order sent')
+export const institutionViewSchema = z.object({
+    id: z.number().int().positive().describe('Institution identifier'),
+    name: z.string().describe('Institution display name'),
+    logoUrl: z
+        .string()
+        .max(800)
+        .startsWith('/spending/institution-logos/')
+        .nullable()
+        .describe('API-relative path of the institution logo served and cached by the API; null when unavailable'),
+    availability: z
+        .enum([INSTITUTION_AVAILABILITIES.online, INSTITUTION_AVAILABILITIES.unstable, INSTITUTION_AVAILABILITIES.offline])
+        .describe('Operational availability of the institution: online, unstable or offline')
 });
+
+export const institutionsListSchema = z.object({
+    institutions: z.array(institutionViewSchema).describe('Brazilian personal banks available to connect, sorted by name')
+});
+
+export const startConnectionSchema = z.object({
+    connectorId: z.number().int().positive().describe('Identifier of the bank institution selected from the institutions list'),
+    cpf: z.string().trim().min(1).max(32).describe('Brazilian taxpayer ID (CPF), with or without punctuation; never stored or logged')
+});
+
+export class StartConnectionDto extends createZodDto(startConnectionSchema) {}
+
+export const connectionAuthorizationResponseSchema = z.object({
+    connection: connectionViewSchema.describe('Created or updated bank connection'),
+    authorizationUrl: z
+        .string()
+        .url()
+        .nullable()
+        .describe('Single-use bank authorization URL to redirect the user to; null when no external redirect is needed')
+});
+
+export const connectionCheckResponseSchema = z.object({
+    connection: connectionViewSchema.describe('Current state of the bank connection after checking the authorization')
+});
+
+export const authorizationCheckPayloadSchema = z.object({
+    connectionId: z.string().uuid(),
+    companyId: z.string().uuid(),
+    authorizationRequestedAt: z.string().datetime(),
+    stepMinutes: z.number().int().positive(),
+    final: z.boolean()
+});
+
+export type AuthorizationCheckBody = z.infer<typeof authorizationCheckPayloadSchema>;
+
+export const itemDeletionPayloadSchema = z.object({
+    pendingId: z.string().uuid()
+});
+
+export type ItemDeletionJobBody = z.infer<typeof itemDeletionPayloadSchema>;
+
+const syncPayloadTriggerSchema = z.enum([
+    SYNC_TRIGGERS.initial,
+    SYNC_TRIGGERS.daily,
+    SYNC_TRIGGERS.manual,
+    SYNC_TRIGGERS.webhook,
+    LEGACY_SYNC_TRIGGERS.credentialsRotated
+]);
 
 export const syncRequestedPayloadSchema = z.object({
     connectionId: z.string().uuid(),
     companyId: z.string().uuid(),
-    trigger: z.nativeEnum(SYNC_TRIGGERS)
+    trigger: syncPayloadTriggerSchema
 });
 
 export type SyncRequestedBody = z.infer<typeof syncRequestedPayloadSchema>;
+
+export const malvoWebhookBodySchema = z.object({
+    event: z.string().trim().min(1).max(120),
+    eventId: z.string().trim().min(1).max(200),
+    itemId: z.string().trim().min(1).max(200).optional()
+});
+
+export type MalvoWebhookBody = z.infer<typeof malvoWebhookBodySchema>;
+
+export const malvoWebhookEventSchema = z.enum([
+    MALVO_WEBHOOK_EVENTS.itemCreated,
+    MALVO_WEBHOOK_EVENTS.itemUpdated,
+    MALVO_WEBHOOK_EVENTS.itemError,
+    MALVO_WEBHOOK_EVENTS.itemDeleted
+]);
+
+export const malvoWebhookJobPayloadSchema = z.object({
+    event: malvoWebhookEventSchema,
+    eventId: z.string().trim().min(1).max(200),
+    itemId: z.string().trim().min(1).max(200)
+});
+
+export type MalvoWebhookJobBody = z.infer<typeof malvoWebhookJobPayloadSchema>;
 
 export const syncQueuedSchema = z.object({
     queued: z.literal(true).describe('The synchronization was queued. Poll `GET /spending/connections` while `syncing` is true')

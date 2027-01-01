@@ -1,7 +1,9 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import {
     ACCOUNT_KINDS,
+    ACCOUNT_SOURCES,
     AccountKind,
+    AccountSource,
     AccountStats,
     AccountView,
     CATEGORY_ORIGINS,
@@ -14,10 +16,11 @@ import {
     ImportFormat,
     ImportStatus,
     ImportView,
+    PUBLIC_TRANSACTION_SOURCES,
+    PublicTransactionSource,
     Transaction,
     TRANSACTION_SOURCES,
     TransactionImport,
-    TransactionSource,
     TransactionView
 } from './transactions.types';
 
@@ -29,8 +32,15 @@ export function toAccountKind(value: string): AccountKind {
     return oneOf(Object.values(ACCOUNT_KINDS), value, ACCOUNT_KINDS.other);
 }
 
-export function toSource(value: string): TransactionSource {
-    return oneOf(Object.values(TRANSACTION_SOURCES), value, TRANSACTION_SOURCES.sample);
+export function toSource(value: string): PublicTransactionSource {
+    if (value === TRANSACTION_SOURCES.pluggy) {
+        return PUBLIC_TRANSACTION_SOURCES.bankConnection;
+    }
+    return oneOf(Object.values(PUBLIC_TRANSACTION_SOURCES), value, PUBLIC_TRANSACTION_SOURCES.sample);
+}
+
+export function toAccountSource(provider: string | null): AccountSource {
+    return provider === null ? ACCOUNT_SOURCES.file : ACCOUNT_SOURCES.bankConnection;
 }
 
 export function toCategoryOrigin(value: string): CategoryOrigin {
@@ -83,7 +93,7 @@ export function toAccountView(account: FinancialAccount, stats: AccountStats | u
         institutionLogoUrl: logoPath,
         numberLast4: account.numberLast4,
         currency: account.currency,
-        source: account.provider === null ? 'file' : 'pluggy',
+        source: toAccountSource(account.provider),
         transactionCount: stats?.transactionCount ?? 0,
         lastTransactionDate: stats?.lastTransactionDate ?? null,
         isSample: account.isSample

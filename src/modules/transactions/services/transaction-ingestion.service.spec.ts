@@ -114,7 +114,15 @@ describe('TransactionIngestionService', () => {
         const account: FinancialAccount = makeFinancialAccount({ id: 'acc', currency: 'BRL' });
         const pluggy: Built = build(account);
         await pluggy.service.ingest({ accountId: 'acc', source: 'pluggy', items: [incoming('pluggy:1'), incoming('pluggy:2')] });
-        expect(pluggy.newTransactions).toHaveBeenCalledWith('pluggy', new Map([['dictionary', 2]]));
+        expect(pluggy.newTransactions).toHaveBeenCalledWith('bank_connection', new Map([['dictionary', 2]]));
+
+        const bankConnection: Built = build(account);
+        await bankConnection.service.ingest({
+            accountId: 'acc',
+            source: 'bank_connection',
+            items: [incoming('malvo:1'), incoming('malvo:2')]
+        });
+        expect(bankConnection.newTransactions).toHaveBeenCalledWith('bank_connection', new Map([['dictionary', 2]]));
 
         const email: Built = build(account);
         await email.service.ingest({ accountId: 'acc', source: 'ofx', channel: 'email', importId: 'imp', items: [incoming('ofx:1')] });
@@ -319,6 +327,32 @@ describe('TransactionIngestionService', () => {
         await built.service.ingest({ accountId: 'acc', source: 'pluggy', items: [incoming('pluggy:1')] });
 
         expect(insertedRows(built)[0]).toMatchObject({ categoryId: 'cat-1', categorySource: 'dictionary' });
+    });
+
+    it('bank_connection chegando substitui o arquivo e herda a categoria escolhida pelo usuário', async () => {
+        const file: Transaction = makeTransaction({
+            id: 'f2',
+            externalId: 'ofx:2',
+            source: 'ofx',
+            importId: 'imp-10',
+            amountMinor: '-5000',
+            categoryId: 'mine',
+            categorySource: 'user',
+            ruleId: null
+        });
+        const built: Built = build(account, { fileRows: [file] });
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'bank_connection', items: [incoming('malvo:1')] });
+
+        expect(result).toMatchObject({ superseded: 1, inserted: 0 });
+        expect(insertedRows(built)[0]).toMatchObject({
+            source: 'bank_connection',
+            categoryId: 'mine',
+            categorySource: 'user',
+            absorbedExternalId: 'ofx:2',
+            absorbedImportId: 'imp-10'
+        });
+        expect(built.domain['markSuperseded']).toHaveBeenCalledWith('f2', insertedRows(built)[0]?.id);
     });
 
     it('conflito na inserção (outra gravação ganhou) vira unchanged e não substitui o arquivo', async () => {
