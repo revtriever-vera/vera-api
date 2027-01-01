@@ -39,6 +39,11 @@ export class NetWorthItemsRepository extends TenantRepository<'NetWorthItems'> {
         return Number(row?.total ?? 0);
     }
 
+    public async hasAny(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped().select('id').limit(1).executeTakeFirst();
+        return row !== undefined;
+    }
+
     public async patch(id: string, patch: NetWorthItemPatch): Promise<NetWorthItemRow | null> {
         return this.updateRow(id, patch);
     }

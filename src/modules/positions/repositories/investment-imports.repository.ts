@@ -53,4 +53,13 @@ export class InvestmentImportsRepository extends TenantRepository<'InvestmentImp
     public async markUndone(id: string): Promise<InvestmentImport | null> {
         return this.updateRow(id, { status: 'undone' });
     }
+
+    public async hasCompleted(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped()
+            .select('id')
+            .where('status', '=', 'completed')
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
+    }
 }

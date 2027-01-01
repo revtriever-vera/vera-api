@@ -9,6 +9,7 @@ import { GoalCreateExecutor, GoalCreateTool } from '../services/goal-assistant.t
 import { GoalCreationService } from '../services/goal-creation.service';
 import { GoalRulesService } from '../services/goal-rules.service';
 import { GoalsAccountExporter } from '../services/goals-account.exporter';
+import { GoalsAccountPresence } from '../services/goals-account.presence';
 import { GoalsAccountSpreadsheet } from '../services/goals-account.spreadsheet';
 import { GoalsHolderDepartureHandler } from '../services/goals-holder-departure.handler';
 import { GoalsSampleDataService } from '../services/goals-sample-data.service';
@@ -28,6 +29,7 @@ import { GoalsApplication } from './goals.application';
         GoalsReaderService,
         GoalsOverviewTool,
         GoalsAccountExporter,
+        GoalsAccountPresence,
         GoalsAccountSpreadsheet,
         GoalsHolderDepartureHandler,
         GoalsSampleDataService

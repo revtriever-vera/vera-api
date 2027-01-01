@@ -2,6 +2,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { down, up } from '../../migrations/20261231080000_allow-bank-connection-source-and-malvo-provider';
+import { down as downSyncRuns, up as upSyncRuns } from '../../migrations/20261231100000_allow-webhook-trigger-on-bank-sync-runs';
 import { createIsolatedDatabase, IsolatedDatabase } from './support/isolated-database';
 
 interface TransactionSnapshot {
@@ -200,12 +201,15 @@ describe('bank connection source and malvo provider migration', () => {
     const READ_TRANSACTIONS = 'SELECT 1 FROM "Transactions" LIMIT 1';
     const WRITE_CONNECTIONS = 'UPDATE "BankConnections" SET "status" = "status" WHERE false';
     const WRITE_TRANSACTIONS = 'UPDATE "Transactions" SET "description" = "description" WHERE false';
+    const WRITE_SYNC_RUNS = 'UPDATE "BankSyncRuns" SET "status" = "status" WHERE false';
 
     it.each([
         ['desconexão que apaga o histórico', WRITE_CONNECTIONS, WRITE_TRANSACTIONS],
         ['importação que lê e depois grava', READ_TRANSACTIONS, WRITE_TRANSACTIONS],
         ['exportação do admin', READ_TRANSACTIONS, READ_CONNECTIONS],
-        ['exclusão de conta', WRITE_TRANSACTIONS, WRITE_CONNECTIONS]
+        ['exclusão de conta', WRITE_TRANSACTIONS, WRITE_CONNECTIONS],
+        ['sincronização que grava BankSyncRuns e atualiza conexão', WRITE_SYNC_RUNS, WRITE_CONNECTIONS],
+        ['sincronização que grava BankSyncRuns e grava transações', WRITE_SYNC_RUNS, WRITE_TRANSACTIONS]
     ])('ida e volta esperam a %s, sem espera cruzada', async (_flow, first, second) => {
         const app = new Client({ connectionString: isolated.url });
         await app.connect();
@@ -219,6 +223,32 @@ describe('bank connection source and malvo provider migration', () => {
                 await app.query('COMMIT');
                 expect((await settled)[0].status).toBe('fulfilled');
             }
+        } finally {
+            await app.end();
+        }
+    });
+
+    it('primeira e terceira migrações juntas na mesma transação esperam BankSyncRuns via NOWAIT sem segurar Transactions nem BankConnections', async () => {
+        await db.transaction().execute(async (trx) => {
+            await downSyncRuns(trx);
+            await down(trx);
+        });
+        const app = new Client({ connectionString: isolated.url });
+        await app.connect();
+        try {
+            await app.query('BEGIN');
+            await app.query(WRITE_SYNC_RUNS);
+            const settled = Promise.allSettled([
+                db.transaction().execute(async (trx) => {
+                    await up(trx);
+                    await upSyncRuns(trx);
+                })
+            ]);
+            await untilMigrationRetries();
+            await app.query(WRITE_TRANSACTIONS);
+            await app.query(WRITE_CONNECTIONS);
+            await app.query('COMMIT');
+            expect((await settled)[0].status).toBe('fulfilled');
         } finally {
             await app.end();
         }

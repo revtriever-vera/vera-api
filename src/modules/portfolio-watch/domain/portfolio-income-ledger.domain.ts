@@ -49,4 +49,8 @@ export class PortfolioIncomeLedgerDomain {
     public async eraseAll(): Promise<number> {
         return this.ledger.eraseAll();
     }
+
+    public async hasAny(): Promise<boolean> {
+        return this.ledger.hasAny();
+    }
 }

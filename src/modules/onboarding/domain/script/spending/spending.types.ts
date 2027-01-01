@@ -88,7 +88,7 @@ export const INITIAL_SPENDING_STATE: SpendingScriptState = {
 };
 
 export type SpendingAction =
-    | { readonly type: 'SPEND_PATH'; readonly path: SpendPath }
+    | { readonly type: 'SPEND_PATH'; readonly path: SpendPath; readonly typed?: string }
     | { readonly type: 'PICK_BANK'; readonly bank: BankId }
     | { readonly type: BankConnectedActionType; readonly connections?: number }
     | { readonly type: 'PLUGGY_RANGE'; readonly connections?: number }

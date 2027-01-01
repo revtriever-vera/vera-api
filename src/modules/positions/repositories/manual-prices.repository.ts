@@ -67,6 +67,11 @@ export class ManualPricesRepository extends TenantRepository<'ManualPrices'> {
         return (await this.updateManyRows({ assetId }, { deletedAt: new Date() })).length;
     }
 
+    public async hasAny(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped().select('id').limit(1).executeTakeFirst();
+        return row !== undefined;
+    }
+
     private async rowsOf(assetIds: readonly string[] | null): Promise<ManualPrice[]> {
         const rows: ManualPriceSelection[] = await this.selectScoped()
             .select([

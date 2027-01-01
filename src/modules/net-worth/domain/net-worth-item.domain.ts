@@ -61,6 +61,10 @@ export class NetWorthItemDomain {
         return this.items.countActive();
     }
 
+    public async hasAny(): Promise<boolean> {
+        return this.items.hasAny();
+    }
+
     public async list(filter: HolderFilter): Promise<NetWorthItem[]> {
         const rows: NetWorthItemRow[] = await this.items.listByHolder(filter);
         const values: Map<string, NetWorthItemValueRow[]> = groupByItem(

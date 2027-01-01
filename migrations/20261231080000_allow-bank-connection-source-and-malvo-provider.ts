@@ -1,24 +1,24 @@
 import { Kysely, sql } from 'kysely';
 
-async function lockBothTables(db: Kysely<unknown>): Promise<void> {
+async function lockMigrationTables(db: Kysely<unknown>): Promise<void> {
     await sql`
         DO $$
         BEGIN
             FOR attempt IN 1..300 LOOP
                 BEGIN
-                    LOCK TABLE "BankConnections", "Transactions" IN ACCESS EXCLUSIVE MODE NOWAIT;
+                    LOCK TABLE "BankConnections", "Transactions", "BankSyncRuns" IN ACCESS EXCLUSIVE MODE NOWAIT;
                     RETURN;
                 EXCEPTION WHEN lock_not_available THEN
                     PERFORM pg_sleep(0.1);
                 END;
             END LOOP;
-            RAISE EXCEPTION 'Could not lock BankConnections and Transactions after 300 attempts';
+            RAISE EXCEPTION 'Could not lock BankConnections, Transactions and BankSyncRuns after 300 attempts';
         END $$
     `.execute(db);
 }
 
 export async function up(db: Kysely<unknown>): Promise<void> {
-    await lockBothTables(db);
+    await lockMigrationTables(db);
     await sql`ALTER TABLE "Transactions" DROP CONSTRAINT "Transactions_source_check"`.execute(db);
     await sql`
         ALTER TABLE "Transactions"
@@ -34,7 +34,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
 }
 
 export async function down(db: Kysely<unknown>): Promise<void> {
-    await lockBothTables(db);
+    await lockMigrationTables(db);
     const transactions = await sql<{ exists: boolean }>`
         SELECT EXISTS (SELECT 1 FROM "Transactions" WHERE "source" = 'bank_connection') AS "exists"
     `.execute(db);

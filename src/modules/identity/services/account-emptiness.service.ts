@@ -8,6 +8,7 @@ import { AccountDeletionLogDomain } from '../domain/account-deletion-log.domain'
 import { CompanyDomain } from '../domain/company.domain';
 import { ErasedArea, User } from '../domain/identity.types';
 import { UserDomain } from '../domain/user.domain';
+import { AccountDataPresencePort } from './account-data-presence.port';
 import { AccountDataRegistry } from './account-data.registry';
 
 const CHECKED_AREAS: ReadonlySet<string> = new Set<string>(['assets', 'banks']);
@@ -39,7 +40,10 @@ export class AccountEmptinessService {
         if (members.length > 1) {
             return false;
         }
-        const results: boolean[] = await Promise.all(this.ports().map(async (port) => this.areaIsEmpty(port, companyId)));
+        const results: boolean[] = await Promise.all([
+            ...this.summaryPorts().map(async (port: OnboardingAreaSummaryPort): Promise<boolean> => this.areaIsEmpty(port, companyId)),
+            ...this.presencePorts().map(async (port: AccountDataPresencePort): Promise<boolean> => this.presenceIsEmpty(port, companyId))
+        ]);
         return results.every(Boolean);
     }
 
@@ -62,13 +66,28 @@ export class AccountEmptinessService {
         }
     }
 
-    private ports(): OnboardingAreaSummaryPort[] {
-        return this.discovery
-            .getProviders()
-            .map((wrapper: InstanceWrapper): unknown => wrapper.instance)
-            .filter(
-                (instance: unknown): instance is OnboardingAreaSummaryPort =>
-                    instance instanceof OnboardingAreaSummaryPort && CHECKED_AREAS.has(instance.area)
-            );
+    private async presenceIsEmpty(port: AccountDataPresencePort, companyId: string): Promise<boolean> {
+        try {
+            return !(await port.hasRealData(companyId));
+        } catch {
+            return false;
+        }
+    }
+
+    private summaryPorts(): OnboardingAreaSummaryPort[] {
+        return this.instances().filter(
+            (instance: unknown): instance is OnboardingAreaSummaryPort =>
+                instance instanceof OnboardingAreaSummaryPort && CHECKED_AREAS.has(instance.area)
+        );
+    }
+
+    private presencePorts(): AccountDataPresencePort[] {
+        return this.instances().filter(
+            (instance: unknown): instance is AccountDataPresencePort => instance instanceof AccountDataPresencePort
+        );
+    }
+
+    private instances(): unknown[] {
+        return this.discovery.getProviders().map((wrapper: InstanceWrapper): unknown => wrapper.instance);
     }
 }

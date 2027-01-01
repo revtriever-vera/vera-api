@@ -23,6 +23,7 @@ import {
     TransactionFilter,
     TransactionPatch,
     TransactionTotals,
+    TRANSACTION_SOURCES,
     RULE_SCOPES,
     UncategorizedFilter,
     UncategorizedGroupMatch,
@@ -174,6 +175,16 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
 
     public async countReal(): Promise<number> {
         return this.countBySample(false);
+    }
+
+    public async hasReal(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.scopedSelect()
+            .select('id')
+            .where('isSample', '=', false)
+            .where('source', '<>', TRANSACTION_SOURCES.sample)
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
     }
 
     public async companyIdsWithRealAcrossTenants(): Promise<string[]> {

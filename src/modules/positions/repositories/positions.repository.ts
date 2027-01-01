@@ -53,6 +53,15 @@ export class PositionsRepository extends TenantRepository<'Positions'> {
         return (await this.findMany({ isSample: false }, { limit: POSITION_LIMIT })).length;
     }
 
+    public async hasReal(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped()
+            .select('id')
+            .where('isSample', '=', false)
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
+    }
+
     public async softDeleteSamples(): Promise<Position[]> {
         return this.updateManyRows({ isSample: true }, { deletedAt: new Date() });
     }

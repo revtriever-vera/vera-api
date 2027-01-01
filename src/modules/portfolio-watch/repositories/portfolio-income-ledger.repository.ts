@@ -43,6 +43,11 @@ export class PortfolioIncomeLedgerRepository extends TenantRepository<'Portfolio
         return this.hardDeleteWhere({}, PRUNE_BATCH);
     }
 
+    public async hasAny(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped().select('id').limit(1).executeTakeFirst();
+        return row !== undefined;
+    }
+
     public async listPage(offset: number, limit: number): Promise<IncomeLedgerRow[]> {
         return this.findMany(
             {},

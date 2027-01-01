@@ -68,6 +68,15 @@ export class BankConnectionsRepository extends TenantRepository<'BankConnections
         return Number(row?.total ?? 0);
     }
 
+    public async hasAny(): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped()
+            .select('id')
+            .where('provider', '=', MALVO_PROVIDER)
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
+    }
+
     public async countConnected(): Promise<number> {
         const row: CountRow | undefined = await this.selectScoped()
             .select((builder) => builder.fn.countAll().as('total'))
