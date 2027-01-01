@@ -1091,21 +1091,6 @@ export interface PlatformAuditLog {
     targetCompanyId: string | null;
 }
 
-export interface PluggyCredentials {
-    clientIdHint: string;
-    companyId: string;
-    createdAt: Generated<Timestamp>;
-    deletedAt: Timestamp | null;
-    id: string;
-    lastErrorCode: string | null;
-    lastVerifiedAt: Timestamp;
-    sealed: string;
-    sealerDriver: string;
-    status: string;
-    updatedAt: Generated<Timestamp>;
-    verifiedWith: Generated<string>;
-}
-
 export interface PortfolioEvents {
     amountPerUnit: Numeric | null;
     assetId: string;
@@ -1736,7 +1721,6 @@ export interface DB {
     PaidUsageNotices: PaidUsageNotices;
     PlatformAccessTokens: PlatformAccessTokens;
     PlatformAuditLog: PlatformAuditLog;
-    PluggyCredentials: PluggyCredentials;
     PortfolioEvents: PortfolioEvents;
     PortfolioHistoryRebuilds: PortfolioHistoryRebuilds;
     PortfolioIncomeLedger: PortfolioIncomeLedger;
