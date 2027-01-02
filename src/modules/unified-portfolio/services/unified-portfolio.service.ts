@@ -16,6 +16,11 @@ export type {
     UnifiedValueSource
 } from '../domain/unified-portfolio.types';
 
+export interface UnifiedSnapshot {
+    readonly portfolio: UnifiedPortfolio;
+    readonly titles: GroupedHoldingsSnapshot['titles'];
+}
+
 @Injectable()
 export class UnifiedPortfolioService {
     public constructor(
@@ -24,15 +29,20 @@ export class UnifiedPortfolioService {
     ) {}
 
     public async read(now: Date = new Date()): Promise<UnifiedPortfolio> {
+        return (await this.readWithTitles(now)).portfolio;
+    }
+
+    public async readWithTitles(now: Date = new Date()): Promise<UnifiedSnapshot> {
         const [holdings, balances]: [GroupedHoldingsSnapshot, BalanceRecord[]] = await Promise.all([
             this.holdingGroups.load(now),
             this.balances.listRecords()
         ]);
-        return buildUnifiedPortfolio({
+        const portfolio: UnifiedPortfolio = buildUnifiedPortfolio({
             asOf: holdings.asOf,
             usdRate: holdings.usdRate,
             holdings: holdings.holdings,
             balances
         });
+        return { portfolio, titles: holdings.titles };
     }
 }

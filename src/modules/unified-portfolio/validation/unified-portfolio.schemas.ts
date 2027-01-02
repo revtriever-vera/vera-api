@@ -4,6 +4,25 @@ import { REPLACED_BY_REASONS, UNIFIED_ITEM_KINDS, UNIFIED_VALUE_SOURCES } from '
 
 const minorSchema = (description: string): z.ZodNumber => z.number().int().describe(description);
 
+const institutionLogoUrl = z.string().nullable().describe('API-relative path to the official bank logo, null when unavailable');
+
+const fgcGroupSchema = z.object({
+    holderUserId: z.string().uuid().nullable().describe('Holder id, or null for the whole account as a separate holder'),
+    groupId: z.string().describe('Financial group id'),
+    groupName: z.string().describe('Financial group name'),
+    displayName: z.string().describe('Bank name for one bank or financial group name for multiple banks'),
+    institutionLogoUrl,
+    totalMinor: minorSchema('Sum of eligible holdings of this holder and group in BRL cents'),
+    state: z.enum(['above', 'near', 'none']).describe('Above includes the limit, near starts at nearFromMinor, none means no warning'),
+    itemIds: z.array(z.string().uuid()).describe('Counted portfolio items contributing to this total')
+});
+
+const fgcSchema = z.object({
+    limitPerGroupMinor: minorSchema('FGC limit per holder and financial group in BRL cents'),
+    nearFromMinor: minorSchema('Inclusive lower bound for the near warning in BRL cents'),
+    groups: z.array(fgcGroupSchema).describe('One entry per holder and eligible financial group, largest total first')
+});
+
 export const unifiedReplacedTargetSchema = z
     .object({
         kind: z.enum(REPLACED_KINDS).describe('Kind of holding replaced by this balance'),
@@ -17,6 +36,7 @@ export const unifiedPortfolioItemSchema = z.object({
     group: z.enum(BALANCE_GROUPS).describe('Investment group this item belongs to'),
     name: z.string().nullable().describe('Display name of the asset, title or balance'),
     symbol: z.string().nullable().describe('Ticker symbol for positions or balances replacing a position'),
+    institutionLogoUrl,
     bank: z.string().nullable().describe('Bank or issuer name when known'),
     product: z.string().nullable().describe('Product or fixed income title kind when known'),
     assetId: z.string().uuid().nullable().describe('Catalog asset id for positions or balances replacing a position'),
@@ -76,6 +96,7 @@ export const unifiedGroupSummarySchema = z.object({
 });
 
 export const unifiedPortfolioResponseSchema = z.object({
+    fgc: fgcSchema.describe('FGC exposure of active holdings and balances, excluding superseded and uncertain items'),
     currency: z.literal('BRL').describe('Every counted value in the unified portfolio is expressed in BRL cents'),
     asOf: z.string().describe('Reference date of the calculation (YYYY-MM-DD, Brazil time zone)'),
     empty: z.boolean().describe('True when there are no active counted items in any group'),

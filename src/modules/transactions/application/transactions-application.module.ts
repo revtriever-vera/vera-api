@@ -5,6 +5,7 @@ import { ContextModule } from '../../../core/context/context.module';
 import { CryptoModule } from '../../../core/crypto/crypto.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
+import { IssuersServicesModule } from '../../issuers/services/issuers-services.module';
 import { SpendingCategoriesApplicationModule } from '../../spending-categories/application/spending-categories-application.module';
 import { TransactionsDomainModule } from '../domain/transactions-domain.module';
 import { FinancialAccountService } from '../services/financial-account.service';
@@ -41,6 +42,7 @@ import { TransactionWriteApplication } from './transaction-write.application';
         TransactionsDomainModule,
         SpendingCategoriesApplicationModule,
         IdentityApplicationModule,
+        IssuersServicesModule,
         CryptoModule,
         ContextModule,
         ObservabilityModule,

@@ -72,3 +72,20 @@ export function searchIssuers(
         .slice(0, limit)
         .map((entry: Ranked): IssuerRecord => entry.record);
 }
+
+function indexNames(names: Map<string, string | null>, record: IssuerRecord): void {
+    for (const name of ownNames(record)) {
+        const prior: string | null | undefined = names.get(name);
+        names.set(name, prior === undefined || prior === record.id ? record.id : null);
+    }
+}
+
+export function bankNamesOf(records: Iterable<IssuerRecord>): ReadonlyMap<string, string | null> {
+    const names: Map<string, string | null> = new Map();
+    for (const record of records) {
+        if (record.kind === ISSUER_KINDS.bank) {
+            indexNames(names, record);
+        }
+    }
+    return names;
+}

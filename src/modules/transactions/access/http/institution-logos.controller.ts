@@ -17,6 +17,7 @@ export class InstitutionLogosController {
     public constructor(private readonly accounts: AccountApplication) {}
 
     @Get(':token')
+    @Header('Content-Security-Policy', "default-src 'none'; sandbox")
     @Header('X-Content-Type-Options', 'nosniff')
     @Header('Cross-Origin-Resource-Policy', 'cross-origin')
     @RateLimit({
@@ -25,16 +26,20 @@ export class InstitutionLogosController {
         windowSeconds: WINDOW_SECONDS,
         identify: (subject) => subject.ip
     })
-    @ApiParam({ name: 'token', description: 'Signed token from the institutionLogoUrl path of an account or connection' })
+    @ApiParam({ name: 'token', description: 'Official bank id or signed provider token from institutionLogoUrl' })
     @ApiOperation({
         summary: 'Bank logo, served by the API',
         description:
-            'Public, no session: an image tag cannot send the access token, and the signed token is the proof. The API fetches the ' +
-            'logo from the provider once, keeps it in memory and serves it, so the browser never contacts a third-party origin. Only ' +
-            'URLs the API itself signed are fetched; anything else is a 404.'
+            'Public image from the fixed bank catalog or a signed provider URL. Only bundled images can be SVG. ' +
+            'When a provider image fails, the signed bank id selects the official local logo if available.'
     })
-    @ApiProduces('image/png', 'image/jpeg', 'image/webp', 'image/gif')
+    @ApiProduces('image/svg+xml', 'image/png', 'image/jpeg', 'image/webp', 'image/gif')
     @ApiResponse({ status: 200, description: 'The logo image' })
+    @ApiProblemResponse({
+        status: 400,
+        description: 'Invalid logo parameter',
+        example: { type: 'validation_failed', title: 'ZodValidationException', status: 400 }
+    })
     @ApiProblemResponse({
         status: 404,
         description: 'Invalid token, or the provider logo is unavailable (transactions.logo_not_found)',

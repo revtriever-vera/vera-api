@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
+import type { BalanceWrite } from '../../src/modules/investment-balances/services/investment-balances.service';
+import type { UnifiedPortfolioResponse } from '../../src/modules/unified-portfolio/validation/unified-portfolio.schemas';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher } from './support/queue';
@@ -65,6 +67,86 @@ describe('fixed income coverage (FGC)', () => {
         expect(response.status).toBe(200);
         return response.body;
     }
+
+    async function unified(account: Account): Promise<UnifiedPortfolioResponse> {
+        const response = await harness.call<UnifiedPortfolioResponse>(account.token, 'GET', '/portfolio/unified');
+        expect(response.status).toBe(200);
+        return response.body;
+    }
+
+    async function balance(account: Account, fields: Record<string, unknown>): Promise<BalanceWrite> {
+        const response = await harness.call<BalanceWrite>(account.token, 'POST', '/investment-balances', {
+            group: 'fixed_income',
+            ...fields
+        });
+        expect(response.status).toBe(201);
+        return response.body;
+    }
+
+    it('uses only active unified items and keeps the original coverage screen unchanged across overrides and undo', async () => {
+        const owner = await harness.signUp('fgc-active');
+        const other = await harness.signUp('fgc-other');
+        const title = await createTitle(owner, { issuerId: 'nu-financeira', appliedMinor: 2_800_000 });
+        const original = await coverage(owner);
+        const corrected = await balance(owner, { replaces: { kind: 'fixed_income', id: title }, valueMinor: 23_800_000 });
+        await balance(other, { bank: 'Nubank', product: 'CDB', valueMinor: 30_000_000 });
+        const near = await unified(owner);
+        expect(near.fgc.groups).toMatchObject([
+            {
+                displayName: 'Nubank',
+                institutionLogoUrl: '/spending/institution-logos/nu-financeira',
+                state: 'near',
+                totalMinor: 23_800_000,
+                itemIds: [corrected.balance.id]
+            }
+        ]);
+        expect(near.groups.flatMap((group) => group.items)).toMatchObject([
+            {
+                id: corrected.balance.id,
+                institutionLogoUrl: '/spending/institution-logos/nu-financeira'
+            }
+        ]);
+        const lci = await balance(owner, { bank: 'NUBANK', product: 'lci', valueMinor: 3_200_000 });
+        const above = await unified(owner);
+        expect(above.fgc.groups).toMatchObject([
+            { state: 'above', totalMinor: 27_000_000, itemIds: [corrected.balance.id, lci.balance.id] }
+        ]);
+        const total = await harness.call<BalanceWrite>(owner.token, 'PUT', '/investment-balances/total', {
+            group: 'fixed_income',
+            valueMinor: 40_000_000
+        });
+        expect(total.status).toBe(200);
+        expect((await unified(owner)).fgc.groups).toEqual([]);
+        expect(await coverage(owner)).toEqual(original);
+        const undone = await harness.call(owner.token, 'POST', '/investment-balances/undo', total.body.undo);
+        expect(undone.status).toBe(200);
+        expect((await unified(owner)).fgc).toEqual(above.fgc);
+        const removed = await harness.call(owner.token, 'DELETE', `/investment-balances/${corrected.balance.id}`);
+        expect(removed.status).toBe(200);
+        expect((await unified(owner)).fgc.groups).toMatchObject([
+            {
+                totalMinor: original.groups[0]!.totalMinor + 3_200_000,
+                state: 'none'
+            }
+        ]);
+    });
+
+    it('groups titles and balances across banks, retaining the holder when a title is corrected', async () => {
+        const owner = await harness.signUp('fgc-holders');
+        const mine = await createTitle(owner, { issuerId: 'banco-pan', holderUserId: owner.user.id });
+        await createTitle(owner, { issuerId: 'banco-pan', appliedMinor: 20_000_000 });
+        await balance(owner, { replaces: { kind: 'fixed_income', id: mine }, valueMinor: 22_499_999 });
+        await balance(owner, { bank: 'BTG', product: 'LCD', valueMinor: 5_000_000 });
+        await balance(owner, { bank: 'Itaú', product: 'CDB', valueMinor: 30_000_000, uncertain: true });
+        await balance(owner, { bank: 'Itaú', product: null, valueMinor: 30_000_000 });
+        await balance(owner, { bank: null, product: 'LCI', valueMinor: 30_000_000 });
+        await balance(owner, { bank: 'Itaú', product: 'Ações', group: 'stocks', valueMinor: 30_000_000 });
+        const response = await unified(owner);
+        expect(response.fgc.groups).toMatchObject([
+            { holderUserId: null, displayName: 'BTG Pactual', state: 'above' },
+            { holderUserId: owner.user.id, displayName: 'Banco Pan', totalMinor: 22_499_999, state: 'none' }
+        ]);
+    });
 
     it('groups Pan and BTG Pactual, keeps the debenture outside and ignores the other company', async () => {
         const account: Account = await harness.signUp('fgc-a');

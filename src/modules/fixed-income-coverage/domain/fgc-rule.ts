@@ -36,7 +36,7 @@ export function isCoveredKind(kind: string | null): boolean {
     return kind !== null && FGC_COVERED_TITLE_KINDS.includes(kind);
 }
 
-function issuerIsCovered(issuer: FgcIssuer): boolean {
+export function issuerIsCovered(issuer: FgcIssuer): boolean {
     return issuer.kind === BANK && issuer.fgcAssociated;
 }
 

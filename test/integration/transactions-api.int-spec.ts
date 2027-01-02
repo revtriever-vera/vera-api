@@ -423,6 +423,23 @@ describe('transactions api', () => {
         expect(remaining.body.totals.count).toBe(2);
     });
 
+    it('serves a local SVG for a typed file account with restrictive image headers', async () => {
+        const owner = await harness.signUp('file-logo');
+        await seedAccount(owner, 'file', 'ITAU');
+        const listed = await harness.call<{ accounts: AccountBody[] }>(owner.token, 'GET', '/spending/accounts');
+        const path = listed.body.accounts[0]?.institutionLogoUrl;
+        expect(path).toBe('/spending/institution-logos/itau-unibanco');
+        const image = await harness.callRaw(null, path!);
+        expect(image.status).toBe(200);
+        expect(image.headers.get('content-type')).toContain('image/svg+xml');
+        expect(image.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(image.headers.get('content-security-policy')).toContain("default-src 'none'");
+        expect(image.headers.get('content-security-policy')).toContain('sandbox');
+        expect(image.bytes.toString()).toMatch(/^<svg /);
+        const unknown = await harness.callRaw(null, '/spending/institution-logos/itau.svg');
+        expect(unknown.status).toBe(404);
+    });
+
     it('logo do banco: rota pública serve a imagem pela API, com cache, e recusa token adulterado', async () => {
         const owner: Account = await harness.signUp('logo');
         await seedAccount(owner, 'provider', 'Itaú');
@@ -441,7 +458,7 @@ describe('transactions api', () => {
         try {
             const first = await harness.callRaw(null, path);
             const second = await harness.callRaw(null, path);
-            const forged = await harness.callRaw(null, `${path.slice(0, -1)}0`);
+            const forged = await harness.callRaw(null, `${path.slice(0, -1)}${path.endsWith('0') ? '1' : '0'}`);
             const stranger = await harness.callRaw(null, '/spending/institution-logos/abc.def');
 
             expect(first.status).toBe(200);

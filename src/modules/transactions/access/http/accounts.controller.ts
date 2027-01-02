@@ -28,6 +28,7 @@ const ACCOUNT_EXAMPLE: Record<string, unknown> = {
     name: 'Nubank Cartão',
     kind: 'credit_card',
     institutionName: 'Nubank',
+    institutionLogoUrl: '/spending/institution-logos/nu-financeira',
     numberLast4: '4321',
     currency: 'BRL',
     source: 'bank_connection',

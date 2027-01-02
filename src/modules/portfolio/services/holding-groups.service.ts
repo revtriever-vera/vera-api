@@ -19,6 +19,7 @@ import {
     BrlSourceTitle,
     GroupedHolding,
     GroupedHoldingsSnapshot,
+    GroupedTitleDetails,
     HoldingClassRef,
     HoldingTarget,
     InvestmentGroup
@@ -32,6 +33,7 @@ export { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf } from '../dom
 export type {
     GroupedHolding,
     GroupedHoldingsSnapshot,
+    GroupedTitleDetails,
     GroupedHoldingValueSource,
     HoldingClassRef,
     HoldingSnapshot,
@@ -60,6 +62,11 @@ interface BuildHoldingsInput {
     readonly classes: readonly HoldingClassRef[];
     readonly assignments: readonly BrlSourceAssignment[];
     readonly usdRate: PortfolioRate | null;
+}
+
+function titleDetailsOf(entry: ValuedTitle): [string, GroupedTitleDetails] {
+    const { id, holderUserId, issuerId, currency } = entry.title;
+    return [id, { holderUserId, issuerId, currency, matured: entry.valuation.matured }];
 }
 
 function isRealHeldPosition(position: Position): boolean {
@@ -334,7 +341,7 @@ export class HoldingGroupsService {
             assignments: rawAssignments.map((item: ClassAssignment): BrlSourceAssignment => toAssignment(item)),
             usdRate
         });
-        return { asOf, usdRate, holdings };
+        return { asOf, usdRate, holdings, titles: new Map(valuedTitles.map(titleDetailsOf)) };
     }
 
     private buildHoldings(input: BuildHoldingsInput): GroupedHolding[] {
