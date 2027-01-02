@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { makeTransactionImport } from '../../../../test/support/spending-factories';
+import { makeTransactionImport, makeTransactionSnapshot } from '../../../../test/support/spending-factories';
 import { TransactionImportsRepository } from '../repositories/transaction-imports.repository';
+import { TransactionImportChangeDomain } from './transaction-import-change.domain';
 import { TransactionImportDomain } from './transaction-import.domain';
 
 function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
     domain: TransactionImportDomain;
     repo: Record<string, ReturnType<typeof vi.fn>>;
+    changes: Record<string, ReturnType<typeof vi.fn>>;
 } {
     const repo: Record<string, ReturnType<typeof vi.fn>> = {
         create: vi.fn().mockImplementation((data: object) => Promise.resolve(makeTransactionImport({ ...data }))),
@@ -18,9 +20,30 @@ function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
         findPeriodsByIds: vi.fn().mockResolvedValue(new Map([['i1', { fromDate: '2026-09-01', toDate: '2026-09-30' }]])),
         listActiveIdsByAccount: vi.fn().mockResolvedValue(['i1']),
         hasActiveByAccountExcluding: vi.fn().mockResolvedValue(false),
-        softDeleteByAccounts: vi.fn().mockResolvedValue([])
+        findEarliestActiveByAccountExcluding: vi.fn().mockResolvedValue(found),
+        findEarliestActiveByAccountAfter: vi.fn().mockResolvedValue(found),
+        markCreatedAccount: vi.fn().mockResolvedValue(undefined),
+        setFilledNumberLast4IfEmpty: vi.fn().mockResolvedValue(undefined),
+        softDeleteSamples: vi.fn().mockResolvedValue([makeTransactionImport({ id: 's1' })]),
+        softDeleteByAccounts: vi.fn().mockResolvedValue([makeTransactionImport({ id: 'i1' })])
     };
-    return { domain: new TransactionImportDomain(repo as unknown as TransactionImportsRepository), repo };
+    const changes: Record<string, ReturnType<typeof vi.fn>> = {
+        recordMany: vi.fn().mockResolvedValue(undefined),
+        listByImport: vi.fn().mockResolvedValue([]),
+        listByTransactionIds: vi.fn().mockResolvedValue([]),
+        updateBeforeState: vi.fn().mockResolvedValue(undefined),
+        promoteToUpdated: vi.fn().mockResolvedValue(undefined),
+        removeByIds: vi.fn().mockResolvedValue(1),
+        removeByImports: vi.fn().mockResolvedValue(1)
+    };
+    return {
+        domain: new TransactionImportDomain(
+            repo as unknown as TransactionImportsRepository,
+            changes as unknown as TransactionImportChangeDomain
+        ),
+        repo,
+        changes
+    };
 }
 
 describe('TransactionImportDomain', () => {
@@ -33,12 +56,22 @@ describe('TransactionImportDomain', () => {
             channel: 'upload',
             fileName: 'x.csv',
             fileSha256: 'b'.repeat(64),
-            rows: 9
+            rows: 9,
+            createdAccount: true,
+            filledNumberLast4: '4321'
         });
         await domain.finish('i1', { inserted: 1, duplicates: 2, rejected: 3 });
         await domain.finish('i1', { inserted: 0, duplicates: 0, rejected: 9, status: 'failed' });
 
-        expect(repo['create']).toHaveBeenCalledWith(expect.objectContaining({ status: 'processing', periodStart: null, isSample: false }));
+        expect(repo['create']).toHaveBeenCalledWith(
+            expect.objectContaining({
+                status: 'processing',
+                periodStart: null,
+                isSample: false,
+                createdAccount: true,
+                filledNumberLast4: '4321'
+            })
+        );
         expect(repo['finish']).toHaveBeenNthCalledWith(1, 'i1', { inserted: 1, duplicates: 2, rejected: 3, status: 'completed' });
         expect(repo['finish']).toHaveBeenNthCalledWith(2, 'i1', expect.objectContaining({ status: 'failed' }));
     });
@@ -53,8 +86,10 @@ describe('TransactionImportDomain', () => {
         await expect(domain.markUndone('x')).rejects.toMatchObject({ code: 'imports.import_not_found' });
     });
 
-    it('lê o lote, pagina, conta e só remove por conta quando há contas', async () => {
-        const { domain, repo } = build();
+    it('lê o lote, pagina, conta, delega alterações e limpa vínculos ao apagar contas ou exemplos', async () => {
+        const { domain, repo, changes } = build();
+        const snap = makeTransactionSnapshot();
+        const now = new Date('2026-10-01T10:00:00.000Z');
 
         await expect(domain.require('i1')).resolves.toMatchObject({ id: 'i1' });
         await expect(domain.markUndone('i1')).resolves.toMatchObject({ id: 'i1' });
@@ -67,11 +102,27 @@ describe('TransactionImportDomain', () => {
         await expect(domain.periodsByIds(['i1'])).resolves.toEqual(new Map([['i1', { fromDate: '2026-09-01', toDate: '2026-09-30' }]]));
         expect(repo['findPeriodsByIds']).toHaveBeenCalledWith(['i1']);
         await expect(domain.listActiveIdsByAccount('a')).resolves.toEqual(['i1']);
-        expect(repo['listActiveIdsByAccount']).toHaveBeenCalledWith('a');
         await expect(domain.hasActiveByAccountExcluding('a', ['i1'])).resolves.toBe(false);
-        expect(repo['hasActiveByAccountExcluding']).toHaveBeenCalledWith('a', ['i1']);
+        await expect(domain.findEarliestActiveByAccountExcluding('a', ['i1'])).resolves.toMatchObject({ id: 'i1' });
+        await expect(domain.findEarliestActiveByAccountAfter('a', now, 'i1')).resolves.toMatchObject({ id: 'i1' });
+        await domain.markCreatedAccount('i1');
+        await domain.setFilledNumberLast4IfEmpty('i1', '4321');
         await domain.removeByAccounts([]);
         await domain.removeByAccounts(['a']);
+        await expect(domain.removeSamples()).resolves.toBe(1);
+        await domain.recordChanges([]);
+        await domain.listChangesByImport('i1');
+        await domain.listChangesByTransactionIds(['t1']);
+        await domain.updateChangeBeforeState('c1', snap, true);
+        await domain.promoteChangeToUpdated('c1', snap, snap, false);
+        await domain.removeChangesByIds(['c1']);
+        await domain.removeChangesByImport('i1');
+
         expect(repo['softDeleteByAccounts']).toHaveBeenCalledTimes(1);
+        expect(changes['removeByImports']).toHaveBeenCalledWith(['i1']);
+        expect(changes['removeByImports']).toHaveBeenCalledWith(['s1']);
+        expect(changes['recordMany']).toHaveBeenCalledWith([]);
+        expect(changes['updateBeforeState']).toHaveBeenCalledWith('c1', snap, true);
+        expect(changes['promoteToUpdated']).toHaveBeenCalledWith('c1', snap, snap, false);
     });
 });

@@ -25,7 +25,7 @@ function build() {
     const imports = {
         list: vi.fn().mockResolvedValue({ data: [VIEW], pagination: { page: 1, pageSize: 50, totalRecords: 1, totalPages: 1 } }),
         find: vi.fn().mockResolvedValue(VIEW),
-        undo: vi.fn().mockResolvedValue({ removed: 4 })
+        undo: vi.fn().mockResolvedValue({ removed: 4, restored: 1, skipped: [] })
     };
     const accounts = { list: vi.fn().mockResolvedValue([{ id: 'acc-1', name: 'Nubank Cartão' }]) };
     const logs = { record: vi.fn() };
@@ -51,10 +51,10 @@ describe('ImportListApplication', () => {
         expect(page.pagination.totalRecords).toBe(1);
     });
 
-    it('desfaz o lote e devolve quantas linhas saíram', async () => {
+    it('desfaz o lote e devolve quantas linhas saíram, voltaram ou ficaram sem reversão', async () => {
         const { application, imports, logs, metrics } = build();
 
-        await expect(application.undo('imp-1')).resolves.toEqual({ removed: 4 });
+        await expect(application.undo('imp-1')).resolves.toEqual({ removed: 4, restored: 1, skipped: [] });
 
         expect(imports.undo).toHaveBeenCalledWith('imp-1');
         expect(logs.record).toHaveBeenCalledWith('undone', expect.objectContaining({ importId: 'imp-1', format: 'ofx' }));

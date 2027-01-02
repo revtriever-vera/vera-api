@@ -590,4 +590,44 @@ describe('plan', () => {
         expect(isBankConnectionSource('ofx')).toBe(false);
         expect(isBankConnectionSource('sample')).toBe(false);
     });
+
+    it('plan expõe a linha casada em unchanged e duplicate, e nulo em insert', () => {
+        const existingRow: Transaction = makeTransaction({
+            id: 'tx-exact',
+            source: 'ofx',
+            externalId: 'ofx:1',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-5000',
+            description: 'COMPRA',
+            normalizedDescription: 'COMPRA'
+        });
+        const crossRow: Transaction = makeTransaction({
+            id: 'tx-cross',
+            source: 'ofx',
+            externalId: 'ofx:2',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-3250',
+            description: 'UBER *TRIP',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const items: PreparedTransaction[] = [
+            prepared({ externalId: 'ofx:1', date: '2026-09-10', amountMinor: -5000, description: 'COMPRA', normalizedDescription: 'COMPRA' }),
+            prepared({ externalId: 'csv:2', date: '2026-09-10', amountMinor: -3250, description: 'Uber', normalizedDescription: 'UBER' }),
+            prepared({ externalId: 'csv:3', date: '2026-09-10', amountMinor: -9900, description: 'NOVA', normalizedDescription: 'NOVA' })
+        ];
+
+        const planned = plan(
+            items,
+            context(
+                'csv',
+                { existing: new Map([['ofx:1', existingRow]]), batchRange: rangeOf(items) },
+                [existingRow, crossRow],
+                rangeOf(items)
+            )
+        );
+
+        expect(planned[0]?.matched).toBe(existingRow);
+        expect(planned[1]?.matched).toBe(crossRow);
+        expect(planned[2]?.matched).toBeNull();
+    });
 });

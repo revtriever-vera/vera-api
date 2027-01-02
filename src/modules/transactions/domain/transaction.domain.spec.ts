@@ -17,6 +17,8 @@ function build(
         'markAbsorbed',
         'listPage',
         'listAfter',
+        'listByIds',
+        'listByImport',
         'totals',
         'hasReal',
         'hasAnyByAccountExcludingImport',
@@ -27,6 +29,7 @@ function build(
         'countOtherCurrencies',
         'softDeleteByAccounts',
         'softDeleteByImport',
+        'softDeleteByIds',
         'clearAbsorbedByImport',
         'selectBatch',
         'countSelection',
@@ -36,6 +39,8 @@ function build(
     const repo: Record<string, ReturnType<typeof vi.fn>> = Object.fromEntries(
         names.map((name: string) => [name, vi.fn().mockResolvedValue(1)])
     );
+    repo['listByIds'] = vi.fn().mockResolvedValue([makeTransaction({ id: 't1' })]);
+    repo['listByImport'] = vi.fn().mockResolvedValue([makeTransaction({ id: 't1' })]);
     repo['countActive'] = vi.fn().mockResolvedValue(count);
     repo['findById'] = vi.fn().mockResolvedValue(found);
     repo['patch'] = vi.fn().mockResolvedValue(found);
@@ -93,9 +98,13 @@ describe('TransactionDomain', () => {
         const { domain, repo } = build();
 
         await expect(domain.removeByAccounts([])).resolves.toBe(0);
+        await expect(domain.removeByIds([])).resolves.toBe(0);
+        await expect(domain.listByIds([])).resolves.toEqual([]);
         await expect(domain.applyOutcome([], { categoryId: null, source: 'none', ruleId: null })).resolves.toBe(0);
         await expect(domain.moveCategory([], 'c')).resolves.toBe(0);
         expect(repo['softDeleteByAccounts']).not.toHaveBeenCalled();
+        expect(repo['softDeleteByIds']).not.toHaveBeenCalled();
+        expect(repo['listByIds']).not.toHaveBeenCalled();
         expect(repo['applyOutcome']).not.toHaveBeenCalled();
         expect(repo['moveCategory']).not.toHaveBeenCalled();
     });
@@ -122,6 +131,9 @@ describe('TransactionDomain', () => {
         await domain.countOtherCurrencies('2026-09');
         await domain.removeByAccounts(['a']);
         await domain.removeByImport('i');
+        await domain.removeByIds(['t1']);
+        await domain.listByIds(['t1']);
+        await domain.listByImport('i');
         await domain.releaseAbsorbedByImport('i');
         await domain.selectBatch({ kind: 'rule', ruleId: 'r' }, null, 10, false);
         await domain.countSelection({ kind: 'rule', ruleId: 'r' }, false);

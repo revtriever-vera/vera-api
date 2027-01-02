@@ -52,7 +52,7 @@ function build(
     const imports = {
         record: vi.fn().mockResolvedValue(view()),
         finish: vi.fn((_id: string, counts: Record<string, unknown>) => view({ ...counts, status: counts['status'] ?? 'completed' })),
-        undo: vi.fn().mockResolvedValue({ removed: 3 })
+        undo: vi.fn().mockResolvedValue({ removed: 3, restored: 0, skipped: [] })
     };
     const ingestion = { ingest: vi.fn(ingest) };
     const accounts = {
@@ -107,7 +107,15 @@ describe('StatementCommitService', () => {
         const result = await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload');
 
         expect(imports.record).toHaveBeenCalledWith(
-            expect.objectContaining({ accountId: 'acc-1', format: 'ofx', rows: 4, periodStart: '2026-09-08', periodEnd: '2026-09-20' })
+            expect.objectContaining({
+                accountId: 'acc-1',
+                format: 'ofx',
+                rows: 4,
+                periodStart: '2026-09-08',
+                periodEnd: '2026-09-20',
+                createdAccount: false,
+                filledNumberLast4: null
+            })
         );
         expect(ingestion.ingest).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-1', source: 'ofx', importId: 'imp-1' }));
         expect(result).toMatchObject({
@@ -407,7 +415,9 @@ describe('StatementCommitService', () => {
         expect(accounts.reserveNumberLast4).toHaveBeenCalledWith('acc-nu-csv', '4321');
         expect(accounts.releaseNumberLast4).not.toHaveBeenCalled();
         expect(accounts.createFileAccount).not.toHaveBeenCalled();
-        expect(imports.record).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-nu-csv' }));
+        expect(imports.record).toHaveBeenCalledWith(
+            expect.objectContaining({ accountId: 'acc-nu-csv', createdAccount: false, filledNumberLast4: '4321' })
+        );
     });
 
     it('quando a ingestão falha, libera a reserva do final e não mascara o erro original se a liberação falhar', async () => {

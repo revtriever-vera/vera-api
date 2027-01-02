@@ -90,10 +90,12 @@ describe('FinancialAccountDomain', () => {
     it('devolve a conta quando existe e remove em lote só com ids', async () => {
         const { domain, repo } = build();
 
+        await expect(domain.find('a1')).resolves.toMatchObject({ id: 'a1' });
         await expect(domain.require('a1')).resolves.toMatchObject({ id: 'a1' });
         await expect(domain.lockCompany()).resolves.toBeUndefined();
         expect(repo['lockCompany']).toHaveBeenCalledTimes(1);
         await expect(domain.lock('a1')).resolves.toMatchObject({ id: 'a1' });
+        await expect(domain.lockIfActive('a1')).resolves.toMatchObject({ id: 'a1' });
         await expect(domain.fillNumberLast4IfEmpty('a1', '4321')).resolves.toMatchObject({ id: 'a1' });
         expect(repo['fillNumberLast4']).toHaveBeenCalledWith('a1', '4321');
         repo['fillNumberLast4']?.mockResolvedValueOnce(null);

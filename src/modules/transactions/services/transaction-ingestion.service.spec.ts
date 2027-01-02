@@ -60,7 +60,8 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
         newId: vi.fn().mockImplementation(() => `new-${String(Math.random())}`)
     };
     const imports: Record<string, ReturnType<typeof vi.fn>> = {
-        periodsByIds: vi.fn().mockResolvedValue(overrides.importPeriods ?? new Map<string, DateRange>())
+        periodsByIds: vi.fn().mockResolvedValue(overrides.importPeriods ?? new Map<string, DateRange>()),
+        recordChanges: vi.fn().mockResolvedValue(undefined)
     };
     const categorize: ReturnType<typeof vi.fn> = vi
         .fn()
@@ -737,5 +738,80 @@ describe('TransactionIngestionService', () => {
 
         expect(result.inserted).toBe(0);
         expect(built.lock).not.toHaveBeenCalled();
+    });
+
+    it('registra snapshot antes e depois ao atualizar ou casar linhas de arquivo com importId', async () => {
+        const updatedRow: Transaction = makeTransaction({
+            id: 'tx-upd',
+            source: 'ofx',
+            importId: 'imp-a',
+            externalId: 'ofx:1',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-5000',
+            description: 'COMPRA ANTIGA',
+            normalizedDescription: 'COMPRA ANTIGA',
+            categoryId: null,
+            categorySource: 'none'
+        });
+        const matchedRow: Transaction = makeTransaction({
+            id: 'tx-match',
+            source: 'ofx',
+            importId: 'imp-a',
+            externalId: 'ofx:2',
+            date: new Date(2026, 8, 11),
+            amountMinor: '-3250',
+            description: 'UBER *TRIP',
+            normalizedDescription: 'UBER TRIP',
+            categoryId: 'cat-user',
+            categorySource: 'user'
+        });
+        const bankRow: Transaction = makeTransaction({
+            id: 'tx-bank',
+            source: 'bank_connection',
+            importId: null,
+            externalId: 'malvo:1',
+            absorbedExternalId: 'ofx:3',
+            absorbedImportId: 'imp-a',
+            date: new Date(2026, 8, 12),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const built: Built = build(account, {
+            existing: [updatedRow],
+            fileRows: [updatedRow, matchedRow],
+            providerRows: [bankRow],
+            importPeriods: new Map([['imp-a', { fromDate: '2026-09-01', toDate: '2026-09-30' }]])
+        });
+
+        await built.service.ingest({
+            accountId: 'acc',
+            source: 'ofx',
+            importId: 'imp-b',
+            items: [
+                incoming('ofx:1', { date: '2026-09-10', amountMinor: -6500, description: 'COMPRA NOVA' }),
+                incoming('ofx:cross', { date: '2026-09-11', amountMinor: -3250, description: 'Uber' }),
+                incoming('ofx:3', { date: '2026-09-12', amountMinor: -1500, description: 'CAFE' })
+            ]
+        });
+
+        expect(built.imports['recordChanges']).toHaveBeenCalledWith([
+            expect.objectContaining({
+                importId: 'imp-b',
+                transactionId: 'tx-upd',
+                kind: 'updated',
+                categoryUpdated: true,
+                beforeState: expect.objectContaining({ amountMinor: -5000, description: 'COMPRA ANTIGA', categoryId: null }),
+                afterState: expect.objectContaining({ amountMinor: -6500, description: 'COMPRA NOVA', categoryId: 'cat-1' })
+            }),
+            expect.objectContaining({
+                importId: 'imp-b',
+                transactionId: 'tx-match',
+                kind: 'matched',
+                categoryUpdated: false,
+                beforeState: expect.objectContaining({ externalId: 'ofx:2', description: 'UBER *TRIP' }),
+                afterState: expect.objectContaining({ externalId: 'ofx:cross', description: 'Uber' })
+            })
+        ]);
     });
 });

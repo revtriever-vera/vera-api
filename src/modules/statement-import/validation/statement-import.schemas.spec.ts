@@ -3,6 +3,7 @@ import {
     commitBodySchema,
     csvMappingSchema,
     importCommitSchema,
+    importRemovedSchema,
     modelCommitBodySchema,
     multipartBodyOf,
     previewBodySchema
@@ -112,5 +113,15 @@ describe('importCommitSchema', () => {
 
         expect(parsed.success).toBe(true);
         expect(parsed.success ? parsed.data.similar : []).toHaveLength(60);
+    });
+});
+
+describe('importRemovedSchema', () => {
+    it('aceita contagens de removidas, restauradas e lista de ids ignorados', () => {
+        const id = '0199c3a0-2222-7c52-9d0e-3f6a1b2c4d5e';
+
+        expect(importRemovedSchema.safeParse({ removed: 2, restored: 1, skipped: [id] }).success).toBe(true);
+        expect(importRemovedSchema.safeParse({ removed: 2, restored: 0, skipped: ['nao-uuid'] }).success).toBe(false);
+        expect(importRemovedSchema.safeParse({ removed: 2 }).success).toBe(false);
     });
 });
