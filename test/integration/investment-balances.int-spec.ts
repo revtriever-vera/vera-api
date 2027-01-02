@@ -302,4 +302,77 @@ describe('investment balances', () => {
         expect(await list(other)).toEqual([foreign.balance]);
         expect((await undo(other, foreign.undo)).revertedIds).toEqual([foreign.balance.id]);
     });
+
+    it('records a batch under one undo, reverts all items together, skips modified rows and handles superseded batches', async () => {
+        const owner = await harness.signUp('balance-batch-undo');
+        const service = harness.app.get(InvestmentBalancesService);
+        const batch = await harness.inCompany(owner.company.id, async () =>
+            service.addBatch(
+                [
+                    { group: 'fixed_income', valueMinor: 42_626, valueDate: '2026-10-02' },
+                    { group: 'stocks', valueMinor: 857_374, valueDate: '2026-10-02' }
+                ],
+                'contribution'
+            )
+        );
+        expect(batch.balances.map((item) => [item.group, item.valueMinor, item.source])).toEqual([
+            ['fixed_income', 42_626, 'contribution'],
+            ['stocks', 857_374, 'contribution']
+        ]);
+        const ordered = [...batch.balances].sort((left, right) => left.id.localeCompare(right.id));
+        expect(batch.undo.balanceIds).toEqual(batch.balances.map((item) => item.id));
+        expect(await list(owner)).toEqual(ordered);
+
+        const exported = await harness.call<{ sections: Record<string, unknown> }>(owner.token, 'GET', '/account/export');
+        expect(exported.body.sections['investment-balances']).toEqual({
+            balances: ordered,
+            pendingChange: {
+                balanceId: batch.undo.balanceIds[0],
+                kind: 'insert_batch',
+                balanceIds: batch.undo.balanceIds
+            }
+        });
+
+        const reverted = await undo(owner, batch.undo);
+        expect(reverted.skippedIds).toEqual([]);
+        expect(reverted.revertedIds.sort()).toEqual([...batch.undo.balanceIds].sort());
+        expect(await list(owner)).toEqual([]);
+        expect(await undo(owner, batch.undo)).toEqual({ revertedIds: [], skippedIds: [] });
+
+        const partialBatch = await harness.inCompany(owner.company.id, async () =>
+            service.addBatch(
+                [
+                    { group: 'fixed_income', valueMinor: 42_626, valueDate: '2026-10-02' },
+                    { group: 'stocks', valueMinor: 857_374, valueDate: '2026-10-02' }
+                ],
+                'contribution'
+            )
+        );
+        const modifiedId = partialBatch.balances[0]!.id;
+        const untouchedId = partialBatch.balances[1]!.id;
+        await harness.pg.query(
+            'UPDATE "InvestmentBalances" SET "changeId" = gen_random_uuid(), "valueMinor" = 50000 WHERE "companyId" = $1 AND id = $2',
+            [owner.company.id, modifiedId]
+        );
+        expect(await undo(owner, partialBatch.undo)).toEqual({
+            revertedIds: [untouchedId],
+            skippedIds: [modifiedId]
+        });
+        expect(await list(owner)).toEqual([{ ...partialBatch.balances[0]!, valueMinor: 50_000 }]);
+
+        const supersededBatch = await harness.inCompany(owner.company.id, async () =>
+            service.addBatch(
+                [
+                    { group: 'fixed_income', valueMinor: 42_626, valueDate: '2026-10-02' },
+                    { group: 'stocks', valueMinor: 857_374, valueDate: '2026-10-02' }
+                ],
+                'contribution'
+            )
+        );
+        await add(owner, { group: 'crypto', valueMinor: 10_000 });
+        expect(await undo(owner, supersededBatch.undo)).toEqual({
+            revertedIds: [],
+            skippedIds: supersededBatch.undo.balanceIds
+        });
+    });
 });

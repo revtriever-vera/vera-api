@@ -5,6 +5,7 @@ import { GroupedHolding, HoldingGroupsService, HoldingTarget } from '../../portf
 import { resolveEffectiveBalances, ResolvedBalance } from '../domain/effective-balances';
 import {
     BalanceInsertInput,
+    BatchBalanceInsertInput,
     GroupTotalDomainWrite,
     HoldingReplacementInput,
     InvestmentBalancesDomain,
@@ -20,8 +21,10 @@ import { BalanceGroup, BalanceRecord, BalanceSource } from '../domain/investment
 import { replacedGroupItemsOf } from '../domain/replaced-group-items';
 import {
     AddBalanceDto,
+    BalanceBatchWrite,
     BalanceUndoResult,
     BalanceWrite,
+    BatchUndoBalance,
     CorrectBalanceDto,
     GroupTotalWrite,
     InvestmentBalance,
@@ -34,10 +37,13 @@ export { BALANCE_GROUPS, BALANCE_SOURCES, REPLACED_KINDS } from '../domain/inves
 export type { BalanceGroup, BalanceRecord, BalanceSource, HoldingSnapshot, ReplacedKind } from '../domain/investment-balances.types';
 export type {
     AddBalanceDto,
+    BalanceBatchWrite,
     BalanceFields,
     BalanceRemoval,
+    BalanceUndoRef,
     BalanceUndoResult,
     BalanceWrite,
+    BatchUndoBalance,
     CorrectBalanceDto,
     GroupTotalWrite,
     InvestmentBalance,
@@ -46,6 +52,16 @@ export type {
     SetGroupTotalDto,
     UndoBalanceDto
 } from '../validation/investment-balances.schemas';
+
+export interface BatchBalanceItem {
+    readonly group: BalanceGroup;
+    readonly valueMinor: number;
+    readonly valueDate?: string;
+    readonly name?: string | null;
+    readonly bank?: string | null;
+    readonly product?: string | null;
+    readonly uncertain?: boolean;
+}
 
 function insertInputOf(input: AddBalanceDto, group: BalanceGroup): BalanceInsertInput {
     return {
@@ -85,6 +101,14 @@ export class InvestmentBalancesService {
         return this.balances.listRecords();
     }
 
+    public async lockWrites(): Promise<void> {
+        await this.balances.lockWrites();
+    }
+
+    public async wasChangeUndone(changeId: string): Promise<boolean> {
+        return this.balances.wasChangeUndone(changeId);
+    }
+
     @UsingTransaction()
     public async add(input: AddBalanceDto, source: BalanceSource): Promise<BalanceWrite> {
         await this.balances.lockWrites();
@@ -97,6 +121,19 @@ export class InvestmentBalancesService {
             throw new InvestmentBalanceGroupRequiredError();
         }
         return this.balances.insert(insertInputOf(input, input.group), valueDate, source);
+    }
+
+    @UsingTransaction()
+    public async addBatch(items: readonly BatchBalanceItem[], source: BalanceSource): Promise<BalanceBatchWrite> {
+        await this.balances.lockWrites();
+        const today: string = await this.timezones.todayInCompany();
+        const resolved: BatchBalanceInsertInput[] = items.map(
+            (item: BatchBalanceItem): BatchBalanceInsertInput => ({
+                ...item,
+                valueDate: resolveBalanceDate(item.valueDate, today)
+            })
+        );
+        return this.balances.insertBatch(resolved, source);
     }
 
     @UsingTransaction()
@@ -129,6 +166,17 @@ export class InvestmentBalancesService {
 
     @UsingTransaction()
     public async undo(undo: UndoBalanceDto): Promise<BalanceUndoResult> {
+        if (undo.balanceIds !== undefined) {
+            return this.balances.undo({ changeId: undo.changeId, balanceIds: undo.balanceIds });
+        }
+        if (undo.balanceId === undefined) {
+            return { revertedIds: [], skippedIds: [] };
+        }
+        return this.balances.undo({ changeId: undo.changeId, balanceId: undo.balanceId });
+    }
+
+    @UsingTransaction()
+    public async undoBatch(undo: BatchUndoBalance): Promise<BalanceUndoResult> {
         return this.balances.undo(undo);
     }
 

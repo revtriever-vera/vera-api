@@ -5,11 +5,16 @@ import { TenantRepository } from '../../../core/database/repositories/tenant.rep
 import { IdUtil } from '../../../shared/utils/id.util';
 import { BalanceSnapshotColumns } from '../domain/balance.mapper';
 import { BalanceGroup, BalanceRow, NewBalance } from '../domain/investment-balances.types';
-import { BalanceFields, ReplacedTarget, UndoBalanceDto } from '../validation/investment-balances.schemas';
+import { BalanceFields, BalanceUndoRef, ReplacedTarget } from '../validation/investment-balances.schemas';
 
 export type BalanceInsert = Pick<NewBalance, 'group' | 'source' | 'isGroupTotal' | 'replacesKind' | 'replacesId'> &
     BalanceSnapshotColumns &
     BalanceFields;
+
+export interface BalanceBatchEntry {
+    readonly id: string;
+    readonly fields: BalanceInsert;
+}
 
 export type BalanceReversePatch = BalanceFields & Partial<Pick<NewBalance, 'group'>> & Partial<BalanceSnapshotColumns>;
 
@@ -38,8 +43,24 @@ export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBa
         return (await this.findOne({ group, isGroupTotal: true })) !== null;
     }
 
-    public async insert(undo: UndoBalanceDto, fields: BalanceInsert): Promise<BalanceRow> {
+    public async insert(undo: BalanceUndoRef, fields: BalanceInsert): Promise<BalanceRow> {
         return this.createRow({ ...fields, id: undo.balanceId, changeId: undo.changeId, companyId: this.companyId });
+    }
+
+    public async insertBatch(entries: readonly BalanceBatchEntry[], changeId: string): Promise<BalanceRow[]> {
+        if (entries.length === 0) {
+            return [];
+        }
+        return this.createManyRows(
+            entries.map(
+                (entry: BalanceBatchEntry): NewBalance => ({
+                    ...entry.fields,
+                    id: entry.id,
+                    changeId,
+                    companyId: this.companyId
+                })
+            )
+        );
     }
 
     public async replaceByIds(ids: readonly string[], changeId: string): Promise<BalanceRow[]> {
@@ -53,11 +74,22 @@ export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBa
         await this.updateRow(id, { deletedAt: new Date(), changeId: IdUtil.newId() });
     }
 
-    public async discard(undo: UndoBalanceDto): Promise<BalanceRow | null> {
+    public async discard(undo: BalanceUndoRef): Promise<BalanceRow | null> {
         return this.updateRow(undo.balanceId, { deletedAt: new Date(), changeId: undo.changeId });
     }
 
-    public async reverseWrite(undo: UndoBalanceDto, previous: BalanceReversePatch | null): Promise<boolean> {
+    public async discardBatch(ids: readonly string[], changeId: string): Promise<string[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        const rows: BalanceRow[] = await this.updateManyRows(
+            { id: [...ids], changeId },
+            { deletedAt: new Date(), changeId: IdUtil.newId() }
+        );
+        return rows.map((row: BalanceRow): string => row.id);
+    }
+
+    public async reverseWrite(undo: BalanceUndoRef, previous: BalanceReversePatch | null): Promise<boolean> {
         const rows: BalanceRow[] = await this.updateManyRows(
             { id: undo.balanceId, changeId: undo.changeId },
             { ...(previous ?? { deletedAt: new Date() }), changeId: IdUtil.newId() }

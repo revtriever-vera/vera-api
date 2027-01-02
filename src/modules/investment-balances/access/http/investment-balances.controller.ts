@@ -25,7 +25,7 @@ import {
     SetGroupTotalDto,
     setGroupTotalSchema,
     UndoBalanceDto,
-    undoBalanceSchema
+    undoBalanceRequestSchema
 } from '../../validation/investment-balances.schemas';
 
 const BALANCE_ID: ApiParamOptions = { name: 'id', format: 'uuid', description: 'Investment balance id' };
@@ -197,9 +197,11 @@ export class InvestmentBalancesController {
     @RequiresRole('editor')
     @ApiOperation({
         summary: 'Undo the last investment balance change',
-        description: 'Accepts the undo object of the last write for this account. Retries are safe. Superseded changes return skipped ids.'
+        description:
+            'Accepts the undo object of the last single or batch write for this account. Retries are safe. Superseded changes return ' +
+            'skipped ids.'
     })
-    @ApiZodBody(undoBalanceSchema)
+    @ApiZodBody(undoBalanceRequestSchema)
     @ApiZodResponse({ status: 200, description: 'Balances reverted and balances left untouched', schema: balanceUndoResultSchema })
     @ApiProblemResponse(INVALID)
     @ApiProblemResponse(UNAUTHORIZED)

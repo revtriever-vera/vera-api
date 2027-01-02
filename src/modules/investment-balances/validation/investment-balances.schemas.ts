@@ -20,6 +20,7 @@ const inputDate = valueDate
     .optional()
     .describe('Balance date, YYYY-MM-DD. Defaults to today in the company time zone; a date after today answers 422');
 const id = z.string().uuid().describe('Investment balance id');
+const uniqueIds = (ids: readonly string[]): boolean => new Set(ids).size === ids.length;
 const fields = z
     .object({
         name: label.describe('Name of the balance, null for an unnamed balance'),
@@ -73,9 +74,42 @@ export const undoBalanceSchema = z
     })
     .strict()
     .describe('Pass this object unchanged to undo the write');
+export const batchUndoBalanceSchema = z
+    .object({
+        changeId: z.string().uuid().describe('Identifier of the last batch write'),
+        balanceIds: z
+            .array(id)
+            .min(1)
+            .refine(uniqueIds, { message: 'balanceIds must not contain duplicates' })
+            .describe('Identifiers of the balances written in the batch')
+    })
+    .strict()
+    .describe('Pass this object unchanged to undo the batch write');
+export const undoBalanceRequestSchema = z
+    .object({
+        changeId: z.string().uuid().describe('Identifier of the last write'),
+        balanceId: id.optional().describe('Investment balance id returned by a single-balance write'),
+        balanceIds: z
+            .array(id)
+            .min(1)
+            .refine(uniqueIds, { message: 'balanceIds must not contain duplicates' })
+            .optional()
+            .describe('Investment balance ids returned by a batch write')
+    })
+    .strict()
+    .refine(
+        (value: { readonly balanceId?: unknown; readonly balanceIds?: unknown }): boolean =>
+            (value.balanceId !== undefined) !== (value.balanceIds !== undefined),
+        { message: 'Provide either balanceId or balanceIds', path: ['balanceId'] }
+    )
+    .describe('Pass the undo object returned by a single or batch write unchanged to revert it');
 export const balanceWriteSchema = z.object({
     balance: balanceSchema.describe('Balance after the write'),
     undo: undoBalanceSchema
+});
+export const balanceBatchWriteSchema = z.object({
+    balances: z.array(balanceSchema).min(1).describe('Balances created by the batch write'),
+    undo: batchUndoBalanceSchema
 });
 export const replacedGroupItemSchema = z.object({
     kind: z.enum(['position', 'fixed_income', 'balance']).describe('Kind of item replaced by the group total'),
@@ -123,6 +157,7 @@ export const holdingSnapshotSchema = z.discriminatedUnion('kind', [
 
 export const balanceInverseSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('insert'), replacedIds: z.array(id) }),
+    z.object({ kind: z.literal('insert_batch'), balanceIds: z.array(id).min(1) }),
     z.object({
         kind: z.literal('correct'),
         previous: fields,
@@ -136,12 +171,15 @@ export class BalanceParamsDto extends createZodDto(balanceParamsSchema) {}
 export class AddBalanceDto extends createZodDto(addBalanceSchema) {}
 export class SetGroupTotalDto extends createZodDto(setGroupTotalSchema) {}
 export class CorrectBalanceDto extends createZodDto(correctBalanceSchema) {}
-export class UndoBalanceDto extends createZodDto(undoBalanceSchema) {}
+export class UndoBalanceDto extends createZodDto(undoBalanceRequestSchema) {}
 
 export type BalanceFields = z.infer<typeof fields>;
 export type ReplacedTarget = z.infer<typeof replacedTargetSchema>;
 export type InvestmentBalance = z.infer<typeof balanceSchema>;
+export type BalanceUndoRef = z.infer<typeof undoBalanceSchema>;
+export type BatchUndoBalance = z.infer<typeof batchUndoBalanceSchema>;
 export type BalanceWrite = z.infer<typeof balanceWriteSchema>;
+export type BalanceBatchWrite = z.infer<typeof balanceBatchWriteSchema>;
 export type ReplacedGroupItem = z.infer<typeof replacedGroupItemSchema>;
 export type GroupTotalWrite = z.infer<typeof groupTotalWriteSchema>;
 export type BalanceRemoval = z.infer<typeof balanceRemovalSchema>;

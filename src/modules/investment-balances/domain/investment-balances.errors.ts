@@ -60,3 +60,13 @@ export class InvestmentBalanceGroupTotalActiveError extends AppError {
         });
     }
 }
+
+export class InvestmentBalanceEmptyBatchError extends AppError {
+    public constructor() {
+        super({
+            code: 'investment_balances.empty_batch',
+            status: 400,
+            detail: 'A batch write must contain at least one investment balance.'
+        });
+    }
+}

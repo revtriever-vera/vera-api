@@ -2,23 +2,31 @@ import { Injectable } from '@nestjs/common';
 import { IdUtil } from '../../../shared/utils/id.util';
 import { HoldingSnapshot, sameHoldingSnapshot } from '../../portfolio/services/holding-groups.service';
 import { InvestmentBalanceChangesRepository } from '../repositories/investment-balance-changes.repository';
-import { BalanceInsert, BalanceReversePatch, InvestmentBalancesRepository } from '../repositories/investment-balances.repository';
 import {
+    BalanceBatchEntry,
+    BalanceInsert,
+    BalanceReversePatch,
+    InvestmentBalancesRepository
+} from '../repositories/investment-balances.repository';
+import {
+    BalanceBatchWrite,
     BalanceFields,
     BalanceInverse,
     balanceInverseSchema,
     BalanceRemoval,
+    BalanceUndoRef,
     BalanceUndoResult,
     BalanceWrite,
+    BatchUndoBalance,
     CorrectBalanceDto,
     InvestmentBalance,
     ReplacedTarget,
-    SetGroupTotalDto,
-    UndoBalanceDto
+    SetGroupTotalDto
 } from '../validation/investment-balances.schemas';
 import { balanceOf, fieldsOf, recordOf, snapshotColumnsOf, snapshotOf } from './balance.mapper';
 import {
     InvestmentBalanceDateInFutureError,
+    InvestmentBalanceEmptyBatchError,
     InvestmentBalanceGroupTotalActiveError,
     InvestmentBalanceNotFoundError
 } from './investment-balances.errors';
@@ -35,6 +43,16 @@ export interface BalanceInsertInput {
     readonly uncertain?: boolean;
     readonly replaces?: ReplacedTarget | null;
     readonly snapshot?: HoldingSnapshot | null;
+}
+
+export interface BatchBalanceInsertInput {
+    readonly group: BalanceGroup;
+    readonly valueMinor: number;
+    readonly valueDate: string;
+    readonly name?: string | null;
+    readonly bank?: string | null;
+    readonly product?: string | null;
+    readonly uncertain?: boolean;
 }
 
 export interface HoldingReplacementInput extends BalanceInsertInput {
@@ -163,6 +181,35 @@ function reversePatchOf(inverse: Extract<BalanceInverse, { readonly kind: 'corre
     };
 }
 
+type SingleBalanceInverse = Exclude<BalanceInverse, { readonly kind: 'insert_batch' }>;
+
+function sameIdSet(expected: readonly string[], received: readonly string[]): boolean {
+    const receivedSet: ReadonlySet<string> = new Set(received);
+    if (expected.length !== received.length || receivedSet.size !== expected.length) {
+        return false;
+    }
+    return expected.every((id: string): boolean => receivedSet.has(id));
+}
+
+function batchEntriesOf(items: readonly BatchBalanceInsertInput[], source: BalanceSource): BalanceBatchEntry[] {
+    return items.map(
+        (item: BatchBalanceInsertInput): BalanceBatchEntry => ({
+            id: IdUtil.newId(),
+            fields: insertFieldsOf({ ...item, replaces: null, snapshot: null }, item.valueDate, source, false)
+        })
+    );
+}
+
+function orderedBalancesOf(entries: readonly BalanceBatchEntry[], rows: readonly BalanceRow[]): InvestmentBalance[] {
+    const byId: ReadonlyMap<string, BalanceRow> = new Map<string, BalanceRow>(
+        rows.map((row: BalanceRow): [string, BalanceRow] => [row.id, row])
+    );
+    return entries.flatMap((entry: BalanceBatchEntry): InvestmentBalance[] => {
+        const row: BalanceRow | undefined = byId.get(entry.id);
+        return row === undefined ? [] : [balanceOf(row)];
+    });
+}
+
 interface ExpectedGroupTotal {
     readonly group: BalanceGroup;
     readonly valueMinor: number;
@@ -177,7 +224,7 @@ interface PendingTotalMatch {
 
 interface ReusedGroupTotal {
     readonly balance: InvestmentBalance;
-    readonly undo: UndoBalanceDto;
+    readonly undo: BalanceUndoRef;
     readonly replacedIds: string[];
 }
 
@@ -265,9 +312,28 @@ export class InvestmentBalancesDomain {
         return { balanceId: change.balanceId, ...balanceInverseSchema.parse(change.inverse) };
     }
 
+    public async wasChangeUndone(changeId: string): Promise<boolean> {
+        const change: BalanceChangeRow | null = await this.changes.findByChangeId(changeId);
+        return change?.inverse === null;
+    }
+
     public async insert(input: BalanceInsertInput, valueDate: string, source: BalanceSource): Promise<BalanceWrite> {
         await this.changes.lockCompany();
         return this.insertRow({ ...input, replaces: null, snapshot: null }, valueDate, source, false);
+    }
+
+    public async insertBatch(items: readonly BatchBalanceInsertInput[], source: BalanceSource): Promise<BalanceBatchWrite> {
+        const entries: BalanceBatchEntry[] = batchEntriesOf(items, source);
+        const first: BalanceBatchEntry | undefined = entries[0];
+        if (first === undefined) {
+            throw new InvestmentBalanceEmptyBatchError();
+        }
+        await this.changes.lockCompany();
+        const balanceIds: string[] = entries.map((entry: BalanceBatchEntry): string => entry.id);
+        const undo: BalanceUndoRef = await this.begin(first.id);
+        const rows: BalanceRow[] = await this.balances.insertBatch(entries, undo.changeId);
+        await this.changes.save(undo, { kind: 'insert_batch', balanceIds });
+        return { balances: orderedBalancesOf(entries, rows), undo: { changeId: undo.changeId, balanceIds } };
     }
 
     public async replaceHolding(input: HoldingReplacementInput, valueDate: string, source: BalanceSource): Promise<BalanceWrite> {
@@ -336,14 +402,21 @@ export class InvestmentBalancesDomain {
 
     public async remove(id: string): Promise<BalanceRemoval> {
         await this.changes.lockCompany();
-        const undo: UndoBalanceDto = await this.begin(id);
+        const undo: BalanceUndoRef = await this.begin(id);
         requireBalance(await this.balances.discard(undo));
         await this.changes.save(undo, { kind: 'remove' });
         return { undo };
     }
 
-    public async undo(undo: UndoBalanceDto): Promise<BalanceUndoResult> {
+    public async undo(undo: BalanceUndoRef | BatchUndoBalance): Promise<BalanceUndoResult> {
         await this.changes.lockCompany();
+        if ('balanceIds' in undo) {
+            return this.undoBatch(undo);
+        }
+        return this.undoSingle(undo);
+    }
+
+    private async undoSingle(undo: BalanceUndoRef): Promise<BalanceUndoResult> {
         const change: BalanceChangeRow | undefined = await this.changes.lock(undo);
         if (!change) {
             return skipped(undo.balanceId);
@@ -351,9 +424,36 @@ export class InvestmentBalancesDomain {
         if (change.inverse === null) {
             return { revertedIds: [], skippedIds: [] };
         }
-        const result: BalanceUndoResult = await this.reverse(change, balanceInverseSchema.parse(change.inverse));
+        const inverse: BalanceInverse = balanceInverseSchema.parse(change.inverse);
+        if (inverse.kind === 'insert_batch') {
+            return skipped(undo.balanceId);
+        }
+        const result: BalanceUndoResult = await this.reverse(change, inverse);
         await this.changes.consume(change.id);
         return result;
+    }
+
+    private async undoBatch(undo: BatchUndoBalance): Promise<BalanceUndoResult> {
+        const change: BalanceChangeRow | undefined = await this.changes.lockByChangeId(undo.changeId);
+        if (!change) {
+            return { revertedIds: [], skippedIds: [...undo.balanceIds] };
+        }
+        if (change.inverse === null) {
+            return { revertedIds: [], skippedIds: [] };
+        }
+        const inverse: BalanceInverse = balanceInverseSchema.parse(change.inverse);
+        if (inverse.kind !== 'insert_batch' || !sameIdSet(inverse.balanceIds, undo.balanceIds)) {
+            return { revertedIds: [], skippedIds: [...undo.balanceIds] };
+        }
+        const result: BalanceUndoResult = await this.reverseBatch(inverse.balanceIds, change.changeId);
+        await this.changes.consume(change.id);
+        return result;
+    }
+
+    private async reverseBatch(ids: readonly string[], changeId: string): Promise<BalanceUndoResult> {
+        const revertedIds: string[] = await this.balances.discardBatch(ids, changeId);
+        const reverted: ReadonlySet<string> = new Set(revertedIds);
+        return { revertedIds, skippedIds: ids.filter((id: string): boolean => !reverted.has(id)) };
     }
 
     private async updateExistingReplacement(
@@ -370,7 +470,7 @@ export class InvestmentBalancesDomain {
         if (sameFields(previous, next) && sameHoldingSnapshot(previousSnapshot, snapshot) && isPendingWrite(existingChange, current)) {
             return { balance: { ...balanceOf(current), group }, undo: { balanceId: current.id, changeId: current.changeId } };
         }
-        const undo: UndoBalanceDto = await this.begin(current.id);
+        const undo: BalanceUndoRef = await this.begin(current.id);
         const row: BalanceRow = requireBalance(
             await this.balances.update(current.id, replacementPatchOf(next, group, snapshot, undo.changeId))
         );
@@ -390,7 +490,7 @@ export class InvestmentBalancesDomain {
         source: BalanceSource,
         ids: readonly string[]
     ): Promise<GroupTotalDomainWrite> {
-        const undo: UndoBalanceDto = await this.begin(IdUtil.newId());
+        const undo: BalanceUndoRef = await this.begin(IdUtil.newId());
         const replacedRows: BalanceRow[] = await this.balances.replaceByIds(ids, undo.changeId);
         const replacedIds: string[] = replacedRows.map((row: BalanceRow): string => row.id);
         const row: BalanceRow = await this.balances.insert(
@@ -408,26 +508,26 @@ export class InvestmentBalancesDomain {
         source: BalanceSource,
         isGroupTotal: boolean
     ): Promise<BalanceWrite> {
-        const undo: UndoBalanceDto = await this.begin(IdUtil.newId());
+        const undo: BalanceUndoRef = await this.begin(IdUtil.newId());
         const row: BalanceRow = await this.balances.insert(undo, insertFieldsOf(input, valueDate, source, isGroupTotal));
         await this.changes.save(undo, { kind: 'insert', replacedIds: [] });
         return { balance: balanceOf(row), undo };
     }
 
     private async applyCorrection(id: string, previous: BalanceFields, next: BalanceFields): Promise<BalanceWrite> {
-        const undo: UndoBalanceDto = await this.begin(id);
+        const undo: BalanceUndoRef = await this.begin(id);
         const row: BalanceRow = requireBalance(await this.balances.update(id, { ...next, changeId: undo.changeId }));
         await this.changes.save(undo, { kind: 'correct', previous });
         return { balance: balanceOf(row), undo };
     }
 
-    private async begin(balanceId: string): Promise<UndoBalanceDto> {
-        const undo: UndoBalanceDto = { balanceId, changeId: IdUtil.newId() };
+    private async begin(balanceId: string): Promise<BalanceUndoRef> {
+        const undo: BalanceUndoRef = { balanceId, changeId: IdUtil.newId() };
         await this.changes.begin(undo);
         return undo;
     }
 
-    private async reverse(undo: UndoBalanceDto, inverse: BalanceInverse): Promise<BalanceUndoResult> {
+    private async reverse(undo: BalanceUndoRef, inverse: SingleBalanceInverse): Promise<BalanceUndoResult> {
         if (inverse.kind === 'remove') {
             return this.restore([undo.balanceId], undo.changeId);
         }
