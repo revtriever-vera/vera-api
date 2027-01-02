@@ -45,7 +45,7 @@ export class ConnectionViewService {
             ])
         );
         return details.map((entry: ConnectionDetails): ConnectionView =>
-            toConnectionView(entry, accounts, this.logos.pathFor(entry.connection.institutionLogoUrl))
+            toConnectionView(entry, accounts, this.logos.pathFor(entry.connection.institutionLogoUrl, entry.connection.connectorName))
         );
     }
 }

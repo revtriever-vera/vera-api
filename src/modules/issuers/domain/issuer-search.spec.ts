@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSearchText, searchIssuers } from './issuer-search';
+import { bankNamesOf, normalizeSearchText, searchIssuers } from './issuer-search';
 import { IssuerGroup, IssuerRecord } from './issuer.types';
 
 const GROUPS: ReadonlyMap<string, IssuerGroup> = new Map([
@@ -93,5 +93,20 @@ describe('the other issuer option', () => {
         expect(names(null).at(-1)).toBe('outro');
         expect(names('bank').at(-1)).toBe('outro');
         expect(names('company')).toEqual(['petrobras', 'outro']);
+    });
+});
+
+describe('bankNamesOf', () => {
+    it('rejects colliding aliases even after a third match, and accepts repeated aliases of one bank', () => {
+        const names = bankNamesOf([
+            record('one', 'Banco Um', 'group', { aliases: ['Crédito', 'Único', 'Unico'] }),
+            record('two', 'Credito', 'group'),
+            record('three', 'Banco Três', 'other-group', { aliases: ['CRÉDITO'] }),
+            record('company', 'Empresa', 'group', { kind: 'company' })
+        ]);
+        expect(names.get('credito')).toBeNull();
+        expect(names.get('unico')).toBe('one');
+        expect(names.has('empresa')).toBe(false);
+        expect(names.has('banco')).toBe(false);
     });
 });

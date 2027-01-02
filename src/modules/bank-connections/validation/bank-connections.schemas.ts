@@ -59,9 +59,7 @@ export const connectionViewSchema = z.object({
         .max(800)
         .startsWith('/spending/institution-logos/')
         .nullable()
-        .describe(
-            'API-relative path of the bank logo, served and cached by the API (the browser never loads a third-party image); null when unknown, the client falls back to initials'
-        ),
+        .describe('API-relative provider or official bank logo path. Null when unavailable, show only the bank name'),
     status: z
         .enum([
             CONNECTION_STATUSES.awaitingAuthorization,
