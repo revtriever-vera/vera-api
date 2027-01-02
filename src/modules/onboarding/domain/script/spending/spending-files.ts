@@ -115,7 +115,7 @@ function atStep(turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome |
     if (consentHeld(turn.state, file) !== null) {
         return readThen(withSpending(me(turn, 'Permitir este envio'), { consent: null }), outcome, true, flow);
     }
-    if (DIRECT_FORMATS.has(file.format)) {
+    if (DIRECT_FORMATS.has(file.format) || file.useAccountConsent) {
         return readThen(me(turn, file.name), outcome, false, flow);
     }
     if (file.format === SCRIPT_FILE_FORMATS.model) {
@@ -150,7 +150,7 @@ function enabledAt(turn: ScriptTurn): ScriptTurn {
 }
 
 function enable(turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null, flow: ScriptFlow): FileStep {
-    if (DIRECT_FORMATS.has(file.format)) {
+    if (DIRECT_FORMATS.has(file.format) || file.useAccountConsent) {
         return readThen(enabledAt(turn), outcome, false, flow);
     }
     return replied(askConsent(enabledAt(turn), file, ENABLED_CONSENT_TEXT));

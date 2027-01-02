@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PortfolioSnapshotService } from '../../portfolio/services/portfolio-snapshot.service';
 import { SpendingSummaryService } from '../../spending-summary/services/spending-summary.service';
-import { AGGREGATE_NOTICE_VERSION } from '../domain/ai-notice';
+import { AI_NOTICE_VERSION } from '../domain/ai-notice';
 import { AiAssistantLogService } from '../services/ai-assistant-log.service';
 import { AiAssistantMetricsService } from '../services/ai-assistant-metrics.service';
 import { MonthlyReviewSourceRegistry } from '../services/monthly-review-source.registry';
+import { AiConsentService } from '../services/ai-consent.service';
+import { SummarySubjectService } from '../services/summary-subject.service';
 import { AiContextBuilderService } from '../services/ai-context-builder.service';
 import { AiPayloadApplication } from './ai-payload.application';
 
-function build(overrides: { hasData?: boolean; empty?: boolean; planned?: unknown; cuts?: unknown; source?: unknown } = {}) {
+function build(
+    overrides: { noticeVersion?: number; hasData?: boolean; empty?: boolean; planned?: unknown; cuts?: unknown; source?: unknown } = {}
+) {
     const source = vi.fn().mockResolvedValue(overrides.source ?? null);
     const monthlyReview = vi.fn().mockReturnValue({ payload: { mes: '2026-10', rentabilidade_pct: '+1,00%' } });
     const month = vi.fn().mockReturnValue({ payload: { mes: '2026-10' } });
@@ -19,12 +23,25 @@ function build(overrides: { hasData?: boolean; empty?: boolean; planned?: unknow
     const planOrNull = vi.fn().mockReturnValue(overrides.planned ?? null);
     const payloadBuilt = vi.fn();
     const contextBytes = vi.fn();
-    const application: AiPayloadApplication = new AiPayloadApplication(
-        { build: buildSummary } as unknown as SpendingSummaryService,
+    const builder = { month, cuts: cutsBuilt, portfolio, monthlyReview } as unknown as AiContextBuilderService;
+    const summaries = { build: buildSummary } as unknown as SpendingSummaryService;
+    const subjects = new SummarySubjectService(
+        summaries,
         { compute },
         { build: vi.fn().mockResolvedValue({ empty: overrides.empty ?? false }) } as unknown as PortfolioSnapshotService,
         { planOrNull },
-        { month, cuts: cutsBuilt, portfolio, monthlyReview } as unknown as AiContextBuilderService,
+        builder,
+        {} as never,
+        {} as never
+    );
+    const application: AiPayloadApplication = new AiPayloadApplication(
+        summaries,
+        { compute },
+        subjects,
+        {
+            policy: vi.fn().mockResolvedValue({ noticeVersion: overrides.noticeVersion ?? AI_NOTICE_VERSION })
+        } as unknown as AiConsentService,
+        builder,
         { of: source } as unknown as MonthlyReviewSourceRegistry,
         { payloadBuilt } as unknown as AiAssistantLogService,
         { contextBytes } as unknown as AiAssistantMetricsService
@@ -39,9 +56,14 @@ describe('AiPayloadApplication', () => {
         const view = await application.build({ kind: 'month', month: '2026-09' });
 
         expect(buildSummary).toHaveBeenCalledWith('2026-09');
-        expect(view).toEqual({ kind: 'month', noticeVersion: AGGREGATE_NOTICE_VERSION, payload: { mes: '2026-10' } });
+        expect(view).toEqual({ kind: 'month', noticeVersion: AI_NOTICE_VERSION, payload: { mes: '2026-10' } });
         expect(payloadBuilt).toHaveBeenCalledWith('month', expect.any(Number));
         expect(contextBytes).toHaveBeenCalledWith('month', expect.any(Number));
+    });
+
+    it('informa a mesma versão do aviso que a tela nova pode aceitar', async () => {
+        const view = await build({ noticeVersion: 2 }).application.build({ kind: 'month' });
+        expect(view?.noticeVersion).toBe(2);
     });
 
     it('cortes: repassa a meta simulada ao cálculo', async () => {

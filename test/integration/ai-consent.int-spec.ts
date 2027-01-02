@@ -9,6 +9,7 @@ import { AiDataPurgePort } from '../../src/modules/ai-assistant/services/ai-data
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
+import { allowModel, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher } from './support/queue';
 
@@ -32,7 +33,6 @@ interface ConsentBody {
     readonly granted: boolean;
     readonly needsConsent: boolean;
     readonly noticeVersion: number;
-    readonly unified: { readonly granted: boolean; readonly noticeVersion: number; readonly notice: string };
     readonly acceptedNoticeVersion: number | null;
     readonly grantedAt: string | null;
     readonly source: string | null;
@@ -121,7 +121,6 @@ describe('ai consent and payload', () => {
             granted: false,
             needsConsent: true,
             noticeVersion: 1,
-            unified: { granted: false, noticeVersion: 2, notice: expect.any(String) },
             acceptedNoticeVersion: null,
             grantedAt: null,
             source: null,
@@ -130,12 +129,12 @@ describe('ai consent and payload', () => {
         expect(await consent(paid)).toMatchObject({ available: true, granted: false, needsConsent: true });
     });
 
-    it('PUT aceita a versão de resumos, recusa versão desconhecida e exige credencial', async () => {
+    it('PUT com a versão atual concede, com versão antiga responde 409, no Free também concede e sem credencial 503', async () => {
         const free: Account = await harness.signUp('ai-put-free');
         const paid: Account = await premium(await harness.signUp('ai-put-paid'));
         const body = { noticeVersion: 1, source: 'summary_card' };
 
-        const outdated = await harness.call<ProblemBody>(paid.token, 'PUT', '/ai/consent', { ...body, noticeVersion: 3 });
+        const outdated = await harness.call<ProblemBody>(paid.token, 'PUT', '/ai/consent', { ...body, noticeVersion: 2 });
         const invalid = await harness.call<ProblemBody>(paid.token, 'PUT', '/ai/consent', { ...body, source: 'whatsapp_link' });
         const freeGranted = await harness.call<ConsentBody>(free.token, 'PUT', '/ai/consent', body);
         const spy = vi.spyOn(harness.app.get(LlmAvailabilityService, { strict: false }), 'enabled').mockResolvedValue(false);
@@ -152,23 +151,52 @@ describe('ai consent and payload', () => {
         expect(await consent(paid)).toMatchObject({ granted: true, grantedAt: granted.body.grantedAt });
     });
 
-    it('o aviso de resumos continua limitado e o aceite do novo texto atualiza a única permissão da conta', async () => {
-        const owner: Account = await harness.signUp('ai-upgrade');
-        await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
-        const previous: ConsentBody = await consent(owner);
-        expect(previous).toMatchObject({ granted: true, noticeVersion: 1, acceptedNoticeVersion: 1, unified: { granted: false } });
-        const accepted = await harness.call<ConsentBody>(owner.token, 'PUT', '/ai/consent', {
-            noticeVersion: previous.unified.noticeVersion,
-            source: 'privacy_settings'
+    it('a troca de tela troca o aviso só para aquela conta e nunca promove um aceite antigo', async () => {
+        const owner = await harness.signUp('ai-upgrade');
+        const other = await harness.signUp('ai-still-original');
+        const original = { noticeVersion: 1, source: 'summary_card' };
+        await harness.call(owner.token, 'PUT', '/ai/consent', original);
+        await setNewVera(harness, owner, true);
+
+        expect(await consent(other)).not.toHaveProperty('unified');
+        expect(await consent(owner)).toMatchObject({
+            noticeVersion: 2,
+            granted: false,
+            needsConsent: true,
+            acceptedNoticeVersion: 1,
+            unified: { noticeVersion: 2, granted: false, notice: expect.any(String) }
         });
-        expect(accepted.body).toMatchObject({ granted: true, acceptedNoticeVersion: 2, unified: { granted: true } });
+        expect(await harness.call(owner.token, 'PUT', '/ai/consent', original)).toMatchObject({
+            status: 409,
+            body: { type: 'ai.notice_outdated', meta: { currentVersion: 2 } }
+        });
+        await allowModel(harness, owner);
         const rows = await harness.pg.query('SELECT "noticeVersion" FROM "AiConsents" WHERE "companyId" = $1', [owner.company.id]);
         expect(rows.rows).toEqual([{ noticeVersion: 2 }]);
+
+        await setNewVera(harness, owner, false);
+        const previous = await consent(owner);
+        expect(previous).toMatchObject({ noticeVersion: 1, granted: false, acceptedNoticeVersion: 2 });
+        expect(previous).not.toHaveProperty('unified');
+        expect(await harness.call(owner.token, 'PUT', '/ai/consent', original)).toMatchObject({ status: 200, body: { granted: true } });
     });
 
+    it('na tela nova o editor concede e revoga para a conta e quem só lê não muda a permissão', async () => {
+        const owner = await harness.signUp('ai-unified-members');
+        const viewer = await asRole(harness, owner, 'viewer');
+        const editor = await asRole(harness, owner, 'editor');
+        await setNewVera(harness, owner, true);
+        const put = await harness.call(viewer.token, 'PUT', '/ai/consent', { noticeVersion: 2, source: 'privacy_settings' });
+        expect(put.status).toBe(403);
+        await allowModel(harness, editor);
+        expect(await consent(viewer)).toMatchObject({ granted: true, canChange: false, unified: { granted: true } });
+        expect((await harness.call(viewer.token, 'DELETE', '/ai/consent')).status).toBe(403);
+        expect((await harness.call(editor.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        expect(await consent(owner)).toMatchObject({ granted: false, needsConsent: true, unified: { granted: false } });
+    });
     it('DELETE desliga, chama as portas registradas, é idempotente e aceitar de novo volta a conceder', async () => {
         const owner: Account = await premium(await harness.signUp('ai-delete'));
-        await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 2, source: 'privacy_settings' });
+        await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'privacy_settings' });
         const before: number = purged.calls;
 
         const first = await harness.call(owner.token, 'DELETE', '/ai/consent');
@@ -177,7 +205,7 @@ describe('ai consent and payload', () => {
 
         expect([first.status, second.status]).toEqual([204, 204]);
         expect(purged.calls - before).toBe(2);
-        expect(off).toMatchObject({ granted: false, needsConsent: true, acceptedNoticeVersion: 2, unified: { granted: false } });
+        expect(off).toMatchObject({ granted: false, needsConsent: true, acceptedNoticeVersion: 1 });
         const rows = await harness.pg.query<{ revokedAt: Date | null; revokedByUserId: string }>(
             'SELECT "revokedAt", "revokedByUserId" FROM "AiConsents" WHERE "companyId" = $1',
             [owner.company.id]
@@ -198,12 +226,9 @@ describe('ai consent and payload', () => {
         const viewer: Account = await asRole(harness, owner, 'viewer');
         const editor: Account = await asRole(harness, owner, 'editor');
 
-        const put = await harness.call<ProblemBody>(viewer.token, 'PUT', '/ai/consent', { noticeVersion: 2, source: 'privacy_settings' });
+        const put = await harness.call<ProblemBody>(viewer.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
         const del = await harness.call<ProblemBody>(viewer.token, 'DELETE', '/ai/consent');
-        const byEditor = await harness.call<ConsentBody>(editor.token, 'PUT', '/ai/consent', {
-            noticeVersion: 2,
-            source: 'privacy_settings'
-        });
+        const byEditor = await harness.call<ConsentBody>(editor.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
 
         expect([put.status, del.status]).toEqual([403, 403]);
         expect((await consent(viewer)).canChange).toBe(false);
@@ -215,10 +240,10 @@ describe('ai consent and payload', () => {
         const first: Account = await premium(await harness.signUp('ai-iso-a'));
         const second: Account = await premium(await harness.signUp('ai-iso-b'));
 
-        await harness.call(first.token, 'PUT', '/ai/consent', { noticeVersion: 2, source: 'privacy_settings' });
+        await harness.call(first.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
 
-        expect((await consent(first)).unified.granted).toBe(true);
-        expect(await consent(second)).toMatchObject({ granted: false, needsConsent: true, unified: { granted: false } });
+        expect((await consent(first)).granted).toBe(true);
+        expect(await consent(second)).toMatchObject({ granted: false, needsConsent: true });
     });
 
     it('GET /ai/payload responde no Free, não exige a permissão, devolve 204 sem dados e nunca traz nomes nem dados de outra company', async () => {
@@ -284,14 +309,14 @@ describe('ai consent and payload', () => {
 
     it('exportação inclui data, versão e origem e a exclusão da conta apaga a permissão', async () => {
         const owner: Account = await premium(await harness.signUp('ai-account'));
-        await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 2, source: 'privacy_settings' });
+        await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'privacy_settings' });
 
         const exported = await harness.call<{ sections: Record<string, unknown> }>(owner.token, 'GET', '/account/export');
         const removed = await harness.call(owner.token, 'DELETE', '/account', { confirmEmail: owner.user.email });
         const left = await harness.pg.query('SELECT count(*)::int AS total FROM "AiConsents" WHERE "companyId" = $1', [owner.company.id]);
 
         expect(exported.status).toBe(200);
-        expect(exported.body.sections['ai_consent']).toMatchObject({ noticeVersion: 2, source: 'privacy_settings', revokedAt: null });
+        expect(exported.body.sections['ai_consent']).toMatchObject({ noticeVersion: 1, source: 'privacy_settings', revokedAt: null });
         expect(removed.status).toBe(204);
         expect(left.rows[0]).toEqual({ total: 0 });
     });

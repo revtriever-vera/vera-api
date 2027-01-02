@@ -30,13 +30,24 @@ export class SummarySubjectService {
 
     public async of(kind: SummaryKind, input: SummaryQuery): Promise<SummarySubject | null> {
         if (kind === 'portfolio') {
-            return this.portfolio(input.contributionMinor);
+            const built: BuiltContext<AiContext> | null = await this.portfolioContext(input.contributionMinor);
+            return built === null ? null : this.model('portfolio', await this.timezones.todayInCompany(), built);
         }
         const summary: MonthlySummary = await this.summaries.build(input.month ?? null);
         if (!summary.hasData) {
             return null;
         }
         return kind === 'month' ? this.model(kind, summary.month, this.builder.month(summary)) : this.cutsOf(summary, input.goalBps);
+    }
+
+    public async portfolioContext(contributionMinor: number | undefined): Promise<BuiltContext<AiContext> | null> {
+        const snapshot: PortfolioSnapshot = await this.snapshots.build(ANY_HOLDER);
+        if (snapshot.empty) {
+            return null;
+        }
+        const planned: ContributionSuggestion | null =
+            contributionMinor === undefined ? null : this.planner.planOrNull(snapshot, contributionMinor);
+        return this.builder.portfolio(snapshot, planned);
     }
 
     private cutsOf(summary: MonthlySummary, goalBps: number | undefined): SummarySubject | null {
@@ -47,16 +58,6 @@ export class SummarySubjectService {
         }
         const built: BuiltContext<AiContext> | null = this.builder.cuts(result);
         return built === null ? null : this.model('cuts', periodKey, built);
-    }
-
-    private async portfolio(contributionMinor: number | undefined): Promise<SummarySubject | null> {
-        const snapshot: PortfolioSnapshot = await this.snapshots.build(ANY_HOLDER);
-        if (snapshot.empty) {
-            return null;
-        }
-        const planned: ContributionSuggestion | null =
-            contributionMinor === undefined ? null : this.planner.planOrNull(snapshot, contributionMinor);
-        return this.model('portfolio', await this.timezones.todayInCompany(), this.builder.portfolio(snapshot, planned));
     }
 
     private model(kind: SummaryKind, periodKey: string, built: BuiltContext<AiContext>): SummarySubject {

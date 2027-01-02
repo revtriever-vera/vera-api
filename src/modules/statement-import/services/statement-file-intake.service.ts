@@ -188,7 +188,11 @@ export class StatementFileIntakeService {
         return format === IMPORT_FORMATS.ofx ? 'ofx' : 'bank_csv';
     }
 
-    public async read(upload: UploadedStatement, modelConsent: boolean, accountName: string | null): Promise<StatementFileOutcome> {
+    public async read(
+        upload: UploadedStatement,
+        modelConsent: boolean | undefined,
+        accountName: string | null
+    ): Promise<StatementFileOutcome> {
         try {
             return await this.readOrImport(upload, modelConsent, accountName);
         } catch (error: unknown) {
@@ -221,7 +225,7 @@ export class StatementFileIntakeService {
 
     public async readWithModel(upload: UploadedStatement, keepUntil: Date): Promise<StatementModelOutcome> {
         try {
-            const preview: ImportPreview = await this.models.preview(upload, this.consent.fileCheck(undefined), keepUntil);
+            const preview: ImportPreview = await this.models.preview(upload, () => this.consent.isGranted(), keepUntil);
             return { kind: 'read', reading: await this.withUncategorized(this.modelReadingOf(preview)) };
         } catch (error: unknown) {
             if (isGatewayPrivacyRefusal(error)) {
@@ -265,10 +269,10 @@ export class StatementFileIntakeService {
 
     private async readOrImport(
         upload: UploadedStatement,
-        modelConsent: boolean,
+        modelConsent: boolean | undefined,
         accountName: string | null
     ): Promise<StatementFileOutcome> {
-        const preview: ImportPreview = await this.previews.preview(upload, {}, modelConsent);
+        const preview: ImportPreview = await this.previews.preview(upload, { modelConsent });
         if (preview.model !== null) {
             const reading: StatementReading = readingOf(
                 preview,

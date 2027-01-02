@@ -115,8 +115,8 @@ export class OnboardingConversationController {
             'CSV is read directly, without a language model. A bank OFX or CSV at the statement step is read directly and saved at ' +
             'once through the statement import (its preview and its commit), in the account the preview suggests or in a new account ' +
             'named after the bank chosen; the answer says how many transactions were saved and how many are uncategorized. A PDF or ' +
-            'image is never sent to the model on the first try: the answer asks for the permission of that file, and the front sends ' +
-            'the same file again with modelConsent=true after "Permitir este envio". What the model read comes back as a `review` card ' +
+            'image requires confirmation on the original screen. Resend the same file with modelConsent=true after "Permitir este envio". ' +
+            'The new screen uses the account permission without a second upload. The reading comes back as a `review` card ' +
             '("foi isso que eu vi"), kept as a preview for 30 minutes; nothing goes to the portfolio before CONFIRM_IMPORT, and nothing ' +
             'goes to the spending before CONFIRM_STATEMENT. A file of a module that is off is answered with "Ligar Investimentos e ler" ' +
             'or "Ligar Gastos e ler", which sends the same file again with enableModule. The file is discarded as soon as it is read ' +
@@ -130,6 +130,7 @@ export class OnboardingConversationController {
     @ApiProblemResponse(FILE_PROBLEMS.unauthorized)
     @ApiProblemResponse(FILE_PROBLEMS.forbidden)
     @ApiProblemResponse(FILE_PROBLEMS.tooLarge)
+    @ApiProblemResponse(FILE_PROBLEMS.permission)
     @ApiProblemResponse(FILE_PROBLEMS.throttled)
     @ApiProblemResponse(FILE_PROBLEMS.modelUnavailable)
     public async receive(

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { AppError } from '../../../shared/errors/app.error';
+import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { readB3Report } from '../domain/b3/b3-file.reader';
 import { readCryptoCsv } from '../domain/crypto/crypto-csv.reader';
 import { sanitizeFileName } from '../domain/file-name';
@@ -30,6 +31,7 @@ export interface InvestmentFileFacts {
     readonly name: string;
     readonly sha256: string;
     readonly format: InvestmentFileFormat;
+    readonly useAccountConsent?: boolean;
     readonly b3Reports: readonly B3ReportKind[];
 }
 
@@ -128,7 +130,8 @@ export class InvestmentFileIntakeService {
     public constructor(
         private readonly previews: InvestmentImportPreviewService,
         private readonly commits: InvestmentImportCommitService,
-        private readonly previewDomain: InvestmentImportPreviewDomain
+        private readonly previewDomain: InvestmentImportPreviewDomain,
+        private readonly consent: AiConsentService
     ) {}
 
     public present(upload: UploadedReport | undefined): UploadedReport {
@@ -144,7 +147,7 @@ export class InvestmentFileIntakeService {
             sha256: createHash('sha256').update(upload.buffer).digest('hex')
         };
         if (modelFileKindOf(upload.buffer) !== null) {
-            return { ...base, format: 'model', b3Reports: [] };
+            return { ...base, format: 'model', b3Reports: [], useAccountConsent: (await this.consent.policy()).unified };
         }
         if (readCryptoCsv(upload.buffer) !== null) {
             return { ...base, format: 'crypto_csv', b3Reports: [] };
@@ -156,9 +159,9 @@ export class InvestmentFileIntakeService {
         return { ...base, format: 'b3', b3Reports: reports };
     }
 
-    public async read(upload: UploadedReport, modelConsent: boolean): Promise<InvestmentFileOutcome> {
+    public async read(upload: UploadedReport, modelConsent: boolean | undefined): Promise<InvestmentFileOutcome> {
         try {
-            const view: PreviewView = await this.previews.preview(upload, {}, modelConsent);
+            const view: PreviewView = await this.previews.preview(upload, { modelConsent });
             return { kind: 'read', reading: readingOf(view) };
         } catch (error: unknown) {
             if (isUnreadable(error)) {

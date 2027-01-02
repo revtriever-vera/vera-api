@@ -30,7 +30,9 @@ export const sendTurnBodySchema = z
         modelConsent: z
             .enum(['true', 'false'])
             .optional()
-            .describe('Legacy field for attachments. False declines this upload. True does not replace the permission in /ai/consent')
+            .describe(
+                'On the original screen, send true after confirmation for this file. On the new screen, /ai/consent is required. False declines this upload on either screen'
+            )
     })
     .strict();
 

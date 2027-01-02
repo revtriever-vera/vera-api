@@ -5,12 +5,11 @@ import { hasRole } from '../../identity/services/role-rank';
 import { CurrentUserService } from '../../identity/services/current-user.service';
 import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { AI_FEATURE, AiConsent, AiConsentSource } from '../domain/ai-assistant.types';
-import { AiNoticeOutdatedError } from '../domain/ai-assistant.errors';
 import { AiConsentDomain } from '../domain/ai-consent.domain';
-import { AGGREGATE_NOTICE_VERSION, AI_NOTICE_VERSION, aiNoticeOf } from '../domain/ai-notice';
+import { aiNoticeOf } from '../domain/ai-notice';
 import { AiAssistantLogService } from '../services/ai-assistant-log.service';
 import { AiAssistantMetricsService } from '../services/ai-assistant-metrics.service';
-import { AiConsentService, isGrantedBy } from '../services/ai-consent.service';
+import { AiConsentService, ConsentPolicy, isGrantedBy } from '../services/ai-consent.service';
 import { AiDataPurgeRegistry } from '../services/ai-data-purge.registry';
 import { ConsentRequest, ConsentView } from '../validation/ai-consent.schemas';
 
@@ -28,18 +27,21 @@ export class AiConsentApplication {
     ) {}
 
     public async view(): Promise<ConsentView> {
-        const [available, canChange, current]: [boolean, boolean, AiConsent | null] = await Promise.all([
+        const [available, canChange, current, policy]: [boolean, boolean, AiConsent | null, ConsentPolicy] = await Promise.all([
             this.gate.allows(AI_FEATURE),
             this.canChange(),
-            this.consent.current()
+            this.consents.current(),
+            this.consent.policy()
         ]);
-        const granted: boolean = isGrantedBy(current, 'aggregates');
+        const noticeVersion: number = policy.noticeVersion;
+        const granted: boolean = isGrantedBy(current, noticeVersion);
+        const notice: string | null = policy.unified ? aiNoticeOf(this.context.get().locale, this.gate.mode()) : null;
         return {
             available,
             granted,
             needsConsent: !granted,
-            noticeVersion: AGGREGATE_NOTICE_VERSION,
-            unified: this.unifiedNotice(current),
+            noticeVersion,
+            ...(notice === null ? {} : { unified: { granted, noticeVersion, notice } }),
             acceptedNoticeVersion: current?.noticeVersion ?? null,
             grantedAt: current === null ? null : current.grantedAt.toISOString(),
             source: current === null ? null : (current.source as AiConsentSource),
@@ -48,19 +50,8 @@ export class AiConsentApplication {
     }
 
     public async accept(request: ConsentRequest): Promise<ConsentView> {
-        if (request.noticeVersion !== AI_NOTICE_VERSION && request.noticeVersion !== AGGREGATE_NOTICE_VERSION) {
-            throw new AiNoticeOutdatedError(AI_NOTICE_VERSION);
-        }
         await this.consent.accept(request);
         return this.view();
-    }
-
-    private unifiedNotice(current: AiConsent | null): ConsentView['unified'] {
-        return {
-            granted: isGrantedBy(current),
-            noticeVersion: AI_NOTICE_VERSION,
-            notice: aiNoticeOf(this.context.get().locale, this.gate.mode())
-        };
     }
 
     private async canChange(): Promise<boolean> {

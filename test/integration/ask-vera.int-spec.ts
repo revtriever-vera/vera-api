@@ -13,7 +13,6 @@ import { FinancialAccountService } from '../../src/modules/transactions/services
 import { SpendingDataset, SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
-import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher } from './support/queue';
@@ -73,7 +72,7 @@ describe('AskVeraService', () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
         if (withConsent) {
-            await allowModel(harness, account);
+            await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
         }
         return account;
     }

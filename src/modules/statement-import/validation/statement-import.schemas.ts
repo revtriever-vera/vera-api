@@ -84,7 +84,9 @@ export const previewBodySchema = z.object({
         .enum(['true', 'false'])
         .transform((value: 'true' | 'false'): boolean => value === 'true')
         .optional()
-        .describe('Legacy field. False declines this upload. True does not replace the account permission in /ai/consent')
+        .describe(
+            'On the original screen, send true after confirmation for this file. On the new screen, /ai/consent is required. False declines this upload on either screen'
+        )
 });
 
 const accountChoiceShape = {

@@ -32,7 +32,7 @@ export interface AiConsentView {
     readonly granted: boolean;
     readonly needsConsent: boolean;
     readonly noticeVersion: number;
-    readonly unified: {
+    readonly unified?: {
         readonly granted: boolean;
         readonly noticeVersion: number;
         readonly notice: string;

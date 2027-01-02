@@ -38,6 +38,7 @@ export interface ScriptFile {
     readonly format: ScriptFileFormat;
     readonly b3Reports: readonly string[];
     readonly modelConsent: boolean;
+    readonly useAccountConsent?: boolean;
     readonly enableModule: ScriptModule | null;
 }
 

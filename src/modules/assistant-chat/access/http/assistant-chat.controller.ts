@@ -243,14 +243,14 @@ export class AssistantChatController {
     @ApiOperation({
         summary: 'Ask the assistant a question',
         description:
-            'Requires unified permission even in help mode. Stores the question and queues the answer; the answer is read from `GET /assistant/turns/{id}`. The turn is in `help` mode ' +
+            'On the new screen, even help requires unified permission. Stores the question and queues the answer; the answer is read from `GET /assistant/turns/{id}`. The turn is in `help` mode ' +
             '(answers from the help content) unless the plan includes the AI and the account allowed sending figures, then it is in `ai` mode. ' +
             'Refused up front, with nothing stored, when the usage band of the mode is used up. Limited to 20 turns per hour per person. ' +
             'Sent as multipart with a `file` (the same files and limits as POST /investment-imports/preview, editors only), the turn runs the ' +
             'preview of the import before the answer: the language model of the assistant never receives the file, the lines or the amounts, ' +
             'only that a file was attached. The answer then carries a pending action (`investment_import`) whose card shows the preview ' +
             '(GET /assistant/actions/{id}) and is confirmed at POST /assistant/actions/{id}/confirm. A PDF or an image goes to a language ' +
-            'reader only with the unified permission. ' +
+            'reader with `modelConsent=true` on the original screen or unified permission on the new screen. ' +
             'The conversation keeps only "Arquivo: <name>".'
     })
     @UseInterceptors(InvestmentUploadInterceptor)

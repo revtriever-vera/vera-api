@@ -113,13 +113,13 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'send-permission',
         pt: {
             title: 'Permissão de envio de dados',
-            body: 'Com sua permissão, a Vera envia ao modelo de linguagem os dados necessários para responder perguntas, fazer resumos e ler arquivos e prints. As imagens e as descrições dos lançamentos podem mostrar nomes de lojas e pessoas. Se você desligar a permissão, a Vera para de enviar esses dados, inclusive as perguntas de ajuda.',
-            steps: ['Abra Dados e privacidade, em Configurações.', 'Desligue a permissão de envio.']
+            body: 'Para o texto do Raio-X e para o Copiloto responder sobre os seus números, a Vera envia totais agregados a um modelo de linguagem, por um serviço da Vercel. Nomes de pessoas e de estabelecimentos, descrições das transações, contas e credenciais nunca são enviados. Em Ver o que é enviado você confere o conteúdo. Desligado, nada disso é enviado: o Raio-X fica sem o texto e o Copiloto só responde como usar a Vera.',
+            steps: ['Abra Dados e privacidade, em Configurações.', 'Desligue o envio de totais agregados.']
         },
         en: {
             title: 'Data sending permission',
-            body: 'With your permission, Vera sends the data needed to answer questions, write summaries and read files and screenshots to a language model. Images and transaction descriptions may show names of people and stores. Turning permission off stops these requests, including help questions.',
-            steps: ['Open Data and privacy, in Settings.', 'Turn off the sending permission.']
+            body: 'For the X-ray text and for the Copilot to answer about your numbers, Vera sends aggregated totals to a language model, through a Vercel service. Names of people and merchants, transaction descriptions, accounts and credentials are never sent. In See what is sent you can check the content. When off, none of that is sent: the X-ray has no text and the Copilot only answers how to use Vera.',
+            steps: ['Open Data and privacy, in Settings.', 'Turn off sending aggregated totals.']
         },
         screen: { path: '/settings/privacy', pt: 'Dados e privacidade', en: 'Data and privacy' },
         keywords: [
@@ -148,11 +148,11 @@ export const PRODUCT_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'ask-vera',
         pt: {
             title: 'Perguntar à Vera',
-            body: 'Você pode fazer perguntas em qualquer plano. Para responder, a Vera precisa de permissão para enviar a pergunta, trechos da conversa e dados relevantes ao modelo de linguagem. Isso vale também para perguntas sobre como usar a Vera. Cada resposta usa créditos do mês. A conversa fica guardada por 30 dias.'
+            body: 'Painel de perguntas aberto de qualquer tela, em qualquer plano. Sem a permissão de envio, responde como usar a Vera, sem olhar os seus dados. Com ela ligada, responde também sobre os seus gastos e a sua carteira, inclusive quanto dos seus gastos os seus investimentos já pagam e quanto falta para pagarem tudo. Só a sua pergunta, sem CPF, e-mail ou telefone, vai a um modelo de linguagem. Usa os créditos do mês: 500 no Free e 1.000 no Premium. A conversa fica guardada por 30 dias.'
         },
         en: {
             title: 'Ask Vera',
-            body: 'You can ask questions on any plan. Vera needs permission to send your question, recent conversation and relevant data to the language model. This includes questions about using Vera. Replies use monthly credits. Conversations are kept for 30 days.'
+            body: 'A question panel you can open from any screen, on every plan. Without the sending permission, it answers how to use Vera, without looking at your data. With it on, it also answers about your spending and portfolio, including how much of your spending your investments already pay and how far they are from paying all of it. Only your question, without ID numbers, email or phone, goes to a language model. It uses the monthly credits: 500 on Free and 1,000 on Premium. The conversation is kept for 30 days.'
         },
         keywords: ['perguntar à vera', 'ask vera', 'painel', 'panel', 'chat', 'conversa', 'conversation', 'pergunta', 'question'],
         synonyms: [

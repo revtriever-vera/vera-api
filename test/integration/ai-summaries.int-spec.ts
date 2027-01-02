@@ -14,6 +14,7 @@ import { SpendingDataset, SpendingDatasetService } from '../../src/modules/trans
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
+import { allowModel, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { addPrototypePositions, seedPrototypeAssets, seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher } from './support/queue';
@@ -225,6 +226,19 @@ describe('resumos escritos pelo modelo', () => {
         expect(await stored(free)).toBe(1);
     });
 
+    it('a tela nova exige a versão 2 para gerar o resumo mesmo com a versão 1 já aceita', async () => {
+        const owner = await premium('sum-unified');
+        await loadSpending(owner);
+        await setNewVera(harness, owner, true);
+        const before = calls.mock.calls.length;
+        expect(await harness.call(owner.token, 'GET', month())).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+        expect(calls.mock.calls).toHaveLength(before);
+        await allowModel(harness, owner);
+        const view = await monthPayload(owner);
+        expect(view).toMatchObject({ noticeVersion: 2 });
+        mock.enqueue(summaryText(view.payload));
+        expect(await harness.call(owner.token, 'GET', month())).toMatchObject({ status: 200, body: { source: 'model' } });
+    });
     it('o corpo que o modelo recebe é o mesmo JSON de GET /ai/payload do mesmo tipo e período', async () => {
         const owner: Account = await premium('sum-equal');
         await loadSpending(owner);

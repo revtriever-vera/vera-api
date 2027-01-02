@@ -33,7 +33,7 @@ import { ChatLimitsService } from '../../src/modules/whatsapp-chat/services/chat
 import { TurnRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/turn.handler';
 import { CalendarCreateEventTool } from '../../src/modules/google-calendar/services/calendar-ask-vera.tools';
 import { CalendarCreateExecutor } from '../../src/modules/google-calendar/services/calendar-pending-actions';
-import { allowModel } from './support/ai-consent';
+import { allowModel, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -260,7 +260,7 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         await harness.inCompany(account.company.id, async () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
-        return allowModel(harness, account);
+        return account;
     }
 
     async function linked(label: string, phone: string): Promise<Account> {
@@ -424,9 +424,6 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         const calls = vi.spyOn(llm, 'generate');
 
         await say(PHONES[2] as string, 'quanto gastei este mês?');
-        expect(bodiesTo(PHONES[2] as string).at(-1)).toContain('precisa da sua permissão');
-        await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
-        await say(PHONES[2] as string, 'quanto gastei no mercado?');
 
         expect(bodiesTo(PHONES[2] as string).at(-1)).toContain('precisa da sua permissão');
         expect(calls).not.toHaveBeenCalled();
@@ -632,13 +629,31 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         const reply: string | null | undefined = bodiesTo(phone).at(-1);
         expect(reply).toBe('A Vera não conseguiu responder agora. Tente de novo em alguns minutos.');
         expect(JSON.stringify(sentTo(phone))).not.toContain('boom');
+    });
 
+    it('na tela nova o vínculo antigo não libera perguntas nem áudio antes do aceite da versão 2', async () => {
+        const phone = '5511999994010';
+        const account = await linked('chat-unified', phone);
+        await setNewVera(harness, account, true);
+        const before = publisher.ofType('whatsapp.transcription.requested').length;
+        await say(phone, 'quanto gastei em alimentação?');
+        expect(bodiesTo(phone).at(-1)).toContain('precisa da sua permissão');
+        await speak(phone, 'quanto gastei em alimentação?');
+        expect(bodiesTo(phone).at(-1)).toContain('precisa da sua permissão');
+        expect(publisher.ofType('whatsapp.transcription.requested')).toHaveLength(before);
+        const calls = await harness.pg.query('SELECT 1 FROM "LlmCalls" WHERE "companyId" = $1', [account.company.id]);
+        expect(calls.rows).toHaveLength(0);
+
+        await allowModel(harness, account);
+        llm.enqueue('Você ainda não tem gastos este mês.');
+        await speak(phone, 'quanto gastei este mês?');
+        expect(bodiesTo(phone).at(-1)).toBe('Você ainda não tem gastos este mês.');
+        expect(publisher.ofType('whatsapp.transcription.requested')).toHaveLength(before + 1);
         llm.enqueueFailure(new LlmProviderUnavailableError(NO_ZDR_PROVIDERS, 1));
         await say(phone, 'e em transporte?');
         expect(bodiesTo(phone).at(-1)).toContain('regras de privacidade');
         expect(bodiesTo(phone).at(-1)).toContain('não usou sua cota');
     });
-
     it('os logs e as mensagens gravadas não vazam o texto fora de WhatsAppMessages', async () => {
         const rows = await harness.pg.query<{ payload: unknown }>('SELECT "payload" FROM "WhatsAppPendingActions"');
         expect(JSON.stringify(rows.rows)).not.toContain('Quanto gastei');

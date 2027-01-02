@@ -88,22 +88,35 @@ function notFit(turn: ScriptTurn, file: ScriptFile, text: string = NOT_RECOGNIZE
     return replied(say(withoutHolds(me(turn, file.name)), text, { chips: STEP_CHIPS }));
 }
 
-function byModel(turn: ScriptTurn, file: ScriptFile, origin: ConsentOrigin): FileStep {
-    return replied(askConsent(me(turn, file.name), file, origin, CONSENT_TEXTS[origin](file.name)));
+function byModel(
+    turn: ScriptTurn,
+    file: ScriptFile,
+    outcome: ScriptFileOutcome | null,
+    origin: ConsentOrigin,
+    text: string = CONSENT_TEXTS[origin](file.name)
+): FileStep {
+    if (file.useAccountConsent) {
+        return readThen(turn, outcome, false, { origin, b3Reports: [] });
+    }
+    return replied(askConsent(turn, file, origin, text));
 }
 
 const B3_RULE: FileRule = (turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null): FileStep => {
     if (file.format === SCRIPT_FILE_FORMATS.b3) {
         return direct(turn, file, outcome, REVIEW_ORIGINS.b3);
     }
-    return file.format === SCRIPT_FILE_FORMATS.model ? byModel(turn, file, REVIEW_ORIGINS.note) : notFit(turn, file);
+    return file.format === SCRIPT_FILE_FORMATS.model
+        ? byModel(me(turn, file.name), file, outcome, REVIEW_ORIGINS.note)
+        : notFit(turn, file);
 };
 
 const STEP_RULES: Readonly<Record<string, FileRule>> = {
     [PORTFOLIO_STEPS.b3File]: B3_RULE,
     [PORTFOLIO_STEPS.b3Movement]: B3_RULE,
-    [PORTFOLIO_STEPS.extFile]: (turn: ScriptTurn, file: ScriptFile): FileStep =>
-        file.format === SCRIPT_FILE_FORMATS.model ? byModel(turn, file, REVIEW_ORIGINS.foreign) : notFit(turn, file),
+    [PORTFOLIO_STEPS.extFile]: (turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null): FileStep =>
+        file.format === SCRIPT_FILE_FORMATS.model
+            ? byModel(me(turn, file.name), file, outcome, REVIEW_ORIGINS.foreign)
+            : notFit(turn, file),
     [PORTFOLIO_STEPS.cryptoFile]: (turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome | null): FileStep =>
         file.format === SCRIPT_FILE_FORMATS.cryptoCsv
             ? direct(turn, file, outcome, REVIEW_ORIGINS.crypto)
@@ -112,7 +125,9 @@ const STEP_RULES: Readonly<Record<string, FileRule>> = {
         if (file.format === SCRIPT_FILE_FORMATS.cryptoCsv) {
             return direct(turn, file, outcome, REVIEW_ORIGINS.crypto);
         }
-        return file.format === SCRIPT_FILE_FORMATS.model ? byModel(turn, file, REVIEW_ORIGINS.cryptoPrint) : notFit(turn, file);
+        return file.format === SCRIPT_FILE_FORMATS.model
+            ? byModel(me(turn, file.name), file, outcome, REVIEW_ORIGINS.cryptoPrint)
+            : notFit(turn, file);
     }
 };
 
@@ -160,7 +175,7 @@ function enable(turn: ScriptTurn, file: ScriptFile, outcome: ScriptFileOutcome |
     if (file.format === SCRIPT_FILE_FORMATS.cryptoCsv) {
         return readThen(enabledAt(turn, PORTFOLIO_STEPS.cryptoFile), outcome, false, { origin: REVIEW_ORIGINS.crypto, b3Reports: [] });
     }
-    return replied(askConsent(enabledAt(turn, PORTFOLIO_STEPS.extFile), file, REVIEW_ORIGINS.foreign, ENABLED_CONSENT_TEXT));
+    return byModel(enabledAt(turn, PORTFOLIO_STEPS.extFile), file, outcome, REVIEW_ORIGINS.foreign, ENABLED_CONSENT_TEXT);
 }
 
 const OWNED_FORMATS: ReadonlySet<string> = new Set([SCRIPT_FILE_FORMATS.b3, SCRIPT_FILE_FORMATS.cryptoCsv, SCRIPT_FILE_FORMATS.model]);

@@ -1,4 +1,5 @@
 import { AppLocale } from '../../../../shared/i18n/locale';
+import { HELP_CATALOG, UNIFIED_HELP_CATALOG } from './help-catalog';
 import { HelpEntry, HelpText } from './help.types';
 
 const WHATSAPP_ENTRY_ID: string = 'settings-whatsapp';
@@ -18,7 +19,8 @@ function withAudio(entry: HelpEntry): HelpEntry {
     return { ...entry, texts, keywords: [...entry.keywords, ...AUDIO_KEYWORDS] };
 }
 
-export function helpCatalogFor(catalog: readonly HelpEntry[], audioOn: boolean): readonly HelpEntry[] {
+export function helpCatalogFor(unified: boolean, audioOn: boolean): readonly HelpEntry[] {
+    const catalog: readonly HelpEntry[] = unified ? UNIFIED_HELP_CATALOG : HELP_CATALOG;
     if (!audioOn) {
         return catalog;
     }

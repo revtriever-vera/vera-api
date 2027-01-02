@@ -93,22 +93,18 @@ describe('StatementPreviewService', () => {
         expect(metrics.imported).toHaveBeenCalledWith('csv_nubank_card', 'previewed');
     });
 
-    it('um campo do formulário não autoriza a leitura. A tela antiga confirma um arquivo específico', async () => {
+    it('a leitura de PDF consulta a política da conta com a confirmação recebida no pedido', async () => {
         const { application, models, imports, consent } = build();
         models.accepts.mockReturnValue(true);
         models.preview.mockResolvedValue({ format: 'model' });
         const pdf = { buffer: Buffer.from('%PDF-1.4'), originalname: 'extrato.pdf', size: 8 };
 
         const preview = await application.preview(pdf, { modelConsent: true });
-        await application.preview(pdf, {}, true);
+        await application.preview(pdf, { modelConsent: false });
         await application.preview(pdf, {});
 
         expect(preview).toEqual({ format: 'model' });
-        expect(consent.fileCheck.mock.calls).toEqual([
-            [true, false],
-            [undefined, true],
-            [undefined, false]
-        ]);
+        expect(consent.fileCheck.mock.calls).toEqual([[true], [false], [undefined]]);
         expect(models.preview).toHaveBeenCalledWith(pdf, expect.any(Function), null);
         expect(imports.findCompletedByHash).not.toHaveBeenCalled();
     });

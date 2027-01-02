@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FORBIDDEN_VOICE_TERMS } from '../../../../../test/support/voice-of-vera';
 import { APP_LOCALES, AppLocale } from '../../../../shared/i18n/locale';
-import { HELP_CATALOG, HELP_ROUTES } from './help-catalog';
+import { HELP_CATALOG, HELP_ROUTES, UNIFIED_HELP_CATALOG } from './help-catalog';
 import { HELP_MAX_BODY_CHARS, HelpEntry, HelpText } from './help.types';
 
 const ROUTE: RegExp = /^\/[a-z0-9]+(?:[-/][a-z0-9]+)*$|^\/$/;
@@ -14,7 +14,8 @@ interface Case {
     readonly text: HelpText;
 }
 
-const CASES: readonly Case[] = HELP_CATALOG.flatMap((entry: HelpEntry): Case[] =>
+const CHANGED: readonly HelpEntry[] = UNIFIED_HELP_CATALOG.filter((entry, index) => entry !== HELP_CATALOG[index]);
+const CASES: readonly Case[] = [...HELP_CATALOG, ...CHANGED].flatMap((entry: HelpEntry): Case[] =>
     APP_LOCALES.map((locale: AppLocale): Case => ({ entry, locale, text: entry.texts[locale] }))
 );
 
@@ -34,6 +35,10 @@ function textsOf(item: Case): readonly string[] {
 }
 
 describe('HELP_CATALOG', () => {
+    it('só muda as entradas que explicam a permissão da conta com a versão 2', () => {
+        expect(CHANGED.map((entry) => entry.id).sort()).toEqual(['ask-vera', 'send-permission', 'settings-privacy', 'summaries']);
+    });
+
     it('cobre a primeira leva de assuntos', () => {
         const ids: ReadonlySet<string> = new Set(HELP_CATALOG.map((entry: HelpEntry): string => entry.id));
         for (const id of [

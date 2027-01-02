@@ -64,7 +64,7 @@ describe('SummaryGeneratorService', () => {
         const { service, assertGranted, generate } = build([answer('invalid')]);
         assertGranted.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new AiConsentRequiredError());
         await expect(service.generate(REQUEST)).rejects.toMatchObject({ code: 'ai.consent_required' });
-        expect(assertGranted.mock.calls).toEqual([['aggregates'], ['aggregates']]);
+        expect(assertGranted).toHaveBeenCalledTimes(2);
         expect(generate).toHaveBeenCalledTimes(1);
     });
 

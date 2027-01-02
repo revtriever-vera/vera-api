@@ -135,7 +135,7 @@ export class ModelConfirmationRequiredError extends AppError {
         super({
             code: 'model.confirmation_required',
             status: 428,
-            detail: 'The file would be sent to a language model: accept the unified notice at /ai/consent before resending it.',
+            detail: 'The file would be sent to a language model. Permission is required before sending it.',
             meta: { sentTo: 'language_model', provider: selfHosted ? 'self_hosted' : 'vercel' }
         });
     }

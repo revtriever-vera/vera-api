@@ -7,7 +7,7 @@ import { RequiresRole } from '../../../identity/services/requires-role.decorator
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { PremiumGuard } from '../../../plans/services/premium.guard';
 import { RequiresFeature } from '../../../plans/services/requires-feature.decorator';
-import { AI_NOTICE_VERSION, aiNoticeOf } from '../../domain/ai-notice';
+import { UNIFIED_NOTICE_VERSION, aiNoticeOf } from '../../domain/ai-notice';
 import { AiConsentApplication } from '../../application/ai-consent.application';
 import { ConsentRequestDto, consentRequestSchema, ConsentView, consentViewSchema } from '../../validation/ai-consent.schemas';
 
@@ -17,11 +17,11 @@ const VIEW_EXAMPLE: ConsentView = {
     available: true,
     granted: true,
     needsConsent: false,
-    noticeVersion: 1,
-    unified: { granted: false, noticeVersion: AI_NOTICE_VERSION, notice: aiNoticeOf('pt-BR', 'hosted') },
-    acceptedNoticeVersion: 1,
+    noticeVersion: UNIFIED_NOTICE_VERSION,
+    unified: { granted: true, noticeVersion: UNIFIED_NOTICE_VERSION, notice: aiNoticeOf('pt-BR', 'hosted') },
+    acceptedNoticeVersion: UNIFIED_NOTICE_VERSION,
     grantedAt: '2026-11-22T12:00:00.000Z',
-    source: 'summary_card',
+    source: 'privacy_settings',
     canChange: true
 };
 
@@ -40,8 +40,8 @@ export class AiConsentController {
     @ApiOperation({
         summary: 'Read the account permission and the notice for this installation',
         description:
-            'Use unified.granted for files, questions and audio. Display unified.notice before sending its version on PUT. ' +
-            'The original fields remain available for aggregate summaries. Only owners and editors can change the permission.'
+            'Returns the notice version for this account. Only the new screen includes unified. Display unified.notice before accepting it. ' +
+            'Only owners and editors can change the permission.'
     })
     @ApiZodResponse({ status: 200, description: 'Permission state', schema: consentViewSchema, example: VIEW_EXAMPLE })
     @ApiProblemResponse({
@@ -61,8 +61,8 @@ export class AiConsentController {
     @ApiOperation({
         summary: 'Accept the displayed language model notice for this account',
         description:
-            'Records the exact notice version. The original notice covers aggregate summaries only. ' +
-            'The unified notice also covers files, transactions, questions and audio. Owner and editor only.'
+            'Accepts only the version returned by GET for this account. The original screen uses separate confirmation for uploads. ' +
+            'The new screen requires one permission for summaries, files, questions, help and audio. Owner and editor only.'
     })
     @ApiZodBody(consentRequestSchema)
     @ApiZodResponse({ status: 200, description: 'Permission state after the change', schema: consentViewSchema, example: VIEW_EXAMPLE })
@@ -88,8 +88,13 @@ export class AiConsentController {
     })
     @ApiProblemResponse({
         status: 409,
-        description: 'The accepted notice version is unknown (ai.notice_outdated)',
-        example: { type: 'ai.notice_outdated', title: 'AiNoticeOutdatedError', status: 409, meta: { currentVersion: AI_NOTICE_VERSION } }
+        description: 'The submitted version does not match the active notice (ai.notice_outdated)',
+        example: {
+            type: 'ai.notice_outdated',
+            title: 'AiNoticeOutdatedError',
+            status: 409,
+            meta: { currentVersion: UNIFIED_NOTICE_VERSION }
+        }
     })
     @ApiProblemResponse({
         status: 503,

@@ -40,7 +40,9 @@ export const previewBodySchema = z.object({
         .enum(['true', 'false'])
         .transform((value: 'true' | 'false'): boolean => value === 'true')
         .optional()
-        .describe('Legacy field. False declines this upload. True does not replace the account permission in /ai/consent')
+        .describe(
+            'On the original screen, send true after confirmation for this file. On the new screen, /ai/consent is required. False declines this upload on either screen'
+        )
 });
 
 const lineEditSchema = z
@@ -257,7 +259,7 @@ export function multipartBodyOf(schema: ZodTypeAny): Record<string, unknown> {
             file: {
                 type: 'string',
                 format: 'binary',
-                description: `The report (xlsx or csv) or, with account permission, a PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(limit)} MB`
+                description: `The report (xlsx or csv) or, with permission, a PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(limit)} MB`
             },
             ...properties
         },

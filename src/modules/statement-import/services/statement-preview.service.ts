@@ -52,9 +52,9 @@ export class StatementPreviewService {
         private readonly consent: AiConsentService
     ) {}
 
-    public async preview(upload: UploadedStatement, input: PreviewInput, confirmedUpload: boolean = false): Promise<ImportPreview> {
+    public async preview(upload: UploadedStatement, input: PreviewInput): Promise<ImportPreview> {
         if (this.models.accepts(upload.buffer)) {
-            return this.models.preview(upload, this.consent.fileCheck(input.modelConsent, confirmedUpload), null);
+            return this.models.preview(upload, this.consent.fileCheck(input.modelConsent), null);
         }
         return this.previewText(upload, input);
     }

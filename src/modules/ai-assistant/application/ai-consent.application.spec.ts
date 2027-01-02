@@ -4,7 +4,7 @@ import { CurrentUserService } from '../../identity/services/current-user.service
 import { PlanGateService } from '../../plans/services/plan-gate.service';
 import { AiConsent } from '../domain/ai-assistant.types';
 import { AiConsentDomain } from '../domain/ai-consent.domain';
-import { AGGREGATE_NOTICE_VERSION, AI_NOTICE_VERSION } from '../domain/ai-notice';
+import { AI_NOTICE_VERSION, UNIFIED_NOTICE_VERSION } from '../domain/ai-notice';
 import { AiAssistantLogService } from '../services/ai-assistant-log.service';
 import { AiAssistantMetricsService } from '../services/ai-assistant-metrics.service';
 import { AiConsentService } from '../services/ai-consent.service';
@@ -15,18 +15,20 @@ interface Setup {
     readonly role?: string;
     readonly current?: AiConsent | null;
     readonly available?: boolean;
+    readonly unified?: boolean;
     readonly mode?: 'hosted' | 'self_hosted';
 }
 
-function build({ role = 'owner', current = null, available = true, mode = 'hosted' }: Setup = {}) {
+function build({ role = 'owner', current = null, available = true, mode = 'hosted', unified = false }: Setup = {}) {
+    const policy = vi.fn().mockResolvedValue({ unified, noticeVersion: unified ? UNIFIED_NOTICE_VERSION : AI_NOTICE_VERSION });
     const accept = vi.fn().mockResolvedValue(undefined);
     const revoke = vi.fn().mockResolvedValue(true);
     const purgeAll = vi.fn().mockResolvedValue(2);
     const revoked = vi.fn();
     const consentRevoked = vi.fn();
     const application: AiConsentApplication = new AiConsentApplication(
-        { current: vi.fn().mockResolvedValue(current), accept } as unknown as AiConsentService,
-        { revoke } as unknown as AiConsentDomain,
+        { policy, accept } as unknown as AiConsentService,
+        { current: vi.fn().mockResolvedValue(current), revoke } as unknown as AiConsentDomain,
         { purgeAll } as unknown as AiDataPurgeRegistry,
         { allows: vi.fn().mockResolvedValue(available), mode: () => mode } as unknown as PlanGateService,
         { require: vi.fn().mockResolvedValue({ role }) } as unknown as CurrentUserService,
@@ -52,8 +54,7 @@ describe('AiConsentApplication', () => {
             available: true,
             granted: false,
             needsConsent: true,
-            noticeVersion: AGGREGATE_NOTICE_VERSION,
-            unified: { granted: false, noticeVersion: AI_NOTICE_VERSION, notice: expect.stringContaining('Vercel') },
+            noticeVersion: AI_NOTICE_VERSION,
             acceptedNoticeVersion: null,
             grantedAt: null,
             source: null,
@@ -68,28 +69,33 @@ describe('AiConsentApplication', () => {
             granted: true,
             needsConsent: false,
             acceptedNoticeVersion: AI_NOTICE_VERSION,
-            unified: { granted: true, noticeVersion: AI_NOTICE_VERSION },
             grantedAt: '2026-11-22T12:00:00.000Z',
             source: 'privacy_settings'
         });
     });
 
-    it('a instalação própria explica o modelo configurado sem prometer regras do gateway', async () => {
-        const view = await build({ mode: 'self_hosted' }).application.view();
-        expect(view.unified.notice).toContain('seu servidor');
-        expect(view.unified.notice).not.toMatch(/Vercel|treinar/);
-    });
-
-    it('quem só lê vê o aceite antigo de resumos e a necessidade do novo aviso', async () => {
+    it('aviso antigo volta a pedir e a leitura não pode mudar nem quando o plano não permite', async () => {
         const old: AiConsent = { ...GRANTED, noticeVersion: AI_NOTICE_VERSION - 1 };
 
         const view = await build({ current: old, role: 'viewer', available: false }).application.view();
 
+        expect(view).toMatchObject({ granted: false, needsConsent: true, acceptedNoticeVersion: 0, canChange: false, available: false });
+    });
+
+    it('a instalação própria explica o modelo configurado sem prometer regras do gateway', async () => {
+        const view = await build({ mode: 'self_hosted', unified: true }).application.view();
+        expect(view.unified?.notice).toContain('seu servidor');
+        expect(view.unified?.notice).not.toMatch(/Vercel|treinar/);
+    });
+
+    it('quem só lê vê o aceite antigo de resumos e a necessidade do novo aviso', async () => {
+        const view = await build({ current: GRANTED, role: 'viewer', available: false, unified: true }).application.view();
+
         expect(view).toMatchObject({
-            granted: true,
-            needsConsent: false,
-            acceptedNoticeVersion: AGGREGATE_NOTICE_VERSION,
-            unified: { granted: false, noticeVersion: AI_NOTICE_VERSION },
+            granted: false,
+            needsConsent: true,
+            acceptedNoticeVersion: AI_NOTICE_VERSION,
+            unified: { granted: false, noticeVersion: UNIFIED_NOTICE_VERSION },
             canChange: false,
             available: false
         });
@@ -104,13 +110,14 @@ describe('AiConsentApplication', () => {
         expect(view.granted).toBe(true);
     });
 
-    it('aceitar versão desconhecida responde ai.notice_outdated e não grava', async () => {
-        const { application, accept } = build();
-
-        await expect(application.accept({ noticeVersion: AI_NOTICE_VERSION + 1, source: 'summary_card' })).rejects.toMatchObject({
-            code: 'ai.notice_outdated',
-            status: 409
+    it('na nova tela o aviso da instalação e o aceite têm a mesma versão', async () => {
+        const current = { ...GRANTED, noticeVersion: UNIFIED_NOTICE_VERSION };
+        const view = await build({ current, unified: true }).application.view();
+        expect(view).toMatchObject({
+            granted: true,
+            needsConsent: false,
+            noticeVersion: 2,
+            unified: { granted: true, noticeVersion: 2, notice: expect.stringContaining('Vercel') }
         });
-        expect(accept).not.toHaveBeenCalled();
     });
 });

@@ -92,8 +92,8 @@ export class LinkController {
         summary: 'Generate the code the person sends from their WhatsApp to link the number',
         description:
             'Issues an eight character single-use code valid for ten minutes (only its hash is stored); a new code cancels the previous ' +
-            'one. When the account has not allowed sending aggregated figures to a language model, `consent: true` is required and ' +
-            'grants only that original permission. Questions and audio require the unified notice at /ai/consent. ' +
+            'one. On the original screen, `consent: true` accepts the original notice if needed. ' +
+            'On the new screen, accept the unified notice at /ai/consent before requesting a code. ' +
             'Nothing is sent through WhatsApp in this step. Limits: five codes per person per hour and ' +
             'twenty per account per day.'
     })
@@ -121,7 +121,7 @@ export class LinkController {
     })
     @ApiProblemResponse({
         status: 422,
-        description: 'The account has not allowed the language model and consent was not sent (whatsapp.consent_required)',
+        description: 'The account has not accepted its current AI notice (whatsapp.consent_required)',
         example: { type: 'whatsapp.consent_required', title: 'WhatsAppConsentRequiredError', status: 422 }
     })
     @ApiProblemResponse({

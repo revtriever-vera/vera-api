@@ -183,10 +183,10 @@ export const conversationActionBodySchema = z
 export const conversationFileBodySchema = z.object({
     modelConsent: z
         .enum(['true', 'false'])
+        .transform((value: 'true' | 'false'): boolean => value === 'true')
         .optional()
-        .transform((value: 'true' | 'false' | undefined): boolean => value === 'true')
         .describe(
-            'Send `true` when the person pressed "Permitir este envio" for this same file. Without it, a PDF or image is never sent to the model: the answer asks for the permission. Valid only for the file the conversation asked about'
+            'On the original screen, send true after confirming the same file in this step. On the new screen the account must have accepted /ai/consent. False declines this upload'
         ),
     enableModule: z
         .nativeEnum(SCRIPT_MODULES)

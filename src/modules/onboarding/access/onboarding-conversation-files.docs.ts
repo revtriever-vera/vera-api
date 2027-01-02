@@ -24,7 +24,7 @@ export function fileMultipartBody(schema: ZodTypeAny): Record<string, unknown> {
     };
 }
 
-type FileProblem = 'invalid' | 'unauthorized' | 'forbidden' | 'tooLarge' | 'throttled' | 'modelUnavailable';
+type FileProblem = 'invalid' | 'unauthorized' | 'forbidden' | 'tooLarge' | 'permission' | 'throttled' | 'modelUnavailable';
 
 export const FILE_PROBLEMS: Readonly<Record<FileProblem, ProblemDoc>> = {
     invalid: {
@@ -46,6 +46,12 @@ export const FILE_PROBLEMS: Readonly<Record<FileProblem, ProblemDoc>> = {
         status: 413,
         description: 'The file is larger than 10 MB (file.too_large)',
         example: { type: 'file.too_large', title: 'FileTooLargeError', status: 413, meta: { maxBytes: 10485760 } }
+    },
+    permission: {
+        status: 428,
+        description:
+            'A PDF or image needs permission on the new screen (model.confirmation_required or imports.model_confirmation_required)',
+        example: { type: 'model.confirmation_required', title: 'ModelConfirmationRequiredError', status: 428 }
     },
     throttled: {
         status: 429,

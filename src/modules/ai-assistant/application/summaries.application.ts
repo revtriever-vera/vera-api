@@ -68,7 +68,7 @@ export class SummariesApplication {
         if (subject.mode === 'fixed') {
             return this.fixed(kind, subject.fixed);
         }
-        await this.consent.assertGranted('aggregates');
+        await this.consent.assertGranted();
         return this.modelled(kind, subject.context, force);
     }
 

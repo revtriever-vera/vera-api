@@ -100,7 +100,7 @@ export class InvestmentImportsController {
             'title (CDB, LCI, LCA...) comes back with a proposal: the contracted rate is calculated from the CURVA price and the ' +
             'CDI and IPCA series, and is only saved when the person confirms it. A PDF, PNG, JPEG, HEIC or WEBP (brokerage note, ' +
             'statement from a broker abroad, B3 PDF, print or photo) is read by a language model, on every plan: without ' +
-            'unified permission the call is refused with model.confirmation_required and nothing is sent; the text of a PDF is sent ' +
+            'permission the call is refused with model.confirmation_required and nothing is sent; the text of a PDF is sent ' +
             'with personal data masked. Lines whose arithmetic does not hold come back with status `check`. Available on every plan.'
     })
     @ApiConsumes('multipart/form-data')
@@ -124,7 +124,7 @@ export class InvestmentImportsController {
     })
     @ApiProblemResponse({
         status: 428,
-        description: 'Missing unified permission to send this file (model.confirmation_required)',
+        description: 'Missing per-file or unified permission to send this file (model.confirmation_required)',
         example: PROBLEM_EXAMPLES.modelConfirmation
     })
     @ApiProblemResponse({

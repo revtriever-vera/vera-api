@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { LogService } from '../../src/core/observability/log.service';
 import { asRole } from '../support/as-role';
-import { allowModel } from './support/ai-consent';
+import { allowModel, grantAfterCap, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
 interface Reply<T = Record<string, unknown>> {
@@ -376,7 +376,6 @@ describe('investment import', () => {
         expect([unknown.status, unknown.body['type']]).toEqual([422, 'format.not_recognized']);
         const pdf: Reply = await upload(owner.token, Buffer.from('%PDF-1.4 conteudo'));
         expect([pdf.status, pdf.body['type']]).toEqual([428, 'model.confirmation_required']);
-        await allowModel(harness, owner);
         const consented: Reply = await upload(owner.token, Buffer.from('%PDF-1.4 conteudo'), { modelConsent: 'true' });
         expect([consented.status, consented.body['type']]).toEqual([422, 'file.unreadable']);
         const noFile: Response = await fetch(`${origin}/investment-imports/preview`, {
@@ -457,7 +456,7 @@ describe('investment import', () => {
             };
         }
 
-        it('print exige a permissão nova, que vale sem confirmação repetida no Free', async () => {
+        it('sem modelConsent nada vai ao modelo; com ele a conta Free lê o print e a confirmação não chama o modelo de novo', async () => {
             const owner: Account = await harness.signUp('modelo');
             const file: Buffer = await printOf(401);
             const generate = vi.spyOn(mock, 'generate');
@@ -468,12 +467,9 @@ describe('investment import', () => {
 
             expect(refused.status).toBe(428);
             expect(refused.body.type).toBe('model.confirmation_required');
-            await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
-            expect((await upload(owner.token, file, { modelConsent: 'true' }, 'print.png')).status).toBe(428);
             expect(generate).not.toHaveBeenCalled();
 
-            await allowModel(harness, owner);
-            const reply: Reply = await upload(owner.token, file, {}, 'print.png');
+            const reply: Reply = await upload(owner.token, file, { modelConsent: 'true' }, 'print.png');
             const ready: PreviewBody & { source: string; documentType: string } = reply.body as never;
 
             expect(reply.status).toBe(200);
@@ -493,8 +489,29 @@ describe('investment import', () => {
             generate.mockRestore();
         });
 
+        it('na tela nova o print exige a versão 2 e dispensa a confirmação por arquivo', async () => {
+            const owner: Account = await harness.signUp('modelo-unificado');
+            const file: Buffer = await printOf(411);
+            await setNewVera(harness, owner, true);
+
+            expect((await upload(owner.token, file, { modelConsent: 'true' }, 'print.png')).status).toBe(428);
+            await allowModel(harness, owner);
+            expect((await upload(owner.token, file, { modelConsent: 'false' }, 'print.png')).status).toBe(428);
+            mock.enqueue(modelAnswer([modelRow('PETR4', '100', '10', 100000)]));
+            const reply: Reply = await upload(owner.token, file, {}, 'print.png');
+            expect(reply).toMatchObject({ status: 200, body: { source: 'model' } });
+        });
+
+        it('na tela nova o teto barra a leitura do print mesmo com permissão', async () => {
+            const owner: Account = await harness.signUp('modelo-unificado-cota');
+            await grantAfterCap(harness, owner);
+            const reply: Reply = await upload(owner.token, await printOf(412), {}, 'print.png');
+
+            expect(reply).toMatchObject({ status: 429, body: { type: 'usage.cap_reached' } });
+        });
+
         it('a leitura entra na cota de IA da conta e, com a cota estourada, responde usage.cap_reached sem chamar o modelo', async () => {
-            const owner: Account = await allowModel(harness, await harness.signUp('modelo-cota'));
+            const owner: Account = await harness.signUp('modelo-cota');
             mock.enqueue(modelAnswer([modelRow('PETR4', '100', '10', 100000)]));
 
             const read: Reply = await upload(owner.token, await printOf(405), { modelConsent: 'true' }, 'print.png');
@@ -506,7 +523,7 @@ describe('investment import', () => {
             );
             expect(usage.rows).toEqual([{ feature: 'ai', task: 'investment_extract' }]);
 
-            const capped: Account = await allowModel(harness, await harness.signUp('modelo-cota-estourada'));
+            const capped: Account = await harness.signUp('modelo-cota-estourada');
             await harness.pg.query(
                 `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
                  VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary_month','seed',100000000,'answered')`,
@@ -531,7 +548,7 @@ describe('investment import', () => {
         }
 
         it('print de carteira vira compra com custo assumido e, com a posição já na Vera, a linha é ignorada', async () => {
-            const owner: Account = await allowModel(harness, await harness.signUp('modelo-carteira'));
+            const owner: Account = await harness.signUp('modelo-carteira');
             const rows: Record<string, unknown>[] = [{ block: 'equities', symbol: 'PETR4', quantity: '227', price: '38.52' }];
             mock.enqueue(snapshotAnswer(rows));
 
@@ -554,7 +571,7 @@ describe('investment import', () => {
         });
 
         it('print de carteira sem preço legível devolve model.unreadable com o motivo positions_without_price', async () => {
-            const owner: Account = await allowModel(harness, await harness.signUp('modelo-carteira-sem-preco'));
+            const owner: Account = await harness.signUp('modelo-carteira-sem-preco');
             mock.enqueue(snapshotAnswer([{ block: 'equities', symbol: 'PETR4', quantity: '227', price: null }]));
 
             const reply: Reply<ProblemBody> = (await upload(
@@ -569,7 +586,7 @@ describe('investment import', () => {
         });
 
         it('resposta fora do esquema devolve model.unreadable e nada fica gravado', async () => {
-            const owner: Account = await allowModel(harness, await harness.signUp('modelo-ilegivel'));
+            const owner: Account = await harness.signUp('modelo-ilegivel');
             mock.enqueue('isto não é JSON');
 
             const reply: Reply<ProblemBody> = (await upload(
@@ -586,7 +603,7 @@ describe('investment import', () => {
         });
 
         it('nenhum byte do arquivo, nome ou resposta do modelo vai para log ou banco', async () => {
-            const owner: Account = await allowModel(harness, await harness.signUp('modelo-privacidade'));
+            const owner: Account = await harness.signUp('modelo-privacidade');
             mock.enqueue(modelAnswer([modelRow('ITUB4', '5', '20', 10000)]));
             logged.length = 0;
 

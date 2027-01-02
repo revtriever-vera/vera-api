@@ -30,7 +30,7 @@ export class LinkViewService {
             veraNumber: await this.displayNumber.digitsOf(channel),
             pending: pending === null ? null : { expiresAt: pending.expiresAt.toISOString() },
             lastUnlinkReason: live === null ? await this.lastReasonOf(userId) : null,
-            consentRequired: !(await this.consent.isGranted('aggregates')),
+            consentRequired: !(await this.consent.isGranted()),
             audioEnabled: await this.audio.invited()
         };
     }

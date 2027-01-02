@@ -31,7 +31,9 @@ export class LinkCodeApplication {
         if ((await this.links.liveOfUser(userId)) !== null) {
             throw new WhatsAppAlreadyLinkedError();
         }
-        await this.ensureConsent(request.consent === true);
+        if (!(await this.consent.allowWhatsAppLink(request.consent === true))) {
+            throw new WhatsAppConsentRequiredError();
+        }
         const issued: IssuedCode = await this.issuer.issue(userId, channel);
         this.logs.codeIssued();
         this.metrics.code('issued');
@@ -40,16 +42,6 @@ export class LinkCodeApplication {
 
     public async view(): Promise<LinkView> {
         return this.views.build(this.userId(), await this.channels.require());
-    }
-
-    private async ensureConsent(accepted: boolean): Promise<void> {
-        if (await this.consent.isGranted('aggregates')) {
-            return;
-        }
-        if (!accepted) {
-            throw new WhatsAppConsentRequiredError();
-        }
-        await this.consent.accept({ source: 'whatsapp_link' });
     }
 
     private userId(): string {

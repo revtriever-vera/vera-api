@@ -16,7 +16,7 @@ export class AskVeraAccessService {
 
     public async assertAllowed(route: AskRoute): Promise<void> {
         if (route.feature === 'help') {
-            await this.consent.assertGranted();
+            await this.consent.assertGranted('help');
             await this.assertModelAvailable();
             return;
         }

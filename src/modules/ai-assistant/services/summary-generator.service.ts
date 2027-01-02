@@ -123,7 +123,7 @@ export class SummaryGeneratorService {
 
     private async ask(request: GenerateRequest, messages: readonly LlmMessage[], round: number): Promise<LlmGenerationResponse | null> {
         try {
-            await this.consent.assertGranted('aggregates');
+            await this.consent.assertGranted();
             return await this.llm.generate({
                 task: SUMMARY_TASKS[request.kind],
                 feature: 'ai',

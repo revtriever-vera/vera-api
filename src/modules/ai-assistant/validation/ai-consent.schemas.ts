@@ -3,27 +3,24 @@ import { z } from 'zod';
 
 export const consentRequestSchema = z
     .object({
-        noticeVersion: z
-            .number()
-            .int()
-            .min(1)
-            .describe('Version actually displayed and accepted. Use unified.noticeVersion for files, questions and audio'),
+        noticeVersion: z.number().int().min(1).describe('Version displayed and accepted, as returned by GET /ai/consent for this account'),
         source: z.enum(['summary_card', 'privacy_settings']).describe('Where the person accepted: the summary card or the privacy settings')
     })
     .strict();
 
 export const consentViewSchema = z.object({
     available: z.boolean().describe('The plan and the installation allow the AI features'),
-    granted: z.boolean().describe('The account allowed sending aggregated figures'),
-    needsConsent: z.boolean().describe('The account needs to allow sending aggregated figures'),
-    noticeVersion: z.number().int().describe('Version of the original aggregate-only notice'),
+    granted: z.boolean().describe('The account accepted the active notice'),
+    needsConsent: z.boolean().describe('The active notice needs to be accepted'),
+    noticeVersion: z.number().int().describe('Notice version for the current account screen'),
     unified: z
         .object({
             noticeVersion: z.number().int().describe('Version to send on acceptance of the displayed notice'),
             notice: z.string().describe('Account-wide notice in the resolved language, specific to the installation'),
             granted: z.boolean().describe('Current permission covers files, screenshots, questions, audio and summaries')
         })
-        .describe('Use this permission for the new screen. The top-level granted field covers aggregates only'),
+        .optional()
+        .describe('Only present on the new screen. Display this notice before asking for permission'),
     acceptedNoticeVersion: z.number().int().nullable().describe('Notice version the account accepted, null when never accepted'),
     grantedAt: z.string().datetime().nullable().describe('When the permission was given, null when never given'),
     source: z

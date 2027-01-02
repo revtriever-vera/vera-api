@@ -25,13 +25,9 @@ export class StatementReaderService {
         private readonly consent: AiConsentService
     ) {}
 
-    public async read(
-        bytes: Buffer,
-        modelConsent: boolean | undefined,
-        confirmedUpload: boolean = false
-    ): Promise<ParsedInvestmentStatement> {
+    public async read(bytes: Buffer, modelConsent: boolean | undefined): Promise<ParsedInvestmentStatement> {
         if (this.model.accepts(bytes)) {
-            return this.withDollarRates(await this.model.read(bytes, this.consent.fileCheck(modelConsent, confirmedUpload)));
+            return this.withDollarRates(await this.model.read(bytes, this.consent.fileCheck(modelConsent)));
         }
         const reading: CryptoReading | null = readCryptoCsv(bytes);
         return reading === null ? readB3Report(bytes) : cryptoStatementOf(reading, await this.usdRatesOf(reading));
