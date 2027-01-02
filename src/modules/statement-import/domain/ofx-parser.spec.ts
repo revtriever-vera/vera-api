@@ -36,7 +36,7 @@ describe('parseOfx', () => {
         ]);
     });
 
-    it('lê a fatura do cartão (CCACCTFROM), guarda só os 4 últimos dígitos e usa ORG como instituição', () => {
+    it('lê a fatura do cartão (CCACCTFROM), guarda só os 4 últimos dígitos e usa FID quando falta BANKID', () => {
         const statement = parse('nubank-cartao-1.02.ofx');
 
         expect(statement.accountHint).toEqual({ institution: 'Nubank', numberLast4: '4321' });
@@ -47,6 +47,19 @@ describe('parseOfx', () => {
             [-21_000, 'Açaí e Pão de Queijo'],
             [90_000, 'Pagamento recebido']
         ]);
+    });
+
+    it('cai no ORG quando BANKID e FID não batem com banco conhecido, e prioriza BANKID quando presente', () => {
+        const unknownFid: string =
+            '<OFX><SIGNONMSGSRSV1><SONRS><FI><ORG>Banco Exemplo<FID>9999</FI></SONRS></SIGNONMSGSRSV1>' +
+            '<STMTTRN><DTPOSTED>20260901<TRNAMT>-10.00<FITID>1<NAME>x</STMTTRN></OFX>';
+        const bankIdWins: string =
+            '<OFX><SIGNONMSGSRSV1><SONRS><FI><ORG>NU PAGAMENTOS S.A.<FID>260</FI></SONRS></SIGNONMSGSRSV1>' +
+            '<BANKACCTFROM><BANKID>0341<ACCTID>12345-6<ACCTTYPE>CHECKING</BANKACCTFROM>' +
+            '<STMTTRN><DTPOSTED>20260901<TRNAMT>-10.00<FITID>1<NAME>x</STMTTRN></OFX>';
+
+        expect(parseOfx(unknownFid, null).accountHint).toEqual({ institution: 'Banco Exemplo', numberLast4: null });
+        expect(parseOfx(bankIdWins, null).accountHint).toEqual({ institution: 'Itaú', numberLast4: '3456' });
     });
 
     it('usa a moeda pedida para os centavos e a do CURDEF quando não pedem', () => {

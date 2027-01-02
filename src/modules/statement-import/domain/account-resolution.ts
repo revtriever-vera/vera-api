@@ -2,8 +2,6 @@ import { sameInstitution } from './account-suggestion';
 import { AccountHint, AccountOption, NewAccountKind } from './statement-import.types';
 
 const CASH_KIND: string = 'cash';
-const CHECKING_KIND: string = 'checking';
-const SAVINGS_KIND: string = 'savings';
 const CREDIT_CARD_KIND: string = 'credit_card';
 const OTHER_KIND: string = 'other';
 
@@ -33,16 +31,16 @@ function ofInstitution(institution: string, candidate: AccountCandidate): boolea
 }
 
 function kindRelation(candidateKind: string, statementKind: NewAccountKind | null): KindRelation {
-    if (statementKind === null || statementKind === OTHER_KIND) {
+    if (statementKind === null || statementKind === OTHER_KIND || candidateKind === statementKind) {
         return 'exact';
     }
     if (candidateKind === OTHER_KIND) {
         return 'uncertain';
     }
-    if (statementKind === CREDIT_CARD_KIND) {
-        return candidateKind === CREDIT_CARD_KIND ? 'exact' : 'incompatible';
+    if (statementKind === CREDIT_CARD_KIND || candidateKind === CREDIT_CARD_KIND) {
+        return 'incompatible';
     }
-    return candidateKind === CHECKING_KIND || candidateKind === SAVINGS_KIND ? 'exact' : 'incompatible';
+    return 'uncertain';
 }
 
 function compatibleWithKind<T extends AccountCandidate>(candidates: readonly T[], statementKind: NewAccountKind | null): T[] {

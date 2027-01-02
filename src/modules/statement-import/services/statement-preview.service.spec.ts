@@ -88,6 +88,26 @@ describe('StatementPreviewService', () => {
         expect(cartao).toMatchObject({ accountHint: { institution: 'Nubank', numberLast4: null }, suggestedAccountId: 'nu-cartao' });
     });
 
+    it('sugestão em lote aplica o tipo do extrato como a prévia individual e não mistura corrente, poupança e cartão', async () => {
+        const { application, accounts } = build();
+        accounts.list.mockResolvedValue([
+            { id: 'nu-cc', kind: 'checking', name: 'Nubank Conta', institutionName: 'Nubank', numberLast4: '4321' },
+            { id: 'nu-poup', kind: 'savings', name: 'Nubank Poupança', institutionName: 'Nubank', numberLast4: '4321' },
+            { id: 'nu-card', kind: 'credit_card', name: 'Nubank Cartão', institutionName: 'Nubank', numberLast4: '4321' }
+        ]);
+
+        const suggested = await application.suggestAccounts([
+            { hint: { institution: 'Nubank', numberLast4: '4321' }, kind: 'credit_card' },
+            { hint: { institution: 'Nubank', numberLast4: '4321' }, kind: 'checking' },
+            { hint: { institution: 'Nubank', numberLast4: '4321' }, kind: 'savings' },
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: 'credit_card' },
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: null }
+        ]);
+
+        expect(suggested).toEqual(['nu-card', 'nu-cc', 'nu-poup', 'nu-card', null]);
+        expect(accounts.list).toHaveBeenCalledTimes(1);
+    });
+
     it('CSV genérico sem mapping devolve as colunas', async () => {
         const { application } = build();
 

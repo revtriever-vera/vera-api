@@ -132,6 +132,11 @@ export interface AccountHint {
     readonly numberLast4: string | null;
 }
 
+export interface AccountSuggestionRequest {
+    readonly hint: AccountHint;
+    readonly kind: NewAccountKind | null;
+}
+
 export interface AccountOption {
     readonly id: string;
     readonly name: string;

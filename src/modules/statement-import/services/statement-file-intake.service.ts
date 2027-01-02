@@ -6,6 +6,7 @@ import { statementOfReading } from '../domain/model-reading';
 import { OpenModelPreview, StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
 import {
     AccountHint,
+    AccountSuggestionRequest,
     IMPORT_FORMAT_VALUES,
     IMPORT_FORMATS,
     ImportCommitView,
@@ -21,7 +22,7 @@ import { AccountChoice, StatementCommitService } from './statement-commit.servic
 import { StatementModelPreviewService } from './statement-model-preview.service';
 import { ReviewPreview, StatementPreviewService } from './statement-preview.service';
 
-export type { AccountHint, ImportChannel, UploadedStatement };
+export type { AccountHint, AccountSuggestionRequest, ImportChannel, UploadedStatement };
 export { IMPORT_CHANNELS };
 
 export type StatementFileFormat = 'ofx' | 'bank_csv';
@@ -231,8 +232,8 @@ export class StatementFileIntakeService {
         }
     }
 
-    public async suggestAccounts(hints: readonly AccountHint[]): Promise<(string | null)[]> {
-        return this.previews.suggestAccounts(hints);
+    public async suggestAccounts(requests: readonly AccountSuggestionRequest[]): Promise<(string | null)[]> {
+        return this.previews.suggestAccounts(requests);
     }
 
     public async isOpen(previewId: string): Promise<boolean> {

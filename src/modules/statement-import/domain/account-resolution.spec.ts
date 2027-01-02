@@ -105,6 +105,55 @@ describe('resolveAccount', () => {
         });
     });
 
+    it('corrente e poupança são tipos diferentes: não casa em silêncio nem completa o final, pede escolha', () => {
+        const itauSavingsNoLast4: AccountCandidate = account('itau-poup-null', {
+            kind: 'savings',
+            institutionName: 'Itaú',
+            numberLast4: null
+        });
+        const itauCheckingNoLast4: AccountCandidate = account('itau-cc-null', {
+            kind: 'checking',
+            institutionName: 'Itaú',
+            numberLast4: null
+        });
+
+        expect(resolveAccount({ institution: 'Itaú', numberLast4: '5678' }, 'savings', 'BRL', [ITAU])).toEqual({
+            kind: 'ambiguous',
+            candidates: [ITAU]
+        });
+        expect(resolveAccount({ institution: 'Itaú', numberLast4: '9999' }, 'checking', 'BRL', [ITAU_SAVINGS])).toEqual({
+            kind: 'ambiguous',
+            candidates: [ITAU_SAVINGS]
+        });
+        expect(resolveAccount({ institution: 'Itaú', numberLast4: '5678' }, 'checking', 'BRL', [itauSavingsNoLast4])).toEqual({
+            kind: 'ambiguous',
+            candidates: [itauSavingsNoLast4]
+        });
+        expect(resolveAccount({ institution: 'Itaú', numberLast4: '9999' }, 'savings', 'BRL', [itauCheckingNoLast4])).toEqual({
+            kind: 'ambiguous',
+            candidates: [itauCheckingNoLast4]
+        });
+        expect(resolveAccount({ institution: 'Itaú', numberLast4: '9999' }, 'savings', 'BRL', [itauSavingsNoLast4])).toEqual({
+            kind: 'existing',
+            account: itauSavingsNoLast4,
+            fillLast4: '9999'
+        });
+    });
+
+    it('conta já gravada como NU PAGAMENTOS S.A. casa com Nubank', () => {
+        const legacyNubank: AccountCandidate = account('nu-legacy', {
+            kind: 'credit_card',
+            institutionName: 'NU PAGAMENTOS S.A.',
+            numberLast4: '4321'
+        });
+
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: null }, 'credit_card', 'BRL', [legacyNubank])).toEqual({
+            kind: 'existing',
+            account: legacyNubank,
+            fillLast4: null
+        });
+    });
+
     it('uma só conta do mesmo banco e tipo sem final guardado recebe o arquivo com final e sinaliza fillLast4', () => {
         const nubankCardNoLast4: AccountCandidate = account('nu-card', {
             kind: 'credit_card',

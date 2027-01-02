@@ -48,6 +48,7 @@ export interface ModelCommitInput extends AccountChoice {
 interface Target {
     readonly account: FinancialAccount;
     readonly created: boolean;
+    readonly fillLast4: string | null;
 }
 
 interface PreparedUpload {
@@ -148,7 +149,7 @@ export class StatementCommitService {
         const initial: ParsedFile = this.parseUpload(upload, input, explicit?.currency ?? null);
         if (explicit !== null) {
             this.assertReady(initial.statement, explicit);
-            return { file: initial, target: { account: explicit, created: false } };
+            return { file: initial, target: { account: explicit, created: false, fillLast4: null } };
         }
         this.assertReady(initial.statement, null);
         const target: Target = await this.acquireTarget(initial.statement, input, null);
@@ -170,7 +171,7 @@ export class StatementCommitService {
         if (explicit !== null) {
             this.assertReady(statement, explicit);
             await this.previews.consume(input.previewId);
-            return { account: explicit, created: false };
+            return { account: explicit, created: false, fillLast4: null };
         }
         this.assertReady(statement, null);
         return this.acquireTarget(statement, input, input.previewId);
@@ -212,11 +213,7 @@ export class StatementCommitService {
     ): Promise<Target> {
         this.assertReady(statement, resolution.account);
         await this.consumePreview(previewId);
-        const account: FinancialAccount =
-            resolution.fillLast4 === null
-                ? resolution.account
-                : await this.accounts.fillNumberLast4(resolution.account.id, resolution.fillLast4);
-        return { account, created: false };
+        return { account: resolution.account, created: false, fillLast4: resolution.fillLast4 };
     }
 
     private async consumePreview(previewId: string | null): Promise<void> {
@@ -228,6 +225,7 @@ export class StatementCommitService {
     private async save(batch: Batch, target: Target, startedAt: number): Promise<ImportCommitView> {
         try {
             const view: ImportCommitView = await this.run(target.account, batch);
+            await this.persistLast4(target);
             this.report(batch, view, startedAt);
             return view;
         } catch (error) {
@@ -235,6 +233,12 @@ export class StatementCommitService {
             this.logs.record('failed', { format: batch.format, durationMs: Date.now() - startedAt, sizeBytes: batch.sizeBytes });
             this.metrics.imported(batch.format, 'failed');
             throw error;
+        }
+    }
+
+    private async persistLast4(target: Target): Promise<void> {
+        if (target.fillLast4 !== null) {
+            await this.accounts.fillNumberLast4(target.account.id, target.fillLast4);
         }
     }
 
@@ -257,7 +261,7 @@ export class StatementCommitService {
             numberLast4: hint?.numberLast4 ?? null,
             currency: statement.currency ?? DEFAULT_CURRENCY
         });
-        return { account, created: true };
+        return { account, created: true, fillLast4: null };
     }
 
     private async run(account: FinancialAccount, batch: Batch): Promise<ImportCommitView> {

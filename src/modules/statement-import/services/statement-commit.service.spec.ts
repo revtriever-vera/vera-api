@@ -331,7 +331,7 @@ describe('StatementCommitService', () => {
         expect(result.similar).toEqual(similar);
     });
 
-    it('completa o final na conta única do mesmo banco e tipo sem final guardado e lê contas dentro da trava', async () => {
+    it('completa o final na conta única sem final guardado só depois que a importação termina bem, lendo contas dentro da trava', async () => {
         const { application, accounts, imports } = build();
         const withoutLast4 = { ...ACCOUNT, id: 'acc-nu-csv', numberLast4: null };
         const order: string[] = [];
@@ -345,6 +345,10 @@ describe('StatementCommitService', () => {
             order.push('list');
             return Promise.resolve([withoutLast4]);
         });
+        imports.finish.mockImplementation((_id: string, counts: Record<string, unknown>) => {
+            order.push('finish');
+            return view({ ...counts, status: counts['status'] ?? 'completed' });
+        });
         accounts.fillNumberLast4.mockImplementation((id: string, numberLast4: string) => {
             order.push('fill');
             return Promise.resolve({ ...withoutLast4, id, numberLast4 });
@@ -352,10 +356,20 @@ describe('StatementCommitService', () => {
 
         await application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload');
 
-        expect(order).toEqual(['lock-enter', 'list', 'fill', 'lock-exit']);
+        expect(order).toEqual(['lock-enter', 'list', 'lock-exit', 'finish', 'fill']);
         expect(accounts.fillNumberLast4).toHaveBeenCalledWith('acc-nu-csv', '4321');
         expect(accounts.createFileAccount).not.toHaveBeenCalled();
         expect(imports.record).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-nu-csv' }));
+    });
+
+    it('não grava o final na conta quando a importação falha no meio', async () => {
+        const { application, accounts } = build(() => Promise.reject(new Error('boom')));
+        accounts.list.mockResolvedValue([{ ...ACCOUNT, id: 'acc-nu-csv', numberLast4: null }]);
+
+        await expect(application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload')).rejects.toThrow('boom');
+
+        expect(accounts.fillNumberLast4).not.toHaveBeenCalled();
+        expect(accounts.removeFileAccount).not.toHaveBeenCalled();
     });
 
     it('CSV da conta Nubank não cai na única conta do Itaú e cria conta Nubank sob trava', async () => {

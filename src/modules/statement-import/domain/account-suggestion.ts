@@ -1,3 +1,4 @@
+import { canonicalInstitutionKey } from './bank-institutions';
 import { AccountHint, NewAccountKind } from './statement-import.types';
 
 export interface SuggestionCandidate {
@@ -7,8 +8,6 @@ export interface SuggestionCandidate {
     readonly numberLast4: string | null;
 }
 
-const CHECKING_KIND: string = 'checking';
-const SAVINGS_KIND: string = 'savings';
 const CREDIT_CARD_KIND: string = 'credit_card';
 
 const COMBINING_MARKS: RegExp = /\p{M}/gu;
@@ -16,7 +15,8 @@ const NON_ALPHANUMERIC: RegExp = /[^a-z0-9]/g;
 const MIN_PARTIAL_LENGTH: number = 3;
 
 function institutionKey(name: string): string {
-    return name.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase().replace(NON_ALPHANUMERIC, '');
+    const normalized: string = name.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase().replace(NON_ALPHANUMERIC, '');
+    return canonicalInstitutionKey(normalized);
 }
 
 export function sameInstitution(left: string, right: string): boolean {
@@ -40,10 +40,7 @@ function matchesKind(candidate: SuggestionCandidate, statementKind: NewAccountKi
     if (statementKind === null || statementKind === 'other') {
         return true;
     }
-    if (statementKind === CREDIT_CARD_KIND) {
-        return candidate.kind === CREDIT_CARD_KIND;
-    }
-    return candidate.kind === CHECKING_KIND || candidate.kind === SAVINGS_KIND;
+    return candidate.kind === statementKind;
 }
 
 function matchesHint(

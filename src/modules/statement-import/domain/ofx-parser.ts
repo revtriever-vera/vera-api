@@ -17,7 +17,7 @@ import {
 import { clip, joinDescription, lastDigits, parseAmountMinor, parseOfxDate } from './statement-values';
 
 const TRANSACTION_FIELDS: ReadonlySet<string> = new Set<string>(['DTPOSTED', 'TRNAMT', 'FITID', 'NAME', 'MEMO']);
-const HEADER_FIELDS: ReadonlySet<string> = new Set<string>(['CURDEF', 'ACCTID', 'ACCTTYPE', 'BANKID', 'ORG']);
+const HEADER_FIELDS: ReadonlySet<string> = new Set<string>(['CURDEF', 'ACCTID', 'ACCTTYPE', 'BANKID', 'FID', 'ORG']);
 const CREDIT_CARD_TAGS: ReadonlySet<string> = new Set<string>(['CCACCTFROM', 'CCSTMTRS', 'CREDITCARDMSGSRSV1']);
 const CURRENCY_CODE: RegExp = /^[A-Z]{3}$/;
 const INSTITUTION_MAX_LENGTH: number = 60;
@@ -96,7 +96,8 @@ function currencyOf(header: ReadonlyMap<string, string>): string | null {
 function hintOf(header: ReadonlyMap<string, string>): AccountHint | null {
     const organization: string | undefined = header.get('ORG');
     const institution: string | null =
-        bankNameOf(header.get('BANKID')) ?? (organization === undefined ? null : clip(organization, INSTITUTION_MAX_LENGTH));
+        bankNameOf(header.get('BANKID') ?? header.get('FID')) ??
+        (organization === undefined ? null : clip(organization, INSTITUTION_MAX_LENGTH));
     const numberLast4: string | null = lastDigits(header.get('ACCTID'), LAST_DIGITS);
     return institution === null && numberLast4 === null ? null : { institution, numberLast4 };
 }
