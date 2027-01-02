@@ -52,8 +52,8 @@ export class TransactionDomain {
         return this.transactions.findAbsorbing(accountId, externalIds);
     }
 
-    public async unabsorbedProviderRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
-        return this.transactions.listUnabsorbedProviderRows(accountId, addDays(fromDate, -1), addDays(toDate, 1));
+    public async providerRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
+        return this.transactions.listProviderRows(accountId, addDays(fromDate, -1), addDays(toDate, 1));
     }
 
     public async fileRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {

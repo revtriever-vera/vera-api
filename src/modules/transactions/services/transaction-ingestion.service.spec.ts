@@ -43,7 +43,7 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
         findByExternalIds: vi.fn().mockResolvedValue(overrides.existing ?? []),
         findAbsorbing: vi.fn().mockResolvedValue(overrides.absorbing ?? []),
         fileRows: vi.fn().mockResolvedValue(overrides.fileRows ?? []),
-        unabsorbedProviderRows: vi.fn().mockResolvedValue(overrides.providerRows ?? []),
+        providerRows: vi.fn().mockResolvedValue(overrides.providerRows ?? []),
         insertMany: vi
             .fn()
             .mockImplementation((rows: NewTransaction[]) =>
@@ -98,7 +98,7 @@ describe('TransactionIngestionService', () => {
             items: [incoming('pluggy:1'), incoming('pluggy:2', { currency: 'USD' })]
         });
 
-        expect(result).toEqual({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0 });
+        expect(result).toEqual({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
         expect(built.categorize).toHaveBeenCalledTimes(1);
         expect(built.lock).toHaveBeenCalledWith('acc');
         expect(insertedRows(built)).toMatchObject([
@@ -171,7 +171,7 @@ describe('TransactionIngestionService', () => {
         ]);
         expect(built.categorize).toHaveBeenCalledWith([expect.objectContaining({ amountMinor: -5000 })]);
         expect(built.domain['fileRows']).not.toHaveBeenCalled();
-        expect(built.domain['unabsorbedProviderRows']).not.toHaveBeenCalled();
+        expect(built.domain['providerRows']).not.toHaveBeenCalled();
     });
 
     it('reingestão sem mudança dá unchanged e não escreve nada', async () => {
@@ -379,7 +379,145 @@ describe('TransactionIngestionService', () => {
         expect(insertedRows(sample)[0]?.isSample).toBe(true);
         expect(insertedRows(explicit)[0]?.isSample).toBe(false);
         expect(sample.domain['fileRows']).not.toHaveBeenCalled();
-        expect(sample.domain['unabsorbedProviderRows']).not.toHaveBeenCalled();
+        expect(sample.domain['providerRows']).not.toHaveBeenCalled();
+    });
+
+    it('CSV depois de OFX no mesmo período reconhece duplicatas com 1 dia de diferença sem criar linha', async () => {
+        const ofxRows: Transaction[] = [
+            makeTransaction({
+                id: 'ofx-1',
+                source: 'ofx',
+                externalId: 'ofx:1',
+                date: new Date(2026, 8, 9),
+                amountMinor: '-3250',
+                description: 'Uber *Trip',
+                normalizedDescription: 'UBER TRIP'
+            }),
+            makeTransaction({
+                id: 'ofx-2',
+                source: 'ofx',
+                externalId: 'ofx:2',
+                date: new Date(2026, 8, 10),
+                amountMinor: '-3490',
+                description: 'Spotify',
+                normalizedDescription: 'SPOTIFY'
+            })
+        ];
+        const built: Built = build(account, { fileRows: ofxRows });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [
+                incoming('csv:1', { date: '2026-09-10', amountMinor: -3250, description: 'Uber do Brasil' }),
+                incoming('csv:2', { date: '2026-09-10', amountMinor: -3490, description: 'Spotify Brasil' })
+            ]
+        });
+
+        expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 2, superseded: 0, rejected: 0, similar: [] });
+        expect(insertedRows(built)).toEqual([]);
+        expect(built.domain['markAbsorbed']).not.toHaveBeenCalled();
+    });
+
+    it('mesmo valor e data com descrição diferente não descarta: insere e devolve em similar', async () => {
+        const existing: Transaction = makeTransaction({
+            id: 'ofx-1',
+            source: 'ofx',
+            externalId: 'ofx:1',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-5000',
+            description: 'Uber *Trip',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const built: Built = build(account, { fileRows: [existing] });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [incoming('csv:1', { date: '2026-09-10', amountMinor: -5000, description: 'Farmacia Sao Paulo' })]
+        });
+
+        expect(result).toMatchObject({ inserted: 1, duplicates: 0 });
+        expect(insertedRows(built)).toHaveLength(1);
+        expect(result.similar).toEqual([
+            {
+                transactionId: insertedRows(built)[0]?.id,
+                existingTransactionId: 'ofx-1',
+                date: '2026-09-10',
+                amountMinor: -5000,
+                description: 'Farmacia Sao Paulo',
+                existingDate: '2026-09-10',
+                existingDescription: 'Uber *Trip'
+            }
+        ]);
+    });
+
+    it('CSV chegando depois de linha de banco já absorvida por OFX reconhece duplicata sem sobrescrever o vínculo do OFX', async () => {
+        const absorbedBank: Transaction = makeTransaction({
+            id: 'bank-1',
+            source: 'bank_connection',
+            externalId: 'malvo:1',
+            absorbedExternalId: 'ofx:1',
+            absorbedImportId: 'imp-ofx',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-1500',
+            description: 'CAFE CENTRAL',
+            normalizedDescription: 'CAFE CENTRAL'
+        });
+        const built: Built = build(account, { providerRows: [absorbedBank] });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [incoming('csv:1', { date: '2026-09-10', amountMinor: -1500, description: 'Cafe Central' })]
+        });
+
+        expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(built.domain['markAbsorbed']).not.toHaveBeenCalled();
+    });
+
+    it('lote em múltiplos blocos não casa linha do segundo bloco com o primeiro nem reutiliza candidata', async () => {
+        const existingCafe: Transaction = makeTransaction({
+            id: 'old-cafe',
+            source: 'ofx',
+            externalId: 'ofx:cafe',
+            date: new Date(2026, 8, 20),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const ownFirstChunkRow: Transaction = makeTransaction({
+            id: 'from-chunk-1',
+            source: 'csv',
+            importId: 'imp-big',
+            externalId: 'csv:00499',
+            date: new Date(2026, 8, 20),
+            amountMinor: '-2000',
+            description: 'LANCHE',
+            normalizedDescription: 'LANCHE'
+        });
+        const built: Built = build(account);
+        built.domain['fileRows']?.mockResolvedValueOnce([existingCafe]).mockResolvedValueOnce([existingCafe, ownFirstChunkRow]);
+        const items: IncomingTransaction[] = [
+            ...Array.from({ length: 498 }, (_, index: number) =>
+                incoming(`csv:${String(index).padStart(5, '0')}`, {
+                    date: '2026-09-01',
+                    amountMinor: -(index + 100),
+                    description: `ITEM ${String(index)}`
+                })
+            ),
+            incoming('csv:00498', { date: '2026-09-20', amountMinor: -1500, description: 'CAFE' }),
+            incoming('csv:00499', { date: '2026-09-20', amountMinor: -2000, description: 'LANCHE' }),
+            incoming('csv:00500', { date: '2026-09-20', amountMinor: -1500, description: 'CAFE' }),
+            incoming('csv:00501', { date: '2026-09-20', amountMinor: -2000, description: 'LANCHE' })
+        ];
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'csv', importId: 'imp-big', items });
+
+        expect(result).toMatchObject({ inserted: 501, duplicates: 1, similar: [] });
     });
 
     it('divide lotes grandes em transações de 500 linhas e junta os contadores', async () => {

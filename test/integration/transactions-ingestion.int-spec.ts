@@ -206,8 +206,8 @@ describe('transactions ingestion', () => {
         const first: IngestionResult = await ingest(owner, accountId, 'pluggy', items);
         const second: IngestionResult = await ingest(owner, accountId, 'pluggy', items);
 
-        expect(first).toEqual({ inserted: 3, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0 });
-        expect(second).toEqual({ inserted: 0, updated: 0, unchanged: 3, duplicates: 0, superseded: 0, rejected: 0 });
+        expect(first).toEqual({ inserted: 3, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(second).toEqual({ inserted: 0, updated: 0, unchanged: 3, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
         expect(await rows(owner, accountId)).toHaveLength(3);
     });
 
@@ -417,7 +417,7 @@ describe('transactions ingestion', () => {
             item('pluggy:k', '2026-09-01', -100, 'OK')
         ]);
 
-        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 3 });
+        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 3, similar: [] });
     });
 
     it('duas ingestões simultâneas do mesmo lote resultam em uma linha por externalId', async () => {

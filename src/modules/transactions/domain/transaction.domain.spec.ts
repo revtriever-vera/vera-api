@@ -10,7 +10,7 @@ function build(
     const names: string[] = [
         'findByExternalIds',
         'findAbsorbing',
-        'listUnabsorbedProviderRows',
+        'listProviderRows',
         'listFileRows',
         'insertManyIfAbsent',
         'markSuperseded',
@@ -81,10 +81,10 @@ describe('TransactionDomain', () => {
     it('alarga a janela de busca entre fontes em um dia para cada lado', async () => {
         const { domain, repo } = build();
 
-        await domain.unabsorbedProviderRows('a', '2026-09-10', '2026-09-30');
+        await domain.providerRows('a', '2026-09-10', '2026-09-30');
         await domain.fileRows('a', '2026-09-01', '2026-10-01');
 
-        expect(repo['listUnabsorbedProviderRows']).toHaveBeenCalledWith('a', '2026-09-09', '2026-10-01');
+        expect(repo['listProviderRows']).toHaveBeenCalledWith('a', '2026-09-09', '2026-10-01');
         expect(repo['listFileRows']).toHaveBeenCalledWith('a', '2026-08-31', '2026-10-02');
     });
 
