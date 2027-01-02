@@ -1,7 +1,14 @@
 import { CandidatePool, MatchCandidate, MatchCriteria } from './cross-source-matcher';
 import { CONFIDENT_AFFINITY } from './description-affinity';
 import { toDateString } from './transaction.mapper';
-import { BANK_CONNECTION_SOURCES, FILE_SOURCES, PreparedTransaction, Transaction, TransactionSource } from './transactions.types';
+import {
+    BANK_CONNECTION_SOURCES,
+    DateRange,
+    FILE_SOURCES,
+    PreparedTransaction,
+    Transaction,
+    TransactionSource
+} from './transactions.types';
 
 const FILE_SOURCE_SET: ReadonlySet<string> = new Set<string>(FILE_SOURCES);
 const BANK_SOURCE_SET: ReadonlySet<string> = new Set<string>(BANK_CONNECTION_SOURCES);
@@ -28,7 +35,26 @@ export interface PlanContext {
     readonly existing: ReadonlyMap<string, Transaction>;
     readonly absorbedByExternalId: ReadonlyMap<string, Transaction>;
     readonly pool: CandidatePool<RowCandidate>;
+    readonly batchRange: DateRange | null;
     readonly newId: () => string;
+}
+
+export function rangeOf(items: readonly Pick<PreparedTransaction, 'date'>[]): DateRange | null {
+    const first: Pick<PreparedTransaction, 'date'> | undefined = items[0];
+    if (first === undefined) {
+        return null;
+    }
+    let fromDate: string = first.date;
+    let toDate: string = first.date;
+    for (const item of items) {
+        if (item.date < fromDate) {
+            fromDate = item.date;
+        }
+        if (item.date > toDate) {
+            toDate = item.date;
+        }
+    }
+    return { fromDate, toDate };
 }
 
 export function toCandidate(row: Transaction): RowCandidate {
@@ -73,8 +99,12 @@ function isUnabsorbedBankRow(candidate: RowCandidate): boolean {
     return BANK_SOURCE_SET.has(candidate.row.source) && candidate.row.absorbedExternalId === null;
 }
 
-function bankPriority(candidate: RowCandidate): number {
-    return isUnabsorbedBankRow(candidate) ? 1 : 0;
+function isFileOrAbsorbed(candidate: RowCandidate): boolean {
+    return !isUnabsorbedBankRow(candidate);
+}
+
+function isInRange(date: string, range: DateRange | null): boolean {
+    return range !== null && date >= range.fromDate && date <= range.toDate;
 }
 
 function decisionForMatch(match: RowCandidate, context: PlanContext): Decision {
@@ -93,9 +123,7 @@ function decideExact(item: PreparedTransaction, context: PlanContext): Decision 
         context.pool.markUsed(row.id);
         return decideExisting(row, item);
     }
-    const absorbing: Transaction | undefined = isFileSource(context.source)
-        ? context.absorbedByExternalId.get(item.externalId)
-        : undefined;
+    const absorbing: Transaction | undefined = isFileSource(context.source) ? context.absorbedByExternalId.get(item.externalId) : undefined;
     if (absorbing !== undefined) {
         context.pool.markUsed(absorbing.id);
         return { kind: 'duplicate' };
@@ -120,29 +148,24 @@ function matchPass(
     }
 }
 
-function fallbackCriteria(source: TransactionSource, maxDays: number): MatchCriteria<RowCandidate> | null {
-    if (isBankConnectionSource(source)) {
-        return { maxDays };
-    }
-    return isFileSource(source) ? { maxDays, accept: isUnabsorbedBankRow } : null;
+function runFilePasses(items: readonly PreparedTransaction[], decisions: (Decision | null)[], context: PlanContext): void {
+    const range: DateRange | null = context.batchRange;
+    const nextDayFile = (candidate: RowCandidate): boolean => isFileOrAbsorbed(candidate) && isInRange(candidate.date, range);
+    matchPass(items, decisions, context, { maxDays: 0, minAffinity: CONFIDENT_AFFINITY, accept: isFileOrAbsorbed, rankByAffinity: true });
+    matchPass(items, decisions, context, { maxDays: 1, minAffinity: CONFIDENT_AFFINITY, accept: nextDayFile, rankByAffinity: true });
+    matchPass(items, decisions, context, { accept: isUnabsorbedBankRow, rankByAffinity: false });
 }
 
 function runMatchPasses(items: readonly PreparedTransaction[], decisions: (Decision | null)[], context: PlanContext): void {
-    const priority: ((candidate: RowCandidate) => number) | undefined = isFileSource(context.source) ? bankPriority : undefined;
-    matchPass(items, decisions, context, { maxDays: 0, minAffinity: CONFIDENT_AFFINITY, priority });
-    matchPass(items, decisions, context, { maxDays: 1, minAffinity: CONFIDENT_AFFINITY, priority });
-    const sameDayFallback: MatchCriteria<RowCandidate> | null = fallbackCriteria(context.source, 0);
-    if (sameDayFallback !== null) {
-        matchPass(items, decisions, context, sameDayFallback);
+    if (isBankConnectionSource(context.source)) {
+        matchPass(items, decisions, context, { rankByAffinity: false });
+        return;
     }
-    const nextDayFallback: MatchCriteria<RowCandidate> | null = fallbackCriteria(context.source, 1);
-    if (nextDayFallback !== null) {
-        matchPass(items, decisions, context, nextDayFallback);
-    }
+    runFilePasses(items, decisions, context);
 }
 
 function finalizeDecision(item: PreparedTransaction, context: PlanContext): Decision {
-    const similar: RowCandidate | null = isFileSource(context.source) ? context.pool.peek(item) : null;
+    const similar: RowCandidate | null = isFileSource(context.source) ? context.pool.peek(item, { rankByAffinity: true }) : null;
     return { kind: 'insert', id: context.newId(), similarTo: similar?.row ?? null };
 }
 

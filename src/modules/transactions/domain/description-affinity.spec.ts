@@ -8,12 +8,18 @@ describe('descriptionAffinity', () => {
         expect(descriptionAffinity('SMART FIT', 'SMARTFIT')).toBe(3);
     });
 
-    it('considera confiável quando todos ou metade dos termos relevantes coincidem', () => {
-        expect(descriptionAffinity('SALARIO EMPRESA X CREDITO DE SALARIO', 'SALARIO EMPRESA X')).toBe(2);
-        expect(descriptionAffinity('SPOTIFY BRASIL', 'SPOTIFY')).toBe(2);
-        expect(descriptionAffinity('EXTRA SUPERMERCADO', 'SUPERMERCADO EXTRA')).toBe(2);
-        expect(descriptionAffinity('UBER TRIP', 'UBER DO BRASIL')).toBe(CONFIDENT_AFFINITY);
-        expect(descriptionAffinity('MERCADOLIVRE', 'MERCADOLIVREBRASIL')).toBe(CONFIDENT_AFFINITY);
+    it('considera confiável quando todas as palavras relevantes da menor estão na maior', () => {
+        expect(descriptionAffinity('SALARIO EMPRESA X CREDITO DE SALARIO', 'SALARIO EMPRESA X')).toBe(CONFIDENT_AFFINITY);
+        expect(descriptionAffinity('SPOTIFY BRASIL', 'SPOTIFY')).toBe(CONFIDENT_AFFINITY);
+        expect(descriptionAffinity('UBER TRIP', 'UBER')).toBe(CONFIDENT_AFFINITY);
+        expect(descriptionAffinity('DROGASIL', 'DROGASIL FILIAL 2')).toBe(CONFIDENT_AFFINITY);
+        expect(descriptionAffinity('EXTRA SUPERMERCADO', 'SUPERMERCADO EXTRA')).toBe(CONFIDENT_AFFINITY);
+    });
+
+    it('não dá confiança quando apenas parte das palavras coincide', () => {
+        expect(descriptionAffinity('JOAO SILVA', 'MARIA SILVA')).toBeLessThan(CONFIDENT_AFFINITY);
+        expect(descriptionAffinity('POSTO SHELL CENTRO', 'POSTO SHELL AEROPORTO')).toBeLessThan(CONFIDENT_AFFINITY);
+        expect(descriptionAffinity('UBER TRIP', 'UBER DO BRASIL')).toBeLessThan(CONFIDENT_AFFINITY);
     });
 
     it('não confunde estabelecimentos diferentes mesmo com palavras bancárias genéricas em comum', () => {

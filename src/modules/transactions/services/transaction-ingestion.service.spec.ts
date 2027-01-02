@@ -389,18 +389,18 @@ describe('TransactionIngestionService', () => {
                 source: 'ofx',
                 externalId: 'ofx:1',
                 date: new Date(2026, 8, 9),
-                amountMinor: '-3250',
-                description: 'Uber *Trip',
-                normalizedDescription: 'UBER TRIP'
+                amountMinor: '-3490',
+                description: 'Spotify',
+                normalizedDescription: 'SPOTIFY'
             }),
             makeTransaction({
                 id: 'ofx-2',
                 source: 'ofx',
                 externalId: 'ofx:2',
                 date: new Date(2026, 8, 10),
-                amountMinor: '-3490',
-                description: 'Spotify',
-                normalizedDescription: 'SPOTIFY'
+                amountMinor: '-3250',
+                description: 'Uber *Trip',
+                normalizedDescription: 'UBER TRIP'
             })
         ];
         const built: Built = build(account, { fileRows: ofxRows });
@@ -410,8 +410,8 @@ describe('TransactionIngestionService', () => {
             source: 'csv',
             importId: 'imp-csv',
             items: [
-                incoming('csv:1', { date: '2026-09-10', amountMinor: -3250, description: 'Uber do Brasil' }),
-                incoming('csv:2', { date: '2026-09-10', amountMinor: -3490, description: 'Spotify Brasil' })
+                incoming('csv:1', { date: '2026-09-09', amountMinor: -3490, description: 'Spotify Brasil' }),
+                incoming('csv:2', { date: '2026-09-11', amountMinor: -3250, description: 'Uber' })
             ]
         });
 
@@ -518,6 +518,34 @@ describe('TransactionIngestionService', () => {
         const result = await built.service.ingest({ accountId: 'acc', source: 'csv', importId: 'imp-big', items });
 
         expect(result).toMatchObject({ inserted: 501, duplicates: 1, similar: [] });
+    });
+
+    it('em lote com mais de 500 linhas, o período usado para tolerância de 1 dia é o do arquivo inteiro', async () => {
+        const existingBoundary: Transaction = makeTransaction({
+            id: 'ofx-d20',
+            source: 'ofx',
+            externalId: 'ofx:d20',
+            date: new Date(2026, 8, 20),
+            amountMinor: '-3250',
+            description: 'UBER *TRIP',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const built: Built = build(account);
+        built.domain['fileRows']?.mockResolvedValueOnce([]).mockResolvedValueOnce([existingBoundary]);
+        const items: IncomingTransaction[] = [
+            ...Array.from({ length: 500 }, (_, index: number) =>
+                incoming(`csv:${String(index).padStart(5, '0')}`, {
+                    date: '2026-09-01',
+                    amountMinor: -(index + 100),
+                    description: `ITEM ${String(index)}`
+                })
+            ),
+            incoming('csv:00500', { date: '2026-09-21', amountMinor: -3250, description: 'UBER' })
+        ];
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'csv', importId: 'imp-wide', items });
+
+        expect(result).toMatchObject({ inserted: 500, duplicates: 1, similar: [] });
     });
 
     it('divide lotes grandes em transações de 500 linhas e junta os contadores', async () => {

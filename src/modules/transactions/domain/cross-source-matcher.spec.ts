@@ -33,13 +33,17 @@ describe('CandidatePool', () => {
         expect(pool.take({ amountMinor: -5000, date: '2026-09-10', normalizedDescription: 'COMPRA' })?.id).toBe('near');
     });
 
-    it('descrição mais próxima desempata mesmo quando outra candidata está no mesmo dia', () => {
-        const pool: CandidatePool = new CandidatePool([
+    it('descrição mais próxima desempata quando rankByAffinity está ligado e é ignorada quando desligado', () => {
+        const candidates: MatchCandidate[] = [
             candidate('same-day-other', '2026-09-10', -5000, 'FARMACIA SAO PAULO'),
             candidate('next-day-same', '2026-09-11', -5000, 'UBER TRIP')
-        ]);
+        ];
+        const byDescription: CandidatePool = new CandidatePool(candidates);
+        const byDateOnly: CandidatePool = new CandidatePool(candidates);
+        const subject = { amountMinor: -5000, date: '2026-09-10', normalizedDescription: 'UBER TRIP' };
 
-        expect(pool.take({ amountMinor: -5000, date: '2026-09-10', normalizedDescription: 'UBER TRIP' })?.id).toBe('next-day-same');
+        expect(byDescription.take(subject)?.id).toBe('next-day-same');
+        expect(byDateOnly.take(subject, { rankByAffinity: false })?.id).toBe('same-day-other');
     });
 
     it('no empate de descrição e data vence a mais antiga e, persistindo, o menor id', () => {

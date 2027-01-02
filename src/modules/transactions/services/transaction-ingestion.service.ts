@@ -12,6 +12,7 @@ import {
     isBankConnectionSource,
     isFileSource,
     plan,
+    rangeOf,
     toCandidate
 } from '../domain/ingestion-planner';
 import { TransactionDomain } from '../domain/transaction.domain';
@@ -20,6 +21,7 @@ import { compareByDateAndExternalId, isIngestible, prepare, PreparationTools } f
 import {
     CATEGORY_ORIGINS,
     CategorizationOutcome,
+    DateRange,
     FinancialAccount,
     INGESTION_CHUNK_SIZE,
     IngestionBatch,
@@ -51,6 +53,7 @@ interface PreparedBatch {
 
 interface BatchState {
     readonly importId: string | null;
+    readonly batchRange: DateRange | null;
     readonly consumedIds: Set<string>;
     readonly insertedIds: Set<string>;
 }
@@ -202,7 +205,12 @@ export class TransactionIngestionService {
         const startedAt: number = Date.now();
         const account: FinancialAccount = await this.accounts.require(batch.accountId);
         const prepared: PreparedBatch = this.prepareBatch(batch.items);
-        const state: BatchState = { importId: batch.importId ?? null, consumedIds: new Set<string>(), insertedIds: new Set<string>() };
+        const state: BatchState = {
+            importId: batch.importId ?? null,
+            batchRange: rangeOf(prepared.items),
+            consumedIds: new Set<string>(),
+            insertedIds: new Set<string>()
+        };
         let total: IngestionResult = { ...EMPTY_RESULT, rejected: prepared.rejected, duplicates: prepared.duplicates };
         const newBySource: Map<string, number> = new Map<string, number>();
         for (const chunk of chunkOf(prepared.items, INGESTION_CHUNK_SIZE)) {
@@ -292,6 +300,7 @@ export class TransactionIngestionService {
             existing: new Map<string, Transaction>(existing.map((row: Transaction): [string, Transaction] => [row.externalId, row])),
             absorbedByExternalId: absorbingByExternalId(absorbing),
             pool: new CandidatePool<RowCandidate>(candidates.map((row: Transaction): RowCandidate => toCandidate(row))),
+            batchRange: state.batchRange,
             newId: (): string => this.transactions.newId()
         };
     }

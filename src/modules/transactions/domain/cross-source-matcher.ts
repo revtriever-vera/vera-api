@@ -20,25 +20,25 @@ export interface MatchCriteria<T extends MatchCandidate = MatchCandidate> {
     readonly maxDays?: number;
     readonly minAffinity?: number;
     readonly accept?: (candidate: T) => boolean;
-    readonly priority?: (candidate: T) => number;
+    readonly rankByAffinity?: boolean;
 }
 
 interface ScoredCandidate<T extends MatchCandidate> {
     readonly candidate: T;
     readonly affinity: number;
     readonly distance: number;
-    readonly priority: number;
 }
 
-function isBetter<T extends MatchCandidate>(challenger: ScoredCandidate<T>, incumbent: ScoredCandidate<T>): boolean {
-    if (challenger.affinity !== incumbent.affinity) {
+function isBetter<T extends MatchCandidate>(
+    challenger: ScoredCandidate<T>,
+    incumbent: ScoredCandidate<T>,
+    rankByAffinity: boolean
+): boolean {
+    if (rankByAffinity && challenger.affinity !== incumbent.affinity) {
         return challenger.affinity > incumbent.affinity;
     }
     if (challenger.distance !== incumbent.distance) {
         return challenger.distance < incumbent.distance;
-    }
-    if (challenger.priority !== incumbent.priority) {
-        return challenger.priority > incumbent.priority;
     }
     const byAge: number = challenger.candidate.createdAt.getTime() - incumbent.candidate.createdAt.getTime();
     return byAge !== 0 ? byAge < 0 : challenger.candidate.id < incumbent.candidate.id;
@@ -56,7 +56,7 @@ function scoreOf<T extends MatchCandidate>(candidate: T, subject: MatchSubject, 
     if (affinity < (criteria?.minAffinity ?? 0)) {
         return null;
     }
-    return { candidate, affinity, distance, priority: criteria?.priority?.(candidate) ?? 0 };
+    return { candidate, affinity, distance };
 }
 
 function bestOf<T extends MatchCandidate>(
@@ -65,13 +65,14 @@ function bestOf<T extends MatchCandidate>(
     subject: MatchSubject,
     criteria?: MatchCriteria<T>
 ): T | null {
+    const rankByAffinity: boolean = criteria?.rankByAffinity ?? true;
     let best: ScoredCandidate<T> | null = null;
     for (const candidate of candidates) {
         if (used.has(candidate.id)) {
             continue;
         }
         const scored: ScoredCandidate<T> | null = scoreOf(candidate, subject, criteria);
-        if (scored !== null && (best === null || isBetter(scored, best))) {
+        if (scored !== null && (best === null || isBetter(scored, best, rankByAffinity))) {
             best = scored;
         }
     }
