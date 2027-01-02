@@ -80,12 +80,19 @@ describe('monthly income and savings goal', () => {
         path: string,
         month: string,
         amountMinor: number | null,
-        expectedRevision: string | null
+        expectedRevision: string | null,
+        inherit?: boolean
     ): Promise<ApiResponse<MonthlyPlanResult>> {
-        return harness.call<MonthlyPlanResult>(owner.token, 'PUT', path, { month, amountMinor, expectedRevision });
+        const payload =
+            inherit === undefined ? { month, amountMinor, expectedRevision } : { month, amountMinor, inherit, expectedRevision };
+        return harness.call<MonthlyPlanResult>(owner.token, 'PUT', path, payload);
     }
 
-    it('aplica renda a partir do mês informado sem alterar o anterior, separa da achada e preserva o resumo legado', async () => {
+    async function undoPlan(owner: Account, path: string, previous: MonthlyPlanResult): Promise<ApiResponse<MonthlyPlanResult>> {
+        return putPlan(owner, path, previous.month, previous.previousAmountMinor, previous.revision, previous.previousInherited);
+    }
+
+    it('aplica renda a partir do mês informado, zera countedMinor da renda substituída e preserva o resumo legado', async () => {
         const owner = await harness.signUp('vigencia');
         await commit(owner, DECEMBER_WITH_SALARY);
         await commit(owner, JANUARY_WITH_SALARY);
@@ -128,7 +135,9 @@ describe('monthly income and savings goal', () => {
             kind: 'income',
             amountMinor: 900_000,
             effectiveFrom: '2026-01',
+            inherited: false,
             previousAmountMinor: null,
+            previousInherited: true,
             outcome: 'changed',
             revision: expect.any(String)
         });
@@ -138,7 +147,9 @@ describe('monthly income and savings goal', () => {
             savedMinor: 125_000,
             income: { source: 'statement', statementMinor: 500_000, declaredMinor: null }
         });
-        expect(await surplusOf(owner, '2026-01')).toMatchObject({
+
+        const january = await surplusOf(owner, '2026-01');
+        expect(january).toMatchObject({
             status: 'certain',
             incomeMinor: 900_000,
             expensesMinor: 375_000,
@@ -152,6 +163,11 @@ describe('monthly income and savings goal', () => {
                 declaredRevision: setJanuary.body.revision
             }
         });
+        expect(january.entries).toHaveLength(2);
+        expect(january.entries.find((item) => item.kind === 'income')).toMatchObject({ amountMinor: 500_000, countedMinor: 0 });
+        const entriesSum = january.entries.reduce((sum, item) => sum + item.countedMinor, 0);
+        expect(entriesSum + (january.income.declaredMinor ?? 0)).toBe(january.savedMinor);
+
         expect(await surplusOf(owner, '2026-02')).toMatchObject({
             income: {
                 source: 'declared',
@@ -216,6 +232,78 @@ describe('monthly income and savings goal', () => {
         });
     });
 
+    it.each<[string, string, 'income' | 'savings_goal']>([
+        ['renda', INCOME, 'income'],
+        ['meta', GOAL, 'savings_goal']
+    ])('depois de desfazer %s sem valor prévio ou herdado, o mês volta a herdar de dezembro', async (_label, path, kind) => {
+        const readAmount = (item: MonthlySurplus): number | null =>
+            kind === 'income' ? item.income.declaredMinor : item.savingsGoal.amountMinor;
+        const readRevision = (item: MonthlySurplus): string | null =>
+            kind === 'income' ? item.income.declaredRevision : item.savingsGoal.revision;
+
+        const emptyStart = await harness.signUp(`herda-vazio-${kind}`);
+        const janFirst = await putPlan(emptyStart, path, '2026-01', 900_000, null);
+        expect(janFirst.body).toMatchObject({ previousInherited: true, previousAmountMinor: null });
+        const janUndone = await undoPlan(emptyStart, path, janFirst.body);
+        expect(janUndone.body).toMatchObject({ inherited: true, amountMinor: null, effectiveFrom: null, outcome: 'changed' });
+        await putPlan(emptyStart, path, '2025-12', 746_025, null);
+        expect(readAmount(await surplusOf(emptyStart, '2025-12'))).toBe(746_025);
+        const janAfterDec = await surplusOf(emptyStart, '2026-01');
+        expect(readAmount(janAfterDec)).toBe(746_025);
+        expect((await putPlan(emptyStart, path, '2026-01', 810_000, readRevision(janAfterDec))).status).toBe(200);
+
+        const inheritedStart = await harness.signUp(`herda-dez-${kind}`);
+        const dec = await putPlan(inheritedStart, path, '2025-12', 800_000, null);
+        const jan = await putPlan(inheritedStart, path, '2026-01', 950_000, dec.body.revision);
+        expect(jan.body).toMatchObject({ previousInherited: true, previousAmountMinor: null });
+        const undone = await undoPlan(inheritedStart, path, jan.body);
+        expect(undone.body).toMatchObject({
+            inherited: true,
+            amountMinor: 800_000,
+            effectiveFrom: '2025-12',
+            previousAmountMinor: 950_000,
+            previousInherited: false,
+            outcome: 'changed'
+        });
+        await putPlan(inheritedStart, path, '2025-12', 850_000, dec.body.revision);
+        expect(readAmount(await surplusOf(inheritedStart, '2026-01'))).toBe(850_000);
+    });
+
+    it('grava valor próprio quando a pessoa afirma em janeiro o mesmo valor herdado de dezembro e distingue null explícito', async () => {
+        const owner = await harness.signUp('afirma-herdado');
+        const dec = await putPlan(owner, INCOME, '2025-12', 800_000, null);
+
+        const affirmed = await putPlan(owner, INCOME, '2026-01', 800_000, dec.body.revision);
+        expect(affirmed.status).toBe(200);
+        expect(affirmed.body).toMatchObject({
+            amountMinor: 800_000,
+            effectiveFrom: '2026-01',
+            inherited: false,
+            previousInherited: true,
+            previousAmountMinor: null,
+            outcome: 'changed'
+        });
+        const repeated = await putPlan(owner, INCOME, '2026-01', 800_000, dec.body.revision);
+        expect(repeated.body).toMatchObject({ outcome: 'unchanged', inherited: false, revision: affirmed.body.revision });
+
+        await putPlan(owner, INCOME, '2025-12', 850_000, dec.body.revision);
+        expect(await surplusOf(owner, '2026-01')).toMatchObject({
+            income: { declaredMinor: 800_000, declaredEffectiveFrom: '2026-01' }
+        });
+
+        const cleared = await putPlan(owner, INCOME, '2026-01', null, affirmed.body.revision);
+        expect(cleared.body).toMatchObject({ amountMinor: null, effectiveFrom: null, inherited: false, outcome: 'changed' });
+        expect(await surplusOf(owner, '2025-12')).toMatchObject({ income: { declaredMinor: 850_000 } });
+        expect(await surplusOf(owner, '2026-01')).toMatchObject({ income: { declaredMinor: null } });
+        expect(await surplusOf(owner, '2026-02')).toMatchObject({ income: { declaredMinor: null } });
+
+        const overCleared = await putPlan(owner, INCOME, '2026-01', 920_000, cleared.body.revision);
+        expect(overCleared.body).toMatchObject({ previousInherited: false, previousAmountMinor: null });
+        const restoredCleared = await undoPlan(owner, INCOME, overCleared.body);
+        expect(restoredCleared.body).toMatchObject({ amountMinor: null, inherited: false, outcome: 'changed' });
+        expect(await surplusOf(owner, '2026-01')).toMatchObject({ income: { declaredMinor: null } });
+    });
+
     it('reverte para anterior ou nenhum, repete desfazer com idempotência e devolve conflito 409 sem apagar mudança nova', async () => {
         const owner = await harness.signUp('desfazer');
         await commit(owner, DECEMBER_NO_INCOME_COMPLETE);
@@ -226,12 +314,14 @@ describe('monthly income and savings goal', () => {
         expect(firstIncome.status).toBe(200);
         expect(firstGoal.status).toBe(200);
 
-        const revertedToNone = await putPlan(owner, INCOME, '2025-12', firstIncome.body.previousAmountMinor, firstIncome.body.revision);
+        const revertedToNone = await undoPlan(owner, INCOME, firstIncome.body);
         expect(revertedToNone.status).toBe(200);
         expect(revertedToNone.body).toMatchObject({
             amountMinor: null,
             effectiveFrom: null,
+            inherited: true,
             previousAmountMinor: 746_025,
+            previousInherited: false,
             outcome: 'changed'
         });
         expect(await surplusOf(owner, '2025-12')).toMatchObject({
@@ -241,15 +331,15 @@ describe('monthly income and savings goal', () => {
             savingsGoal: { defined: true, amountMinor: 120_000, revision: firstGoal.body.revision }
         });
 
-        const replay = await putPlan(owner, INCOME, '2025-12', null, firstIncome.body.revision);
+        const replay = await undoPlan(owner, INCOME, firstIncome.body);
         expect(replay.status).toBe(200);
-        expect(replay.body).toMatchObject({ outcome: 'unchanged', revision: revertedToNone.body.revision });
+        expect(replay.body).toMatchObject({ outcome: 'unchanged', inherited: true, revision: revertedToNone.body.revision });
 
         const second = await putPlan(owner, INCOME, '2025-12', 800_000, revertedToNone.body.revision);
         const newer = await putPlan(owner, INCOME, '2025-12', 900_000, second.body.revision);
         expect(newer.status).toBe(200);
 
-        const conflict = await putPlan(owner, INCOME, '2025-12', null, second.body.revision);
+        const conflict = await undoPlan(owner, INCOME, second.body);
         expect(conflict.status).toBe(409);
         expect(conflict.body).toMatchObject({
             type: 'summary.monthly_plan_conflict',
@@ -258,21 +348,15 @@ describe('monthly income and savings goal', () => {
         });
         expect(await surplusOf(owner, '2025-12')).toMatchObject({ incomeMinor: 900_000 });
 
-        const restoredPrevious = await putPlan(owner, INCOME, '2025-12', newer.body.previousAmountMinor, newer.body.revision);
+        const restoredPrevious = await undoPlan(owner, INCOME, newer.body);
         expect(restoredPrevious.status).toBe(200);
-        expect(restoredPrevious.body).toMatchObject({ amountMinor: 800_000, previousAmountMinor: 900_000, outcome: 'changed' });
-
-        const januaryOverride = await putPlan(owner, INCOME, '2026-01', 950_000, restoredPrevious.body.revision);
-        expect(januaryOverride.body).toMatchObject({ amountMinor: 950_000, previousAmountMinor: 800_000, outcome: 'changed' });
-        const januaryReverted = await putPlan(
-            owner,
-            INCOME,
-            '2026-01',
-            januaryOverride.body.previousAmountMinor,
-            januaryOverride.body.revision
-        );
-        expect(januaryReverted.body).toMatchObject({ amountMinor: 800_000, previousAmountMinor: 950_000, outcome: 'changed' });
-        expect(await surplusOf(owner, '2026-01')).toMatchObject({ incomeMinor: 800_000 });
+        expect(restoredPrevious.body).toMatchObject({
+            amountMinor: 800_000,
+            inherited: false,
+            previousAmountMinor: 900_000,
+            previousInherited: false,
+            outcome: 'changed'
+        });
     });
 
     it('valida valores, autenticação, papel, isolamento entre empresas, exportação e exclusão em cascata', async () => {
@@ -289,6 +373,8 @@ describe('monthly income and savings goal', () => {
             expect((await putPlan(owner, path, '2025-12', -100, null)).status).toBe(400);
             expect((await putPlan(owner, path, '2025-12', 123.5, null)).status).toBe(400);
             expect((await putPlan(owner, path, '2025-12', MAX_DECLARED_INCOME_MINOR + 1, null)).status).toBe(400);
+            expect((await putPlan(owner, path, '2025-12', 100_000, null, true)).status).toBe(400);
+            expect((await harness.call(owner.token, 'PUT', path, { month: '2025-12', expectedRevision: null })).status).toBe(400);
             expect((await putPlan(owner, path, '2025-12', 100_000, 'invalid')).status).toBe(400);
             expect((await putPlan(owner, path, '2999-01', 100_000, null)).status).toBe(422);
             expect((await putPlan(owner, path, '1999-12', 100_000, null)).status).toBe(422);
@@ -296,6 +382,8 @@ describe('monthly income and savings goal', () => {
 
         const savedIncome = await putPlan(owner, INCOME, '2025-12', 780_000, null);
         await putPlan(owner, GOAL, '2025-12', 120_000, null);
+        const revertedTemp = await putPlan(owner, INCOME, '2026-01', 900_000, savedIncome.body.revision);
+        await undoPlan(owner, INCOME, revertedTemp.body);
         await putPlan(other, INCOME, '2025-12', 450_000, null);
 
         expect(await surplusOf(other, '2025-12')).toMatchObject({

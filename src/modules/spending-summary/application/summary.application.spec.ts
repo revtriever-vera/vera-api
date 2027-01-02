@@ -21,7 +21,7 @@ describe('SummaryApplication', () => {
 
     it('repassa mudança de renda ou meta para o service', async () => {
         const changePlan = vi.fn().mockResolvedValue({ outcome: 'changed' });
-        const input = { month: '2026-08', kind: 'income' as const, amountMinor: 780_000, expectedRevision: null };
+        const input = { month: '2026-08', kind: 'income' as const, amountMinor: 780_000, inherit: false, expectedRevision: null };
 
         await new SummaryApplication({ changePlan } as unknown as SpendingSummaryService).changePlan(input);
 

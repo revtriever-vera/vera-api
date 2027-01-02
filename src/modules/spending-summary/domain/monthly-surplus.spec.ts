@@ -234,7 +234,7 @@ describe('renda informada e meta em reais', () => {
         savingsGoal: plan.savingsGoal ?? EMPTY_PLAN_VALUE
     });
 
-    it('substitui a renda do extrato sem somar com ela e mantém as duas separadas', () => {
+    it('substitui a renda do extrato sem somar, zera countedMinor da renda substituída e fecha a soma com a sobra', () => {
         const rows = [salary(780_000), row('expenses', '2026-12-10', -725_000, { categoryKind: 'expense' })];
         const result = calculateSurplus(
             DECEMBER,
@@ -258,6 +258,10 @@ describe('renda informada e meta em reais', () => {
             },
             savingsGoal: { defined: false, amountMinor: null, effectiveFrom: null, revision: null, gapMinor: null, excessMinor: null }
         });
+        expect(result.entries).toHaveLength(2);
+        expect(result.entries.find((item) => item.kind === 'income')).toMatchObject({ amountMinor: 780_000, countedMinor: 0 });
+        const entriesSum = result.entries.reduce((sum, item) => sum + item.countedMinor, 0);
+        expect(entriesSum + (result.income.declaredMinor ?? 0)).toBe(result.savedMinor);
     });
 
     it('tira no_income com renda informada mesmo com crédito sem categoria, mas mantém partial quando falta extrato ou fatura', () => {

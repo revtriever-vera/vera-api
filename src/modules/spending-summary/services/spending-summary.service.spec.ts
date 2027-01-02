@@ -119,17 +119,25 @@ describe('SpendingSummaryService', () => {
             kind: 'income',
             amountMinor: 780_000,
             effectiveFrom: '2026-10',
+            inherited: false,
             previousAmountMinor: null,
+            previousInherited: true,
             revision: 'rev-1',
             outcome: 'changed'
         });
 
-        await service.changePlan({ month: '2026-10', kind: 'income', amountMinor: 780_000, expectedRevision: null });
+        await service.changePlan({ month: '2026-10', kind: 'income', amountMinor: 780_000, inherit: false, expectedRevision: null });
 
-        expect(changePlan).toHaveBeenCalledWith({ month: '2026-10', kind: 'income', amountMinor: 780_000, expectedRevision: null });
+        expect(changePlan).toHaveBeenCalledWith({
+            month: '2026-10',
+            kind: 'income',
+            amountMinor: 780_000,
+            inherit: false,
+            expectedRevision: null
+        });
         expect(monthlyPlanChanged).toHaveBeenCalledWith('2026-10', 'income', 'changed');
         await expect(
-            service.changePlan({ month: '2026-11', kind: 'savings_goal', amountMinor: 120_000, expectedRevision: null })
+            service.changePlan({ month: '2026-11', kind: 'savings_goal', amountMinor: 120_000, inherit: false, expectedRevision: null })
         ).rejects.toBeInstanceOf(InvalidSummaryMonthError);
         expect(changePlan).toHaveBeenCalledTimes(1);
     });
