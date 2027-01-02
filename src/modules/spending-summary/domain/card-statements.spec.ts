@@ -48,6 +48,34 @@ describe('card statement reconciliation', () => {
         expect(december(...rows)).toMatchObject({ expensesMinor: 20_000, savedMinor: 480_000, undetailedCardMinor: 0 });
     });
 
+    it('confirma o mínimo pago dois dias após o fechamento quando o saldo seguinte fecha, sem crédito na fatura', () => {
+        const rows = [
+            salary(),
+            card('closed', '2026-12-03', -100_000),
+            card('open', '2026-12-04', -5_000),
+            payment(15_000, '2026-12-05', 'minimum'),
+            card('next', '2027-01-03', -10_000),
+            card('future', '2027-01-04', -20_000),
+            payment(100_000, '2027-01-10', 'balance')
+        ];
+        expect(december(...rows)).toMatchObject({ expensesMinor: 105_000, undetailedCardMinor: 0, status: 'certain' });
+        expect(calculateSurplus('2027-01', rows, COMPLETE)).toMatchObject({ expensesMinor: 30_000, undetailedCardMinor: 0 });
+    });
+
+    it('não usa compras recentes para cobrir o restante da fatura anterior ausente', () => {
+        const rows = [
+            salary(),
+            payment(100_000, '2026-11-10', 'minimum'),
+            card('closed', '2026-11-15', -100_000),
+            card('open', '2026-12-01', -30_000),
+            payment(150_000)
+        ];
+        const november = calculateSurplus(NOVEMBER, rows, COMPLETE);
+        const result = december(...rows);
+        expect(result).toMatchObject({ expensesMinor: 80_000, undetailedCardMinor: 50_000, status: 'partial' });
+        expect(november.expensesMinor + result.expensesMinor).toBe(280_000);
+    });
+
     it('does not reopen a paid bill when a refund posts after payment', () => {
         const rows = [
             salary(),
@@ -126,7 +154,7 @@ describe('card statement reconciliation', () => {
         });
     });
 
-    it('prioritizes the named institution and keeps ambiguous differences undetailed', () => {
+    it('respeita o banco citado e usa o saldo conjunto somente quando o pagamento é ambíguo', () => {
         const known = { ...card('one', '2026-11-28', -140_000), institutionName: 'Nubank' };
         const other = { ...card('two', '2026-11-28', -190_000, 'other'), institutionName: 'Banco' };
         const named = { ...payment(), normalizedDescription: 'PAGAMENTO FATURA NUBANK' };
@@ -138,9 +166,10 @@ describe('card statement reconciliation', () => {
         });
         expect(december(salary(), payment(), known, other)).toMatchObject({
             status: 'partial',
-            expensesMinor: 250_000,
-            savedMinor: 250_000,
-            undetailedCardMinor: 250_000
+            expensesMinor: 0,
+            savedMinor: 500_000,
+            undetailedCardMinor: 0,
+            reasons: ['ambiguous_card_payment']
         });
     });
 
@@ -221,11 +250,32 @@ describe('identificação do cartão e fechamento', () => {
         expect(december(salary(), unknown, itau, { ...received, date: '2026-12-15' }).expensesMinor).toBe(250_000);
     });
 
-    it('só atribui as duas parciais sem identificação ao cartão cujo saldo fecha', () => {
+    it('mantém o aviso do primeiro pagamento mesmo se a soma das duas parciais fecha um dos cartões', () => {
         const first = payment(100_000, '2026-12-06', 'first');
         const second = payment(150_000, '2026-12-10', 'second');
-        expect(december(salary(), inter, itau, first, second)).toMatchObject({ expensesMinor: 0, undetailedCardMinor: 0 });
-        expect(december(salary(), inter, itau, first)).toMatchObject({ expensesMinor: 100_000, undetailedCardMinor: 100_000 });
+        const expected = { expensesMinor: 0, undetailedCardMinor: 0, status: 'partial', reasons: ['ambiguous_card_payment'] };
+        expect(december(salary(), inter, itau, first, second)).toMatchObject(expected);
+        expect(december(salary(), inter, itau, first)).toMatchObject(expected);
+    });
+
+    it('identifica o saldo de quinze dias atrás mesmo com compras do ciclo seguinte antes do pagamento', () => {
+        const closed = card('closed', '2026-11-25', -250_000);
+        const open = card('open', '2026-11-26', -10_000);
+        expect(december(salary(), closed, open, inter, payment())).toMatchObject({ undetailedCardMinor: 0, status: 'certain' });
+    });
+
+    it('mantém a sobra parcial se dois cartões têm o mesmo saldo e o débito não identifica qual foi pago', () => {
+        const rows = [
+            salary(),
+            payment(60_000, '2026-11-10', 'missing'),
+            card('first', '2026-11-20', -100_000),
+            card('second', '2026-11-20', -100_000, 'other'),
+            payment(100_000)
+        ];
+        const november = calculateSurplus(NOVEMBER, rows, COMPLETE);
+        const result = december(...rows);
+        expect(result).toMatchObject({ status: 'partial', undetailedCardMinor: 0, reasons: ['ambiguous_card_payment'] });
+        expect(november.undetailedCardMinor + result.undetailedCardMinor).toBe(60_000);
     });
 
     it('não abate uma fatura ausente com a compra de 600 do próximo ciclo', () => {

@@ -1,32 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { Cycle, filesOf, generator, imported, line } from '../../../../test/support/card-statement';
 import { row } from '../../../../test/support/surplus-transaction';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { transactionPairs } from '../../recurring/services/transaction-pairs';
-import { StatementParserService } from '../../statement-import/services/statement-parser.service';
-import { TransactionFingerprintService } from '../../transactions/services/transaction-fingerprint.service';
 import { reconcileCardPayments } from './card-statements';
 import { SurplusTransaction } from './monthly-surplus.types';
 
 const shift = (date: string, days: number): string => DateUtil.shiftIsoDate(date, days);
-const parser = new StatementParserService(new TransactionFingerprintService());
-
-interface Cycle {
-    lines: string[];
-    payments: SurplusTransaction[];
-    cost: number;
-}
-
-function generator(seed: number) {
-    let state = seed;
-    return (limit: number): number => {
-        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-        return state % limit;
-    };
-}
-
-function line(date: string, label: string, cost: number): string {
-    return [date, label, (cost / 100).toFixed(2)].join(',');
-}
 
 function history(seed: number): Cycle[] {
     const random = generator(seed);
@@ -65,41 +45,6 @@ function history(seed: number): Cycle[] {
         credits = payments.map((part) => line(shift(part.date, random(5)), 'Pagamento recebido', part.amountMinor));
         return { lines, payments, cost };
     });
-}
-
-function filesOf(cycles: Cycle[], layout: number): string[][] {
-    if (layout === 0) {
-        return cycles.map((cycle) => cycle.lines);
-    }
-    if (layout === 1) {
-        return cycles.flatMap(({ lines }) => [lines.slice(0, -2), lines]);
-    }
-    return [cycles.flatMap((cycle) => cycle.lines)];
-}
-
-function imported(files: string[][]): SurplusTransaction[] {
-    const unique = new Map<string, SurplusTransaction>();
-    for (const lines of files) {
-        const bytes = Buffer.from(['date,title,amount', ...lines].join('\n'));
-        const { statement } = parser.parse(bytes, { currency: 'BRL' });
-        const items = parser.toIncoming(statement.rows, 'card', 'BRL');
-        items.forEach(({ externalId, date, description, amountMinor }) => {
-            const payment = description === 'Pagamento recebido';
-            unique.set(
-                externalId,
-                row(externalId, date, amountMinor, {
-                    accountId: 'card',
-                    isCard: true,
-                    institutionName: 'Nubank',
-                    description,
-                    normalizedDescription: description.toUpperCase(),
-                    categoryKey: payment ? 'card_payment' : null,
-                    categoryKind: payment ? 'transfer' : null
-                })
-            );
-        });
-    }
-    return [...unique.values()];
 }
 
 function simulate(seed: number, missing: number): void {

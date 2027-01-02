@@ -1,6 +1,7 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import { transactionPairs, TransactionPairs, PAIR_WINDOW_DAYS } from '../../recurring/services/transaction-pairs';
-import { CardPayment, reconcileCardPayments } from './card-statements';
+import { CardPayment } from './card-payment-allocation';
+import { reconcileCardPayments } from './card-statements';
 import { monthOfDate } from './month';
 import { MonthCoverage } from './month-coverage.types';
 import { EntryKind, MonthlySurplus, SurplusEntry, SurplusReason, SurplusTransaction } from './monthly-surplus.types';
@@ -27,6 +28,14 @@ function entry(
     };
 }
 
+function spendingEntries(row: SurplusTransaction, refund: SurplusTransaction | undefined): SurplusEntry[] {
+    if (row.amountMinor > 0) {
+        return [row.categoryKind === 'expense' ? entry(row, 'refund') : entry(row, 'unverified_inflow', 0)];
+    }
+    const expense: SurplusEntry = entry(row, 'expense');
+    return refund === undefined ? [expense] : [expense, entry(refund, 'refund', refund.amountMinor, row.id)];
+}
+
 function ordinaryEntries(row: SurplusTransaction, refund: SurplusTransaction | undefined, hasIncome: boolean): SurplusEntry[] {
     if (row.categoryKey === 'card_payment') {
         return [];
@@ -40,11 +49,7 @@ function ordinaryEntries(row: SurplusTransaction, refund: SurplusTransaction | u
     if (!row.isCard && row.categoryKind === 'income') {
         return [entry(row, 'income', hasIncome ? row.amountMinor : 0)];
     }
-    if (row.amountMinor > 0) {
-        return [row.categoryKind === 'expense' ? entry(row, 'refund') : entry(row, 'unverified_inflow', 0)];
-    }
-    const expense: SurplusEntry = entry(row, 'expense');
-    return refund === undefined ? [expense] : [expense, entry(refund, 'refund', refund.amountMinor, row.id)];
+    return spendingEntries(row, refund);
 }
 
 function isIncome(row: SurplusTransaction): boolean {

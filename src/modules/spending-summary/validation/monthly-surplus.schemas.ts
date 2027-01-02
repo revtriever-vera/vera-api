@@ -45,7 +45,7 @@ const entrySchema = z.object({
         .number()
         .int()
         .describe('Signed contribution to savings in BRL cents, zero for unverified inflows and settled payments'),
-    cardIssue: z.enum(CARD_ISSUES).nullable().describe('Why this payment needs statement details'),
+    cardIssue: z.enum(CARD_ISSUES).nullable().describe('Why the payment needs review, even when several cards cover the full amount'),
     refundOfId: z.string().uuid().nullable().describe('Purchase whose month this refund reduces, when matched')
 });
 

@@ -311,6 +311,27 @@ describe('monthly surplus', () => {
         const INTER =
             '<OFX><FI><ORG>Banco Inter</FI><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>7777</CCACCTFROM><BANKTRANLIST>\n<STMTTRN><DTPOSTED>20251120<TRNAMT>-3000.00<FITID>i1<MEMO>Loja C</STMTTRN>\n</BANKTRANLIST></CCSTMTRS></OFX>';
 
+        it('informa a ambiguidade com o mês confirmado e desconta o pagamento apenas uma vez', async () => {
+            const owner = await harness.signUp('ambiguous');
+            await commit(owner, december(['20251210', '-2750.00', 'PAGAMENTO FATURA'], ['20251215', '-2500.00', NUBANK]));
+            await commit(owner, invoice(A, B));
+            await commit(owner, INTER);
+            await confirm(owner, true, null);
+            const result = await surplus(owner);
+            expect(result).toMatchObject({
+                coverage: { complete: true },
+                status: 'partial',
+                reasons: ['ambiguous_card_payment'],
+                expensesMinor: 445_000,
+                savedMinor: 55_000,
+                undetailedCardMinor: 0
+            });
+            expect(result.entries.filter((item) => item.kind === 'card_payment')).toMatchObject([
+                { amountMinor: -275_000, countedMinor: 0, cardIssue: 'ambiguous_card_payment' },
+                { amountMinor: -250_000, countedMinor: 0, cardIssue: null }
+            ]);
+        });
+
         it('reconhece o adiantamento no último dia do mês com o saldo compensado quatro dias depois do débito seguinte', async () => {
             const owner = await harness.signUp('advance');
             await commit(owner, statement('341', '20251101', '20251130', ['20251130', '-500.00', NUBANK]));

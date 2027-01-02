@@ -6,7 +6,7 @@ export interface SurplusTransaction extends LedgerTransaction {
     readonly categoryKey: string | null;
 }
 
-export const CARD_ISSUES = ['missing_card_statement', 'card_total_mismatch'] as const;
+export const CARD_ISSUES = ['missing_card_statement', 'card_total_mismatch', 'ambiguous_card_payment'] as const;
 export type CardIssue = (typeof CARD_ISSUES)[number];
 
 export const SURPLUS_REASONS = ['incomplete_month', ...CARD_ISSUES, 'unverified_inflows'] as const;
