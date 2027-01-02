@@ -106,6 +106,26 @@ describe('StatementPreviewService', () => {
 
         expect(suggested).toEqual(['nu-card', 'nu-cc', 'nu-poup', 'nu-card', null]);
         expect(accounts.list).toHaveBeenCalledTimes(1);
+
+        accounts.list.mockResolvedValueOnce([
+            { id: 'nu-cc', kind: 'checking', name: 'Nubank Conta', institutionName: 'Nubank', numberLast4: null },
+            { id: 'nu-card', kind: 'credit_card', name: 'Nubank Cartão', institutionName: 'Nubank', numberLast4: '4321' }
+        ]);
+        const mixedWithoutKind = await application.suggestAccounts([
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: null },
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: 'credit_card' }
+        ]);
+        expect(mixedWithoutKind).toEqual([null, 'nu-card']);
+    });
+
+    it('previewForReview devolve o tipo de conta detectado no extrato para a caixa de entrada', async () => {
+        const { application } = build();
+
+        const card = await application.previewForReview(upload('nubank-cartao.csv'));
+        const checking = await application.previewForReview(upload('nubank-conta.csv'));
+
+        expect(card.accountKind).toBe('credit_card');
+        expect(checking.accountKind).toBe('checking');
     });
 
     it('CSV genérico sem mapping devolve as colunas', async () => {

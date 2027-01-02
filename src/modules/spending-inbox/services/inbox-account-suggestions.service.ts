@@ -16,7 +16,7 @@ function hintedOf(attachment: InboxAttachmentSummary): HintedAttachment[] {
     return [
         {
             attachmentId: attachment.id,
-            request: { hint: { institution: stored.institution, numberLast4: stored.numberLast4 }, kind: null }
+            request: { hint: { institution: stored.institution, numberLast4: stored.numberLast4 }, kind: stored.accountKind }
         }
     ];
 }

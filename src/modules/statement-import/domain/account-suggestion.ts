@@ -8,8 +8,6 @@ export interface SuggestionCandidate {
     readonly numberLast4: string | null;
 }
 
-const CREDIT_CARD_KIND: string = 'credit_card';
-
 const COMBINING_MARKS: RegExp = /\p{M}/gu;
 const NON_ALPHANUMERIC: RegExp = /[^a-z0-9]/g;
 const MIN_PARTIAL_LENGTH: number = 3;
@@ -52,10 +50,7 @@ function matchesHint(
     if (!ofInstitution(institution, candidate) || !matchesKind(candidate, statementKind)) {
         return false;
     }
-    if (hint.numberLast4 !== null) {
-        return candidate.numberLast4 === hint.numberLast4;
-    }
-    return (statementKind !== null && statementKind !== 'other') || candidate.kind !== CREDIT_CARD_KIND;
+    return hint.numberLast4 === null || candidate.numberLast4 === hint.numberLast4;
 }
 
 export function suggestAccount(

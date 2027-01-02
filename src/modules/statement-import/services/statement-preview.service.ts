@@ -9,6 +9,7 @@ import {
     DEFAULT_CURRENCY,
     ImportFormat,
     ImportPreview,
+    NewAccountKind,
     ParsedRow,
     UploadedStatement
 } from '../domain/statement-import.types';
@@ -24,6 +25,7 @@ export type { AccountSuggestionRequest };
 
 export interface ReviewPreview {
     readonly preview: ImportPreview;
+    readonly accountKind: NewAccountKind | null;
     readonly uncategorized: number;
 }
 
@@ -69,7 +71,11 @@ export class StatementPreviewService {
             throw new MappingRequiredError();
         }
         const currency: string = parsed.file.statement.currency ?? DEFAULT_CURRENCY;
-        return { preview: parsed.preview, uncategorized: await this.uncategorizedOf(parsed.file.statement.rows, currency) };
+        return {
+            preview: parsed.preview,
+            accountKind: parsed.file.statement.accountKind,
+            uncategorized: await this.uncategorizedOf(parsed.file.statement.rows, currency)
+        };
     }
 
     public async suggestAccounts(requests: readonly AccountSuggestionRequest[]): Promise<(string | null)[]> {

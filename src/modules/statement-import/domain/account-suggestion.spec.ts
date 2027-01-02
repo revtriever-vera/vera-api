@@ -56,16 +56,18 @@ describe('suggestAccount', () => {
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU, twin])).toBeNull();
     });
 
-    it('sem os últimos dígitos no arquivo, casa a única conta bancária da mesma instituição, fora os cartões', () => {
-        expect(suggestAccount({ institution: 'Itaú Unibanco', numberLast4: null }, [NUBANK, ITAU, ITAU_CARD])).toBe('a1');
+    it('sem os últimos dígitos e sem tipo, casa só quando o banco tem uma única conta', () => {
+        expect(suggestAccount({ institution: 'Itaú Unibanco', numberLast4: null }, [NUBANK, ITAU])).toBe('a1');
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [{ ...ITAU, numberLast4: null }])).toBe('a1');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD])).toBe('a4');
     });
 
-    it('sem os últimos dígitos, dá nulo quando há mais de uma conta bancária da instituição ou só o cartão', () => {
+    it('sem os últimos dígitos e sem tipo, fica sem sugestão quando o banco tem mais de um tipo de conta', () => {
         const savings: SuggestionCandidate = { ...ITAU, id: 'a5', kind: 'savings', numberLast4: '9999' };
 
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [NUBANK, ITAU, ITAU_CARD])).toBeNull();
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, ITAU_CARD], 'other')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, savings])).toBeNull();
-        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD])).toBeNull();
         expect(suggestAccount({ institution: 'Bradesco', numberLast4: null }, [ITAU])).toBeNull();
     });
 
