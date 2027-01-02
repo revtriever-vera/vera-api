@@ -68,6 +68,11 @@ function build(current: Transaction, kind: string = 'expense', previousRule: Cat
     return { application, lockCompany, patch, upsert, recategorize, categorize, recategorizedLog, groupLog };
 }
 
+function recordedUndo(patch: ReturnType<typeof vi.fn>): unknown {
+    const arg: { categoryUndo: string } = patch.mock.calls[0]?.[1] as { categoryUndo: string };
+    return JSON.parse(arg.categoryUndo);
+}
+
 beforeEach(() => {
     TransactionalContext.set({ withTransaction: async <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DatabaseClient);
 });
@@ -95,7 +100,7 @@ describe('TransactionRecategorizeService', () => {
             ruleId: null,
             categoryUndo: expect.any(String)
         });
-        expect(JSON.parse(built.patch.mock.calls[0]?.[1].categoryUndo as string)).toEqual({
+        expect(recordedUndo(built.patch)).toEqual({
             id: 'corr-1',
             applyToPast: true,
             before: { categoryId: 'cat-before', categorySource: 'provider', ruleId: null },
@@ -151,7 +156,7 @@ describe('TransactionRecategorizeService', () => {
         expect(built.recategorize).not.toHaveBeenCalled();
         expect(saved.recategorized).toBe(0);
         expect(built.recategorizedLog).toHaveBeenCalledWith('t1', false, 0);
-        expect(JSON.parse(built.patch.mock.calls[0]?.[1].categoryUndo as string)).toMatchObject({
+        expect(recordedUndo(built.patch)).toMatchObject({
             id: 'corr-1',
             applyToPast: false,
             rule: {

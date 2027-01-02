@@ -118,7 +118,7 @@ function hasStalePreviousRule(undo: CategoryUndoSnapshot, previousRule: RuleStat
     if (isRestoringOwnPreviousRule(undo.rule, undo.before)) {
         return undo.rule?.before?.categoryId !== undo.before.categoryId;
     }
-    return previousRule === null || previousRule.categoryId !== undo.before.categoryId;
+    return previousRule?.categoryId !== undo.before.categoryId;
 }
 
 function isRestoredRuleCategoryMissing(undoRule: RuleUndoSnapshot | null, activeCategoryIds: ReadonlySet<string>): boolean {

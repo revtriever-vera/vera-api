@@ -291,11 +291,8 @@ describe('transaction category forward-only rules and revert', () => {
         expect(reverted.body.transaction).toMatchObject({ id: target.id, categoryId: null, categorySource: 'none', ruleId: null });
         expect(await rulesOf(owner)).toEqual([]);
 
-        const next = await uploadOfx(
-            owner.token,
-            [{ date: '20270112', amount: '-86.00', id: 'F2', memo: 'CINE BISTRO CENTRO' }],
-            { accountId }
-        );
+        const nextEntries: OfxEntry[] = [{ date: '20270112', amount: '-86.00', id: 'F2', memo: 'CINE BISTRO CENTRO' }];
+        const next = await uploadOfx(owner.token, nextEntries, { accountId });
         expect(next.status).toBe(201);
         const rows: StoredRow[] = await rowsOf(owner);
         expect(rows[1]).toMatchObject({ categoryId: null, categorySource: 'none', ruleId: null });
