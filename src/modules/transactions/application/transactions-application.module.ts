@@ -91,7 +91,6 @@ import { TransactionWriteApplication } from './transaction-write.application';
         TransactionIngestionService,
         FinancialAccountService,
         InstitutionLogoService,
-        TransactionImportUndoService,
         TransactionImportService,
         TransactionAggregatesService,
         TransactionReaderService,

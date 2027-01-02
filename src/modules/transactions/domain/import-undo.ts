@@ -16,9 +16,7 @@ import {
 const ALL_SOURCES: readonly TransactionSource[] = Object.values(TRANSACTION_SOURCES);
 
 export type RestorePlan =
-    | { readonly kind: 'skip' }
-    | { readonly kind: 'noop' }
-    | { readonly kind: 'restore'; readonly patch: TransactionPatch };
+    { readonly kind: 'skip' } | { readonly kind: 'noop' } | { readonly kind: 'restore'; readonly patch: TransactionPatch };
 
 export interface HandoverPlan {
     readonly patch: TransactionPatch;
@@ -263,7 +261,7 @@ export function splitOwnedRows(
     const toDeleteIds: string[] = [];
     const toHandOver: OwnedHandover[] = [];
     for (const row of ownedRows) {
-        const [nextOwner, ...later] = followersByTx.get(row.id) ?? [];
+        const [nextOwner, ...later]: readonly TransactionImportChange[] = followersByTx.get(row.id) ?? [];
         if (nextOwner === undefined) {
             toDeleteIds.push(row.id);
             continue;
@@ -293,9 +291,7 @@ function linkNextChanges(chain: readonly TransactionImportChange[], nextById: Ma
     }
 }
 
-export function nextChangeMapOf(
-    chainByTx: ReadonlyMap<string, readonly TransactionImportChange[]>
-): Map<string, TransactionImportChange> {
+export function nextChangeMapOf(chainByTx: ReadonlyMap<string, readonly TransactionImportChange[]>): Map<string, TransactionImportChange> {
     const nextById: Map<string, TransactionImportChange> = new Map<string, TransactionImportChange>();
     for (const chain of chainByTx.values()) {
         linkNextChanges(chain, nextById);
