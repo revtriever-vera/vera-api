@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
 import { GroupedHolding, HoldingGroupsService, HoldingTarget } from '../../portfolio/services/holding-groups.service';
-import { GroupTotalDomainWrite, InvestmentBalancesDomain, resolveBalanceDate } from '../domain/investment-balances.domain';
+import {
+    BalanceInsertInput,
+    GroupTotalDomainWrite,
+    HoldingReplacementInput,
+    InvestmentBalancesDomain,
+    resolveBalanceDate
+} from '../domain/investment-balances.domain';
 import {
     InvestmentBalanceGroupRequiredError,
     InvestmentBalanceTargetGroupMismatchError,
@@ -38,6 +44,22 @@ export type {
     UndoBalanceDto
 } from '../validation/investment-balances.schemas';
 
+function insertInputOf(input: AddBalanceDto, group: BalanceGroup): BalanceInsertInput {
+    return {
+        group,
+        valueMinor: input.valueMinor,
+        name: input.name,
+        bank: input.bank,
+        product: input.product,
+        uncertain: input.uncertain,
+        replaces: null
+    };
+}
+
+function replacementInputOf(input: AddBalanceDto, group: BalanceGroup, replaces: ReplacedTarget): HoldingReplacementInput {
+    return { ...insertInputOf(input, group), replaces };
+}
+
 @Injectable()
 export class InvestmentBalancesService {
     public constructor(
@@ -55,12 +77,12 @@ export class InvestmentBalancesService {
         const valueDate: string = resolveBalanceDate(input.valueDate, await this.timezones.todayInCompany());
         if (input.replaces !== undefined) {
             const group: BalanceGroup = await this.resolveTargetGroup(input.replaces, input.group);
-            return this.balances.replaceHolding({ ...input, group, replaces: input.replaces }, valueDate, source);
+            return this.balances.replaceHolding(replacementInputOf(input, group, input.replaces), valueDate, source);
         }
         if (input.group === undefined) {
             throw new InvestmentBalanceGroupRequiredError();
         }
-        return this.balances.insert({ ...input, group: input.group, replaces: null }, valueDate, source);
+        return this.balances.insert(insertInputOf(input, input.group), valueDate, source);
     }
 
     public async setGroupTotal(input: SetGroupTotalDto, source: BalanceSource = 'manual'): Promise<GroupTotalWrite> {

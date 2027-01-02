@@ -19,15 +19,7 @@ interface GroupBuckets {
 
 const BALANCE_ZERO_HOLDING_FIELDS: Pick<
     UnifiedPortfolioItem,
-    | 'quantity'
-    | 'unitPrice'
-    | 'priceCurrency'
-    | 'missingQuote'
-    | 'stale'
-    | 'missingRate'
-    | 'estimated'
-    | 'matured'
-    | 'indexDataMissing'
+    'quantity' | 'unitPrice' | 'priceCurrency' | 'missingQuote' | 'stale' | 'missingRate' | 'estimated' | 'matured' | 'indexDataMissing'
 > = {
     quantity: null,
     unitPrice: null,
@@ -83,18 +75,46 @@ type BalanceIdentity = Pick<
     'kind' | 'id' | 'group' | 'name' | 'symbol' | 'bank' | 'product' | 'assetId' | 'classId' | 'market'
 >;
 
+type ReplacedRefs = Pick<UnifiedPortfolioItem, 'symbol' | 'assetId' | 'classId' | 'market'>;
+type BalanceLabels = Pick<UnifiedPortfolioItem, 'name' | 'bank' | 'product'>;
+
+const NO_REPLACED_REFS: ReplacedRefs = {
+    symbol: null,
+    assetId: null,
+    classId: null,
+    market: null
+};
+
+function replacedRefsOf(replaced: GroupedHolding | null): ReplacedRefs {
+    if (replaced === null) {
+        return NO_REPLACED_REFS;
+    }
+    return {
+        symbol: replaced.symbol,
+        assetId: replaced.assetId,
+        classId: replaced.classId,
+        market: replaced.market
+    };
+}
+
+function balanceLabelsOf(balance: InvestmentBalance, replaced: GroupedHolding | null): BalanceLabels {
+    if (replaced === null) {
+        return { name: balance.name, bank: balance.bank, product: balance.product };
+    }
+    return {
+        name: balance.name ?? replaced.name,
+        bank: balance.bank ?? replaced.bank,
+        product: balance.product ?? replaced.product
+    };
+}
+
 function balanceIdentityOf(balance: InvestmentBalance, replaced: GroupedHolding | null): BalanceIdentity {
     return {
         kind: 'balance',
         id: balance.id,
         group: balance.group,
-        name: balance.name ?? replaced?.name ?? null,
-        symbol: replaced?.symbol ?? null,
-        bank: balance.bank ?? replaced?.bank ?? null,
-        product: balance.product ?? replaced?.product ?? null,
-        assetId: replaced?.assetId ?? null,
-        classId: replaced?.classId ?? null,
-        market: replaced?.market ?? null
+        ...balanceLabelsOf(balance, replaced),
+        ...replacedRefsOf(replaced)
     };
 }
 

@@ -284,9 +284,7 @@ describe('unified portfolio', () => {
         const expectedBefore = 1_000_000 + 800_000 + 800_000 + title.valuation.valueMinor + 200_000;
         expect(stocksBefore.items).toEqual([]);
         expect(rfBefore.valueMinor).toBe(expectedBefore);
-        expect(rfBefore.items.map((item) => item.id).sort()).toEqual(
-            [selicPos, prePos, imabPos, title.id, manual.body.balance.id].sort()
-        );
+        expect(rfBefore.items.map((item) => item.id).sort()).toEqual([selicPos, prePos, imabPos, title.id, manual.body.balance.id].sort());
 
         const total = await harness.call<GroupTotalWrite>(owner.token, 'PUT', `${BALANCES_PATH}/total`, {
             group: 'fixed_income',

@@ -61,8 +61,8 @@ export function replacedGroupItemsOf(
         ])
     );
     const overridden: ReadonlySet<string> = overriddenKeysOf(replacedBalances);
-    const fromBalances: ReplacedGroupItem[] = replacedBalances.map(
-        (balance: InvestmentBalance): ReplacedGroupItem => balanceToReplaced(balance, holdingsByKey)
+    const fromBalances: ReplacedGroupItem[] = replacedBalances.map((balance: InvestmentBalance): ReplacedGroupItem =>
+        balanceToReplaced(balance, holdingsByKey)
     );
     const fromHoldings: ReplacedGroupItem[] = holdingsInGroup
         .filter((holding: ReplacedHoldingInput): boolean => !overridden.has(holdingKeyOf(holding.kind, holding.id)))
