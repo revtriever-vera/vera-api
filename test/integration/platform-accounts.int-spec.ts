@@ -181,30 +181,36 @@ describe('contas e acesso com motivo (hospedada)', () => {
             const response: Response = await request('PATCH', path, { enabled: true }, adminToken);
 
             expect(response.status).toBe(200);
-            expect(await response.json()).toEqual({ accountId, previousEnabled: null, enabled: true, conflict: false });
+            expect(await response.json()).toEqual({ accountId, previousEnabled: null, enabled: true });
             expect(await screenOf(token)).toBe(true);
             expect(await screenOf(customerToken)).toBe(false);
             expect(await changes()).toMatchObject([{ operatorUserId: adminUser.id, meta: { previousEnabled: null, enabled: true } }]);
 
             const off: Response = await request('PATCH', path, { enabled: false }, adminToken);
-            expect(await off.json()).toEqual({ accountId, previousEnabled: true, enabled: false, conflict: false });
+            expect(await off.json()).toEqual({ accountId, previousEnabled: true, enabled: false });
             expect(await screenOf(token)).toBe(false);
             const exported: Response = await request('GET', '/account/export', undefined, token);
             expect(await exported.json()).toMatchObject({ account: { company: { newVeraEnabled: false } } });
         });
 
-        it('volta ao padrão, aceita repetição e preserva a escolha mais recente ao desfazer', async () => {
+        it('volta ao padrão com null e repetir a escolha não gera nova auditoria', async () => {
             await request('PATCH', path, { enabled: true }, adminToken);
-            const undo = { enabled: null, expectedEnabled: true };
-            const restored: Response = await request('PATCH', path, undo, adminToken);
-            expect(await restored.json()).toEqual({ accountId, previousEnabled: true, enabled: null, conflict: false });
+            const restored: Response = await request('PATCH', path, { enabled: null }, adminToken);
+            expect(await restored.json()).toEqual({ accountId, previousEnabled: true, enabled: null });
             expect(await screenOf(token)).toBe(false);
-            const repeated: Response = await request('PATCH', path, undo, adminToken);
-            expect(await repeated.json()).toMatchObject({ previousEnabled: null, enabled: null, conflict: false });
-            await request('PATCH', path, { enabled: false, expectedEnabled: null }, adminToken);
-            const conflict: Response = await request('PATCH', path, undo, adminToken);
-            expect(await conflict.json()).toEqual({ accountId, previousEnabled: false, enabled: false, conflict: true });
-            expect(await changes()).toHaveLength(3);
+            expect(await changes()).toHaveLength(2);
+
+            const repeated: Response = await request('PATCH', path, { enabled: null }, adminToken);
+            expect(await repeated.json()).toEqual({ accountId, previousEnabled: null, enabled: null });
+            expect(await changes()).toHaveLength(2);
+        });
+
+        it('recusa campo desconhecido com 400 sem trocar a tela nem registrar mudança', async () => {
+            const response: Response = await request('PATCH', path, { enabled: true, extra: true }, adminToken);
+
+            expect(response.status).toBe(400);
+            expect(await screenOf(token)).toBe(false);
+            expect(await changes()).toEqual([]);
         });
 
         it('recusa o dono da conta, inclusive pelas preferências e pelos módulos, e exige autenticação', async () => {
@@ -219,7 +225,7 @@ describe('contas e acesso com motivo (hospedada)', () => {
         });
 
         it('recusa escolha inválida e contas inexistentes, excluídas ou da plataforma', async () => {
-            for (const body of [{}, { enabled: 'false' }, { enabled: true, extra: true }]) {
+            for (const body of [{}, { enabled: 'false' }]) {
                 expect((await request('PATCH', path, body, adminToken)).status).toBe(400);
             }
             await pg.query('UPDATE "Companies" SET "deletedAt" = now() WHERE id = $1', [accountId]);

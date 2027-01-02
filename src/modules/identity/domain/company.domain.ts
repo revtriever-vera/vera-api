@@ -77,16 +77,13 @@ export class CompanyDomain {
         if (!company || company.isPlatform) {
             return null;
         }
-        const { enabled, expectedEnabled } = input;
+        const { enabled } = input;
         const previousEnabled: boolean | null = company.newVeraEnabled;
         if (previousEnabled === enabled) {
-            return { previousEnabled, enabled, conflict: false };
-        }
-        if (expectedEnabled !== undefined && expectedEnabled !== previousEnabled) {
-            return { previousEnabled, enabled: previousEnabled, conflict: true };
+            return { previousEnabled, enabled };
         }
         const updated: Company | null = await this.companies.setNewVeraEnabled(companyId, enabled);
-        return updated ? { previousEnabled, enabled: updated.newVeraEnabled, conflict: false } : null;
+        return updated ? { previousEnabled, enabled: updated.newVeraEnabled } : null;
     }
 
     public async eraseCompany(companyId: string): Promise<boolean> {

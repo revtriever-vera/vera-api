@@ -154,13 +154,11 @@ export function effectiveNewVeraEnabled(company: Pick<Company, 'newVeraEnabled'>
 
 export interface NewVeraChangeInput {
     readonly enabled: boolean | null;
-    readonly expectedEnabled?: boolean | null;
 }
 
 export interface NewVeraChange {
     readonly previousEnabled: boolean | null;
     readonly enabled: boolean | null;
-    readonly conflict: boolean;
 }
 
 export const REFRESH_OUTCOMES = {

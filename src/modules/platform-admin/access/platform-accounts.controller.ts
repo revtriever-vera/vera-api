@@ -76,8 +76,7 @@ export class PlatformAccountsController {
     @ApiOperation({
         summary: 'Choose the Vera screen for a customer account',
         description:
-            'Set enabled to null to follow the product default. Each change records account.new_vera_changed in the same transaction. ' +
-            'To undo, send the previous choice as enabled and the last saved choice as expectedEnabled.'
+            'Set enabled to null to follow the product default. Each change records account.new_vera_changed in the same transaction.'
     })
     @ApiParam({ name: 'id', type: 'string', format: 'uuid', description: 'Account id' })
     @ApiZodBody(changeNewVeraSchema)
