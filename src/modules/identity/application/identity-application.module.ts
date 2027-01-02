@@ -38,6 +38,7 @@ import { IdentityLogService } from '../services/identity-log.service';
 import { IdentityMetricsService } from '../services/identity-metrics.service';
 import { JwtAuthGuard } from '../services/jwt-auth.guard';
 import { PlatformAccountReaderService } from '../services/platform-account-reader.service';
+import { PlatformAccountSettingsService } from '../services/platform-account-settings.service';
 import { SupportAccessService } from '../services/support-access.service';
 import { PlatformAuditReaderService } from '../services/platform-audit-reader.service';
 import { PlatformAuditRecorderService } from '../services/platform-audit-recorder.service';
@@ -162,6 +163,7 @@ import { EmailLoginApplication } from './email-login.application';
         PlatformAuditReaderService,
         PlatformAuditRecorderService,
         PlatformAccountReaderService,
+        PlatformAccountSettingsService,
         SupportAccessService,
         RefreshCookieAdapter,
         TokenService,
@@ -199,6 +201,7 @@ import { EmailLoginApplication } from './email-login.application';
         PlatformAuditReaderService,
         PlatformAuditRecorderService,
         PlatformAccountReaderService,
+        PlatformAccountSettingsService,
         SupportAccessService,
         TokenService,
         RefreshCookieAdapter,

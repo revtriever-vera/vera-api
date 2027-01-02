@@ -24,6 +24,10 @@ export class PlatformAuditRecorderService {
         await this.audit.record({ operatorUserId, action: PLATFORM_AUDIT_ACTIONS.accountViewed, targetCompanyId, meta });
     }
 
+    public async accountNewVeraChanged(operatorUserId: string, targetCompanyId: string, meta: AuditMeta): Promise<void> {
+        await this.audit.record({ operatorUserId, action: PLATFORM_AUDIT_ACTIONS.accountNewVeraChanged, targetCompanyId, meta });
+    }
+
     public async platformTokenCreated(operatorUserId: string | null, meta: AuditMeta): Promise<void> {
         await this.record(operatorUserId, PLATFORM_AUDIT_ACTIONS.platformTokenCreated, meta);
     }

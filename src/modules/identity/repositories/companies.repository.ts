@@ -69,6 +69,10 @@ export class CompaniesRepository extends GlobalRepository<'Companies'> {
         return this.updateRow(id, { ...modules, updatedAt: new Date() });
     }
 
+    public async setNewVeraEnabled(id: string, enabled: boolean | null): Promise<Company | null> {
+        return this.updateRow(id, { newVeraEnabled: enabled });
+    }
+
     public async hardDeleteById(id: string): Promise<boolean> {
         return (await this.hardDeleteWhere({ id }, HARD_DELETE_BATCH)) > 0;
     }

@@ -15,6 +15,7 @@ const ACCOUNT: IdentityAccountExport = {
         name: 'Empresa Teste',
         locale: 'pt-BR',
         timezone: 'America/Sao_Paulo',
+        newVeraEnabled: null,
         modules: { portfolio: true, spending: true },
         createdAt: '2026-01-01T00:00:00.000Z'
     },

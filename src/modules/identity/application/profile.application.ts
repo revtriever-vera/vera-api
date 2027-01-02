@@ -9,6 +9,7 @@ import {
     AccountModulesChange,
     Company,
     effectiveLocale,
+    effectiveNewVeraEnabled,
     LoginProvider,
     modulesOf,
     Session,
@@ -29,6 +30,7 @@ export interface SessionProfile {
     readonly preferredLocale: AppLocale | null;
     readonly loginProvider: LoginProvider;
     readonly companyName: string;
+    readonly newVeraEnabled: boolean;
     readonly modules: AccountModules;
 }
 
@@ -78,6 +80,7 @@ export class ProfileApplication {
             preferredLocale: user.locale as AppLocale | null,
             loginProvider: session.provider as LoginProvider,
             companyName: company.name,
+            newVeraEnabled: effectiveNewVeraEnabled(company),
             modules: modulesOf(company)
         };
     }
