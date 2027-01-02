@@ -186,6 +186,11 @@ describe('TransactionsAccountExporter', () => {
             {
                 format: 'ofx',
                 fileName: 'extrato.ofx',
+                currency: 'BRL',
+                declaredPeriodStart: null,
+                declaredPeriodEnd: null,
+                ledgerBalanceMinor: null,
+                ledgerBalanceDate: null,
                 rows: 3,
                 inserted: 2,
                 duplicates: 1,

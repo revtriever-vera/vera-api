@@ -1,4 +1,5 @@
 import { Insertable, Selectable } from 'kysely';
+import type { MonthlySurplus } from './monthly-surplus.types';
 import { SpendingSettings } from '../../../core/database/generated/database.types';
 
 export type SpendingSettingsRow = Selectable<SpendingSettings>;
@@ -54,6 +55,7 @@ export interface SummaryCategoryRow {
 }
 
 export interface MonthlySummary {
+    readonly surplus?: MonthlySurplus;
     readonly month: string;
     readonly isPartial: boolean;
     readonly hasData: boolean;
