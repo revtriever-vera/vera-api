@@ -452,8 +452,7 @@ export class TransactionIngestionService {
             return 'updated';
         }
         if (decision.kind === 'supersede' && inserted.has(item.externalId)) {
-            state.insertedIds.add(decision.id);
-            await this.transactions.markSuperseded(decision.file.id, decision.id);
+            await this.recordSuperseded(decision, state);
             return 'superseded';
         }
         if (decision.kind === 'insert' && inserted.has(item.externalId)) {
@@ -461,6 +460,11 @@ export class TransactionIngestionService {
             return 'inserted';
         }
         return this.alreadyThere(batch, decision) ? 'duplicates' : 'unchanged';
+    }
+
+    private async recordSuperseded(decision: Extract<Decision, { kind: 'supersede' }>, state: BatchState): Promise<void> {
+        state.insertedIds.add(decision.id);
+        await this.transactions.markSuperseded(decision.file.id, decision.id);
     }
 
     private recordInserted(

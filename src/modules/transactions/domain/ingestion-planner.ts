@@ -109,9 +109,8 @@ function matchPass(
     context: PlanContext,
     criteria: MatchCriteria<RowCandidate>
 ): void {
-    for (let index: number = 0; index < items.length; index += 1) {
-        const item: PreparedTransaction | undefined = items[index];
-        if (item === undefined || decisions[index] !== null) {
+    for (const [index, item] of items.entries()) {
+        if (decisions[index] !== null) {
             continue;
         }
         const match: RowCandidate | null = context.pool.take(item, criteria);
