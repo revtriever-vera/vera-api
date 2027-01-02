@@ -1,0 +1,52 @@
+import { Injectable } from '@nestjs/common';
+import { AppContext } from '../../../core/context/app-context.port';
+import { DatabaseClient } from '../../../core/database/database.client';
+import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
+import { IdUtil } from '../../../shared/utils/id.util';
+import { BalanceGroup, BalanceRow, NewBalance } from '../domain/investment-balances.types';
+import { BalanceFields, UndoBalanceDto } from '../validation/investment-balances.schemas';
+
+type BalanceInsert = Pick<NewBalance, 'group' | 'source' | 'isGroupTotal'> & BalanceFields;
+
+@Injectable()
+export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBalances'> {
+    public constructor(database: DatabaseClient, context: AppContext) {
+        super(database, context, 'InvestmentBalances');
+    }
+
+    public async list(): Promise<BalanceRow[]> {
+        return this.selectScoped().selectAll().orderBy('id', 'asc').execute();
+    }
+
+    public async insert(undo: UndoBalanceDto, fields: BalanceInsert): Promise<BalanceRow> {
+        return this.createRow({ ...fields, id: undo.balanceId, changeId: undo.changeId, companyId: this.companyId });
+    }
+
+    public async replaceGroup(group: BalanceGroup, changeId: string): Promise<string[]> {
+        const rows: BalanceRow[] = await this.updateManyRows({ group }, { deletedAt: new Date(), changeId });
+        return rows.map((row: BalanceRow): string => row.id);
+    }
+
+    public async discard(undo: UndoBalanceDto): Promise<BalanceRow | null> {
+        return this.updateRow(undo.balanceId, { deletedAt: new Date(), changeId: undo.changeId });
+    }
+
+    public async reverseWrite(undo: UndoBalanceDto, previous: BalanceFields | null): Promise<boolean> {
+        const rows: BalanceRow[] = await this.updateManyRows(
+            { id: undo.balanceId, changeId: undo.changeId },
+            { ...(previous ?? { deletedAt: new Date() }), changeId: IdUtil.newId() }
+        );
+        return rows.length > 0;
+    }
+
+    public async restore(ids: string[], changeId: string): Promise<string[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        const rows: BalanceRow[] = await this.updateManyRowsWithDeleted(
+            { id: ids, changeId },
+            { deletedAt: null, changeId: IdUtil.newId() }
+        );
+        return rows.map((row: BalanceRow): string => row.id);
+    }
+}
