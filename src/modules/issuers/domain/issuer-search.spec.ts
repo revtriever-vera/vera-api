@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bankNamesOf, normalizeSearchText, searchIssuers } from './issuer-search';
+import { bankNamesOf, normalizeBankName, normalizeSearchText, searchIssuers } from './issuer-search';
 import { IssuerGroup, IssuerRecord } from './issuer.types';
 
 const GROUPS: ReadonlyMap<string, IssuerGroup> = new Map([
@@ -96,15 +96,28 @@ describe('the other issuer option', () => {
     });
 });
 
+describe('normalizeBankName', () => {
+    it.each([
+        ['  Itaú  Unibanco   S.A.  ', 'itau  unibanco'],
+        ['Banco Inter\tS/A', 'banco inter'],
+        ['Nu Pagamentos \t SA', 'nu pagamentos'],
+        ['InterSA', 'intersa'],
+        ['SA', 'sa']
+    ])('only strips a separate trailing suffix from %s', (value, expected) => {
+        expect(normalizeBankName(value)).toBe(expected);
+    });
+});
+
 describe('bankNamesOf', () => {
     it('rejects colliding aliases even after a third match, and accepts repeated aliases of one bank', () => {
         const names = bankNamesOf([
             record('one', 'Banco Um', 'group', { aliases: ['Crédito', 'Único', 'Unico'] }),
-            record('two', 'Credito', 'group'),
+            record('two', 'Credito', 'group', { bankAliases: ['Banco Um S/A'] }),
             record('three', 'Banco Três', 'other-group', { aliases: ['CRÉDITO'] }),
             record('company', 'Empresa', 'group', { kind: 'company' })
         ]);
         expect(names.get('credito')).toBeNull();
+        expect(names.get('banco um')).toBeNull();
         expect(names.get('unico')).toBe('one');
         expect(names.has('empresa')).toBe(false);
         expect(names.has('banco')).toBe(false);
