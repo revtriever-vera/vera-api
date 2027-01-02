@@ -1,6 +1,7 @@
 import { Module, Type } from '@nestjs/common';
 import { ConfigModule, ConfigType } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
+import { DatabaseModule } from '../../../core/database/database.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
 import { UsageModule } from '../../../core/usage/usage.module';
@@ -67,6 +68,7 @@ const LIVE_QUOTE_DRIVERS: Type<QuoteProviderPort>[] = [
         ConfigModule.forFeature(marketDataConfig),
         MarketDataDomainModule,
         CatalogApplicationModule,
+        DatabaseModule,
         QueueModule,
         ObservabilityModule,
         DiscoveryModule,

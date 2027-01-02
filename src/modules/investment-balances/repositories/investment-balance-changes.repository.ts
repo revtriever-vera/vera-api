@@ -24,6 +24,12 @@ export class InvestmentBalanceChangesRepository extends TenantRepository<'Invest
         await this.updateManyRows({ changeId: undo.changeId }, { inverse: JSON.stringify(inverse) });
     }
 
+    public async lockCompany(): Promise<BalanceChangeRow | undefined> {
+        // eslint-disable-next-line local/repository-escape -- o advisory lock não tem linha nem tabela: serializa as escritas de saldos de uma company
+        await this.rawSql`SELECT pg_advisory_xact_lock(hashtext(${'investment-balances:' + this.companyId}))`.execute(this.db);
+        return this.selectScoped().selectAll().executeTakeFirst();
+    }
+
     public async lock(undo: UndoBalanceDto): Promise<BalanceChangeRow | undefined> {
         return this.selectScoped()
             .selectAll()

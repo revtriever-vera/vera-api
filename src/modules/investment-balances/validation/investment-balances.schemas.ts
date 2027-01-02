@@ -1,6 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { BALANCE_GROUPS, BALANCE_SOURCES } from '../domain/investment-balances.types';
+import { BALANCE_GROUPS, BALANCE_SOURCES, REPLACED_KINDS } from '../domain/investment-balances.types';
 
 const label = z
     .string()
@@ -16,7 +16,9 @@ const valueDate = z
     .date()
     .refine((day: string): boolean => !day.startsWith('0000'))
     .describe('Balance date, YYYY-MM-DD');
-const inputDate = valueDate.optional().describe('Balance date, YYYY-MM-DD. Defaults to today in the company time zone');
+const inputDate = valueDate
+    .optional()
+    .describe('Balance date, YYYY-MM-DD. Defaults to today in the company time zone; a date after today answers 422');
 const id = z.string().uuid().describe('Investment balance id');
 const fields = z
     .object({
@@ -29,8 +31,26 @@ const fields = z
     })
     .strict();
 
+export const replacedTargetSchema = z
+    .object({
+        kind: z.enum(REPLACED_KINDS).describe('Kind of holding replaced by this balance: position or fixed_income'),
+        id: z.string().uuid().describe('Identifier of the replaced position or fixed income title')
+    })
+    .strict()
+    .describe('Position or fixed income title replaced by this balance in the unified portfolio sum');
+
 export const correctBalanceSchema = fields.partial().extend({ valueMinor, valueDate: inputDate });
-export const addBalanceSchema = correctBalanceSchema.extend({ group });
+export const addBalanceSchema = correctBalanceSchema
+    .extend({
+        group: group.optional(),
+        replaces: replacedTargetSchema.optional()
+    })
+    .strict()
+    .refine(
+        (value: { readonly group?: unknown; readonly replaces?: unknown }): boolean =>
+            value.group !== undefined || value.replaces !== undefined,
+        { message: 'group is required when replaces is not provided', path: ['group'] }
+    );
 export const setGroupTotalSchema = z.object({ group, valueMinor, valueDate: inputDate }).strict();
 export const balanceParamsSchema = z.object({ id }).strict();
 
@@ -39,7 +59,10 @@ export const balanceSchema = fields.extend({
     group,
     currency: z.literal('BRL').describe('Currency of the balance'),
     source: z.enum(BALANCE_SOURCES).describe('Origin of the balance'),
-    isGroupTotal: z.boolean().describe('True for the amount that replaced the previous balances of this group')
+    isGroupTotal: z.boolean().describe('True for the amount that replaced the previous balances of this group'),
+    replaces: replacedTargetSchema
+        .nullable()
+        .describe('Position or fixed income title replaced by this balance in the unified portfolio, or null')
 });
 export const balancesSchema = z.array(balanceSchema).describe('All active balances of the company');
 
@@ -54,15 +77,58 @@ export const balanceWriteSchema = z.object({
     balance: balanceSchema.describe('Balance after the write'),
     undo: undoBalanceSchema
 });
+export const replacedGroupItemSchema = z.object({
+    kind: z.enum(['position', 'fixed_income', 'balance']).describe('Kind of item replaced by the group total'),
+    id: z.string().uuid().describe('Identifier of the replaced position, fixed income title or balance'),
+    name: z.string().nullable().describe('Display name of the replaced item'),
+    symbol: z.string().nullable().describe('Ticker symbol when the replaced item is a position or replaces one'),
+    valueMinor: valueMinor
+        .nullable()
+        .describe('Value of the item in BRL cents before replacement, or null when a quote or exchange rate is missing'),
+    valueDate: valueDate.nullable().describe('Date of the item value when known, YYYY-MM-DD'),
+    missingQuote: z.boolean().describe('True when a replaced position has no quote or manual price'),
+    missingRate: z.boolean().describe('True when a replaced non-BRL holding cannot be converted for lack of USD exchange rate'),
+    replaces: replacedTargetSchema
+        .nullable()
+        .describe('Replaced holding reference when the superseded item was itself a replacement balance')
+});
+export const groupTotalWriteSchema = balanceWriteSchema.extend({
+    replacedItems: z
+        .array(replacedGroupItemSchema)
+        .describe('Positions, fixed income titles and previous balances in this group superseded by the group total')
+});
 export const balanceRemovalSchema = balanceWriteSchema.pick({ undo: true });
 export const balanceUndoResultSchema = z.object({
     revertedIds: z.array(id).describe('Balances restored or removed by this request'),
     skippedIds: z.array(id).describe('Balances left untouched because the operation was superseded or a row changed')
 });
 
+export const holdingSnapshotSchema = z.discriminatedUnion('kind', [
+    z
+        .object({
+            kind: z.literal('position'),
+            quantity: z.string(),
+            averagePrice: z.string().nullable()
+        })
+        .strict(),
+    z
+        .object({
+            kind: z.literal('fixed_income'),
+            appliedMinor: z.number().int(),
+            appliedAt: z.string(),
+            currency: z.string()
+        })
+        .strict()
+]);
+
 export const balanceInverseSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('insert'), replacedIds: z.array(id) }),
-    z.object({ kind: z.literal('correct'), previous: fields }),
+    z.object({
+        kind: z.literal('correct'),
+        previous: fields,
+        previousGroup: group.optional(),
+        previousSnapshot: holdingSnapshotSchema.nullable().optional()
+    }),
     z.object({ kind: z.literal('remove') })
 ]);
 
@@ -73,8 +139,11 @@ export class CorrectBalanceDto extends createZodDto(correctBalanceSchema) {}
 export class UndoBalanceDto extends createZodDto(undoBalanceSchema) {}
 
 export type BalanceFields = z.infer<typeof fields>;
+export type ReplacedTarget = z.infer<typeof replacedTargetSchema>;
 export type InvestmentBalance = z.infer<typeof balanceSchema>;
 export type BalanceWrite = z.infer<typeof balanceWriteSchema>;
+export type ReplacedGroupItem = z.infer<typeof replacedGroupItemSchema>;
+export type GroupTotalWrite = z.infer<typeof groupTotalWriteSchema>;
 export type BalanceRemoval = z.infer<typeof balanceRemovalSchema>;
 export type BalanceUndoResult = z.infer<typeof balanceUndoResultSchema>;
 export type BalanceInverse = z.infer<typeof balanceInverseSchema>;

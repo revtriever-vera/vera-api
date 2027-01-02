@@ -31,6 +31,11 @@ export class ClassAssignmentService {
         }
     }
 
+    public async findClassId(subjectType: SubjectType, subjectId: string): Promise<string | null> {
+        const assignment: ClassAssignment | null = await this.assignments.findAssignment(subjectType, subjectId);
+        return assignment?.classId ?? null;
+    }
+
     public async requireClassId(subjectType: SubjectType, subjectId: string): Promise<string> {
         const assignment: ClassAssignment | null = await this.assignments.findAssignment(subjectType, subjectId);
         if (assignment === null) {

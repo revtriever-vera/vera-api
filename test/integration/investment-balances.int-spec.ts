@@ -2,14 +2,16 @@ import { Workbook } from 'exceljs';
 import JSZip from 'jszip';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AccountEmptinessService } from '../../src/modules/identity/services/account-emptiness.service';
-import { InvestmentBalancesService } from '../../src/modules/investment-balances/services/investment-balances.service';
-import type {
+import { InvestmentBalancesAccountExporter } from '../../src/modules/investment-balances/services/investment-balances-account.exporter';
+import {
     BalanceRemoval,
     BalanceUndoResult,
     BalanceWrite,
+    GroupTotalWrite,
     InvestmentBalance,
+    InvestmentBalancesService,
     UndoBalanceDto
-} from '../../src/modules/investment-balances/validation/investment-balances.schemas';
+} from '../../src/modules/investment-balances/services/investment-balances.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
 import { Account, AllocationHarness } from './support/allocation-harness';
@@ -35,8 +37,8 @@ describe('investment balances', () => {
         return result.body;
     }
 
-    async function total(account: Account, valueMinor: number): Promise<BalanceWrite> {
-        const result = await harness.call<BalanceWrite>(account.token, 'PUT', `${PATH}/total`, { group: 'stocks', valueMinor });
+    async function total(account: Account, valueMinor: number): Promise<GroupTotalWrite> {
+        const result = await harness.call<GroupTotalWrite>(account.token, 'PUT', `${PATH}/total`, { group: 'stocks', valueMinor });
         expect(result.status).toBe(200);
         return result.body;
     }
@@ -64,7 +66,14 @@ describe('investment balances', () => {
         expect(contribution.balance.source).toBe('contribution');
 
         const replacement = await total(owner, 1_020_000);
-        expect(replacement.balance).toMatchObject({ group: 'stocks', valueMinor: 1_020_000, currency: 'BRL', isGroupTotal: true });
+        expect(replacement.balance).toMatchObject({
+            group: 'stocks',
+            valueMinor: 1_020_000,
+            currency: 'BRL',
+            isGroupTotal: true,
+            replaces: null
+        });
+        expect(replacement.replacedItems.map((item) => item.id).sort()).toEqual([original.balance.id, contribution.balance.id].sort());
         expect(await list(owner)).toEqual([other.balance, replacement.balance]);
         const portfolio = await harness.call<{ totalMinor: number }>(owner.token, 'GET', '/portfolio/overview');
         expect(portfolio.body.totalMinor).toBe(0);
@@ -96,6 +105,63 @@ describe('investment balances', () => {
         expect(await undo(owner, second.body.undo)).toEqual({ revertedIds: [initial.balance.id], skippedIds: [] });
         expect(await list(owner)).toEqual([first.body.balance]);
         expect(await undo(owner, initial.undo)).toEqual({ revertedIds: [], skippedIds: [initial.balance.id] });
+    });
+
+    it('keeps the original value when the same correction is sent twice and clears uncertainty by default', async () => {
+        const owner = await harness.signUp('balance-repeat-correct');
+        const initial = await add(owner, { group: 'fixed_income', name: 'Reserve', uncertain: true });
+        const path = `${PATH}/${initial.balance.id}`;
+        const payload = { valueMinor: 1_250_000, valueDate: '2026-10-04' };
+
+        const first = await harness.call<BalanceWrite>(owner.token, 'PATCH', path, payload);
+        const second = await harness.call<BalanceWrite>(owner.token, 'PATCH', path, payload);
+
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(200);
+        expect(first.body.balance.uncertain).toBe(false);
+        expect(second.body.undo).toEqual(first.body.undo);
+        expect(await undo(owner, second.body.undo)).toEqual({ revertedIds: [initial.balance.id], skippedIds: [] });
+        expect(await list(owner)).toEqual([initial.balance]);
+    });
+
+    it('refuses a balance date after today in the company timezone across all write endpoints', async () => {
+        const owner = await harness.signUp('balance-future-date');
+        const timezone = 'Pacific/Kiritimati';
+        await harness.pg.query('UPDATE "Companies" SET timezone = $1 WHERE id = $2', [timezone, owner.company.id]);
+        const today = DateUtil.localDateIn(timezone);
+        const tomorrow = DateUtil.shiftIsoDate(today, 1);
+        const existing = await add(owner, { valueDate: today });
+
+        const postFuture = await harness.call<{ type: string }>(owner.token, 'POST', PATH, { ...STOCKS, valueDate: tomorrow });
+        const totalFuture = await harness.call<{ type: string }>(owner.token, 'PUT', `${PATH}/total`, {
+            group: 'stocks',
+            valueMinor: 500_000,
+            valueDate: tomorrow
+        });
+        const patchFuture = await harness.call<{ type: string }>(owner.token, 'PATCH', `${PATH}/${existing.balance.id}`, {
+            valueMinor: 500_000,
+            valueDate: tomorrow
+        });
+
+        expect(postFuture.status).toBe(422);
+        expect(postFuture.body.type).toBe('investment_balances.date_in_future');
+        expect(totalFuture.status).toBe(422);
+        expect(totalFuture.body.type).toBe('investment_balances.date_in_future');
+        expect(patchFuture.status).toBe(422);
+        expect(patchFuture.body.type).toBe('investment_balances.date_in_future');
+        expect(await list(owner)).toEqual([existing.balance]);
+    });
+
+    it('exports the requested company via @AsCompany even from another tenant context', async () => {
+        const first = await harness.signUp('balance-exporter-a');
+        const second = await harness.signUp('balance-exporter-b');
+        await add(first, { name: 'First' });
+        const secondBalance = await add(second, { name: 'Second' });
+        const exporter = harness.app.get(InvestmentBalancesAccountExporter, { strict: false });
+
+        const exported = await harness.inCompany(first.company.id, async () => exporter.exportAll(second.company.id));
+
+        expect(exported.balances).toEqual([secondBalance.balance]);
     });
 
     it('undoes creation and removal and keeps the last undo available after a failed write', async () => {
@@ -196,6 +262,7 @@ describe('investment balances', () => {
             valueMinor: 900_001,
             valueDate: '2026-10-03'
         });
+        expect(current.body.balance.uncertain).toBe(false);
         const emptiness = harness.app.get(AccountEmptinessService);
         expect(await harness.inCompany(owner.company.id, async () => emptiness.isEmpty(owner.company.id))).toBe(false);
         const json = await harness.call<{ sections: Record<string, unknown> }>(owner.token, 'GET', '/account/export');

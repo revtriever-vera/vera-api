@@ -80,4 +80,19 @@ describe('ClassAssignmentService', () => {
         await expect(service.requireClassId('position', 's1')).resolves.toBe('class-x');
         await expect(service.requireClassId('position', 's2')).rejects.toBeInstanceOf(AssignmentNotFoundError);
     });
+
+    it('findClassId devolve o id da classe ou null quando não há atribuição', async () => {
+        const find: ReturnType<typeof vi.fn> = vi
+            .fn()
+            .mockResolvedValueOnce(makeAssignment({ classId: 'class-x' }))
+            .mockResolvedValueOnce(null);
+        const service: ClassAssignmentService = new ClassAssignmentService(
+            {} as unknown as AssetClassDomain,
+            { findAssignment: find } as unknown as ClassAssignmentDomain,
+            {} as unknown as AllocationLogService
+        );
+
+        await expect(service.findClassId('position', 's1')).resolves.toBe('class-x');
+        await expect(service.findClassId('position', 's2')).resolves.toBeNull();
+    });
 });

@@ -10,6 +10,8 @@ import { MarketDataApplicationModule } from '../../market-data/application/marke
 import { PositionsApplicationModule } from '../../positions/application/positions-application.module';
 import { ModulesPortfolioSourceDriver } from '../drivers/modules-portfolio-source.driver';
 import { PortfolioSourcePort } from '../ports/portfolio-source.port';
+import { HoldingGroupsService } from '../services/holding-groups.service';
+import { HoldingMarketLoaderService } from '../services/holding-market-loader.service';
 import { PortfolioClassInputsService } from '../services/portfolio-class-inputs.service';
 import { PortfolioLogService } from '../services/portfolio-log.service';
 import { PortfolioOnboardingSummary } from '../services/portfolio-onboarding.summary';
@@ -32,6 +34,8 @@ import { PortfolioViewApplication } from './portfolio-view.application';
     providers: [
         PortfolioViewApplication,
         PortfolioSnapshotService,
+        HoldingGroupsService,
+        HoldingMarketLoaderService,
         PortfolioClassInputsService,
         PortfolioLogService,
         PortfolioMetricsService,
@@ -39,6 +43,6 @@ import { PortfolioViewApplication } from './portfolio-view.application';
         ModulesPortfolioSourceDriver,
         { provide: PortfolioSourcePort, useExisting: ModulesPortfolioSourceDriver }
     ],
-    exports: [PortfolioViewApplication, PortfolioSnapshotService]
+    exports: [PortfolioViewApplication, PortfolioSnapshotService, HoldingGroupsService]
 })
 export class PortfolioApplicationModule {}

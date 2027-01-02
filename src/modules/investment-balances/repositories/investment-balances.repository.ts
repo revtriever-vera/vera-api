@@ -3,10 +3,15 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
+import { BalanceSnapshotColumns } from '../domain/balance.mapper';
 import { BalanceGroup, BalanceRow, NewBalance } from '../domain/investment-balances.types';
-import { BalanceFields, UndoBalanceDto } from '../validation/investment-balances.schemas';
+import { BalanceFields, ReplacedTarget, UndoBalanceDto } from '../validation/investment-balances.schemas';
 
-type BalanceInsert = Pick<NewBalance, 'group' | 'source' | 'isGroupTotal'> & BalanceFields;
+export type BalanceInsert = Pick<NewBalance, 'group' | 'source' | 'isGroupTotal' | 'replacesKind' | 'replacesId'> &
+    BalanceSnapshotColumns &
+    BalanceFields;
+
+export type BalanceReversePatch = BalanceFields & Partial<Pick<NewBalance, 'group'>> & Partial<BalanceSnapshotColumns>;
 
 @Injectable()
 export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBalances'> {
@@ -18,20 +23,41 @@ export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBa
         return this.selectScoped().selectAll().orderBy('id', 'asc').execute();
     }
 
+    public async findByIdsWithDeleted(ids: readonly string[]): Promise<BalanceRow[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        return this.findManyWithDeleted({ id: [...ids] }, ids.length);
+    }
+
+    public async findByReplaces(target: ReplacedTarget): Promise<BalanceRow | null> {
+        return this.findOne({ replacesKind: target.kind, replacesId: target.id });
+    }
+
+    public async hasGroupTotal(group: BalanceGroup): Promise<boolean> {
+        return (await this.findOne({ group, isGroupTotal: true })) !== null;
+    }
+
     public async insert(undo: UndoBalanceDto, fields: BalanceInsert): Promise<BalanceRow> {
         return this.createRow({ ...fields, id: undo.balanceId, changeId: undo.changeId, companyId: this.companyId });
     }
 
-    public async replaceGroup(group: BalanceGroup, changeId: string): Promise<string[]> {
-        const rows: BalanceRow[] = await this.updateManyRows({ group }, { deletedAt: new Date(), changeId });
-        return rows.map((row: BalanceRow): string => row.id);
+    public async replaceByIds(ids: readonly string[], changeId: string): Promise<BalanceRow[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        return this.updateManyRows({ id: [...ids] }, { deletedAt: new Date(), changeId });
+    }
+
+    public async retireStale(id: string): Promise<void> {
+        await this.updateRow(id, { deletedAt: new Date(), changeId: IdUtil.newId() });
     }
 
     public async discard(undo: UndoBalanceDto): Promise<BalanceRow | null> {
         return this.updateRow(undo.balanceId, { deletedAt: new Date(), changeId: undo.changeId });
     }
 
-    public async reverseWrite(undo: UndoBalanceDto, previous: BalanceFields | null): Promise<boolean> {
+    public async reverseWrite(undo: UndoBalanceDto, previous: BalanceReversePatch | null): Promise<boolean> {
         const rows: BalanceRow[] = await this.updateManyRows(
             { id: undo.balanceId, changeId: undo.changeId },
             { ...(previous ?? { deletedAt: new Date() }), changeId: IdUtil.newId() }
