@@ -22,7 +22,7 @@ import { AccountChoice, StatementCommitService } from './statement-commit.servic
 import { StatementModelPreviewService } from './statement-model-preview.service';
 import { ReviewPreview, StatementPreviewService } from './statement-preview.service';
 
-export type { AccountHint, AccountSuggestionRequest, ImportChannel, UploadedStatement };
+export type {  AccountSuggestionRequest, ImportChannel, UploadedStatement };
 export { IMPORT_CHANNELS };
 
 export type StatementFileFormat = 'ofx' | 'bank_csv';
@@ -306,3 +306,5 @@ export class StatementFileIntakeService {
         };
     }
 }
+
+export {type AccountHint} from '../domain/statement-import.types';
