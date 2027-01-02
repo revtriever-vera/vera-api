@@ -17,26 +17,28 @@ function bankOf(
     title: GroupedTitleDetails | undefined,
     issuers: IssuerDirectoryService
 ): ResolvedIssuer | null {
-    if (item.kind === 'fixed_income' && title?.issuerId) {
-        return issuers.resolve(title.issuerId);
+    if (!title?.issuerId) {
+        return issuers.bankNamed(item.bank);
     }
-    return issuers.bankNamed(item.bank);
+    const corrected: ResolvedIssuer | null = item.kind === 'balance' ? issuers.bankNamed(item.bank) : null;
+    return corrected ?? issuers.resolve(title.issuerId);
 }
 
-function exposureOf(item: UnifiedPortfolioItem, title: GroupedTitleDetails | undefined, bank: ResolvedIssuer | null): ExposureItem {
+function exposureOf(item: UnifiedPortfolioItem, snapshot: UnifiedSnapshot, issuers: IssuerDirectoryService): ExposureItem {
+    const title: GroupedTitleDetails | undefined = titleOf(item, snapshot.titles);
     return {
         id: item.id,
-        holderUserId: title?.holderUserId ?? null,
+        holderUserId: title?.holderUserId ?? snapshot.onlyHolderUserId,
         currency: title?.currency ?? item.nativeCurrency,
         matured: title?.matured ?? item.matured,
-        product: item.product,
-        bank,
+        product: title?.kind ?? item.product,
+        bank: bankOf(item, title, issuers),
         valueMinor: item.valueMinor
     };
 }
 
 function eligibleSource(item: UnifiedPortfolioItem): boolean {
-    if (item.uncertain || item.isGroupTotal || item.balanceSource === 'contribution') {
+    if (item.uncertain || item.isGroupTotal) {
         return false;
     }
     if (item.kind === 'fixed_income' || item.replaces?.kind === 'fixed_income') {
@@ -49,9 +51,6 @@ export function unifiedResponseOf(snapshot: UnifiedSnapshot, issuers: IssuerDire
     const exposure: ExposureItem[] = snapshot.portfolio.groups
         .flatMap((group: UnifiedGroupSummary): UnifiedPortfolioItem[] => group.items)
         .filter(eligibleSource)
-        .map((item: UnifiedPortfolioItem): ExposureItem => {
-            const title: GroupedTitleDetails | undefined = titleOf(item, snapshot.titles);
-            return exposureOf(item, title, bankOf(item, title, issuers));
-        });
+        .map((item: UnifiedPortfolioItem): ExposureItem => exposureOf(item, snapshot, issuers));
     return { ...snapshot.portfolio, fgc: fgcExposureOf(exposure) };
 }

@@ -1,23 +1,11 @@
+import { normalizedWords } from '../../../shared/text/text-search';
 import { bankDisplayName, localLogoPath } from '../../issuers/services/bank-brand';
 import type { ResolvedIssuer } from '../../issuers/services/issuer-directory.service';
-import { issuerIsCovered } from '../domain/fgc-rule';
-import { FGC_COVERED_TITLE_KINDS, FGC_CURRENCY, FGC_LIMIT_PER_GROUP_MINOR, FGC_NEAR_FROM_MINOR } from '../domain/fgc.constants';
+import { isCoveredKind, issuerIsCovered } from '../domain/fgc-rule';
+import { FGC_CURRENCY, FGC_LIMIT_PER_GROUP_MINOR, FGC_NEAR_FROM_MINOR } from '../domain/fgc.constants';
 
-const COVERED_PRODUCTS: ReadonlySet<string> = new Set([
-    ...FGC_COVERED_TITLE_KINDS,
-    'rdb',
-    'lcd',
-    'conta',
-    'conta corrente',
-    'checking',
-    'checking_account',
-    'poupança',
-    'poupanca',
-    'conta poupança',
-    'conta poupanca',
-    'savings',
-    'savings_account'
-]);
+const OTHER_COVERED_PRODUCTS: RegExp = /^(rdbs?|lcds?|contas?|poupancas?|checking|savings)$/;
+const EXCLUDED_PRODUCT: RegExp = /^(tesouro|debentures?|cris?|cras?|fundos?)$/;
 
 export interface ExposureItem {
     readonly id: string;
@@ -75,13 +63,16 @@ function groupOf(bucket: ExposureBucket): ExposureGroup {
     };
 }
 
+function coveredProduct(product: string | null): boolean {
+    const words: readonly string[] = normalizedWords(product ?? '');
+    if (words.some((word: string): boolean => EXCLUDED_PRODUCT.test(word))) {
+        return false;
+    }
+    return words.some((word: string): boolean => isCoveredKind(word.replace(/s$/, '')) || OTHER_COVERED_PRODUCTS.test(word));
+}
+
 function eligible(item: ExposureItem): boolean {
-    return (
-        !item.matured &&
-        item.currency === FGC_CURRENCY &&
-        item.valueMinor > 0 &&
-        COVERED_PRODUCTS.has(item.product?.trim().toLowerCase() ?? '')
-    );
+    return !item.matured && item.currency === FGC_CURRENCY && item.valueMinor > 0 && coveredProduct(item.product);
 }
 
 function accumulate(buckets: Map<string, ExposureBucket>, item: ExposureItem): void {
@@ -97,18 +88,10 @@ function accumulate(buckets: Map<string, ExposureBucket>, item: ExposureItem): v
     buckets.set(key, bucket);
 }
 
-function onlyHolderOf(items: readonly ExposureItem[]): string | null {
-    const holders: string[] = [
-        ...new Set(items.flatMap((item: ExposureItem): string[] => (item.holderUserId === null ? [] : [item.holderUserId])))
-    ];
-    return holders.length === 1 ? (holders[0] ?? null) : null;
-}
-
 export function fgcExposureOf(items: readonly ExposureItem[]): FgcExposure {
     const buckets: Map<string, ExposureBucket> = new Map();
-    const onlyHolder: string | null = onlyHolderOf(items);
     for (const item of items) {
-        accumulate(buckets, { ...item, holderUserId: item.holderUserId ?? onlyHolder });
+        accumulate(buckets, item);
     }
     return {
         limitPerGroupMinor: FGC_LIMIT_PER_GROUP_MINOR,

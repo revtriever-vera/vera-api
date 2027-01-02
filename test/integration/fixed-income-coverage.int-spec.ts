@@ -3,7 +3,10 @@ import { addDays } from '../../src/modules/fixed-income/domain/curve/business-da
 import type { BalanceWrite } from '../../src/modules/investment-balances/services/investment-balances.service';
 import type { UnifiedPortfolioResponse } from '../../src/modules/unified-portfolio/validation/unified-portfolio.schemas';
 import { DateUtil } from '../../src/shared/utils/date.util';
+import { asRole } from '../support/as-role';
+import { POSITION_SEEDS } from '../support/portfolio-fixtures';
 import { Account, AllocationHarness } from './support/allocation-harness';
+import { seedAsset } from './support/portfolio-seed';
 import { CapturingPublisher } from './support/queue';
 
 const TODAY: string = DateUtil.todayInBrazil();
@@ -122,6 +125,63 @@ describe('fixed income coverage (FGC)', () => {
                 totalMinor: original.groups[0]!.totalMinor + 3_200_000,
                 state: 'none'
             }
+        ]);
+    });
+
+    it('keeps the title kind and falls back to its issuer only when the corrected bank is unknown', async () => {
+        const owner = await harness.signUp('fgc-issuer');
+        const title = await createTitle(owner, { issuerId: 'nu-financeira' });
+        const corrected = await balance(owner, {
+            replaces: { kind: 'fixed_income', id: title },
+            bank: 'Nubank da Ana',
+            product: 'Reserva',
+            valueMinor: 26_000_000
+        });
+        expect((await unified(owner)).fgc.groups).toMatchObject([
+            { displayName: 'Nubank', state: 'above', totalMinor: 26_000_000, itemIds: [corrected.balance.id] }
+        ]);
+
+        const edited = await harness.call(owner.token, 'PATCH', `/investment-balances/${corrected.balance.id}`, {
+            bank: 'Itaú',
+            product: 'CDB 110% do CDI',
+            valueMinor: 23_000_000
+        });
+        expect(edited.status).toBe(200);
+        expect((await unified(owner)).fgc.groups).toMatchObject([{ displayName: 'Itaú', state: 'near', totalMinor: 23_000_000 }]);
+    });
+
+    it('keeps an uncovered title outside even when its correction names a covered product and bank', async () => {
+        const owner = await harness.signUp('fgc-debenture');
+        const title = await createTitle(owner, { issuerId: 'petrobras', kind: 'debenture', name: 'Debênture' });
+        await balance(owner, { replaces: { kind: 'fixed_income', id: title }, bank: 'Nubank', product: 'CDB', valueMinor: 26_000_000 });
+        expect((await unified(owner)).fgc.groups).toEqual([]);
+    });
+
+    it.each(['stock', 'uncertain'])('keeps unassigned balances separate when the second holder has only a %s holding', async (source) => {
+        const owner = await harness.signUp(`fgc-${source}`);
+        const other = await asRole(harness, owner, 'editor');
+        await createTitle(owner, { issuerId: 'nu-financeira', holderUserId: owner.user.id, appliedMinor: 20_000_000, rateBps: 0 });
+        if (source === 'stock') {
+            const assetId = await seedAsset(
+                harness,
+                POSITION_SEEDS.find((seed) => seed.symbol === 'ITUB4')!,
+                false
+            );
+            const position = await harness.call(owner.token, 'POST', '/positions', {
+                assetId,
+                quantity: '10',
+                holderUserId: other.user.id
+            });
+            expect(position.status).toBe(201);
+        }
+        if (source === 'uncertain') {
+            const id = await createTitle(owner, { issuerId: 'nu-financeira', holderUserId: other.user.id });
+            await balance(owner, { replaces: { kind: 'fixed_income', id }, uncertain: true, valueMinor: 30_000_000 });
+        }
+        await balance(owner, { bank: 'Nubank', product: 'CDB 110% do CDI', valueMinor: 5_000_000 });
+        expect((await unified(owner)).fgc.groups).toMatchObject([
+            { holderUserId: owner.user.id, totalMinor: 20_000_000, state: 'none' },
+            { holderUserId: null, totalMinor: 5_000_000, state: 'none' }
         ]);
     });
 

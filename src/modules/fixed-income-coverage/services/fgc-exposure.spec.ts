@@ -93,14 +93,40 @@ describe('unified FGC exposure', () => {
         ]);
     });
 
-    it('sums balances without a holder with the titles of the only named holder', () => {
+    it('does not infer a sole portfolio holder from eligible items alone', () => {
         const holderUserId = IdUtil.newId();
         const first = { ...item(12_000_000), holderUserId };
         const second = { ...item(3_000_000), holderUserId };
         expect(fgcExposureOf([item(10_000_000), first, second]).groups).toMatchObject([
-            { holderUserId, displayName: 'Nubank', totalMinor: 25_000_000, state: 'above' }
+            { holderUserId, totalMinor: 15_000_000, state: 'none' },
+            { holderUserId: null, totalMinor: 10_000_000, state: 'none' }
         ]);
     });
+
+    it.each([
+        'CDB 110% do CDI',
+        'CDBs',
+        'Reserva em cDb pós-fixado',
+        'conta-corrente',
+        'Contas remuneradas',
+        'Conta-poupança',
+        'POUPANÇAS',
+        'LCIs',
+        'LCA/LCI',
+        'RDBs',
+        'LCDs',
+        'checking_account',
+        'savings_account'
+    ])('recognizes covered words in %s', (product) => {
+        expect(fgcExposureOf([item(26_000_000, 'Nubank', product)]).groups).toMatchObject([{ totalMinor: 26_000_000, state: 'above' }]);
+    });
+
+    it.each(['CDBXYZ', 'descontado', 'CDB e Tesouro', 'Debêntures e CDB', 'LCI CRIs', 'CRA / conta', 'fundos de CDB'])(
+        'rejects partial matches and excluded products in %s',
+        (product) => {
+            expect(fgcExposureOf([item(26_000_000, 'Nubank', product)]).groups).toEqual([]);
+        }
+    );
 
     it('does not infer a bank or product and excludes foreign, matured and ineligible holdings', () => {
         const excluded = [null, 'Tesouro Selic', 'Debênture', 'CRI', 'CRA', 'fundo imobiliário', 'ações', 'cripto', 'fundo de CDB'];

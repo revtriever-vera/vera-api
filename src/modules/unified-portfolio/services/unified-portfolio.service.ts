@@ -16,9 +16,8 @@ export type {
     UnifiedValueSource
 } from '../domain/unified-portfolio.types';
 
-export interface UnifiedSnapshot {
+export interface UnifiedSnapshot extends Pick<GroupedHoldingsSnapshot, 'titles' | 'onlyHolderUserId'> {
     readonly portfolio: UnifiedPortfolio;
-    readonly titles: GroupedHoldingsSnapshot['titles'];
 }
 
 @Injectable()
@@ -43,6 +42,6 @@ export class UnifiedPortfolioService {
             holdings: holdings.holdings,
             balances
         });
-        return { portfolio, titles: holdings.titles };
+        return { portfolio, titles: holdings.titles, onlyHolderUserId: holdings.onlyHolderUserId };
     }
 }

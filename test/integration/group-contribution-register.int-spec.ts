@@ -118,6 +118,28 @@ describe('group contribution register and undo', () => {
         return portfolio.groups.find((item) => item.group === group)?.valueMinor ?? 0;
     }
 
+    it('includes a fixed income contribution in the FGC total once its bank and product are confirmed', async () => {
+        const owner = await harness.signUp('reg-fgc');
+        const cdb = await addBalance(owner, { group: 'fixed_income', bank: 'Nubank', product: 'CDB', valueMinor: 20_000_000 });
+        await saveSplit(owner, [{ group: 'fixed_income', targetBps: 10_000 }]);
+        const contribution = await registerContribution(owner, {
+            requestId: IdUtil.newId(),
+            amountMinor: 6_000_000,
+            totalBeforeMinor: 20_000_000,
+            allocations: [{ group: 'fixed_income', amountMinor: 6_000_000 }]
+        });
+        expect((await readUnified(owner)).fgc.groups).toMatchObject([{ state: 'none', totalMinor: 20_000_000, itemIds: [cdb.balance.id] }]);
+
+        const edited = await harness.call<BalanceWrite>(owner.token, 'PATCH', `${BALANCES_PATH}/${contribution.balanceIds[0]!}`, {
+            bank: 'Nubank',
+            product: 'CDB',
+            valueMinor: 6_000_000
+        });
+        expect(edited.status).toBe(200);
+        expect(edited.body.balance.source).toBe('contribution');
+        expect((await readUnified(owner)).fgc.groups).toMatchObject([{ displayName: 'Nubank', state: 'above', totalMinor: 26_000_000 }]);
+    });
+
     it('protótipo R$ 1.200 entra como saldo de aporte sem criar ativo nem gasto e reverte via /investment-balances/undo', async () => {
         const owner = await harness.signUp('reg-proto-1200');
         await seedPrototypePortfolio(owner);
