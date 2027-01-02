@@ -22,7 +22,9 @@ function build(today: string = '2026-10-11') {
     const monthsWithData = vi.fn().mockResolvedValue(['2026-08', '2026-09']);
     const excludedCurrencyCount = vi.fn().mockResolvedValue(2);
     const surplus = vi.fn();
+    const changePlan = vi.fn();
     const summaryBuilt = vi.fn();
+    const monthlyPlanChanged = vi.fn();
     const summaryDuration = vi.fn();
     const service = new SpendingSummaryService(
         { todayInCompany: vi.fn().mockResolvedValue(today) } as unknown as CompanyTimezoneService,
@@ -38,11 +40,21 @@ function build(today: string = '2026-10-11') {
         {
             get: vi.fn().mockResolvedValue({ savingsGoalBps: 2000, incomeMode: 'transactions', declaredIncomeMinor: null })
         } as unknown as SpendingSettingsReaderService,
-        { summaryBuilt } as unknown as SpendingSummaryLogService,
+        { summaryBuilt, monthlyPlanChanged } as unknown as SpendingSummaryLogService,
         { summaryDuration } as unknown as SpendingSummaryMetricsService,
-        { build: surplus } as unknown as MonthlySurplusService
+        { build: surplus, changePlan } as unknown as MonthlySurplusService
     );
-    return { service, surplus, monthlyNetByCategory, monthsWithData, excludedCurrencyCount, summaryBuilt, summaryDuration };
+    return {
+        service,
+        surplus,
+        changePlan,
+        monthlyNetByCategory,
+        monthsWithData,
+        excludedCurrencyCount,
+        summaryBuilt,
+        monthlyPlanChanged,
+        summaryDuration
+    };
 }
 
 describe('SpendingSummaryService', () => {
@@ -98,5 +110,35 @@ describe('SpendingSummaryService', () => {
 
         expect(summaryBuilt).toHaveBeenCalledWith('2026-09', false, 1, expect.any(Number));
         expect(summaryDuration).toHaveBeenCalledWith(expect.any(Number));
+    });
+
+    it('valida o mês e registra log sem valores ao mudar renda ou meta', async () => {
+        const { service, changePlan, monthlyPlanChanged } = build();
+        changePlan.mockResolvedValue({
+            month: '2026-10',
+            kind: 'income',
+            amountMinor: 780_000,
+            effectiveFrom: '2026-10',
+            inherited: false,
+            previousAmountMinor: null,
+            previousInherited: true,
+            revision: 'rev-1',
+            outcome: 'changed'
+        });
+
+        await service.changePlan({ month: '2026-10', kind: 'income', amountMinor: 780_000, inherit: false, expectedRevision: null });
+
+        expect(changePlan).toHaveBeenCalledWith({
+            month: '2026-10',
+            kind: 'income',
+            amountMinor: 780_000,
+            inherit: false,
+            expectedRevision: null
+        });
+        expect(monthlyPlanChanged).toHaveBeenCalledWith('2026-10', 'income', 'changed');
+        await expect(
+            service.changePlan({ month: '2026-11', kind: 'savings_goal', amountMinor: 120_000, inherit: false, expectedRevision: null })
+        ).rejects.toBeInstanceOf(InvalidSummaryMonthError);
+        expect(changePlan).toHaveBeenCalledTimes(1);
     });
 });

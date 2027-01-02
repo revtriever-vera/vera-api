@@ -26,4 +26,16 @@ describe('SpendingSummaryLogService', () => {
             meta: { action: 'updated', incomeMode: 'declared' }
         });
     });
+
+    it('a mudança do plano mensal registra mês, tipo e desfecho sem valores', () => {
+        const info = vi.fn();
+
+        new SpendingSummaryLogService({ info } as unknown as LogService).monthlyPlanChanged('2026-12', 'income', 'changed');
+
+        expect(info).toHaveBeenCalledWith({
+            message: 'spending monthly plan processed',
+            identifier: 'spending-summary',
+            meta: { month: '2026-12', kind: 'income', outcome: 'changed' }
+        });
+    });
 });

@@ -4,6 +4,7 @@ import { CategoryReaderService, SpendingCategory } from '../../spending-categori
 import { MonthlyCategoryNet, TransactionAggregatesService } from '../../transactions/services/transaction-aggregates.service';
 import { addMonths, isPartialMonth, monthOfDate, nextMonthOf, previousMonthOf, resolveMonth } from '../domain/month';
 import { ConfirmationChange, ConfirmationResult } from '../domain/month-coverage.types';
+import { MonthlyPlanChange, MonthlyPlanResult } from '../domain/monthly-plan.types';
 import { calculateSummary } from '../domain/summary-calculator';
 import {
     AVERAGE_WINDOW_MONTHS,
@@ -51,6 +52,13 @@ export class SpendingSummaryService {
         resolveMonth(input.month, await this.timezones.todayInCompany());
         const result: ConfirmationResult = await this.surplus.confirm(input);
         this.logs.monthConfirmation(result.month, result.outcome);
+        return result;
+    }
+
+    public async changePlan(input: MonthlyPlanChange): Promise<MonthlyPlanResult> {
+        resolveMonth(input.month, await this.timezones.todayInCompany());
+        const result: MonthlyPlanResult = await this.surplus.changePlan(input);
+        this.logs.monthlyPlanChanged(result.month, result.kind, result.outcome);
         return result;
     }
 

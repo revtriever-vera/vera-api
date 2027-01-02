@@ -11,9 +11,13 @@ import { CARD_HISTORY_DAYS } from '../domain/card-statements';
 import { MonthConfirmationDomain } from '../domain/month-confirmation.domain';
 import { monthCoverage } from '../domain/month-coverage';
 import { ConfirmationChange, ConfirmationResult, MonthConfirmation, MonthCoverage } from '../domain/month-coverage.types';
+import { MonthlyPlanDomain } from '../domain/monthly-plan.domain';
+import { EffectiveMonthlyPlan, MonthlyPlanChange, MonthlyPlanResult } from '../domain/monthly-plan.types';
 import { calculateSurplus } from '../domain/monthly-surplus';
 import { MonthlySurplus, SurplusTransaction } from '../domain/monthly-surplus.types';
 import { CategoryInfo } from '../domain/spending-summary.types';
+
+type SurplusInputs = [MonthlyLedger, AccountDateRange[], MonthConfirmation, EffectiveMonthlyPlan];
 
 function categorize(rows: readonly LedgerTransaction[], categories: readonly CategoryInfo[]): SurplusTransaction[] {
     const index: ReadonlyMap<string, CategoryInfo> = new Map(
@@ -30,11 +34,12 @@ export class MonthlySurplusService {
     public constructor(
         private readonly transactions: TransactionReaderService,
         private readonly imports: TransactionImportService,
-        private readonly confirmations: MonthConfirmationDomain
+        private readonly confirmations: MonthConfirmationDomain,
+        private readonly plans: MonthlyPlanDomain
     ) {}
 
     public async build(month: string, categories: readonly CategoryInfo[], isPartial: boolean): Promise<MonthlySurplus> {
-        const [ledger, periods, confirmation]: [MonthlyLedger, AccountDateRange[], MonthConfirmation] = await Promise.all([
+        const [ledger, periods, confirmation, plan]: SurplusInputs = await Promise.all([
             this.transactions.monthlyLedger(month, {
                 pairingDays: PAIR_WINDOW_DAYS,
                 cardHistoryDays: CARD_HISTORY_DAYS,
@@ -42,13 +47,18 @@ export class MonthlySurplusService {
                 paymentCategoryId: categories.find((category: CategoryInfo): boolean => category.systemKey === 'card_payment')?.id ?? null
             }),
             this.imports.declaredPeriods(month),
-            this.confirmations.current(month)
+            this.confirmations.current(month),
+            this.plans.effective(month)
         ]);
         const coverage: MonthCoverage = monthCoverage(month, ledger, periods, confirmation, isPartial);
-        return calculateSurplus(month, categorize(ledger.transactions, categories), coverage);
+        return calculateSurplus(month, categorize(ledger.transactions, categories), coverage, plan);
     }
 
     public async confirm(input: ConfirmationChange): Promise<ConfirmationResult> {
         return this.confirmations.change(input);
+    }
+
+    public async changePlan(input: MonthlyPlanChange): Promise<MonthlyPlanResult> {
+        return this.plans.change(input);
     }
 }

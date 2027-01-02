@@ -7,7 +7,15 @@ import { RequiresRole } from '../../../identity/services/requires-role.decorator
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { SummaryApplication } from '../../application/summary.application';
 import { ConfirmationResult } from '../../domain/month-coverage.types';
-import { ConfirmationChangeDto, confirmationChangeSchema, confirmationResultSchema } from '../../validation/monthly-surplus.schemas';
+import { MonthlyPlanResult } from '../../domain/monthly-plan.types';
+import {
+    ConfirmationChangeDto,
+    confirmationChangeSchema,
+    confirmationResultSchema,
+    MonthlyPlanChangeDto,
+    monthlyPlanChangeSchema,
+    monthlyPlanResultSchema
+} from '../../validation/monthly-surplus.schemas';
 import { MonthlySummary } from '../../domain/spending-summary.types';
 import { monthlySummarySchema, SummaryQueryDto, summaryQuerySchema } from '../../validation/spending-summary.schemas';
 
@@ -26,10 +34,17 @@ const SUMMARY_DESCRIPTION: string =
     'when average > 0; with average 0 and spent > 0 it is null and `isNew` is true. `categories` lists expense categories with spending or ' +
     'average, by `spentMinor` descending then `position`. `incomeCategories` carries the received amount in `spentMinor`, without average. ' +
     'Sample transactions count. A future month or a malformed one returns 422. ' +
-    'With includeSurplus=true the separate surplus excludes samples when real data exists, reconciles card statements and reports missing evidence.';
+    'With includeSurplus=true the separate surplus excludes samples when real data exists, reconciles card statements, reports missing ' +
+    'evidence, returns declared and statement income separately and includes the explicit savings goal in BRL cents when defined.';
 
 const INVALID_INPUT: Record<string, unknown> = { type: 'validation_failed', title: 'ZodValidationException', status: 400 };
 const UNAUTHORIZED: Record<string, unknown> = { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 };
+const FORBIDDEN: Record<string, unknown> = { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 };
+const PLAN_CONFLICT: Record<string, unknown> = {
+    type: 'summary.monthly_plan_conflict',
+    title: 'MonthlyPlanConflictError',
+    status: 409
+};
 const INVALID_MONTH: Record<string, unknown> = { type: 'summary.invalid_month', title: 'InvalidSummaryMonthError', status: 422 };
 
 @ApiTags('spending')
@@ -69,13 +84,69 @@ export class SummaryController {
     @ApiZodResponse({ status: 200, description: 'Current month confirmation and change outcome', schema: confirmationResultSchema })
     @ApiProblemResponse({ status: 400, description: 'Invalid coverage payload', example: INVALID_INPUT })
     @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token', example: UNAUTHORIZED })
-    @ApiProblemResponse({
-        status: 403,
-        description: 'Editor role required',
-        example: { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 }
-    })
+    @ApiProblemResponse({ status: 403, description: 'Editor role required', example: FORBIDDEN })
     @ApiProblemResponse({ status: 422, description: 'Malformed, earlier than 2000-01 or future month', example: INVALID_MONTH })
     public async confirm(@Body() body: ConfirmationChangeDto): Promise<ConfirmationResult> {
         return this.summary.confirm(body);
+    }
+
+    @Put('income')
+    @RequiresRole('editor')
+    @ApiOperation({
+        summary: 'Declare, clear or undo monthly income',
+        description:
+            'Sets declared monthly income in BRL cents from the requested month forward without changing earlier months. ' +
+            'Send amountMinor: null to clear from this month forward, or inherit: true to remove this month own entry and inherit earlier months. ' +
+            'To undo, send previousAmountMinor, inherit: previousInherited and the returned revision as expectedRevision; stale changes return 409.'
+    })
+    @ApiZodBody(monthlyPlanChangeSchema)
+    @ApiZodResponse({ status: 200, description: 'Current monthly income plan and change outcome', schema: monthlyPlanResultSchema })
+    @ApiProblemResponse({ status: 400, description: 'Invalid monthly income payload', example: INVALID_INPUT })
+    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token', example: UNAUTHORIZED })
+    @ApiProblemResponse({ status: 403, description: 'Editor role required', example: FORBIDDEN })
+    @ApiProblemResponse({
+        status: 409,
+        description: 'A newer change exists for this month (summary.monthly_plan_conflict)',
+        example: PLAN_CONFLICT
+    })
+    @ApiProblemResponse({ status: 422, description: 'Malformed, earlier than 2000-01 or future month', example: INVALID_MONTH })
+    public async changeIncome(@Body() body: MonthlyPlanChangeDto): Promise<MonthlyPlanResult> {
+        return this.summary.changePlan({
+            month: body.month,
+            amountMinor: body.amountMinor ?? null,
+            inherit: body.inherit ?? false,
+            expectedRevision: body.expectedRevision,
+            kind: 'income'
+        });
+    }
+
+    @Put('savings-goal')
+    @RequiresRole('editor')
+    @ApiOperation({
+        summary: 'Define, clear or undo monthly savings goal',
+        description:
+            'Sets the explicit monthly savings goal in BRL cents from the requested month forward without changing earlier months. ' +
+            'Send amountMinor: null to clear from this month forward, or inherit: true to remove this month own entry and inherit earlier months. ' +
+            'To undo, send previousAmountMinor, inherit: previousInherited and the returned revision as expectedRevision; stale changes return 409.'
+    })
+    @ApiZodBody(monthlyPlanChangeSchema)
+    @ApiZodResponse({ status: 200, description: 'Current monthly savings goal and change outcome', schema: monthlyPlanResultSchema })
+    @ApiProblemResponse({ status: 400, description: 'Invalid savings goal payload', example: INVALID_INPUT })
+    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token', example: UNAUTHORIZED })
+    @ApiProblemResponse({ status: 403, description: 'Editor role required', example: FORBIDDEN })
+    @ApiProblemResponse({
+        status: 409,
+        description: 'A newer change exists for this month (summary.monthly_plan_conflict)',
+        example: PLAN_CONFLICT
+    })
+    @ApiProblemResponse({ status: 422, description: 'Malformed, earlier than 2000-01 or future month', example: INVALID_MONTH })
+    public async changeSavingsGoal(@Body() body: MonthlyPlanChangeDto): Promise<MonthlyPlanResult> {
+        return this.summary.changePlan({
+            month: body.month,
+            amountMinor: body.amountMinor ?? null,
+            inherit: body.inherit ?? false,
+            expectedRevision: body.expectedRevision,
+            kind: 'savings_goal'
+        });
     }
 }
