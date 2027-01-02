@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { MetricsService } from '../../../core/observability/metrics.service';
 import { AiConsentSource } from '../domain/ai-assistant.types';
 import { AskVeraOutcome } from '../domain/ask-vera.types';
@@ -14,7 +15,8 @@ const ASK_TOTAL: string = 'vera_ask_vera_total';
 const ASK_STEPS: string = 'vera_ask_vera_steps';
 const ASK_TOOL_CALLS_TOTAL: string = 'vera_ask_vera_tool_calls_total';
 
-export type SummaryOutcome = 'cached' | 'generated' | 'fixed' | 'invalid' | 'cap_reached';
+export type SummarySkipReason = typeof NO_ZDR_PROVIDERS | 'consent_required';
+export type SummaryOutcome = SummarySkipReason | 'cached' | 'generated' | 'fixed' | 'invalid' | 'cap_reached';
 
 @Injectable()
 export class AiAssistantMetricsService {

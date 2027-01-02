@@ -178,6 +178,14 @@ describe('detectRecurring', () => {
         expect(detectRecurring([...out, ...incoming])).toEqual([]);
     });
 
+    it('keeps the recurring detector mirror rule for equal categorized charges and deposits on separate accounts', () => {
+        const charges = monthly(FIVE_MONTHS, 50, 'NETFLIX.COM', { ...NETFLIX, categoryKind: 'expense' });
+        const deposits = FIVE_MONTHS.map((date) => tx(date, 50, 'SALARIO', { accountId: 'itau', categoryKind: 'income' }));
+
+        expect(only(detectRecurring(charges)).typicalAmountMinor).toBe(5_000);
+        expect(detectRecurring([...charges, ...deposits])).toEqual([]);
+    });
+
     it('matches the mirror with one day of difference', () => {
         const out: DetectorTransaction[] = monthly(['2026-08-05', '2026-09-05', '2026-10-05'], 500, 'PIX MESMO TITULAR', {
             accountId: 'nubank'

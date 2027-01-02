@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FORBIDDEN_VOICE_TERMS } from '../../../../../test/support/voice-of-vera';
 import { APP_LOCALES, AppLocale } from '../../../../shared/i18n/locale';
-import { HELP_CATALOG, HELP_ROUTES } from './help-catalog';
+import { HELP_CATALOG, HELP_ROUTES, UNIFIED_HELP_CATALOG } from './help-catalog';
 import { HELP_MAX_BODY_CHARS, HelpEntry, HelpText } from './help.types';
 
 const ROUTE: RegExp = /^\/[a-z0-9]+(?:[-/][a-z0-9]+)*$|^\/$/;
@@ -14,7 +14,8 @@ interface Case {
     readonly text: HelpText;
 }
 
-const CASES: readonly Case[] = HELP_CATALOG.flatMap((entry: HelpEntry): Case[] =>
+const CHANGED: readonly HelpEntry[] = UNIFIED_HELP_CATALOG.filter((entry, index) => entry !== HELP_CATALOG[index]);
+const CASES: readonly Case[] = [...HELP_CATALOG, ...CHANGED].flatMap((entry: HelpEntry): Case[] =>
     APP_LOCALES.map((locale: AppLocale): Case => ({ entry, locale, text: entry.texts[locale] }))
 );
 
@@ -34,6 +35,36 @@ function textsOf(item: Case): readonly string[] {
 }
 
 describe('HELP_CATALOG', () => {
+    it('só muda as entradas que explicam a permissão da conta com a versão 2', () => {
+        expect(CHANGED.map((entry) => entry.id).sort()).toEqual([
+            'ask-vera',
+            'portfolio-import-operations',
+            'send-permission',
+            'settings-privacy',
+            'summaries'
+        ]);
+    });
+
+    it('distingue permissão da conta e confirmação por arquivo sem mudar a revisão das operações', () => {
+        const original = HELP_CATALOG.find((entry) => entry.id === 'portfolio-import-operations')?.texts;
+        const unified = UNIFIED_HELP_CATALOG.find((entry) => entry.id === 'portfolio-import-operations')?.texts;
+        expect(original?.['pt-BR'].body).toContain('com sua confirmação');
+        expect(original?.en.body).toContain('with your confirmation');
+        expect(unified?.['pt-BR'].body).toContain('permissão da conta');
+        expect(unified?.en.body).toContain('account’s permission');
+        expect(unified?.['pt-BR'].steps?.at(-1)).toContain('antes de gravar');
+        expect(unified?.en.steps?.at(-1)).toContain('before saving');
+        for (const locale of APP_LOCALES) {
+            expect(JSON.stringify(unified?.[locale])).not.toMatch(/confirm/i);
+        }
+    });
+
+    it('inclui a transcrição na permissão da conta nos dois idiomas', () => {
+        const texts = UNIFIED_HELP_CATALOG.find((entry) => entry.id === 'send-permission')?.texts;
+        expect(texts?.en.body).toContain('transcribe WhatsApp audio');
+        expect(texts?.['pt-BR'].body).toContain('transcrever áudios do WhatsApp');
+    });
+
     it('cobre a primeira leva de assuntos', () => {
         const ids: ReadonlySet<string> = new Set(HELP_CATALOG.map((entry: HelpEntry): string => entry.id));
         for (const id of [

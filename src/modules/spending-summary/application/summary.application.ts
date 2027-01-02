@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfirmationChange, ConfirmationResult } from '../domain/month-coverage.types';
 import { MonthlySummary } from '../domain/spending-summary.types';
 import { SpendingSummaryService } from '../services/spending-summary.service';
 
@@ -6,7 +7,11 @@ import { SpendingSummaryService } from '../services/spending-summary.service';
 export class SummaryApplication {
     public constructor(private readonly summary: SpendingSummaryService) {}
 
-    public async get(month: string | undefined): Promise<MonthlySummary> {
-        return this.summary.build(month ?? null);
+    public async get(month: string | undefined, includeSurplus: boolean = false): Promise<MonthlySummary> {
+        return this.summary.build(month ?? null, includeSurplus);
+    }
+
+    public async confirm(input: ConfirmationChange): Promise<ConfirmationResult> {
+        return this.summary.confirm(input);
     }
 }

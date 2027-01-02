@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import type { LanguageModel } from 'ai';
 import { LogService } from '../../observability/log.service';
 import { LlmProviderUnavailableError, LlmUnsupportedContentError } from '../llm.errors';
 import { LlmContentBlock, LlmMessage } from '../llm.types';
-import { AiSdkLlmDriver, AttemptMode, CallOptions } from './ai-sdk-llm.driver';
+import { AiSdkLlmDriver, AttemptMode, ModelSettings } from './ai-sdk-llm.driver';
 import { LlmDriverCall, LlmDriverResult } from './llm-driver';
 import { ProviderCallError } from './provider-failures';
 
@@ -43,7 +42,7 @@ export class OpenAiCompatibleLlmDriver extends AiSdkLlmDriver {
         }
     }
 
-    protected languageModelOf(call: LlmDriverCall): LanguageModel {
+    protected modelSettingsOf(call: LlmDriverCall): ModelSettings {
         if (call.credentials.driver !== 'openai_compatible') {
             throw new ProviderCallError(null, 'credentials are not openai compatible', false);
         }
@@ -54,11 +53,7 @@ export class OpenAiCompatibleLlmDriver extends AiSdkLlmDriver {
             supportsStructuredOutputs: true,
             fetch: (input: string | URL | Request, init?: RequestInit): Promise<Response> => fetch(input, { ...init, redirect: 'error' })
         });
-        return provider(call.credentials.modelId);
-    }
-
-    protected providerOptionsOf(_call: LlmDriverCall): CallOptions['providerOptions'] {
-        return undefined;
+        return { model: provider(call.credentials.modelId), maxRetries: 0 };
     }
 
     protected hostOf(call: LlmDriverCall): string | null {

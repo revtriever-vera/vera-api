@@ -217,15 +217,17 @@ describe('POST /spending/imports', () => {
 });
 
 describe('modelo', () => {
-    it('modelConsent chega como booleano e vale false quando ausente', async () => {
+    it('distingue recusa explícita da ausência do campo antigo', async () => {
         previews.preview.mockResolvedValue({});
 
         await post('/spending/imports/preview', form(Buffer.from('%PDF-1.4'), { modelConsent: 'true' }, 'extrato.pdf'));
+        await post('/spending/imports/preview', form(Buffer.from('%PDF-1.4'), { modelConsent: 'false' }, 'extrato.pdf'));
         await post('/spending/imports/preview', form(Buffer.from('%PDF-1.4'), {}, 'extrato.pdf'));
 
         expect(previews.preview.mock.calls.map((call: unknown[]) => (call[1] as { modelConsent: boolean }).modelConsent)).toEqual([
             true,
-            false
+            false,
+            undefined
         ]);
         expect((await post('/spending/imports/preview', form(Buffer.from('x'), { modelConsent: 'sim' }))).status).toBe(400);
     });

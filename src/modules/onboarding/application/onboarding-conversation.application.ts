@@ -38,7 +38,7 @@ import { conversationViewOf } from './onboarding-conversation.view';
 import { storedScriptOf } from './onboarding-state.view';
 
 export interface ConversationFileOptions {
-    readonly modelConsent: boolean;
+    readonly modelConsent: boolean | undefined;
     readonly enableModule: ScriptModule | null;
 }
 
@@ -116,21 +116,31 @@ export class OnboardingConversationApplication {
         if ('view' in route) {
             return route.view;
         }
-        return this.settleFile(file, await this.read(present, route));
+        const consent: boolean | undefined = file.useAccountConsent && options.modelConsent !== false ? undefined : route.read.consent;
+        return this.settleFile(file, await this.read(present, route, consent));
     }
 
     private async fileOf(present: UploadedReport, options: ConversationFileOptions): Promise<ScriptFile> {
         const facts: InvestmentFileFacts = await this.investmentFiles.describe(present);
         const format: ScriptFile['format'] =
             facts.format === 'unknown' ? (this.spending.formatOf(present.buffer) ?? facts.format) : facts.format;
-        return { ...facts, format, modelConsent: options.modelConsent, enableModule: options.enableModule };
+        return {
+            ...facts,
+            format,
+            modelConsent: !facts.useAccountConsent && options.modelConsent === true,
+            enableModule: options.enableModule
+        };
     }
 
-    private async read(present: UploadedReport, route: Extract<FileRoute, { read: unknown }>): Promise<ScriptFileOutcome> {
+    private async read(
+        present: UploadedReport,
+        route: Extract<FileRoute, { read: unknown }>,
+        consent: boolean | undefined
+    ): Promise<ScriptFileOutcome> {
         if (route.read.module === SCRIPT_MODULES.spending) {
-            return { module: SCRIPT_MODULES.spending, result: await this.spending.read(present, route.read.consent, route.script) };
+            return { module: SCRIPT_MODULES.spending, result: await this.spending.read(present, consent, route.script) };
         }
-        const result: InvestmentFileOutcome = await this.investmentFiles.read(present, route.read.consent);
+        const result: InvestmentFileOutcome = await this.investmentFiles.read(present, consent);
         return { module: SCRIPT_MODULES.portfolio, result };
     }
 

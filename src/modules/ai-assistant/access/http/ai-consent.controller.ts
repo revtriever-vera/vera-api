@@ -6,7 +6,8 @@ import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { PremiumGuard } from '../../../plans/services/premium.guard';
-import { RequiresFeature } from '../../../plans/services/requires-feature.decorator';
+import { AllowsPausedUsage, RequiresFeature } from '../../../plans/services/requires-feature.decorator';
+import { UNIFIED_NOTICE_VERSION, aiNoticeOf } from '../../domain/ai-notice';
 import { AiConsentApplication } from '../../application/ai-consent.application';
 import { ConsentRequestDto, consentRequestSchema, ConsentView, consentViewSchema } from '../../validation/ai-consent.schemas';
 
@@ -16,10 +17,11 @@ const VIEW_EXAMPLE: ConsentView = {
     available: true,
     granted: true,
     needsConsent: false,
-    noticeVersion: 1,
-    acceptedNoticeVersion: 1,
+    noticeVersion: UNIFIED_NOTICE_VERSION,
+    unified: { granted: true, noticeVersion: UNIFIED_NOTICE_VERSION, notice: aiNoticeOf('pt-BR', 'hosted') },
+    acceptedNoticeVersion: UNIFIED_NOTICE_VERSION,
     grantedAt: '2026-11-22T12:00:00.000Z',
-    source: 'summary_card',
+    source: 'privacy_settings',
     canChange: true
 };
 
@@ -36,11 +38,10 @@ export class AiConsentController {
     @Get()
     @Header('Cache-Control', NO_STORE)
     @ApiOperation({
-        summary: 'Whether the account allowed sending aggregated figures to a language model',
+        summary: 'Read the account permission and the notice for this installation',
         description:
-            'The permission belongs to the account, not to the person. `needsConsent` is true when it was never given, was turned off, or ' +
-            'was given on an older notice version: the summary card must then show the request. `canChange` is false for members who ' +
-            'only read (they get 403 on PUT and DELETE).'
+            'Returns the notice version for this account. Only the new screen includes unified. Display unified.notice before accepting it. ' +
+            'Only owners and editors can change the permission.'
     })
     @ApiZodResponse({ status: 200, description: 'Permission state', schema: consentViewSchema, example: VIEW_EXAMPLE })
     @ApiProblemResponse({
@@ -55,14 +56,14 @@ export class AiConsentController {
     @Put()
     @RequiresRole('editor')
     @RequiresFeature('ai')
+    @AllowsPausedUsage()
     @UseGuards(PremiumGuard)
     @Header('Cache-Control', NO_STORE)
     @ApiOperation({
-        summary: 'Allow the account to send aggregated figures to a language model',
+        summary: 'Accept the displayed language model notice for this account',
         description:
-            'Records that the account accepted the current notice. Only totals and shares are sent, never names, descriptions or ids. ' +
-            'The notice states that the model provider may use inputs and outputs to train its models (no zero retention). Owner and ' +
-            'editor only; the plan must include the feature.'
+            'Accepts only the version returned by GET for this account. The original screen uses separate confirmation for uploads. ' +
+            'The new screen requires one permission for summaries, files, questions, help and audio. Owner and editor only.'
     })
     @ApiZodBody(consentRequestSchema)
     @ApiZodResponse({ status: 200, description: 'Permission state after the change', schema: consentViewSchema, example: VIEW_EXAMPLE })
@@ -88,8 +89,13 @@ export class AiConsentController {
     })
     @ApiProblemResponse({
         status: 409,
-        description: 'The accepted notice is not the current one (ai.notice_outdated)',
-        example: { type: 'ai.notice_outdated', title: 'AiNoticeOutdatedError', status: 409, meta: { currentVersion: 1 } }
+        description: 'The submitted version does not match the active notice (ai.notice_outdated)',
+        example: {
+            type: 'ai.notice_outdated',
+            title: 'AiNoticeOutdatedError',
+            status: 409,
+            meta: { currentVersion: UNIFIED_NOTICE_VERSION }
+        }
     })
     @ApiProblemResponse({
         status: 503,

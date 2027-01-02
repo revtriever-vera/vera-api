@@ -9,6 +9,7 @@ import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { POSITION_SEEDS, PositionSeed } from '../support/portfolio-fixtures';
+import { allowModel, grantAfterCap, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedAsset, seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -312,6 +313,34 @@ describe('assistant chat: o print da corretora atualiza os preços', () => {
         const other: Account = await premium('price-import-quantity');
         await hold(other, { AAPL: '11', VOO: '2' });
         expect((await printTurn(other, US_PRINT, IMPORT_USE)).tool).toBe('investment_import');
+    });
+
+    it('na tela nova a confirmação do print no chat não substitui o aceite da conta', async () => {
+        const owner: Account = await premium('price-unified');
+        await hold(owner, { AAPL: '10', VOO: '2' });
+        await setNewVera(harness, owner, true);
+        const refused = await send<ProblemBody>(owner.token, { modelConsent: 'true' });
+        expect(refused).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+        await allowModel(harness, owner);
+        expect((await send<ProblemBody>(owner.token, { modelConsent: 'false' })).status).toBe(428);
+        expect(requests).toHaveLength(0);
+
+        llm.enqueue(US_PRINT);
+        llm.enqueue({ text: '', toolUses: [PRICE_USE] });
+        const started = await send<StartedBody>(owner.token, { text: 'atualiza' });
+        expect(started.status).toBe(202);
+        await drain(owner);
+        const answered = await harness.call<TurnBody>(owner.token, 'GET', `/assistant/turns/${started.body.turnId}`);
+        expect(answered.body.status).toBe('done');
+    });
+
+    it('na tela nova o teto impede o envio do print pelo chat mesmo com permissão', async () => {
+        const owner: Account = await harness.signUp('price-unified-cap');
+        await grantAfterCap(harness, owner);
+        const blocked = await send<ProblemBody>(owner.token, { text: 'atualiza' });
+
+        expect(blocked).toMatchObject({ status: 429, body: { type: 'usage.cap_reached' } });
+        expect(requests).toHaveLength(0);
     });
 
     it('a leitura conta no uso de IA da conta; sem o envio confirmado nada vai ao modelo; com a cota estourada, a resposta de limite', async () => {

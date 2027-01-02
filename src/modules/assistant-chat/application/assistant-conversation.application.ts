@@ -19,6 +19,7 @@ import { AssistantConversationDomain } from '../domain/assistant-conversation.do
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
 import {
     accessOf,
+    failureOf,
     lastScriptedIdOf,
     retentionCutoffOf,
     scriptedMessageOf,
@@ -131,6 +132,7 @@ export class AssistantConversationApplication {
             role: row.role as MessageView['role'],
             text: split.text,
             status: row.status as MessageView['status'],
+            ...failureOf(row),
             toolsUsed: toolsOf(row),
             access: accessOf(row, lock),
             sentAvailable: sentAvailableOf(row),

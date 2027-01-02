@@ -35,6 +35,7 @@ export class AssistantAccessService {
         if (!(await this.availability.enabled())) {
             throw new LlmProviderDisabledError();
         }
+        await this.consent.assertGranted(mode === TURN_MODES.help ? 'help' : 'account');
         const state: UsageState = await this.meter.state();
         if (usageViewOf(state, mode).state === USAGE_STATES.paused) {
             throw new CapReachedError(mode === TURN_MODES.help ? 'help' : 'ai', state.resetsAt, await this.meter.plan());

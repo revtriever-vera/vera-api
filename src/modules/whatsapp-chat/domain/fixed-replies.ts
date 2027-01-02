@@ -1,3 +1,4 @@
+import { isGatewayPrivacyRefusal } from '../../../core/llm/llm.errors';
 import { AppLocale } from '../../../shared/i18n/locale';
 
 export type ChatTexts = {
@@ -6,9 +7,11 @@ export type ChatTexts = {
     readonly help: string;
     readonly premiumEnded: string;
     readonly noConsent: string;
+    readonly unifiedNoConsent: string;
     readonly limited: string;
     readonly expiredConfirmation: string;
     readonly unavailable: string;
+    readonly privacyUnavailable: string;
     readonly done: string;
     readonly canceled: string;
     readonly confirmLabel: string;
@@ -25,8 +28,12 @@ const TEXTS: Readonly<Record<AppLocale, ChatTexts>> = {
         noConsent:
             'Para responder perguntas, a Vera precisa da sua permissão para enviar totais agregados a um modelo de linguagem, ' +
             'por um serviço da Vercel. Ligue em Configurações › Dados e privacidade.',
+        unifiedNoConsent:
+            'A Vera precisa da sua permissão para enviar perguntas e áudios ao modelo de linguagem. ' +
+            'Ligue em Configurações › Dados e privacidade.',
         limited: 'Muitas perguntas seguidas. Tente de novo em alguns minutos.',
         expiredConfirmation: 'Essa confirmação venceu. Peça de novo.',
+        privacyUnavailable: 'Nenhum modelo disponível atende às regras de privacidade da Vera. Essa chamada ao modelo não usou sua cota.',
         unavailable: 'A Vera não conseguiu responder agora. Tente de novo em alguns minutos.',
         done: 'Feito.',
         canceled: 'Cancelado.',
@@ -42,8 +49,11 @@ const TEXTS: Readonly<Record<AppLocale, ChatTexts>> = {
         noConsent:
             'To answer questions, Vera needs your permission to send aggregated totals to a language model, ' +
             'through a Vercel service. Turn it on in Settings › Data and privacy.',
+        unifiedNoConsent:
+            'Vera needs your permission to send questions and audio to the language model. Turn it on in Settings › Data and privacy.',
         limited: 'Too many questions in a row. Try again in a few minutes.',
         expiredConfirmation: 'That confirmation expired. Ask again.',
+        privacyUnavailable: 'No available model meets Vera’s privacy requirements. This model call did not use your allowance.',
         unavailable: 'Vera could not answer right now. Try again in a few minutes.',
         done: 'Done.',
         canceled: 'Canceled.',
@@ -96,6 +106,14 @@ export function tooLongText(locale: AppLocale, maxSeconds: number): string {
         return `Send voice notes of up to ${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}.`;
     }
     return `Mande áudios de até ${String(minutes)} ${minutes === 1 ? 'minuto' : 'minutos'}.`;
+}
+
+export function noConsentText(locale: AppLocale, unified: boolean): string {
+    return unified ? TEXTS[locale].unifiedNoConsent : TEXTS[locale].noConsent;
+}
+
+export function modelFailureText(locale: AppLocale, error: unknown): string {
+    return isGatewayPrivacyRefusal(error) ? TEXTS[locale].privacyUnavailable : TEXTS[locale].unavailable;
 }
 
 export function chatTextsFor(locale: AppLocale): ChatTexts {

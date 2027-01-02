@@ -1,10 +1,13 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../../core/http/api-problem.decorator';
-import { ApiZodQuery, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
+import { ApiZodBody, ApiZodQuery, ApiZodResponse } from '../../../../core/http/api-zod.decorators';
 import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
+import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { SummaryApplication } from '../../application/summary.application';
+import { ConfirmationResult } from '../../domain/month-coverage.types';
+import { ConfirmationChangeDto, confirmationChangeSchema, confirmationResultSchema } from '../../validation/monthly-surplus.schemas';
 import { MonthlySummary } from '../../domain/spending-summary.types';
 import { monthlySummarySchema, SummaryQueryDto, summaryQuerySchema } from '../../validation/spending-summary.schemas';
 
@@ -22,7 +25,12 @@ const SUMMARY_DESCRIPTION: string =
     '(`averageMonths` = how many entered; `averageMinor` and `deltaBps` are null with 0). `deltaBps` = round((spent - average) * 10000 / average) ' +
     'when average > 0; with average 0 and spent > 0 it is null and `isNew` is true. `categories` lists expense categories with spending or ' +
     'average, by `spentMinor` descending then `position`. `incomeCategories` carries the received amount in `spentMinor`, without average. ' +
-    'Sample transactions count. A future month or a malformed one returns 422.';
+    'Sample transactions count. A future month or a malformed one returns 422. ' +
+    'With includeSurplus=true the separate surplus excludes samples when real data exists, reconciles card statements and reports missing evidence.';
+
+const INVALID_INPUT: Record<string, unknown> = { type: 'validation_failed', title: 'ZodValidationException', status: 400 };
+const UNAUTHORIZED: Record<string, unknown> = { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 };
+const INVALID_MONTH: Record<string, unknown> = { type: 'summary.invalid_month', title: 'InvalidSummaryMonthError', status: 422 };
 
 @ApiTags('spending')
 @ApiBearerAuth()
@@ -35,17 +43,39 @@ export class SummaryController {
     @ApiOperation({ summary: 'Monthly spending summary', description: SUMMARY_DESCRIPTION })
     @ApiZodQuery(summaryQuerySchema)
     @ApiZodResponse({ status: 200, description: 'Monthly summary', schema: monthlySummarySchema })
+    @ApiProblemResponse({ status: 400, description: 'Invalid summary query', example: INVALID_INPUT })
     @ApiProblemResponse({
         status: 401,
         description: 'Missing or invalid access token (identity.unauthorized)',
-        example: { type: 'identity.unauthorized', title: 'UnauthorizedError', status: 401 }
+        example: UNAUTHORIZED
     })
     @ApiProblemResponse({
         status: 422,
         description: 'Malformed, earlier than 2000-01 or future month (summary.invalid_month)',
-        example: { type: 'summary.invalid_month', title: 'InvalidSummaryMonthError', status: 422 }
+        example: INVALID_MONTH
     })
     public async get(@Query() query: SummaryQueryDto): Promise<MonthlySummary> {
-        return this.summary.get(query.month);
+        return this.summary.get(query.month, query.includeSurplus === 'true');
+    }
+
+    @Put('coverage')
+    @RequiresRole('editor')
+    @ApiOperation({
+        summary: 'Confirm or undo full month coverage',
+        description:
+            'Changes only manual coverage. To undo, send previousConfirmed and the returned revision as expectedRevision. Replays are safe and stale changes return conflict.'
+    })
+    @ApiZodBody(confirmationChangeSchema)
+    @ApiZodResponse({ status: 200, description: 'Current month confirmation and change outcome', schema: confirmationResultSchema })
+    @ApiProblemResponse({ status: 400, description: 'Invalid coverage payload', example: INVALID_INPUT })
+    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token', example: UNAUTHORIZED })
+    @ApiProblemResponse({
+        status: 403,
+        description: 'Editor role required',
+        example: { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 }
+    })
+    @ApiProblemResponse({ status: 422, description: 'Malformed, earlier than 2000-01 or future month', example: INVALID_MONTH })
+    public async confirm(@Body() body: ConfirmationChangeDto): Promise<ConfirmationResult> {
+        return this.summary.confirm(body);
     }
 }

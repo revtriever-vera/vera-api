@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LlmInvalidResponseError } from '../../../core/llm/llm.errors';
+import { LlmInvalidResponseError, LlmProviderUnavailableError, NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { CapReachedError } from '../../../core/usage/usage.errors';
+import { AiConsentRequiredError } from '../domain/ai-assistant.errors';
 import { ReviewSource } from '../domain/context/ai-context.types';
 import { AiSummary } from '../domain/summary.types';
 import { AiSummaryDomain } from '../domain/ai-summary.domain';
+import { AiAssistantLogService } from './ai-assistant-log.service';
 import { AiAssistantMetricsService } from './ai-assistant-metrics.service';
 import { AiConsentService } from './ai-consent.service';
 import { AiContextBuilderService } from './ai-context-builder.service';
@@ -35,7 +37,9 @@ function make(options: Options = {}) {
     );
     const save = vi.fn().mockResolvedValue({});
     const findStored = vi.fn().mockResolvedValue('stored' in options ? options.stored : null);
-    const metrics = { summary: vi.fn() };
+    const count = vi.fn();
+    const warn = vi.fn();
+    const metrics = new AiAssistantMetricsService({ count } as never);
     const service: MonthlyReviewSummaryService = new MonthlyReviewSummaryService(
         {
             monthlyReview: vi.fn().mockReturnValue(BUILT),
@@ -46,9 +50,10 @@ function make(options: Options = {}) {
         { isGranted: vi.fn().mockResolvedValue(options.consent ?? true) } as unknown as AiConsentService,
         { allows: vi.fn().mockResolvedValue(options.allowed ?? true) } as unknown as PlanGateService,
         { get: () => ({ locale: 'pt-BR' }) } as unknown as AppContext,
-        metrics as unknown as AiAssistantMetricsService
+        metrics,
+        new AiAssistantLogService({ warn } as never)
     );
-    return { service, generate, save, findStored, metrics };
+    return { service, generate, save, findStored, count, warn };
 }
 
 const INPUT = { review: REVIEW, labels: [] } as const;
@@ -87,11 +92,11 @@ describe('MonthlyReviewSummaryService', () => {
     });
 
     it('com o mesmo hash devolve o guardado sem chamar o modelo', async () => {
-        const { service, generate, metrics } = make({ stored: STORED });
+        const { service, generate, count } = make({ stored: STORED });
 
         expect(await service.paragraphsOf(INPUT)).toEqual(['Guardado.']);
         expect(generate).not.toHaveBeenCalled();
-        expect(metrics.summary).toHaveBeenCalledWith('monthly_review', 'cached');
+        expect(count).toHaveBeenCalledWith('vera_ai_summaries_total', { kind: 'monthly_review', outcome: 'cached' });
     });
 
     it('com hash novo gera de novo e regrava', async () => {
@@ -109,7 +114,7 @@ describe('MonthlyReviewSummaryService', () => {
 
         expect(await withStored.service.paragraphsOf(INPUT)).toEqual(['Guardado.']);
         expect(await without.service.paragraphsOf(INPUT)).toBeNull();
-        expect(without.metrics.summary).toHaveBeenCalledWith('monthly_review', 'cap_reached');
+        expect(without.count).toHaveBeenCalledWith('vera_ai_summaries_total', { kind: 'monthly_review', outcome: 'cap_reached' });
     });
 
     it('texto reprovado duas vezes pelo guard fica sem parágrafo e sem guardar', async () => {
@@ -119,11 +124,31 @@ describe('MonthlyReviewSummaryService', () => {
         expect(save).not.toHaveBeenCalled();
     });
 
-    it('falha de outro tipo sobe para a fila tentar de novo', async () => {
-        const { service } = make({ generate: () => Promise.reject(new Error('provider down')) });
+    it.each([
+        { error: new AiConsentRequiredError(), reason: 'consent_required' },
+        { error: new LlmProviderUnavailableError(NO_ZDR_PROVIDERS, 1), reason: NO_ZDR_PROVIDERS }
+    ])('libera o aviso sem parágrafo e registra $reason mesmo com resumo anterior', async ({ error, reason }) => {
+        const { service, generate, save, count, warn } = make({
+            stored: STORED,
+            hash: 'hash-2',
+            generate: () => Promise.reject(error)
+        });
 
-        await expect(service.paragraphsOf(INPUT)).rejects.toThrow('provider down');
+        await expect(service.paragraphsOf(INPUT)).resolves.toBeNull();
+
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(save).not.toHaveBeenCalled();
+        expect(count).toHaveBeenCalledWith('vera_ai_summaries_total', { kind: 'monthly_review', outcome: reason });
+        expect(warn).toHaveBeenCalledWith(expect.objectContaining({ identifier: 'ai-summary', meta: { kind: 'monthly_review', reason } }));
     });
+
+    it.each([new Error('provider down'), new LlmProviderUnavailableError('timeout', 3)])(
+        'falha de outro tipo sobe para a fila tentar de novo (caso %#)',
+        async (error) => {
+            const { service } = make({ generate: () => Promise.reject(error) });
+            await expect(service.paragraphsOf(INPUT)).rejects.toBe(error);
+        }
+    );
 
     it('lê o guardado do mês e do idioma, e devolve nulo quando não há', async () => {
         expect(await make({ stored: STORED }).service.storedOf('2026-10')).toEqual({

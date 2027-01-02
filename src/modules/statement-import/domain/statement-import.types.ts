@@ -156,7 +156,15 @@ export interface SimilarTransaction {
     readonly existingDescription: string;
 }
 
+export interface StatementDeclaration {
+    readonly declaredPeriodStart: string | null;
+    readonly declaredPeriodEnd: string | null;
+    readonly ledgerBalanceMinor: number | null;
+    readonly ledgerBalanceDate: string | null;
+}
+
 export interface ParsedStatement {
+    readonly declaration?: StatementDeclaration;
     readonly format: StoredImportFormat;
     readonly rows: readonly ParsedRow[];
     readonly rejections: readonly Rejection[];

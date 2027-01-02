@@ -89,7 +89,7 @@ export class InvestmentImportPreviewService {
     public async previewWithReading(upload: UploadedReport, input: PreviewInput): Promise<PreviewReading> {
         const startedAt: number = Date.now();
         const holderUserId: string | null = input.holderUserId ?? null;
-        const statement: ParsedInvestmentStatement = await this.reader.read(upload.buffer, input.modelConsent === true);
+        const statement: ParsedInvestmentStatement = await this.reader.read(upload.buffer, input.modelConsent);
         if (statement.operations.length > MAX_LINES_PER_IMPORT) {
             throw new ReportTooLargeError(MAX_LINES_PER_IMPORT);
         }

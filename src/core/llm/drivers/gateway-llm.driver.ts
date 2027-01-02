@@ -1,18 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { createGateway } from 'ai';
-import type { LanguageModel } from 'ai';
 import { JsonObject } from '../llm.types';
 import { strictWireSchemaOf } from '../structured-output';
 import { LogService } from '../../observability/log.service';
-import { AiSdkLlmDriver, CallOptions, TextResult } from './ai-sdk-llm.driver';
+import { AiSdkLlmDriver, ModelSettings, TextResult } from './ai-sdk-llm.driver';
+import { gatewayTextSettings } from './gateway-privacy';
 import { LlmDriverCall, LlmDriverResult } from './llm-driver';
 import { fieldValueOf } from './provider-failures';
-
-const MODEL_OWNER_SEPARATOR: string = '/';
-
-export function pinnedProviderOf(modelId: string): string {
-    return modelId.split(MODEL_OWNER_SEPARATOR)[0] ?? modelId;
-}
 
 @Injectable()
 export class GatewayLlmDriver extends AiSdkLlmDriver {
@@ -22,12 +15,8 @@ export class GatewayLlmDriver extends AiSdkLlmDriver {
         super(logService);
     }
 
-    protected languageModelOf(call: LlmDriverCall): LanguageModel {
-        return createGateway({ apiKey: call.credentials.apiKey })(call.credentials.modelId);
-    }
-
-    protected providerOptionsOf(call: LlmDriverCall): CallOptions['providerOptions'] {
-        return { gateway: { only: [pinnedProviderOf(call.credentials.modelId)] } };
+    protected modelSettingsOf(call: LlmDriverCall): ModelSettings {
+        return gatewayTextSettings(call.credentials);
     }
 
     protected hostOf(_call: LlmDriverCall): string | null {

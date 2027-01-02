@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LogService } from '../../../core/observability/log.service';
+import { ConfirmationResult } from '../domain/month-coverage.types';
 import { IncomeMode } from '../domain/spending-summary.types';
 
 const SUMMARY: string = 'spending-summary';
@@ -15,6 +16,10 @@ export class SpendingSummaryLogService {
             identifier: SUMMARY,
             meta: { month, isPartial, categories, durationMs }
         });
+    }
+
+    public monthConfirmation(month: string, outcome: ConfirmationResult['outcome']): void {
+        this.logService.info({ message: 'spending month confirmation processed', identifier: SUMMARY, meta: { month, outcome } });
     }
 
     public settingsUpdated(incomeMode: IncomeMode): void {

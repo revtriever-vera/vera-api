@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadEnvFile } from 'node:process';
-import { createGateway, generateText } from 'ai';
+import { generateGatewayText } from '../../src/core/llm/drivers/gateway-privacy';
 import { INVESTMENT_EXTRACT_SCHEMA } from '../../src/core/llm/catalog/investment-extract.schema';
 import {
     INVESTMENT_EXTRACT_IMAGE_INTRO,
@@ -39,13 +39,15 @@ async function liveAnswer(item: ExtractCase, bytes: Buffer): Promise<string> {
             ? { type: 'text', text: `${INVESTMENT_EXTRACT_TEXT_INTRO}\n${text}` }
             : { type: 'file', data: bytes, mediaType: 'application/pdf' };
     const intro: string = item.mode === 'text' ? '' : INVESTMENT_EXTRACT_IMAGE_INTRO;
-    const result: Awaited<ReturnType<typeof generateText>> = await generateText({
-        model: createGateway({ apiKey: keyOf() })(process.env['EVALS_EXTRACT_MODEL'] ?? DEFAULT_MODEL),
-        system: `${INVESTMENT_EXTRACT_SYSTEM_PROMPT}\nJSON schema of the answer: ${JSON.stringify(INVESTMENT_EXTRACT_SCHEMA)}`,
-        messages: [{ role: 'user', content: intro === '' ? [part] : [{ type: 'text', text: intro }, part] }],
-        maxOutputTokens: 8192,
-        temperature: 0
-    });
+    const result: Awaited<ReturnType<typeof generateGatewayText>> = await generateGatewayText(
+        { apiKey: keyOf(), modelId: process.env['EVALS_EXTRACT_MODEL'] ?? DEFAULT_MODEL },
+        {
+            system: `${INVESTMENT_EXTRACT_SYSTEM_PROMPT}\nJSON schema of the answer: ${JSON.stringify(INVESTMENT_EXTRACT_SCHEMA)}`,
+            messages: [{ role: 'user', content: intro === '' ? [part] : [{ type: 'text', text: intro }, part] }],
+            maxOutputTokens: 8192,
+            temperature: 0
+        }
+    );
     return result.text.replace(/^```(?:json)?\s*|\s*```$/g, '');
 }
 

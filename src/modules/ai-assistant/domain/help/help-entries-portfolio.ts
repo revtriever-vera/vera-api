@@ -2,6 +2,45 @@ import { NET_WORTH_SCREEN } from './help-entries-net-worth';
 import { helpEntry } from './help-entry';
 import { HelpEntry } from './help.types';
 
+const IMPORT_DETAILS_PT: string =
+    'Até 10 MB. Você confere as linhas e o efeito na carteira antes de gravar. Na Avenue, tudo entra em dólar, com o valor em real pelo PTAX do dia; opções e renda fixa ficam de fora. Importe os meses em ordem. Proventos não mudam a posição.';
+const IMPORT_DETAILS_EN: string =
+    'Up to 10 MB. You check the lines and the effect on the portfolio before saving. For Avenue, everything comes in dollars with the value in reais at the day PTAX rate; options and fixed income are left out. Import the months in order. Income does not change the position.';
+
+const IMPORT_TEXTS: HelpEntry['texts'] = {
+    'pt-BR': {
+        title: 'Importar operações',
+        body:
+            'Envie o relatório da B3 (.xlsx ou CSV), o CSV de cripto da Binance, Mercado Bitcoin ou Coinbase, ou, lidos por modelo de linguagem com sua confirmação, nota de corretagem em PDF, print da corretora ou extrato mensal da Avenue em PDF. ' +
+            IMPORT_DETAILS_PT,
+        steps: ['Abra Meus ativos.', 'Escolha Importar operações.', 'Envie o relatório, confira as linhas e confirme.']
+    },
+    en: {
+        title: 'Import trades',
+        body:
+            'Send the B3 report (.xlsx or CSV), the crypto CSV from Binance, Mercado Bitcoin or Coinbase, or, read by a language model with your confirmation, a brokerage note as PDF, a broker screenshot or the monthly Avenue statement as PDF. ' +
+            IMPORT_DETAILS_EN,
+        steps: ['Open My assets.', 'Choose Import trades.', 'Send the report, check the lines and confirm.']
+    }
+};
+
+export const UNIFIED_IMPORT_TEXTS: HelpEntry['texts'] = {
+    'pt-BR': {
+        title: IMPORT_TEXTS['pt-BR'].title,
+        body:
+            'Envie o relatório da B3 (.xlsx ou CSV) ou o CSV de cripto da Binance, Mercado Bitcoin ou Coinbase. Com a permissão da conta, a Vera usa um modelo de linguagem para ler notas de corretagem em PDF, prints da corretora e extratos mensais da Avenue em PDF. ' +
+            IMPORT_DETAILS_PT,
+        steps: ['Abra Meus ativos.', 'Escolha Importar operações.', 'Envie o arquivo e confira as linhas antes de gravar as operações.']
+    },
+    en: {
+        title: IMPORT_TEXTS.en.title,
+        body:
+            'Send the B3 report (.xlsx or CSV) or the crypto CSV from Binance, Mercado Bitcoin or Coinbase. With the account’s permission, Vera uses a language model to read brokerage notes in PDF, broker screenshots and monthly Avenue statements in PDF. ' +
+            IMPORT_DETAILS_EN,
+        steps: ['Open My assets.', 'Choose Import trades.', 'Upload the file and review the rows before saving the trades.']
+    }
+};
+
 export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
     helpEntry({
         id: 'portfolio-overview',
@@ -256,16 +295,8 @@ export const PORTFOLIO_HELP_ENTRIES: readonly HelpEntry[] = [
     }),
     helpEntry({
         id: 'portfolio-import-operations',
-        pt: {
-            title: 'Importar operações',
-            body: 'Envie o relatório da B3 (.xlsx ou CSV), o CSV de cripto da Binance, Mercado Bitcoin ou Coinbase, ou, lidos por modelo de linguagem com sua confirmação, nota de corretagem em PDF, print da corretora ou extrato mensal da Avenue em PDF. Até 10 MB. Você confere as linhas e o efeito na carteira antes de gravar. Na Avenue, tudo entra em dólar, com o valor em real pelo PTAX do dia; opções e renda fixa ficam de fora. Importe os meses em ordem. Proventos não mudam a posição.',
-            steps: ['Abra Meus ativos.', 'Escolha Importar operações.', 'Envie o relatório, confira as linhas e confirme.']
-        },
-        en: {
-            title: 'Import trades',
-            body: 'Send the B3 report (.xlsx or CSV), the crypto CSV from Binance, Mercado Bitcoin or Coinbase, or, read by a language model with your confirmation, a brokerage note as PDF, a broker screenshot or the monthly Avenue statement as PDF. Up to 10 MB. You check the lines and the effect on the portfolio before saving. For Avenue, everything comes in dollars with the value in reais at the day PTAX rate; options and fixed income are left out. Import the months in order. Income does not change the position.',
-            steps: ['Open My assets.', 'Choose Import trades.', 'Send the report, check the lines and confirm.']
-        },
+        pt: IMPORT_TEXTS['pt-BR'],
+        en: IMPORT_TEXTS.en,
         screen: { path: '/portfolio/assets', pt: 'Meus ativos', en: 'My assets' },
         minRole: 'editor',
         keywords: [

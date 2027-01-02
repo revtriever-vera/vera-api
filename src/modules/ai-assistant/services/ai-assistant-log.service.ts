@@ -4,6 +4,7 @@ import { AiConsentSource } from '../domain/ai-assistant.types';
 import { AnswerCheck } from '../domain/ask-answer-guard';
 import { GuardCheck } from '../domain/summary-guard';
 import { GeneratedSummaryKind, SummarySourceKind } from '../domain/summary.types';
+import type { SummarySkipReason } from './ai-assistant-metrics.service';
 
 const CONSENT_IDENTIFIER: string = 'ai-consent';
 const PAYLOAD_IDENTIFIER: string = 'ai-payload';
@@ -49,6 +50,10 @@ export class AiAssistantLogService {
             identifier: SUMMARY_IDENTIFIER,
             meta: { kind, cached: false, source, attempts, costMicros }
         });
+    }
+
+    public summarySkipped(kind: GeneratedSummaryKind, reason: SummarySkipReason): void {
+        this.logService.warn({ message: 'ai summary skipped', identifier: SUMMARY_IDENTIFIER, meta: { kind, reason } });
     }
 
     public summaryGuardFailed(kind: GeneratedSummaryKind, check: GuardCheck, attempt: number): void {

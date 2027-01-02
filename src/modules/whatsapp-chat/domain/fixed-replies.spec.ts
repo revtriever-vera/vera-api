@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioTextsFor, chatTextsFor, invitingTextsFor, pausedText, tooLongText } from './fixed-replies';
+import { audioTextsFor, chatTextsFor, invitingTextsFor, noConsentText, pausedText, tooLongText } from './fixed-replies';
 
 describe('textos fixos', () => {
     it('trazem as frases do card em pt-BR', () => {
@@ -11,6 +11,19 @@ describe('textos fixos', () => {
         expect(texts.expiredConfirmation).toBe('Essa confirmação venceu. Peça de novo.');
         expect(texts.unavailable).toBe('A Vera não conseguiu responder agora. Tente de novo em alguns minutos.');
         expect(pausedText('pt-BR', 'dezembro')).toBe('Cota do mês esgotada. A Vera volta a responder em 1º de dezembro.');
+    });
+
+    it('só a tela nova orienta sobre perguntas e áudios', () => {
+        expect(noConsentText('pt-BR', false)).toBe(
+            'Para responder perguntas, a Vera precisa da sua permissão para enviar totais agregados a um modelo de linguagem, ' +
+                'por um serviço da Vercel. Ligue em Configurações › Dados e privacidade.'
+        );
+        expect(noConsentText('en', false)).toBe(
+            'To answer questions, Vera needs your permission to send aggregated totals to a language model, ' +
+                'through a Vercel service. Turn it on in Settings › Data and privacy.'
+        );
+        expect(noConsentText('pt-BR', true)).toContain('perguntas e áudios');
+        expect(noConsentText('en', true)).toContain('questions and audio');
     });
 
     it('têm a mesma chave em en, com texto próprio', () => {

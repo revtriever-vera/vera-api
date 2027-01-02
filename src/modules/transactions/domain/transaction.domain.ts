@@ -4,11 +4,14 @@ import { addDays } from './calendar';
 import { chunkOf } from './collections';
 import { TransactionLimitReachedError, TransactionNotFoundError } from './transactions.errors';
 import {
+    AccountDateRange,
     AccountStats,
     CategorizationOutcome,
     CategoryNet,
     DateRange,
     INGESTION_CHUNK_SIZE,
+    LedgerRange,
+    LedgerRow,
     MAX_TRANSACTIONS_PER_COMPANY,
     MonthlyCategoryNet,
     MonthRange,
@@ -91,6 +94,14 @@ export class TransactionDomain {
 
     public async listPage(filter: TransactionFilter, page: number, pageSize: number): Promise<Transaction[]> {
         return this.transactions.listPage(filter, page, pageSize);
+    }
+
+    public async ledgerRows(range: LedgerRange, realOnly: boolean): Promise<LedgerRow[]> {
+        return this.transactions.ledgerRows(range, realOnly);
+    }
+
+    public async activitySpans(month: string, realOnly: boolean): Promise<AccountDateRange[]> {
+        return this.transactions.activitySpans(month, realOnly);
     }
 
     public async listAfter(filter: TransactionFilter, cursor: ExportCursor | null, size: number): Promise<Transaction[]> {

@@ -66,7 +66,8 @@ function serviceWith(
     return new InvestmentFileIntakeService(
         preview as InvestmentImportPreviewService,
         commit as InvestmentImportCommitService,
-        { findOpen: vi.fn().mockResolvedValue(null) } as unknown as InvestmentImportPreviewDomain
+        { findOpen: vi.fn().mockResolvedValue(null) } as unknown as InvestmentImportPreviewDomain,
+        { policy: vi.fn().mockResolvedValue({ unified: false }) } as never
     );
 }
 

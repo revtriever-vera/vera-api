@@ -1,6 +1,7 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GATEWAY_REFUSALS } from '../../../../test/support/gateway-refusals';
 import { LogService } from '../../observability/log.service';
 import { LlmContentBlock } from '../llm.types';
 import { LlmDriverCall } from './llm-driver';
@@ -98,6 +99,8 @@ describe('OpenAiCompatibleLlmDriver', () => {
         expect(seen[0]?.path).toBe('/v1/chat/completions');
         expect(seen[0]?.authorization).toBe('Bearer account-key');
         expect(seen[0]?.body['model']).toBe('local-model');
+        expect(seen[0]?.body).not.toHaveProperty('providerOptions');
+        expect(seen[0]?.body).not.toHaveProperty('gateway');
         expect(result).toMatchObject({
             text: '{"a":1}',
             usage: { inputTokens: 12, outputTokens: 4 },
@@ -118,6 +121,17 @@ describe('OpenAiCompatibleLlmDriver', () => {
         expect(JSON.stringify(seen[1]?.body['messages'])).toContain('JSON Schema');
         expect(result.text).toBe('{"a":1}');
         expect(logService.warn).toHaveBeenCalledWith(expect.objectContaining({ identifier: 'llm-openai-compatible' }));
+    });
+
+    it.each(GATEWAY_REFUSALS)('não troca o formato de resposta diante da recusa de privacidade (caso %#)', async (body) => {
+        replies = [{ status: body.statusCode, body }];
+        const schema = { type: 'object', properties: { a: { type: 'number' } } };
+
+        await expect(driver.generate(call(1, { responseSchema: schema }))).rejects.toMatchObject({
+            code: 'ai.provider_unavailable',
+            meta: { reason: 'no_zdr_providers_available', attempts: 1 }
+        });
+        expect(seen).toHaveLength(1);
     });
 
     it('400 sem responseSchema não repete em modo texto', async () => {

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LlmInvalidResponseError } from '../../../core/llm/llm.errors';
+import { LlmInvalidResponseError, LlmProviderUnavailableError, NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { parseMarketDocumentsConfig } from '../config/market-documents.config';
 import { ExtractedDocument } from '../domain/market-document-summary.types';
+import { MarketDocumentsLogService } from './market-documents-log.service';
 import { MarketDocumentSummarizerService } from './market-document-summarizer.service';
 
 const TEXT: string = 'A Companhia informa lucro líquido de R$ 500 milhões no trimestre.';
@@ -46,7 +47,7 @@ function rig(options: { documents?: ExtractedDocument[]; cached?: boolean; enabl
         save: vi.fn().mockResolvedValue(undefined)
     };
     const metrics = { summary: vi.fn(), summaryCost: vi.fn() };
-    const logs = { summarized: vi.fn(), summaryGuardFailed: vi.fn(), summaryFailed: vi.fn(), summaryCapReached: vi.fn() };
+    const logs = { info: vi.fn(), warn: vi.fn() };
     const service: MarketDocumentSummarizerService = new MarketDocumentSummarizerService(
         parseMarketDocumentsConfig({ MARKET_DOC_MAX_ATTEMPTS: '3' }),
         llm,
@@ -55,7 +56,7 @@ function rig(options: { documents?: ExtractedDocument[]; cached?: boolean; enabl
         documents as never,
         summaries as never,
         metrics as never,
-        logs as never
+        new MarketDocumentsLogService(logs as never)
     );
     return { service, llm, documents, summaries, metrics, logs };
 }
@@ -117,12 +118,31 @@ describe('MarketDocumentSummarizerService', () => {
         expect(llm.generate).toHaveBeenCalledTimes(1);
         expect(documents.markSummarized).not.toHaveBeenCalled();
         expect(documents.markSummaryFailed).not.toHaveBeenCalled();
-        expect(logs.summaryCapReached).toHaveBeenCalledWith(2);
+        expect(logs.info).toHaveBeenCalledWith(expect.objectContaining({ meta: { pending: 2 } }));
+    });
+
+    it('para o lote na recusa de privacidade sem gastar a última tentativa nem descartar o texto', async () => {
+        const { service, llm, documents, summaries, logs } = rig({ documents: [document('a', 2), document('b')] });
+        llm.generate.mockRejectedValue(new LlmProviderUnavailableError(NO_ZDR_PROVIDERS, 1));
+
+        await expect(service.summarizePending()).resolves.toBe(0);
+
+        expect(llm.generate).toHaveBeenCalledTimes(1);
+        expect(documents.recordSummaryAttempt).not.toHaveBeenCalled();
+        expect(documents.markSummarized).not.toHaveBeenCalled();
+        expect(documents.markSummaryFailed).not.toHaveBeenCalled();
+        expect(summaries.save).not.toHaveBeenCalled();
+        expect(logs.warn).toHaveBeenCalledWith(
+            expect.objectContaining({
+                identifier: 'market-documents-summary',
+                meta: { pending: 2, reason: NO_ZDR_PROVIDERS }
+            })
+        );
     });
 
     it('falha do provedor conta tentativa e segue para o próximo', async () => {
         const { service, llm, documents } = rig({ documents: [document('a'), document('b')] });
-        llm.generate.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(answer(GOOD));
+        llm.generate.mockRejectedValueOnce(new LlmProviderUnavailableError('timeout', 3)).mockResolvedValueOnce(answer(GOOD));
 
         await expect(service.summarizePending()).resolves.toBe(1);
 

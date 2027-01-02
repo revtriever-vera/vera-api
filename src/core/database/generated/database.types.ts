@@ -189,6 +189,7 @@ export interface AssistantMessages {
     companyId: string;
     conversationId: string;
     createdAt: Generated<Timestamp>;
+    failureReason: string | null;
     id: string;
     mode: string | null;
     payload: Json | null;
@@ -1460,6 +1461,17 @@ export interface SpendingCategories {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface SpendingMonthConfirmations {
+    companyId: string;
+    confirmed: Generated<boolean>;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    month: string;
+    revision: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface SpendingSettings {
     companyId: string;
     createdAt: Generated<Timestamp>;
@@ -1524,6 +1536,8 @@ export interface TransactionImports {
     companyId: string;
     createdAccount: Generated<boolean>;
     createdAt: Generated<Timestamp>;
+    declaredPeriodEnd: Timestamp | null;
+    declaredPeriodStart: Timestamp | null;
     deletedAt: Timestamp | null;
     duplicates: Generated<number>;
     fileName: string;
@@ -1533,6 +1547,8 @@ export interface TransactionImports {
     id: string;
     inserted: Generated<number>;
     isSample: Generated<boolean>;
+    ledgerBalanceDate: Timestamp | null;
+    ledgerBalanceMinor: Int8 | null;
     periodEnd: Timestamp | null;
     periodStart: Timestamp | null;
     rejected: Generated<number>;
@@ -1816,6 +1832,7 @@ export interface DB {
     SignupLinks: SignupLinks;
     SignupRedemptions: SignupRedemptions;
     SpendingCategories: SpendingCategories;
+    SpendingMonthConfirmations: SpendingMonthConfirmations;
     SpendingSettings: SpendingSettings;
     StatementImportPreviews: StatementImportPreviews;
     SustainCoverageMonths: SustainCoverageMonths;

@@ -11,11 +11,13 @@ export class WhatsAppAlreadyLinkedError extends AppError {
 }
 
 export class WhatsAppConsentRequiredError extends AppError {
-    public constructor() {
+    public constructor(unified: boolean) {
         super({
             code: 'whatsapp.consent_required',
             status: 422,
-            detail: 'The account has not allowed sending aggregated figures to a language model; send consent: true to accept.'
+            detail: unified
+                ? 'Accept the account permission with PUT /ai/consent before linking WhatsApp.'
+                : 'The account has not allowed sending aggregated figures to a language model; send consent: true to accept.'
         });
     }
 }

@@ -1,5 +1,8 @@
 import { AppError } from '../../shared/errors/app.error';
 
+type GatewayPrivacyFailure = 'no_zdr_providers_available';
+export const NO_ZDR_PROVIDERS: GatewayPrivacyFailure = 'no_zdr_providers_available';
+
 export class LlmProviderDisabledError extends AppError {
     public constructor() {
         super({ code: 'ai.provider_disabled', status: 503, detail: 'No language model credentials are configured for this company.' });
@@ -15,11 +18,18 @@ export class LlmProviderUnavailableError extends AppError {
         super({
             code: 'ai.provider_unavailable',
             status: 503,
-            detail: 'The language model provider did not answer after the retries.',
+            detail:
+                reason === NO_ZDR_PROVIDERS
+                    ? 'No provider meets the required privacy settings. The request was not retried.'
+                    : 'The language model provider did not answer after the retries.',
             meta: { reason, attempts },
             cause
         });
     }
+}
+
+export function isGatewayPrivacyRefusal(error: unknown): boolean {
+    return error instanceof LlmProviderUnavailableError && error.reason === NO_ZDR_PROVIDERS;
 }
 
 export class LlmInvalidResponseError extends AppError {

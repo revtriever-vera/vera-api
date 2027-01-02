@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { LlmGenerationResponse } from '../../../core/llm/llm.types';
 import { CapReachedError } from '../../../core/usage/usage.errors';
+import { AiConsentRequiredError } from '../domain/ai-assistant.errors';
 import { AiTextRenderer } from '../domain/context/ai-text-renderer';
 import { AskVeraToolPort } from './ask-vera-tool.port';
 import { AskVeraTurn } from '../domain/ask-vera.types';
@@ -107,6 +108,13 @@ describe('AskVeraService', () => {
         const { service, access, generate } = build([reply('Não tenho dados para isso.')]);
         await ask(service, 'quanto gastei?');
         expect(access.assertAllowed).toHaveBeenCalled();
+        expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('uma revogação antes de corrigir a resposta impede o segundo envio', async () => {
+        const { service, access, generate } = build([reply('Foram R$ 9.999.')]);
+        access.assertAllowed.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new AiConsentRequiredError());
+        await expect(ask(service, 'quanto gastei?')).rejects.toMatchObject({ code: 'ai.consent_required' });
         expect(generate).toHaveBeenCalledTimes(1);
     });
 

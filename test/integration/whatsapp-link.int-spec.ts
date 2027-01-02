@@ -20,6 +20,7 @@ import { linkTextsFor } from '../../src/modules/whatsapp-link/domain/link-texts'
 import { LinkResolverService } from '../../src/modules/whatsapp-link/services/link-resolver.service';
 import { ReminderCancellationPort } from '../../src/modules/whatsapp-link/services/reminder-cancellation.port';
 import { WhatsAppMemberLifecycle } from '../../src/modules/whatsapp-link/services/whatsapp-member.lifecycle';
+import { allowModel, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
@@ -264,6 +265,17 @@ describe('whatsapp link (hospedada, driver mock)', () => {
         });
     });
 
+    it('na nova tela o aceite do vínculo não substitui o aviso da conta', async () => {
+        const account = await premium(await harness.signUp('unified-link'));
+        await setNewVera(harness, account, true);
+        const refused = await harness.call(account.token, 'POST', '/whatsapp/link/code', { consent: true });
+        expect(refused).toMatchObject({ status: 422, body: { type: 'whatsapp.consent_required' } });
+        expect(await view(account)).toMatchObject({ consentRequired: true, pending: null });
+
+        await allowModel(harness, account);
+        expect(await view(account)).toMatchObject({ consentRequired: false });
+        await issue(account, {});
+    });
     it('sem permissão de envio e sem consent responde 422; com consent grava a permissão e devolve o link wa.me sem enviar nada', async () => {
         expect(await view(alice)).toMatchObject({ consentRequired: true });
 

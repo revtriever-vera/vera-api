@@ -52,6 +52,8 @@ async function textPdf(): Promise<Uint8Array> {
     return document.save();
 }
 
+const allowed = () => Promise.resolve(true);
+
 function build() {
     const generate = vi.fn();
     const enabled = vi.fn().mockResolvedValue(true);
@@ -88,10 +90,17 @@ describe('StatementModelReaderService', () => {
         expect(built.generate).not.toHaveBeenCalled();
     });
 
+    it('confere a permissão de novo depois de preparar o arquivo', async () => {
+        await expect(built.reader.read(await textPdf(), () => Promise.resolve(false))).rejects.toBeInstanceOf(
+            ModelConfirmationRequiredError
+        );
+        expect(built.generate).not.toHaveBeenCalled();
+    });
+
     it('PDF com texto vai mascarado (titular, CPF, conta), com a descrição da transação, pela tarefa de extrato na cota de IA', async () => {
         built.generate.mockResolvedValue(response(answer(), 4200));
 
-        const reading = await built.reader.read(await textPdf());
+        const reading = await built.reader.read(await textPdf(), allowed);
 
         const request = built.generate.mock.calls[0]?.[0] as LlmGenerationRequest;
         const sent: string = JSON.stringify(request.messages);
@@ -116,7 +125,7 @@ describe('StatementModelReaderService', () => {
             .png()
             .toBuffer();
 
-        await built.reader.read(png);
+        await built.reader.read(png, allowed);
 
         const content = (built.generate.mock.calls[0]?.[0] as LlmGenerationRequest).messages[0]?.content as LlmContentBlock[];
         expect(content.map((block: LlmContentBlock) => block.kind)).toEqual(['text', 'image']);
@@ -125,7 +134,7 @@ describe('StatementModelReaderService', () => {
     it('resposta vazia ou fora do esquema é model_unreadable, registrada sem dados da pessoa', async () => {
         built.generate.mockResolvedValue(response(JSON.stringify({ currency: 'BRL', transactions: [] })));
 
-        await expect(built.reader.read(await textPdf())).rejects.toMatchObject({
+        await expect(built.reader.read(await textPdf(), allowed)).rejects.toMatchObject({
             code: 'imports.model_unreadable',
             meta: { reason: 'no_transactions' }
         });
@@ -134,12 +143,12 @@ describe('StatementModelReaderService', () => {
 
     it('erros do modelo viram os códigos do extrato', async () => {
         built.generate.mockRejectedValueOnce(new LlmInvalidResponseError('statement_extract'));
-        await expect(built.reader.read(await textPdf())).rejects.toMatchObject({ meta: { reason: 'invalid_response' } });
+        await expect(built.reader.read(await textPdf(), allowed)).rejects.toMatchObject({ meta: { reason: 'invalid_response' } });
 
         built.generate.mockRejectedValueOnce(new LlmProviderDisabledError());
-        await expect(built.reader.read(await textPdf())).rejects.toBeInstanceOf(ModelUnavailableError);
+        await expect(built.reader.read(await textPdf(), allowed)).rejects.toBeInstanceOf(ModelUnavailableError);
 
         built.generate.mockRejectedValueOnce(new RangeError('x'));
-        await expect(built.reader.read(await textPdf())).rejects.toBeInstanceOf(RangeError);
+        await expect(built.reader.read(await textPdf(), allowed)).rejects.toBeInstanceOf(RangeError);
     });
 });

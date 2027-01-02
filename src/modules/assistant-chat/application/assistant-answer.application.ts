@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
+import { isGatewayPrivacyRefusal, NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { AppLocale } from '../../../shared/i18n/locale';
 import { AppError } from '../../../shared/errors/app.error';
@@ -18,7 +19,7 @@ import { INVESTMENT_IMPORT_TOOL, MANUAL_PRICE_UPDATE_TOOL } from '../../investme
 import { withoutFileLine } from '../domain/attachment-line';
 import { ImportProposalTool } from '../services/import-proposal.tool';
 import { PriceUpdateProposalTool } from '../services/price-update-proposal.tool';
-import { AssistantMessage, MESSAGE_STATUSES, TURN_MODES, TurnMode } from '../domain/assistant-chat.types';
+import { AssistantMessage, MESSAGE_STATUSES, TURN_MODES, TurnFailureReason, TurnMode } from '../domain/assistant-chat.types';
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
 import { appToolsOf } from '../domain/channel-tools';
 import { AssistantActionService } from '../services/assistant-action.service';
@@ -187,7 +188,8 @@ export class AssistantAnswerApplication {
     private async failed(turn: AssistantMessage, mode: TurnMode, error: unknown, startedAt: number): Promise<void> {
         const code: string = error instanceof AppError ? error.code : 'unexpected';
         this.logs.turnFailed(turn.id, mode, code);
-        if (await this.messages.fail(turn.id, mode)) {
+        const reason: TurnFailureReason = isGatewayPrivacyRefusal(error) ? NO_ZDR_PROVIDERS : null;
+        if (await this.messages.fail(turn.id, mode, reason)) {
             this.report(turn.id, mode, error instanceof CapReachedError ? TURN_OUTCOMES.capReached : TURN_OUTCOMES.failed, startedAt);
         }
     }

@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GATEWAY_REFUSALS } from '../../../../test/support/gateway-refusals';
+import { providerCallErrorOf } from '../../../core/llm/drivers/provider-failures';
+import { LlmProviderUnavailableError } from '../../../core/llm/llm.errors';
 import { StatementFileIntakeService, StatementModelOutcome } from '../../statement-import/services/statement-file-intake.service';
 import { InboxItemDomain } from '../domain/inbox-item.domain';
 import { InboxAttachment, InboxItem } from '../domain/spending-inbox.types';
@@ -80,6 +83,25 @@ describe('InboxModelReader', () => {
         const second = build([attachment('a')], [], [{ kind: 'unavailable' }]);
         await expect(second.reader.read(ITEM, NOW)).resolves.toEqual({ status: 'unreadable', reason: 'model_unavailable' });
         expect(second.items.recordAttachmentRead).not.toHaveBeenCalled();
+    });
+
+    it.each(GATEWAY_REFUSALS)('a recusa de privacidade mantém model_unavailable e interrompe os anexos (caso %#)', async (body) => {
+        const { reader, statements, items } = build([attachment('a'), attachment('b')], [], []);
+        const error = new LlmProviderUnavailableError(providerCallErrorOf(body, false).logReason, 1);
+        const preview = vi.fn().mockRejectedValue(error);
+        const intake = new StatementFileIntakeService(
+            {} as never,
+            { preview } as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            { isGranted: vi.fn() } as never
+        );
+        statements.readWithModel.mockImplementation(intake.readWithModel.bind(intake));
+
+        await expect(reader.read(ITEM, NOW)).resolves.toEqual({ status: 'unreadable', reason: 'model_unavailable' });
+        expect(preview).toHaveBeenCalledTimes(1);
+        expect(items.recordAttachmentRead).not.toHaveBeenCalled();
     });
 
     it('a cota estourada sobe para quem chamou, sem gravar o anexo', async () => {

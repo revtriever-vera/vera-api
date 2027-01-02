@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { LLM_TASK_CATALOG } from '../../../core/llm/catalog/llm-task.catalog';
 import { LlmTaskSpec } from '../../../core/llm/catalog/llm-task.types';
-import { LlmInvalidResponseError } from '../../../core/llm/llm.errors';
+import { isGatewayPrivacyRefusal, LlmInvalidResponseError } from '../../../core/llm/llm.errors';
 import { LlmPort } from '../../../core/llm/llm.port';
 import { LLM_TASKS, LlmGenerationRequest, LlmGenerationResponse, LlmMessage } from '../../../core/llm/llm.types';
 import { LlmAvailabilityService } from '../../../core/llm/services/llm-availability.service';
@@ -96,6 +96,10 @@ export class MarketDocumentSummarizerService {
         try {
             return await this.summarize(document);
         } catch (error: unknown) {
+            if (isGatewayPrivacyRefusal(error)) {
+                this.logs.summaryPrivacyRefused(remaining);
+                return null;
+            }
             if (error instanceof CapReachedError) {
                 this.logs.summaryCapReached(remaining);
                 return null;
