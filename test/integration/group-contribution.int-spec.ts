@@ -31,6 +31,11 @@ const PROTOTYPE_SPLIT = [
     { group: 'crypto', targetBps: 0 }
 ] as const;
 
+const HALF_SPLIT = [
+    { group: 'fixed_income', targetBps: 5000 },
+    { group: 'stocks', targetBps: 5000 }
+] as const;
+
 interface ClassListBody {
     readonly data: ReadonlyArray<{ readonly id: string; readonly systemKey: string | null; readonly targetBps: number }>;
 }
@@ -38,6 +43,14 @@ interface ClassListBody {
 interface ProblemBody {
     readonly type: string;
     readonly meta?: { readonly sumBps?: number };
+}
+
+interface IndexSeriesRow {
+    readonly date: Date;
+    readonly series: string;
+    readonly source: string;
+    readonly value: string;
+    readonly fetchedAt: Date;
 }
 
 function expectStatus<S extends GroupContributionResponse['status']>(
@@ -60,7 +73,7 @@ describe('group targets and group contribution', () => {
             FIXED_INCOME_INDEX_DRIVER: 'mock'
         });
         const sync: IndexSyncApplication = harness.app.get(IndexSyncApplication, { strict: false });
-        const from: string = addDays(TODAY, -400);
+        const from: string = addDays(TODAY, -1900);
         await sync.syncWindow({ series: 'cdi_daily', from, to: TODAY });
         await sync.syncWindow({ series: 'ipca_monthly', from, to: TODAY });
         await seedUsdRate(harness, '5.42');
@@ -156,8 +169,8 @@ describe('group targets and group contribution', () => {
     }
 
     async function plan(account: Account, amountMinor?: number): Promise<GroupContributionResponse> {
-        const query: string = amountMinor === undefined ? '' : `?amountMinor=${String(amountMinor)}`;
-        const result = await harness.call<GroupContributionResponse>(account.token, 'GET', `${CONTRIBUTION_PATH}${query}`);
+        const body: Record<string, unknown> = amountMinor === undefined ? {} : { amountMinor };
+        const result = await harness.call<GroupContributionResponse>(account.token, 'POST', CONTRIBUTION_PATH, body);
         expect(result.status).toBe(200);
         return result.body;
     }
@@ -243,12 +256,11 @@ describe('group targets and group contribution', () => {
         expect(large.groups.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(900_000);
         expect(large.groups.reduce((sum, item) => sum + item.shareAfterBps, 0)).toBe(10_000);
 
-        const noAmount = expectStatus(await plan(owner), 'ready');
-        expect(noAmount.amountMinor).toBeNull();
-        expect(noAmount.priorityGroup).toBe('stocks');
-        expect(noAmount.groups.every((item) => item.amountMinor === 0)).toBe(true);
-        expect(noAmount.totalBeforeMinor).toBe(6_240_000);
-        expect(noAmount.totalAfterMinor).toBe(6_240_000);
+        const noAmount = await plan(owner);
+        expect(noAmount).toEqual({
+            status: 'group_only',
+            priorityGroup: 'stocks'
+        });
 
         const serialized: string = [small, large, noAmount].map((item) => JSON.stringify(item)).join('|');
         for (const forbidden of ['CDB', 'Tesouro', 'IPCA', 'ETF', 'Fundos imobiliários', 'Banco Exemplo']) {
@@ -291,8 +303,6 @@ describe('group targets and group contribution', () => {
         expect(await readSplit(owner)).toEqual({ chosen: false, targets: null, suggestedTargets: null, updatedAt: null });
         expect(await plan(owner, 120_000)).toEqual({
             status: 'missing_split',
-            currency: 'BRL',
-            amountMinor: 120_000,
             suggestedTargets: null
         });
 
@@ -301,8 +311,6 @@ describe('group targets and group contribution', () => {
         expect(await readSplit(owner)).toEqual({ chosen: false, targets: null, suggestedTargets: null, updatedAt: null });
         expect(await plan(owner, 120_000)).toEqual({
             status: 'missing_split',
-            currency: 'BRL',
-            amountMinor: 120_000,
             suggestedTargets: null
         });
 
@@ -329,8 +337,6 @@ describe('group targets and group contribution', () => {
         });
         expect(await plan(owner, 120_000)).toEqual({
             status: 'missing_split',
-            currency: 'BRL',
-            amountMinor: 120_000,
             suggestedTargets: [...PROTOTYPE_SPLIT]
         });
 
@@ -354,6 +360,47 @@ describe('group targets and group contribution', () => {
         );
     });
 
+    it('fusão de classes legadas sem editar metas não vira sugestão e só sugere depois de editar', async () => {
+        const owner = await harness.signUp('legacy-merge');
+        const initial = (await harness.call<ClassListBody>(owner.token, 'GET', '/allocation/classes')).body.data;
+        const idOf = (key: string): string => initial.find((item) => item.systemKey === key)!.id;
+
+        const sameGroupMerge = await harness.call(owner.token, 'POST', `/allocation/classes/${idOf('reits')}/merge`, {
+            intoClassId: idOf('acoes_eua')
+        });
+        expect(sameGroupMerge.status).toBe(200);
+        expect(await readSplit(owner)).toEqual({ chosen: false, targets: null, suggestedTargets: null, updatedAt: null });
+
+        const crossGroupMerge = await harness.call(owner.token, 'POST', `/allocation/classes/${idOf('fii')}/merge`, {
+            intoClassId: idOf('acoes_br')
+        });
+        expect(crossGroupMerge.status).toBe(200);
+        expect(await readSplit(owner)).toEqual({ chosen: false, targets: null, suggestedTargets: null, updatedAt: null });
+
+        const afterMerge = (await harness.call<ClassListBody>(owner.token, 'GET', '/allocation/classes')).body.data;
+        const editedByKey: Readonly<Record<string, number>> = { acoes_br: 4000, rf_pos: 6000 };
+        const edited = await harness.call(owner.token, 'PUT', '/allocation/targets/classes', {
+            targets: afterMerge.map((item) => ({
+                classId: item.id,
+                targetBps: editedByKey[item.systemKey ?? ''] ?? 0
+            }))
+        });
+        expect(edited.status).toBe(200);
+
+        expect(await readSplit(owner)).toEqual({
+            chosen: false,
+            targets: null,
+            suggestedTargets: [
+                { group: 'fixed_income', targetBps: 6000 },
+                { group: 'stocks', targetBps: 4000 },
+                { group: 'real_estate_funds', targetBps: 0 },
+                { group: 'international', targetBps: 0 },
+                { group: 'crypto', targetBps: 0 }
+            ],
+            updatedAt: null
+        });
+    });
+
     it('bloqueia quando há saldo em dúvida, posição sem cotação ou câmbio ausente e destrava ao confirmar ou substituir', async () => {
         const owner = await harness.signUp('blocked-items');
         await saveSplit(owner);
@@ -370,6 +417,7 @@ describe('group targets and group contribution', () => {
         const blocked = expectStatus(await plan(owner, 100_000), 'uncertain_balances');
         expect('groups' in blocked).toBe(false);
         expect('priorityGroup' in blocked).toBe(false);
+        expect('totalBeforeMinor' in blocked).toBe(false);
         expect('totalAfterMinor' in blocked).toBe(false);
         expect(blocked.blockedItems).toEqual([
             expect.objectContaining({
@@ -421,6 +469,65 @@ describe('group targets and group contribution', () => {
         }
     });
 
+    it('bloqueia título de renda fixa sem série do CDI com missing_index em vez de inverter o grupo', async () => {
+        const owner = await harness.signUp('missing-index');
+        await saveSplit(owner, HALF_SPLIT);
+        const title = await harness.call<{ id: string }>(owner.token, 'POST', '/fixed-income/titles', {
+            kind: 'cdb',
+            name: 'CDB antigo',
+            indexer: 'cdi_percent',
+            rateBps: 10_000,
+            appliedMinor: 1_000_000,
+            appliedAt: addDays(TODAY, -1800),
+            maturityDate: addDays(TODAY, 365)
+        });
+        expect(title.status).toBe(201);
+        await addBalance(owner, { group: 'stocks', name: 'ETF', valueMinor: 1_200_000 });
+
+        const withIndex = expectStatus(await plan(owner, 100_000), 'ready');
+        expect(withIndex.groups.filter((item) => item.amountMinor > 0).map((item) => [item.group, item.amountMinor])).toEqual([
+            ['stocks', 100_000]
+        ]);
+
+        const removed = await harness.pg.query<IndexSeriesRow>(
+            `DELETE FROM "IndexSeriesPoints"
+             WHERE series = 'cdi_daily' AND date > ($1::date - interval '12 days')
+             RETURNING date, series, source, value, "fetchedAt"`,
+            [TODAY]
+        );
+        expect(removed.rows.length).toBeGreaterThan(0);
+        try {
+            const blocked = expectStatus(await plan(owner, 100_000), 'uncertain_balances');
+            expect(blocked.blockedItems).toEqual([
+                expect.objectContaining({
+                    kind: 'fixed_income',
+                    id: title.body.id,
+                    group: 'fixed_income',
+                    name: 'CDB antigo',
+                    reason: 'missing_index'
+                })
+            ]);
+            expect(expectStatus(await plan(owner), 'uncertain_balances').blockedItems).toHaveLength(1);
+
+            await addBalance(owner, {
+                valueMinor: 1_600_000,
+                replaces: { kind: 'fixed_income', id: title.body.id }
+            });
+            const overridden = expectStatus(await plan(owner, 100_000), 'ready');
+            expect(overridden.groups.filter((item) => item.amountMinor > 0).map((item) => [item.group, item.amountMinor])).toEqual([
+                ['stocks', 100_000]
+            ]);
+        } finally {
+            for (const row of removed.rows) {
+                await harness.pg.query(
+                    `INSERT INTO "IndexSeriesPoints" (date, series, source, value, "fetchedAt")
+                     VALUES ($1, $2, $3, $4, $5)`,
+                    [row.date, row.series, row.source, row.value, row.fetchedAt]
+                );
+            }
+        }
+    });
+
     it('objetivos atrasados não mudam o cálculo do aporte por grupo', async () => {
         const owner = await harness.signUp('goals-ignored');
         await addBalance(owner, { group: 'fixed_income', name: 'RF', valueMinor: 4_240_000 });
@@ -454,7 +561,7 @@ describe('group targets and group contribution', () => {
         ]);
     });
 
-    it('serializa primeira gravação e dois toques ao mesmo tempo em uma só divisão e suporta desfazer seguro', async () => {
+    it('serializa primeira gravação, corridas de desfazer e regravação após desfazer em uma única divisão', async () => {
         const doubleTapOwner = await harness.signUp('concurrent-same');
         const [firstSame, secondSame] = await Promise.all([saveSplit(doubleTapOwner), saveSplit(doubleTapOwner)]);
         expect(secondSame.undo).toEqual(firstSame.undo);
@@ -495,9 +602,41 @@ describe('group targets and group contribution', () => {
             targets: earlier.targets
         });
         expect((await readSplit(raceOwner)).targets).toEqual(earlier.targets);
+
+        const repeatAfterUndo = await harness.signUp('repeat-after-undo');
+        await saveSplit(repeatAfterUndo, PROTOTYPE_SPLIT);
+        const edited = await saveSplit(repeatAfterUndo, HALF_SPLIT);
+        expect((await undoSplit(repeatAfterUndo, edited.undo.changeId)).targets).toEqual([...PROTOTYPE_SPLIT]);
+        const savedAgain = await saveSplit(repeatAfterUndo, PROTOTYPE_SPLIT);
+        expect(await undoSplit(repeatAfterUndo, savedAgain.undo.changeId)).toEqual({
+            reverted: true,
+            skipped: false,
+            targets: [...PROTOTYPE_SPLIT]
+        });
+        expect((await readSplit(repeatAfterUndo)).targets).toEqual([...PROTOTYPE_SPLIT]);
+
+        for (let round: number = 0; round < 6; round += 1) {
+            const owner = await harness.signUp(`race-undo-${String(round)}`);
+            const first = await saveSplit(owner, PROTOTYPE_SPLIT);
+            const [u1, u2] = await Promise.all([undoSplit(owner, first.undo.changeId), undoSplit(owner, first.undo.changeId)]);
+            expect([u1.reverted, u2.reverted].filter(Boolean)).toHaveLength(1);
+            expect((await readSplit(owner)).chosen).toBe(false);
+
+            const saved = await saveSplit(owner, PROTOTYPE_SPLIT);
+            const [undone, written] = await Promise.all([undoSplit(owner, saved.undo.changeId), saveSplit(owner, HALF_SPLIT)]);
+            expect((await readSplit(owner)).targets?.[1]?.targetBps).toBe(5000);
+            const back = await undoSplit(owner, written.undo.changeId);
+            expect(back.reverted).toBe(true);
+            expect(back.targets).toEqual(undone.reverted ? null : saved.targets);
+            const count = await harness.pg.query<{ n: number }>(
+                'SELECT count(*)::int AS n FROM "PortfolioGroupTargets" WHERE "companyId" = $1',
+                [owner.company.id]
+            );
+            expect(count.rows[0]?.n).toBe(1);
+        }
     });
 
-    it('exige sessão, restringe escrita a editor, valida entradas e isola por empresa', async () => {
+    it('exige sessão, restringe escrita a editor, libera POST de cálculo ao viewer, valida entradas e isola por empresa', async () => {
         const owner = await harness.signUp('roles-owner');
         const viewer = await asRole(harness, owner, 'viewer');
         const editor = await asRole(harness, owner, 'editor');
@@ -506,13 +645,13 @@ describe('group targets and group contribution', () => {
         expect((await harness.call(null, 'GET', TARGETS_PATH)).status).toBe(401);
         expect((await harness.call(null, 'PUT', TARGETS_PATH, { targets: PROTOTYPE_SPLIT })).status).toBe(401);
         expect((await harness.call(null, 'POST', `${TARGETS_PATH}/undo`, { changeId: crypto.randomUUID() })).status).toBe(401);
-        expect((await harness.call(null, 'GET', CONTRIBUTION_PATH)).status).toBe(401);
+        expect((await harness.call(null, 'POST', CONTRIBUTION_PATH, {})).status).toBe(401);
 
         expect((await harness.call(viewer.token, 'PUT', TARGETS_PATH, { targets: PROTOTYPE_SPLIT })).status).toBe(403);
         expect((await harness.call(viewer.token, 'POST', `${TARGETS_PATH}/undo`, { changeId: crypto.randomUUID() })).status).toBe(403);
         const saved = await saveSplit(editor);
         expect((await readSplit(viewer)).targets).toEqual([...PROTOTYPE_SPLIT]);
-        expect((await plan(viewer)).status).toBe('ready');
+        expect(await plan(viewer)).toEqual({ status: 'group_only', priorityGroup: 'fixed_income' });
 
         const badSum = await harness.call<ProblemBody>(owner.token, 'PUT', TARGETS_PATH, {
             targets: [
@@ -524,8 +663,16 @@ describe('group targets and group contribution', () => {
         expect(badSum.body.type).toBe('contribution.group_targets_must_sum_100');
         expect(badSum.body.meta?.sumBps).toBe(9900);
 
-        for (const invalidQuery of ['?amountMinor=0', '?amountMinor=-5', '?amountMinor=1.5', '?amountMinor=abc']) {
-            expect((await harness.call(owner.token, 'GET', `${CONTRIBUTION_PATH}${invalidQuery}`)).status).toBe(400);
+        for (const invalidBody of [
+            { amountMinor: 0 },
+            { amountMinor: -5 },
+            { amountMinor: 1.5 },
+            { amountMinor: '120000' },
+            { amountMinor: null },
+            { amountMinor: 100_000_000_001 },
+            { companyId: owner.company.id }
+        ]) {
+            expect((await harness.call(owner.token, 'POST', CONTRIBUTION_PATH, invalidBody)).status).toBe(400);
         }
         expect((await harness.call(owner.token, 'PUT', TARGETS_PATH, { targets: [] })).status).toBe(400);
 
