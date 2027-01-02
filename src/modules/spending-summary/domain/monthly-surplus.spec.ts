@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DECEMBER_STATEMENT } from '../../../../test/support/december-statement';
 import { card, COMPLETE, december, DECEMBER, NOVEMBER, payment, row, salary } from '../../../../test/support/surplus-transaction';
+import { EMPTY_PLAN_VALUE, EffectiveMonthlyPlan } from './monthly-plan.types';
 import { calculateSurplus } from './monthly-surplus';
 
 describe('monthly surplus', () => {
@@ -224,5 +225,105 @@ describe('identificação da compra estornada', () => {
         expect(november.expensesMinor).toBe(0);
         expect(november.entries.slice(1)).toMatchObject([{ refundOfId: first.id }, { refundOfId: first.id }]);
         expect(december(...rows)).toMatchObject({ expensesMinor: 0, unverifiedInflowMinor: 1 });
+    });
+});
+
+describe('renda informada e meta em reais', () => {
+    const withPlan = (plan: Partial<EffectiveMonthlyPlan>): EffectiveMonthlyPlan => ({
+        income: plan.income ?? EMPTY_PLAN_VALUE,
+        savingsGoal: plan.savingsGoal ?? EMPTY_PLAN_VALUE
+    });
+
+    it('substitui a renda do extrato sem somar com ela e mantém as duas separadas', () => {
+        const rows = [salary(780_000), row('expenses', '2026-12-10', -725_000, { categoryKind: 'expense' })];
+        const result = calculateSurplus(
+            DECEMBER,
+            rows,
+            COMPLETE,
+            withPlan({ income: { amountMinor: 832_540, effectiveFrom: DECEMBER, revision: 'rev-1' } })
+        );
+
+        expect(result).toMatchObject({
+            status: 'certain',
+            incomeMinor: 832_540,
+            expensesMinor: 725_000,
+            savedMinor: 107_540,
+            income: {
+                source: 'declared',
+                effectiveMinor: 832_540,
+                statementMinor: 780_000,
+                declaredMinor: 832_540,
+                declaredEffectiveFrom: DECEMBER,
+                declaredRevision: 'rev-1'
+            },
+            savingsGoal: { defined: false, amountMinor: null, effectiveFrom: null, revision: null, gapMinor: null, excessMinor: null }
+        });
+    });
+
+    it('tira no_income com renda informada mesmo com crédito sem categoria, mas mantém partial quando falta extrato ou fatura', () => {
+        const uncategorized = [row('rent', '2026-12-10', -725_000), row('credit', '2026-12-05', 700_000)];
+        const plan = withPlan({ income: { amountMinor: 746_025, effectiveFrom: DECEMBER, revision: 'rev-1' } });
+
+        expect(calculateSurplus(DECEMBER, uncategorized, COMPLETE, plan)).toMatchObject({
+            status: 'certain',
+            reasons: [],
+            incomeMinor: 746_025,
+            savedMinor: 21_025,
+            unverifiedInflowMinor: 700_000,
+            income: { source: 'declared', statementMinor: 0, declaredMinor: 746_025 }
+        });
+
+        const incomplete = { ...COMPLETE, complete: false, incompleteAccountIds: ['a'] };
+        expect(calculateSurplus(DECEMBER, [...uncategorized, payment(100_000)], incomplete, plan)).toMatchObject({
+            status: 'partial',
+            reasons: ['incomplete_month', 'missing_card_statement'],
+            savedMinor: -78_975
+        });
+    });
+
+    it('mostra a meta sem renda, sem sobra e sem falta', () => {
+        const rows = [row('rent', '2026-12-10', -725_000)];
+        const result = calculateSurplus(
+            DECEMBER,
+            rows,
+            COMPLETE,
+            withPlan({ savingsGoal: { amountMinor: 120_000, effectiveFrom: DECEMBER, revision: 'rev-goal' } })
+        );
+
+        expect(result).toMatchObject({
+            status: 'no_income',
+            incomeMinor: 0,
+            savedMinor: null,
+            income: { source: 'none', effectiveMinor: null, statementMinor: 0, declaredMinor: null },
+            savingsGoal: {
+                defined: true,
+                amountMinor: 120_000,
+                effectiveFrom: DECEMBER,
+                revision: 'rev-goal',
+                gapMinor: null,
+                excessMinor: null
+            }
+        });
+    });
+
+    it.each<[string, number, number, number, number]>([
+        ['sobra abaixo da meta', 780_000, 55_000, 65_000, 0],
+        ['mês no vermelho soma o déficit à meta', 650_000, -75_000, 195_000, 0],
+        ['sobra igual à meta zera falta e folga', 845_000, 120_000, 0, 0],
+        ['sobra acima da meta devolve folga e falta zero', 900_000, 175_000, 0, 55_000]
+    ])('calcula falta e folga no servidor quando %s', (_label, incomeMinor, savedMinor, gapMinor, excessMinor) => {
+        const rows = [row('expenses', '2026-12-10', -725_000)];
+        const result = calculateSurplus(
+            DECEMBER,
+            rows,
+            COMPLETE,
+            withPlan({
+                income: { amountMinor: incomeMinor, effectiveFrom: DECEMBER, revision: 'rev-inc' },
+                savingsGoal: { amountMinor: 120_000, effectiveFrom: DECEMBER, revision: 'rev-goal' }
+            })
+        );
+
+        expect(result.savedMinor).toBe(savedMinor);
+        expect(result.savingsGoal).toMatchObject({ defined: true, amountMinor: 120_000, gapMinor, excessMinor });
     });
 });
