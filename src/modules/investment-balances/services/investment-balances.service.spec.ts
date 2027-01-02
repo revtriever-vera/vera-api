@@ -249,11 +249,12 @@ describe('InvestmentBalancesService', () => {
         const undo = vi.fn().mockResolvedValue({ revertedIds: [balanceId], skippedIds: [] });
         const service = new InvestmentBalancesService(
             { lockWrites, findByRequestId, undo } as unknown as InvestmentBalancesDomain,
-            {} as unknown as CompanyTimezoneService,
+            { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
             {} as unknown as HoldingGroupsService
         );
 
         await service.lockWrites();
+        expect(await service.today()).toBe('2027-01-02');
         expect(await service.findByRequestId(requestId)).toEqual([]);
         await service.undo({ changeId, balanceId });
         await service.undo({ changeId, balanceIds: [balanceId, secondId] });

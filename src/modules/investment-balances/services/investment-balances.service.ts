@@ -110,6 +110,10 @@ export class InvestmentBalancesService {
         return this.balances.findByRequestId(requestId);
     }
 
+    public async today(): Promise<string> {
+        return this.timezones.todayInCompany();
+    }
+
     @UsingTransaction()
     public async add(input: AddBalanceDto, source: BalanceSource): Promise<BalanceWrite> {
         await this.balances.lockWrites();

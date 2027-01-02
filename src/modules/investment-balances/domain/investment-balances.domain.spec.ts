@@ -446,30 +446,37 @@ describe('InvestmentBalancesDomain', () => {
             'contribution',
             requestId
         );
+        expect(single.undo.changeId).toBe(requestId);
         expect(save).toHaveBeenLastCalledWith(
-            { balanceId: single.undo.balanceIds[0], changeId: single.undo.changeId },
+            { balanceId: single.undo.balanceIds[0], changeId: requestId },
             { kind: 'insert', replacedIds: [] }
         );
 
+        const secondRequestId = IdUtil.newId();
         const written = await domain.insertBatch(
             [
                 { group: 'fixed_income', valueMinor: 42_626, valueDate: '2027-01-02' },
                 { group: 'stocks', valueMinor: 857_374, valueDate: '2027-01-02' }
             ],
             'contribution',
-            requestId
+            secondRequestId
         );
 
         expect(written.balances.map((item) => [item.group, item.valueMinor, item.source])).toEqual([
             ['fixed_income', 42_626, 'contribution'],
             ['stocks', 857_374, 'contribution']
         ]);
+        expect(written.undo.changeId).toBe(secondRequestId);
         expect(written.undo.balanceIds).toEqual(written.balances.map((item) => item.id));
-        expect(insertBatch).toHaveBeenLastCalledWith(expect.any(Array), written.undo.changeId, requestId);
+        expect(insertBatch).toHaveBeenLastCalledWith(expect.any(Array), secondRequestId, secondRequestId);
         expect(save).toHaveBeenLastCalledWith(
-            { balanceId: written.undo.balanceIds[0], changeId: written.undo.changeId },
+            { balanceId: written.undo.balanceIds[0], changeId: secondRequestId },
             { kind: 'insert', replacedIds: [], balanceIds: written.undo.balanceIds }
         );
+
+        const withoutRequest = await domain.insertBatch([{ group: 'stocks', valueMinor: 10_000, valueDate: '2027-01-02' }], 'image');
+        expect(withoutRequest.undo.changeId).not.toBe(requestId);
+        expect(withoutRequest.undo.changeId).not.toBe(secondRequestId);
     });
 
     it('undoes a batch insert through the same path, skips modified rows and rejects mismatched or superseded undos', async () => {

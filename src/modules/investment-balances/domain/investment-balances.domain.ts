@@ -365,7 +365,7 @@ export class InvestmentBalancesDomain {
         }
         await this.changes.lockCompany();
         const balanceIds: string[] = entries.map((entry: BalanceBatchEntry): string => entry.id);
-        const undo: BalanceUndoRef = await this.begin(first.id);
+        const undo: BalanceUndoRef = await this.begin(first.id, requestId ?? IdUtil.newId());
         const rows: BalanceRow[] = await this.balances.insertBatch(entries, undo.changeId, requestId);
         const inverse: BalanceInverse =
             balanceIds.length === 1 ? { kind: 'insert', replacedIds: [] } : { kind: 'insert', replacedIds: [], balanceIds };
@@ -530,8 +530,8 @@ export class InvestmentBalancesDomain {
         return { balance: balanceOf(row), undo };
     }
 
-    private async begin(balanceId: string): Promise<BalanceUndoRef> {
-        const undo: BalanceUndoRef = { balanceId, changeId: IdUtil.newId() };
+    private async begin(balanceId: string, changeId: string = IdUtil.newId()): Promise<BalanceUndoRef> {
+        const undo: BalanceUndoRef = { balanceId, changeId };
         await this.changes.begin(undo);
         return undo;
     }
