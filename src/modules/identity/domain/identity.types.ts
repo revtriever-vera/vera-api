@@ -97,6 +97,7 @@ export const PLATFORM_AUDIT_ACTIONS = {
     signupLinkUpdated: 'signup_link.updated',
     signupLinkRevoked: 'signup_link.revoked',
     accountViewed: 'account.viewed',
+    accountNewVeraChanged: 'account.new_vera_changed',
     platformTokenCreated: 'platform_token.created',
     platformTokenRevoked: 'platform_token.revoked',
     mcpToolCalled: 'mcp.tool_called'
@@ -143,6 +144,21 @@ export type AccountModulesChange = Partial<AccountModules>;
 
 export function modulesOf(company: Pick<Company, 'portfolioModuleEnabled' | 'spendingModuleEnabled'>): AccountModules {
     return { portfolio: company.portfolioModuleEnabled, spending: company.spendingModuleEnabled };
+}
+
+const NEW_VERA_DEFAULT: boolean = false;
+
+export function effectiveNewVeraEnabled(company: Pick<Company, 'newVeraEnabled'>, productDefault: boolean = NEW_VERA_DEFAULT): boolean {
+    return company.newVeraEnabled ?? productDefault;
+}
+
+export interface NewVeraChangeInput {
+    readonly enabled: boolean | null;
+}
+
+export interface NewVeraChange {
+    readonly previousEnabled: boolean | null;
+    readonly enabled: boolean | null;
 }
 
 export const REFRESH_OUTCOMES = {

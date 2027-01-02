@@ -452,6 +452,7 @@ export interface Companies {
     isPlatform: Generated<boolean>;
     locale: Generated<string>;
     name: string;
+    newVeraEnabled: boolean | null;
     portfolioModuleEnabled: Generated<boolean>;
     spendingModuleEnabled: Generated<boolean>;
     timezone: Generated<string>;
