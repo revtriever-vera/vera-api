@@ -125,18 +125,25 @@ function purchaseOf(
     return latest;
 }
 
-export function findRefundPairs(transactions: Candidates): ReadonlyMap<string, string> {
+function purchasesByKey(ordered: readonly PairCandidate[]): Map<string, PairCandidate[]> {
     const purchases: Map<string, PairCandidate[]> = new Map();
+    const entries: [string, PairCandidate][] = ordered
+        .filter((row: PairCandidate): boolean => row.amountMinor < 0)
+        .toReversed()
+        .flatMap((row: PairCandidate): [string, PairCandidate][] =>
+            refundKeys(row).map((key: string): [string, PairCandidate] => [key, row])
+        );
+    for (const [key, row] of entries) {
+        pushTo(purchases, key, row);
+    }
+    return purchases;
+}
+
+export function findRefundPairs(transactions: Candidates): ReadonlyMap<string, string> {
+    const ordered: PairCandidate[] = transactions.toSorted(byDateThenId);
+    const purchases: ReadonlyMap<string, PairCandidate[]> = purchasesByKey(ordered);
     const returned: Map<string, number> = new Map();
     const refundOf: Map<string, string> = new Map();
-    const ordered: PairCandidate[] = transactions.toSorted(byDateThenId);
-    for (const row of ordered.toReversed()) {
-        if (row.amountMinor < 0) {
-            for (const key of refundKeys(row)) {
-                pushTo(purchases, key, row);
-            }
-        }
-    }
     for (const refund of ordered) {
         if (refund.amountMinor <= 0) {
             continue;

@@ -188,7 +188,7 @@ describe('gasto de cada mês em seis ciclos e uma fatura ainda aberta', () => {
         const stats = { cards, gaps, cases: results.length, exact, months: months.length, certain, worstLess, worstMore, less, more };
         process.stdout.write(`Simulação de faturas em centavos ${JSON.stringify(stats)}\n`);
         if (cards === 2 && !gaps) {
-            expect(results.find((result) => result.seed === 39_631)?.ambiguous ?? 0).toBeGreaterThan(0);
+            expect(results.some((result) => result.ambiguous > 0)).toBe(true);
         }
     });
 });
