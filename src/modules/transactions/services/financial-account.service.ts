@@ -91,6 +91,23 @@ export class FinancialAccountService {
         await this.purge([id]);
     }
 
+    @UsingTransaction()
+    public async removeFileAccountIfUnused(id: string, failedImportId: string): Promise<boolean> {
+        await this.accounts.lockCompany();
+        const account: FinancialAccount = await this.accounts.require(id);
+        if (account.provider !== null) {
+            throw new AccountManagedByConnectionError(id);
+        }
+        if (await this.imports.hasActiveByAccountExcluding(id, [failedImportId])) {
+            return false;
+        }
+        if (await this.transactions.hasAnyByAccountExcludingImport(id, failedImportId)) {
+            return false;
+        }
+        await this.purge([id]);
+        return true;
+    }
+
     private async purge(ids: readonly string[]): Promise<number> {
         await this.transactions.removeByAccounts(ids);
         await this.imports.removeByAccounts(ids);

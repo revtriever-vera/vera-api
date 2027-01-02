@@ -64,7 +64,7 @@ function build(
         ),
         releaseNumberLast4: vi.fn().mockResolvedValue(true),
         withAccountLock: vi.fn(<T>(operation: () => Promise<T>): Promise<T> => operation()),
-        removeFileAccount: vi.fn().mockResolvedValue(undefined)
+        removeFileAccountIfUnused: vi.fn().mockResolvedValue(true)
     };
     const logs = { record: vi.fn(), rollbackFailed: vi.fn() };
     const metrics = { imported: vi.fn(), rows: vi.fn() };
@@ -218,7 +218,7 @@ describe('StatementCommitService', () => {
 
         expect(imports.undo).toHaveBeenCalledWith('imp-1');
         expect(imports.finish).toHaveBeenCalledWith('imp-1', { inserted: 0, duplicates: 0, rejected: 0, status: 'failed' });
-        expect(accounts.removeFileAccount).toHaveBeenCalledWith('acc-new');
+        expect(accounts.removeFileAccountIfUnused).toHaveBeenCalledWith('acc-new', 'imp-1');
         expect(logs.record).toHaveBeenCalledWith('failed', expect.objectContaining({ format: 'ofx' }));
         expect(metrics.imported).toHaveBeenCalledWith('ofx', 'failed');
     });
@@ -229,13 +229,13 @@ describe('StatementCommitService', () => {
         await expect(application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload')).rejects.toThrow(
             'boom'
         );
-        expect(accounts.removeFileAccount).not.toHaveBeenCalled();
+        expect(accounts.removeFileAccountIfUnused).not.toHaveBeenCalled();
     });
 
     it('falha no rollback é registrada sem esconder o erro original', async () => {
         const { application, imports, accounts, logs } = build(() => Promise.reject(new Error('boom')));
         imports.undo.mockRejectedValue(new TypeError('x'));
-        accounts.removeFileAccount.mockRejectedValue(new RangeError('y'));
+        accounts.removeFileAccountIfUnused.mockRejectedValue(new RangeError('y'));
 
         await expect(
             application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', newAccountName: 'N', newAccountKind: 'other' }, 'upload')
@@ -394,7 +394,7 @@ describe('StatementCommitService', () => {
         await expect(application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload')).rejects.toThrow('boom');
 
         expect(accounts.releaseNumberLast4).toHaveBeenCalledWith('acc-nu-csv', reservation, 'imp-1');
-        expect(accounts.removeFileAccount).not.toHaveBeenCalled();
+        expect(accounts.removeFileAccountIfUnused).not.toHaveBeenCalled();
 
         accounts.releaseNumberLast4.mockRejectedValueOnce(new RangeError('release-fail'));
         await expect(application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload')).rejects.toThrow('boom');

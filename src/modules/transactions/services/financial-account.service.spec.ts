@@ -32,7 +32,10 @@ function build(): {
         listAll: vi.fn().mockResolvedValue([makeFinancialAccount({ id: 'f' })]),
         removeMany: vi.fn().mockImplementation((ids: string[]) => Promise.resolve(ids.map((id: string) => makeFinancialAccount({ id }))))
     };
-    const transactions: Record<string, ReturnType<typeof vi.fn>> = { removeByAccounts: vi.fn().mockResolvedValue(4) };
+    const transactions: Record<string, ReturnType<typeof vi.fn>> = {
+        hasAnyByAccountExcludingImport: vi.fn().mockResolvedValue(false),
+        removeByAccounts: vi.fn().mockResolvedValue(4)
+    };
     const imports: Record<string, ReturnType<typeof vi.fn>> = {
         listActiveIdsByAccount: vi.fn().mockResolvedValue(['imp-prev']),
         hasActiveByAccountExcluding: vi.fn().mockResolvedValue(false),
@@ -99,6 +102,31 @@ describe('FinancialAccountService', () => {
 
         await expect(service.removeFileAccount('p')).rejects.toMatchObject({ code: 'transactions.account_managed_by_connection' });
         expect(transactions['removeByAccounts']).not.toHaveBeenCalled();
+    });
+
+    it('removeFileAccountIfUnused apaga sob trava só quando não há outro lote ativo nem lançamento de outro lote', async () => {
+        const unused = build();
+        await expect(unused.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(true);
+        expect(unused.accounts['lockCompany']).toHaveBeenCalledTimes(1);
+        expect(unused.imports['hasActiveByAccountExcluding']).toHaveBeenCalledWith('f', ['imp-fail']);
+        expect(unused.transactions['hasAnyByAccountExcludingImport']).toHaveBeenCalledWith('f', 'imp-fail');
+        expect(unused.accounts['removeMany']).toHaveBeenCalledWith(['f']);
+
+        const activeImport = build();
+        activeImport.imports['hasActiveByAccountExcluding']?.mockResolvedValueOnce(true);
+        await expect(activeImport.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(false);
+        expect(activeImport.accounts['removeMany']).not.toHaveBeenCalled();
+
+        const otherTx = build();
+        otherTx.transactions['hasAnyByAccountExcludingImport']?.mockResolvedValueOnce(true);
+        await expect(otherTx.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(false);
+        expect(otherTx.accounts['removeMany']).not.toHaveBeenCalled();
+
+        const provider = build();
+        await expect(provider.service.removeFileAccountIfUnused('p', 'imp-fail')).rejects.toMatchObject({
+            code: 'transactions.account_managed_by_connection'
+        });
+        expect(provider.accounts['removeMany']).not.toHaveBeenCalled();
     });
 
     it('lista as contas da empresa pelo domínio', async () => {

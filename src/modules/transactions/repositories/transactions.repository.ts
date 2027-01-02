@@ -188,6 +188,16 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return row !== undefined;
     }
 
+    public async hasAnyByAccountExcludingImport(accountId: string, excludedImportId: string): Promise<boolean> {
+        const row: { id: string } | undefined = await this.scopedSelect()
+            .select('id')
+            .where('accountId', '=', accountId)
+            .where((eb) => eb.or([eb('importId', 'is', null), eb('importId', '<>', excludedImportId)]))
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
+    }
+
     public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
         const rows: { companyId: string }[] = await this.selectSkipConstraint()
             .select('companyId')

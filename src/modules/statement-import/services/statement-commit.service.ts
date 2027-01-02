@@ -261,7 +261,7 @@ export class StatementCommitService {
 
     private async cleanupFailure(prepared: PreparedCommit): Promise<void> {
         await this.rollback(prepared.recorded.id);
-        await this.discardNewAccount(prepared.target);
+        await this.discardNewAccount(prepared.target, prepared.recorded.id);
         await this.releaseReservedLast4(prepared.target, prepared.recorded.id);
     }
 
@@ -333,12 +333,12 @@ export class StatementCommitService {
         }
     }
 
-    private async discardNewAccount(target: Target): Promise<void> {
+    private async discardNewAccount(target: Target, failedImportId: string): Promise<void> {
         if (!target.created) {
             return;
         }
         try {
-            await this.accounts.removeFileAccount(target.account.id);
+            await this.accounts.removeFileAccountIfUnused(target.account.id, failedImportId);
         } catch (error) {
             this.logs.rollbackFailed(target.account.id, error instanceof Error ? error.name : 'unknown');
         }
