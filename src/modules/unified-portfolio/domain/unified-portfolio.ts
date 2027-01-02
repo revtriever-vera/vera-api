@@ -1,0 +1,225 @@
+import { BalanceGroup, InvestmentBalance } from '../../investment-balances/services/investment-balances.service';
+import { BRL_CURRENCY, GroupedHolding, INVESTMENT_GROUPS } from '../../portfolio/services/holding-groups.service';
+import { sharesBpsOf } from '../../portfolio/services/portfolio-snapshot.service';
+import {
+    ReplacedByReason,
+    UnifiedGroupSummary,
+    UnifiedPortfolio,
+    UnifiedPortfolioInput,
+    UnifiedPortfolioItem,
+    UnifiedPortfolioQuality,
+    UnifiedReplacedItem
+} from './unified-portfolio.types';
+
+interface GroupBuckets {
+    readonly items: Map<BalanceGroup, UnifiedPortfolioItem[]>;
+    readonly replaced: Map<BalanceGroup, UnifiedReplacedItem[]>;
+    readonly groupTotals: ReadonlyMap<BalanceGroup, InvestmentBalance>;
+}
+
+const BALANCE_ZERO_HOLDING_FIELDS: Pick<
+    UnifiedPortfolioItem,
+    | 'quantity'
+    | 'unitPrice'
+    | 'priceCurrency'
+    | 'missingQuote'
+    | 'stale'
+    | 'missingRate'
+    | 'estimated'
+    | 'matured'
+    | 'indexDataMissing'
+> = {
+    quantity: null,
+    unitPrice: null,
+    priceCurrency: null,
+    missingQuote: false,
+    stale: false,
+    missingRate: false,
+    estimated: false,
+    matured: false,
+    indexDataMissing: false
+};
+
+function holdingKeyOf(kind: string, id: string): string {
+    return `${kind}:${id}`;
+}
+
+function emptyMap<T>(): Map<BalanceGroup, T[]> {
+    return new Map<BalanceGroup, T[]>(INVESTMENT_GROUPS.map((group: BalanceGroup): [BalanceGroup, T[]] => [group, []]));
+}
+
+function indexReplacements(balances: readonly InvestmentBalance[]): ReadonlyMap<string, InvestmentBalance> {
+    const map: Map<string, InvestmentBalance> = new Map<string, InvestmentBalance>();
+    for (const balance of balances) {
+        if (balance.replaces !== null) {
+            map.set(holdingKeyOf(balance.replaces.kind, balance.replaces.id), balance);
+        }
+    }
+    return map;
+}
+
+function indexGroupTotals(balances: readonly InvestmentBalance[]): ReadonlyMap<BalanceGroup, InvestmentBalance> {
+    const map: Map<BalanceGroup, InvestmentBalance> = new Map<BalanceGroup, InvestmentBalance>();
+    for (const balance of balances) {
+        if (balance.isGroupTotal) {
+            map.set(balance.group, balance);
+        }
+    }
+    return map;
+}
+
+function holdingToItem(holding: GroupedHolding): UnifiedPortfolioItem {
+    return {
+        ...holding,
+        balanceSource: null,
+        isGroupTotal: false,
+        uncertain: false,
+        replaces: null
+    };
+}
+
+type BalanceIdentity = Pick<
+    UnifiedPortfolioItem,
+    'kind' | 'id' | 'group' | 'name' | 'symbol' | 'bank' | 'product' | 'assetId' | 'classId' | 'market'
+>;
+
+function balanceIdentityOf(balance: InvestmentBalance, replaced: GroupedHolding | null): BalanceIdentity {
+    return {
+        kind: 'balance',
+        id: balance.id,
+        group: balance.group,
+        name: balance.name ?? replaced?.name ?? null,
+        symbol: replaced?.symbol ?? null,
+        bank: balance.bank ?? replaced?.bank ?? null,
+        product: balance.product ?? replaced?.product ?? null,
+        assetId: replaced?.assetId ?? null,
+        classId: replaced?.classId ?? null,
+        market: replaced?.market ?? null
+    };
+}
+
+function balanceToItem(balance: InvestmentBalance, replaced: GroupedHolding | null): UnifiedPortfolioItem {
+    return {
+        ...BALANCE_ZERO_HOLDING_FIELDS,
+        ...balanceIdentityOf(balance, replaced),
+        nativeValueMinor: balance.valueMinor,
+        nativeCurrency: BRL_CURRENCY,
+        valueMinor: balance.valueMinor,
+        valueDate: balance.valueDate,
+        valueSource: 'balance',
+        balanceSource: balance.source,
+        isGroupTotal: balance.isGroupTotal,
+        uncertain: balance.uncertain,
+        replaces: balance.replaces
+    };
+}
+
+function toReplacedItem(holding: GroupedHolding, replacedBy: ReplacedByReason, balanceId: string): UnifiedReplacedItem {
+    return {
+        kind: holding.kind,
+        id: holding.id,
+        name: holding.name,
+        symbol: holding.symbol,
+        valueMinor: holding.valueMinor,
+        valueDate: holding.valueDate,
+        replacedBy,
+        replacedByBalanceId: balanceId
+    };
+}
+
+function placeHoldings(
+    holdings: readonly GroupedHolding[],
+    replacements: ReadonlyMap<string, InvestmentBalance>,
+    buckets: GroupBuckets
+): void {
+    for (const holding of holdings) {
+        const override: InvestmentBalance | undefined = replacements.get(holdingKeyOf(holding.kind, holding.id));
+        if (override !== undefined) {
+            buckets.replaced.get(override.group)?.push(toReplacedItem(holding, 'item_balance', override.id));
+            continue;
+        }
+        const total: InvestmentBalance | undefined = buckets.groupTotals.get(holding.group);
+        if (total !== undefined) {
+            buckets.replaced.get(holding.group)?.push(toReplacedItem(holding, 'group_total', total.id));
+            continue;
+        }
+        buckets.items.get(holding.group)?.push(holdingToItem(holding));
+    }
+}
+
+function placeBalances(
+    balances: readonly InvestmentBalance[],
+    holdingsByKey: ReadonlyMap<string, GroupedHolding>,
+    buckets: GroupBuckets
+): void {
+    for (const balance of balances) {
+        const replaced: GroupedHolding | null =
+            balance.replaces === null ? null : (holdingsByKey.get(holdingKeyOf(balance.replaces.kind, balance.replaces.id)) ?? null);
+        buckets.items.get(balance.group)?.push(balanceToItem(balance, replaced));
+    }
+}
+
+function sortByValue<T extends { readonly valueMinor: number; readonly id: string }>(entries: readonly T[]): T[] {
+    return [...entries].sort((left: T, right: T): number => right.valueMinor - left.valueMinor || left.id.localeCompare(right.id));
+}
+
+function sumValues(entries: readonly { readonly valueMinor: number }[]): number {
+    return entries.reduce((total: number, entry: { readonly valueMinor: number }): number => total + entry.valueMinor, 0);
+}
+
+function qualityOf(items: readonly UnifiedPortfolioItem[]): UnifiedPortfolioQuality {
+    const count = (predicate: (item: UnifiedPortfolioItem) => boolean): number => items.filter(predicate).length;
+    return {
+        missingQuotes: count((item: UnifiedPortfolioItem): boolean => item.missingQuote),
+        staleQuotes: count((item: UnifiedPortfolioItem): boolean => item.stale),
+        missingRates: count((item: UnifiedPortfolioItem): boolean => item.missingRate),
+        estimatedFixedIncome: count((item: UnifiedPortfolioItem): boolean => item.estimated),
+        indexDataMissing: count((item: UnifiedPortfolioItem): boolean => item.indexDataMissing),
+        uncertainBalances: count((item: UnifiedPortfolioItem): boolean => item.uncertain)
+    };
+}
+
+function summarizeGroups(buckets: GroupBuckets): { readonly groups: UnifiedGroupSummary[]; readonly totalMinor: number } {
+    const rawValues: number[] = INVESTMENT_GROUPS.map((group: BalanceGroup): number => sumValues(buckets.items.get(group) ?? []));
+    const totalMinor: number = rawValues.reduce((sum: number, value: number): number => sum + value, 0);
+    const shares: number[] = sharesBpsOf(rawValues, totalMinor);
+    const groups: UnifiedGroupSummary[] = INVESTMENT_GROUPS.map(
+        (group: BalanceGroup, index: number): UnifiedGroupSummary => ({
+            group,
+            valueMinor: rawValues[index] ?? 0,
+            shareBps: shares[index] ?? 0,
+            hasGroupTotal: buckets.groupTotals.has(group),
+            items: sortByValue(buckets.items.get(group) ?? []),
+            replacedItems: sortByValue(buckets.replaced.get(group) ?? [])
+        })
+    );
+    return { groups, totalMinor };
+}
+
+function allCountedItems(groups: readonly UnifiedGroupSummary[]): UnifiedPortfolioItem[] {
+    return groups.flatMap((group: UnifiedGroupSummary): UnifiedPortfolioItem[] => group.items);
+}
+
+export function buildUnifiedPortfolio(input: UnifiedPortfolioInput): UnifiedPortfolio {
+    const buckets: GroupBuckets = {
+        items: emptyMap<UnifiedPortfolioItem>(),
+        replaced: emptyMap<UnifiedReplacedItem>(),
+        groupTotals: indexGroupTotals(input.balances)
+    };
+    const holdingsByKey: ReadonlyMap<string, GroupedHolding> = new Map<string, GroupedHolding>(
+        input.holdings.map((holding: GroupedHolding): [string, GroupedHolding] => [holdingKeyOf(holding.kind, holding.id), holding])
+    );
+    placeHoldings(input.holdings, indexReplacements(input.balances), buckets);
+    placeBalances(input.balances, holdingsByKey, buckets);
+    const summary: { readonly groups: UnifiedGroupSummary[]; readonly totalMinor: number } = summarizeGroups(buckets);
+    const counted: UnifiedPortfolioItem[] = allCountedItems(summary.groups);
+    return {
+        currency: BRL_CURRENCY,
+        asOf: input.asOf,
+        empty: counted.length === 0,
+        totalMinor: summary.totalMinor,
+        usdRate: input.usdRate,
+        groups: summary.groups,
+        quality: qualityOf(counted)
+    };
+}
