@@ -163,6 +163,72 @@ function reversePatchOf(inverse: Extract<BalanceInverse, { readonly kind: 'corre
     };
 }
 
+interface ExpectedGroupTotal {
+    readonly group: BalanceGroup;
+    readonly valueMinor: number;
+    readonly valueDate: string;
+    readonly source: BalanceSource;
+}
+
+interface PendingTotalMatch {
+    readonly row: BalanceRow;
+    readonly inverse: NonNullable<BalanceChangeRow['inverse']>;
+}
+
+interface ReusedGroupTotal {
+    readonly balance: InvestmentBalance;
+    readonly undo: UndoBalanceDto;
+    readonly replacedIds: string[];
+}
+
+function matchesGroupTotal(row: BalanceRow, expected: ExpectedGroupTotal): boolean {
+    return (
+        row.isGroupTotal &&
+        row.group === expected.group &&
+        Number(row.valueMinor) === expected.valueMinor &&
+        fieldsOf(row).valueDate === expected.valueDate &&
+        row.source === expected.source
+    );
+}
+
+function findPendingGroupTotal(
+    change: BalanceChangeRow | undefined,
+    activeRows: readonly BalanceRow[],
+    supersededIds: readonly string[]
+): PendingTotalMatch | null {
+    if (change?.inverse === undefined || change.inverse === null) {
+        return null;
+    }
+    if (supersededIds.length !== 1 || supersededIds[0] !== change.balanceId) {
+        return null;
+    }
+    const row: BalanceRow | undefined = activeRows.find(
+        (item: BalanceRow): boolean => item.id === change.balanceId && item.changeId === change.changeId
+    );
+    return row === undefined ? null : { row, inverse: change.inverse };
+}
+
+function pendingGroupTotalInsertOf(
+    change: BalanceChangeRow | undefined,
+    activeRows: readonly BalanceRow[],
+    supersededIds: readonly string[],
+    expected: ExpectedGroupTotal
+): ReusedGroupTotal | null {
+    const match: PendingTotalMatch | null = findPendingGroupTotal(change, activeRows, supersededIds);
+    if (match === null || !matchesGroupTotal(match.row, expected)) {
+        return null;
+    }
+    const parsed: BalanceInverse = balanceInverseSchema.parse(match.inverse);
+    if (parsed.kind !== 'insert') {
+        return null;
+    }
+    return {
+        balance: balanceOf(match.row),
+        undo: { balanceId: match.row.id, changeId: match.row.changeId },
+        replacedIds: parsed.replacedIds
+    };
+}
+
 @Injectable()
 export class InvestmentBalancesDomain {
     public constructor(
@@ -226,19 +292,20 @@ export class InvestmentBalancesDomain {
         source: BalanceSource,
         holdingsInGroup: readonly GroupTotalHoldingRef[] = []
     ): Promise<GroupTotalDomainWrite> {
-        await this.changes.lockCompany();
-        const active: BalanceRecord[] = await this.listRecords();
-        const undo: UndoBalanceDto = await this.begin(IdUtil.newId());
+        const existingChange: BalanceChangeRow | undefined = await this.changes.lockCompany();
+        const activeRows: BalanceRow[] = await this.balances.list();
+        const active: BalanceRecord[] = activeRows.map((row: BalanceRow): BalanceRecord => recordOf(row));
         const ids: string[] = supersededIdsForGroup(active, input.group, holdingsInGroup);
-        const replacedRows: BalanceRow[] = await this.balances.replaceByIds(ids, undo.changeId);
-        const replacedIds: string[] = replacedRows.map((row: BalanceRow): string => row.id);
-        const row: BalanceRow = await this.balances.insert(
-            undo,
-            insertFieldsOf({ group: input.group, valueMinor: input.valueMinor, replaces: null, snapshot: null }, valueDate, source, true)
-        );
-        await this.changes.save(undo, { kind: 'insert', replacedIds });
-        const replacedRecords: BalanceRecord[] = replacedRows.map((item: BalanceRow): BalanceRecord => recordOf(item));
-        return { balance: balanceOf(row), undo, replacedRecords };
+        const reused: ReusedGroupTotal | null = pendingGroupTotalInsertOf(existingChange, activeRows, ids, {
+            group: input.group,
+            valueMinor: input.valueMinor,
+            valueDate,
+            source
+        });
+        if (reused !== null) {
+            return this.reuseGroupTotal(reused);
+        }
+        return this.insertGroupTotal(input, valueDate, source, ids);
     }
 
     public async correct(id: string, input: CorrectBalanceDto, valueDate: string): Promise<BalanceWrite> {
@@ -309,6 +376,30 @@ export class InvestmentBalancesDomain {
         );
         await this.changes.save(undo, { kind: 'correct', previous, previousGroup: balanceOf(current).group, previousSnapshot });
         return { balance: balanceOf(row), undo };
+    }
+
+    private async reuseGroupTotal(reused: ReusedGroupTotal): Promise<GroupTotalDomainWrite> {
+        const replacedRows: BalanceRow[] = await this.balances.findByIdsWithDeleted(reused.replacedIds);
+        const replacedRecords: BalanceRecord[] = replacedRows.map((item: BalanceRow): BalanceRecord => recordOf(item));
+        return { balance: reused.balance, undo: reused.undo, replacedRecords };
+    }
+
+    private async insertGroupTotal(
+        input: SetGroupTotalDto,
+        valueDate: string,
+        source: BalanceSource,
+        ids: readonly string[]
+    ): Promise<GroupTotalDomainWrite> {
+        const undo: UndoBalanceDto = await this.begin(IdUtil.newId());
+        const replacedRows: BalanceRow[] = await this.balances.replaceByIds(ids, undo.changeId);
+        const replacedIds: string[] = replacedRows.map((row: BalanceRow): string => row.id);
+        const row: BalanceRow = await this.balances.insert(
+            undo,
+            insertFieldsOf({ group: input.group, valueMinor: input.valueMinor, replaces: null, snapshot: null }, valueDate, source, true)
+        );
+        await this.changes.save(undo, { kind: 'insert', replacedIds });
+        const replacedRecords: BalanceRecord[] = replacedRows.map((item: BalanceRow): BalanceRecord => recordOf(item));
+        return { balance: balanceOf(row), undo, replacedRecords };
     }
 
     private async insertRow(

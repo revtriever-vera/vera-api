@@ -82,6 +82,18 @@ const ADD_UNPROCESSABLE: ProblemDoc = {
         meta: { valueDate: '2027-01-03' }
     }
 };
+const CORRECT_UNPROCESSABLE: ProblemDoc = {
+    status: 422,
+    description:
+        'Balance date after today (investment_balances.date_in_future), or an active group total prevents correcting a holding ' +
+        'replacement in that group (investment_balances.group_total_active)',
+    example: {
+        type: 'investment_balances.group_total_active',
+        title: 'InvestmentBalanceGroupTotalActiveError',
+        status: 422,
+        meta: { group: 'stocks' }
+    }
+};
 
 @ApiTags('investment-balances')
 @ApiBearerAuth()
@@ -159,7 +171,7 @@ export class InvestmentBalancesController {
     @ApiProblemResponse(UNAUTHORIZED)
     @ApiProblemResponse(FORBIDDEN)
     @ApiProblemResponse(NOT_FOUND)
-    @ApiProblemResponse(DATE_IN_FUTURE)
+    @ApiProblemResponse(CORRECT_UNPROCESSABLE)
     public async correct(@Param() params: BalanceParamsDto, @Body() input: CorrectBalanceDto): Promise<BalanceWrite> {
         return this.balances.correct(params.id, input);
     }

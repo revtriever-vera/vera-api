@@ -353,4 +353,50 @@ describe('InvestmentBalancesDomain', () => {
 
         expect(replaceByIds).toHaveBeenCalledWith([movedOverride.id, freeRf.id], expect.any(String));
     });
+
+    it('reuses the pending group total when the exact same group total is resent without intervening changes', async () => {
+        const replaced = makeRow({ group: 'stocks', valueMinor: '500000', deletedAt: new Date('2026-10-02T12:00:00Z') });
+        const currentTotal = makeRow({
+            group: 'stocks',
+            name: null,
+            bank: null,
+            product: null,
+            uncertain: false,
+            isGroupTotal: true,
+            valueMinor: '4000000'
+        });
+        const pending = {
+            id: IdUtil.newId(),
+            companyId: currentTotal.companyId,
+            balanceId: currentTotal.id,
+            changeId: currentTotal.changeId,
+            inverse: { kind: 'insert', replacedIds: [replaced.id] }
+        };
+        const replaceByIds = vi.fn();
+        const insert = vi.fn();
+        const begin = vi.fn();
+        const findByIdsWithDeleted = vi.fn().mockResolvedValue([replaced]);
+        const domain = new InvestmentBalancesDomain(
+            {
+                list: vi.fn().mockResolvedValue([currentTotal]),
+                findByIdsWithDeleted,
+                replaceByIds,
+                insert
+            } as unknown as InvestmentBalancesRepository,
+            {
+                lockCompany: vi.fn().mockResolvedValue(pending),
+                begin
+            } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        const result = await domain.setGroupTotal({ group: 'stocks', valueMinor: 4_000_000 }, '2026-10-02', 'manual', []);
+
+        expect(result.undo).toEqual({ balanceId: currentTotal.id, changeId: currentTotal.changeId });
+        expect(result.balance.id).toBe(currentTotal.id);
+        expect(result.replacedRecords.map((item) => item.balance.id)).toEqual([replaced.id]);
+        expect(findByIdsWithDeleted).toHaveBeenCalledWith([replaced.id]);
+        expect(begin).not.toHaveBeenCalled();
+        expect(replaceByIds).not.toHaveBeenCalled();
+        expect(insert).not.toHaveBeenCalled();
+    });
 });

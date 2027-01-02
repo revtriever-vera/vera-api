@@ -23,6 +23,13 @@ export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBa
         return this.selectScoped().selectAll().orderBy('id', 'asc').execute();
     }
 
+    public async findByIdsWithDeleted(ids: readonly string[]): Promise<BalanceRow[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        return this.findManyWithDeleted({ id: [...ids] }, ids.length);
+    }
+
     public async findByReplaces(target: ReplacedTarget): Promise<BalanceRow | null> {
         return this.findOne({ replacesKind: target.kind, replacesId: target.id });
     }
