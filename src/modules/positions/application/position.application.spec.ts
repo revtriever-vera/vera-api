@@ -62,6 +62,7 @@ interface Doubles {
     readonly metrics: Mock;
     readonly requireActive: Mock;
     readonly changed: Mock;
+    readonly positionRetired: Mock;
 }
 
 function build(asset: Asset = makeAsset(), domainOverrides: Record<string, Mock> = {}): Doubles {
@@ -83,6 +84,7 @@ function build(asset: Asset = makeAsset(), domainOverrides: Record<string, Mock>
     const logs: Record<string, Mock> = { written: vi.fn(), duplicate: vi.fn() };
     const metrics: Mock = vi.fn();
     const changed: Mock = vi.fn().mockResolvedValue(undefined);
+    const positionRetired: Mock = vi.fn().mockResolvedValue(undefined);
     const requireActive: Mock = vi
         .fn()
         .mockImplementation((userId: string) =>
@@ -96,9 +98,9 @@ function build(asset: Asset = makeAsset(), domainOverrides: Record<string, Mock>
         { requireActive } as unknown as MemberDirectoryService,
         logs as unknown as PositionsLogService,
         { action: metrics } as unknown as PositionsMetricsService,
-        { changed } as unknown as PositionsHoldingsEventsService
+        { changed, positionRetired } as unknown as PositionsHoldingsEventsService
     );
-    return { application, domain, assignments, resolveBySystemKey, logs, metrics, requireActive, changed };
+    return { application, domain, assignments, resolveBySystemKey, logs, metrics, requireActive, changed, positionRetired };
 }
 
 describe('PositionApplication.create', () => {
@@ -287,14 +289,35 @@ describe('PositionApplication.get, update e remove', () => {
         await expect(doubles.application.update('position-1', { quantity: '1' })).rejects.toBeInstanceOf(PositionNotFoundError);
     });
 
-    it('remove apaga a posição, libera a atribuição e registra', async () => {
+    it('remove apaga a posição, libera a atribuição, aposenta substitutos e registra', async () => {
         const doubles: Doubles = build();
 
         await doubles.application.remove('position-1');
 
         expect(doubles.domain['remove']).toHaveBeenCalledWith('position-1');
         expect(doubles.assignments['release']).toHaveBeenCalledWith('position', 'position-1');
+        expect(doubles.positionRetired).toHaveBeenCalledWith('position-1');
         expect(doubles.logs['written']).toHaveBeenCalledWith('removed', 'position-1', 'asset-1');
         expect(doubles.metrics).toHaveBeenCalledWith('removed');
+    });
+
+    it('update aposenta substitutos quando a quantidade zera ou volta de zero, mas não em edições normais', async () => {
+        const zeroed: Doubles = build(makeAsset(), {
+            update: vi.fn().mockResolvedValue(makePosition({ quantity: '0.0000000000' }))
+        });
+        await zeroed.application.update('position-1', { quantity: '0' });
+        expect(zeroed.positionRetired).toHaveBeenCalledWith('position-1');
+
+        const rebought: Doubles = build(makeAsset(), {
+            findById: vi.fn().mockResolvedValue(makePosition({ quantity: '0.0000000000' })),
+            update: vi.fn().mockResolvedValue(makePosition({ quantity: '10.0000000000' }))
+        });
+        await rebought.application.update('position-1', { quantity: '10' });
+        expect(rebought.positionRetired).toHaveBeenCalledWith('position-1');
+
+        const normal: Doubles = build();
+        await normal.application.update('position-1', { quantity: '10' });
+        await normal.application.update('position-1', { averagePrice: '25' });
+        expect(normal.positionRetired).not.toHaveBeenCalled();
     });
 });

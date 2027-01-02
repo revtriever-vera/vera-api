@@ -237,4 +237,20 @@ describe('InvestmentBalancesDomain', () => {
         expect(result.undo).toEqual({ balanceId: existing.id, changeId: existing.changeId });
         expect(update).not.toHaveBeenCalled();
     });
+
+    it('retires any replacement balance tied to a retired position or fixed-income title', async () => {
+        const retireByReplaces = vi.fn().mockResolvedValue(undefined);
+        const domain = new InvestmentBalancesDomain(
+            { retireByReplaces } as unknown as InvestmentBalancesRepository,
+            {} as unknown as InvestmentBalanceChangesRepository
+        );
+        const posId = IdUtil.newId();
+        const titleId = IdUtil.newId();
+
+        await domain.retireReplacement('position', posId);
+        await domain.retireReplacement('fixed_income', titleId);
+
+        expect(retireByReplaces).toHaveBeenNthCalledWith(1, { kind: 'position', id: posId });
+        expect(retireByReplaces).toHaveBeenNthCalledWith(2, { kind: 'fixed_income', id: titleId });
+    });
 });

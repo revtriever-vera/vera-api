@@ -70,4 +70,55 @@ describe('replacedGroupItemsOf', () => {
             }
         ]);
     });
+
+    it('omits replacement balances whose target position or title is no longer in the group while keeping standalone and rebought items', () => {
+        const soldPositionId = IdUtil.newId();
+        const redeemedTitleId = IdUtil.newId();
+        const reboughtPositionId = IdUtil.newId();
+        const orphanPositionBalance = balanceOf({
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: soldPositionId }
+        });
+        const orphanTitleBalance = balanceOf({
+            group: 'fixed_income',
+            valueMinor: 1_500_000,
+            replaces: { kind: 'fixed_income', id: redeemedTitleId }
+        });
+        const standaloneBalance = balanceOf({ name: 'Caixa corretora', valueMinor: 250_000 });
+
+        const items = replacedGroupItemsOf(
+            [orphanPositionBalance, orphanTitleBalance, standaloneBalance],
+            [
+                {
+                    kind: 'position',
+                    id: reboughtPositionId,
+                    name: 'Itau Unibanco',
+                    symbol: 'ITUB4',
+                    valueMinor: 1_400_000,
+                    valueDate: '2027-01-02'
+                }
+            ]
+        );
+
+        expect(items).toEqual([
+            {
+                kind: 'position',
+                id: reboughtPositionId,
+                name: 'Itau Unibanco',
+                symbol: 'ITUB4',
+                valueMinor: 1_400_000,
+                valueDate: '2027-01-02',
+                replaces: null
+            },
+            {
+                kind: 'balance',
+                id: standaloneBalance.id,
+                name: 'Caixa corretora',
+                symbol: null,
+                valueMinor: 250_000,
+                valueDate: '2027-01-02',
+                replaces: null
+            }
+        ]);
+    });
 });

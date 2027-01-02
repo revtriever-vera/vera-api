@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigType } from '@nestjs/config';
+import { DiscoveryModule } from '@nestjs/core';
 import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
@@ -26,6 +27,7 @@ import { IndexSyncApplication } from './index-sync.application';
         ContextModule,
         QueueModule,
         ObservabilityModule,
+        DiscoveryModule,
         ThrottleModule,
         AllocationApplicationModule,
         IdentityApplicationModule,

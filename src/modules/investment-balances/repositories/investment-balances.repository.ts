@@ -38,6 +38,13 @@ export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBa
         return this.updateRow(undo.balanceId, { deletedAt: new Date(), changeId: undo.changeId });
     }
 
+    public async retireByReplaces(target: ReplacedTarget): Promise<void> {
+        await this.updateManyRowsWithDeleted(
+            { replacesKind: target.kind, replacesId: target.id },
+            { deletedAt: new Date(), changeId: IdUtil.newId() }
+        );
+    }
+
     public async reverseWrite(undo: UndoBalanceDto, previous: BalanceFields | null): Promise<boolean> {
         const rows: BalanceRow[] = await this.updateManyRows(
             { id: undo.balanceId, changeId: undo.changeId },

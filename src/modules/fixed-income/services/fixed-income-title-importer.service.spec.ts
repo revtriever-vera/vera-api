@@ -37,7 +37,7 @@ function build(overrides: { count?: number; listReal?: unknown[] } = {}) {
         find: vi.fn().mockReturnValue({ id: 'banco-exemplo', kind: 'bank' })
     };
     const members = { requireActive: vi.fn() };
-    const events = { changed: vi.fn().mockResolvedValue(undefined) };
+    const events = { changed: vi.fn().mockResolvedValue(undefined), titleRetired: vi.fn().mockResolvedValue(undefined) };
     const service: FixedIncomeTitleImporterService = new FixedIncomeTitleImporterService(
         titles as unknown as FixedIncomeTitleDomain,
         classResolver as unknown as ClassResolverService,
@@ -152,12 +152,13 @@ describe('FixedIncomeTitleImporterService.createAll', () => {
 });
 
 describe('FixedIncomeTitleImporterService.removeByImport', () => {
-    it('remove os títulos da importação e solta a classe de cada um', async () => {
-        const { service, titles, assignments } = build();
+    it('remove os títulos da importação, solta a classe e aposenta substitutos de cada um', async () => {
+        const { service, titles, assignments, events } = build();
 
         expect(await service.removeByImport('import-1')).toBe(2);
         expect(titles.remove.mock.calls.map((call: unknown[]): unknown => call[0])).toEqual(['title-1', 'title-2']);
         expect(assignments.release).toHaveBeenCalledTimes(2);
+        expect(events.titleRetired.mock.calls.map((call: unknown[]): unknown => call[0])).toEqual(['title-1', 'title-2']);
     });
 });
 

@@ -92,6 +92,7 @@ export class FixedIncomeTitleApplication {
             throw new TitleNotFoundError(id);
         }
         await this.assignments.release(SUBJECT_TYPE, id);
+        await this.events.titleRetired(id);
         this.logs.titleChanged(TITLE_ACTIONS.deleted, id, title.kind, title.indexer);
         await this.events.changed();
     }

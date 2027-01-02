@@ -26,6 +26,7 @@ export interface Evaluation {
     readonly resolved: readonly ResolvedOperation[];
     readonly balance: BalanceState | null;
     readonly failures: readonly OperationFailure[];
+    readonly emptied: boolean;
 }
 
 const NO_FACTOR: string = '1';
@@ -71,6 +72,7 @@ function failureOf(operation: OperationInput, reason: FailureReason): OperationF
 
 interface Cursor {
     balance: BalanceState | null;
+    emptied: boolean;
     readonly resolved: ResolvedOperation[];
     readonly failures: OperationFailure[];
     readonly resolvedEvents: Set<string>;
@@ -148,6 +150,7 @@ function step(cursor: Cursor, operation: OperationInput, nets: ReadonlyMap<strin
         return;
     }
     cursor.balance = result.balance;
+    cursor.emptied = cursor.emptied || result.balance === null;
     cursor.resolved.push({ raw: operation, effective: storedAs(event.stored, operation) });
 }
 
@@ -156,10 +159,10 @@ export function evaluateOperations(
     group: readonly OperationInput[],
     stored: readonly LaterMove[]
 ): Evaluation {
-    const cursor: Cursor = { balance: before, resolved: [], failures: [], resolvedEvents: new Set(), stored };
+    const cursor: Cursor = { balance: before, emptied: false, resolved: [], failures: [], resolvedEvents: new Set(), stored };
     const nets: Map<string, Decimal> = netOfEvents(group);
     for (const operation of sortOperations(group)) {
         step(cursor, operation, nets);
     }
-    return { resolved: cursor.resolved, balance: cursor.balance, failures: cursor.failures };
+    return { resolved: cursor.resolved, balance: cursor.balance, failures: cursor.failures, emptied: cursor.emptied };
 }

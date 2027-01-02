@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
+import { DecimalUtil } from '../../../shared/utils/decimal.util';
 import { ClassAssignmentService } from '../../allocation/services/class-assignment.service';
 import { ClassResolverService } from '../../allocation/services/class-resolver.service';
 import { MemberDirectoryService } from '../../identity/services/member-directory.service';
@@ -71,6 +72,7 @@ export class PositionApplication {
         return toPositionView(position, await this.assignments.requireClassId(POSITION_SUBJECT_TYPE, position.id));
     }
 
+    @UsingTransaction()
     public async update(id: string, input: UpdatePositionInput): Promise<PositionView> {
         const current: Position = await this.require(id);
         if (input.quantity !== undefined) {
@@ -79,6 +81,9 @@ export class PositionApplication {
         const holderUserId: string | null | undefined = await this.newHolderOf(current, input.holderUserId);
         const patch: PositionPatch = { quantity: input.quantity, averagePrice: input.averagePrice, holderUserId };
         const updated: Position = (await this.positions.update(id, patch)) ?? (await this.require(id));
+        if (this.crossesZero(current.quantity, input.quantity)) {
+            await this.events.positionRetired(updated.id);
+        }
         this.recordWrite(POSITION_ACTIONS.updated, updated);
         await this.events.changed();
         return toPositionView(updated, await this.assignments.requireClassId(POSITION_SUBJECT_TYPE, updated.id));
@@ -89,6 +94,7 @@ export class PositionApplication {
         const position: Position = await this.require(id);
         await this.positions.remove(position.id);
         await this.assignments.release(POSITION_SUBJECT_TYPE, position.id);
+        await this.events.positionRetired(position.id);
         this.recordWrite(POSITION_ACTIONS.removed, position);
         await this.events.changed();
     }
@@ -158,6 +164,13 @@ export class PositionApplication {
         }
         this.logs.duplicate(assetId, existing.id);
         return new AssetAlreadyInPortfolioError(existing.id);
+    }
+
+    private crossesZero(previousQuantity: string, nextQuantity: string | undefined): boolean {
+        if (nextQuantity === undefined) {
+            return false;
+        }
+        return DecimalUtil.of(nextQuantity).isZero() || DecimalUtil.of(previousQuantity).isZero();
     }
 
     private recordWrite(action: PositionAction, position: Position): void {

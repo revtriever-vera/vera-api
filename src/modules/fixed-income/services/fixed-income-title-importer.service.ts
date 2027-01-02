@@ -159,6 +159,7 @@ export class FixedIncomeTitleImporterService {
         for (const title of created) {
             await this.titles.remove(title.id);
             await this.assignments.release(SUBJECT_TYPE, title.id);
+            await this.events.titleRetired(title.id);
             this.logs.titleChanged(TITLE_ACTIONS.deleted, title.id, title.kind, title.indexer);
         }
         if (created.length > 0) {

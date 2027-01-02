@@ -1,5 +1,6 @@
 import { PositionsAssetsFact } from '../services/positions-assets.fact';
 import { Module } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
 import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { QueueModule } from '../../../core/queue/queue.module';
@@ -38,6 +39,7 @@ import { PositionBuyApplication } from './position-buy.application';
         IdentityApplicationModule,
         MarketDataApplicationModule,
         ObservabilityModule,
+        DiscoveryModule,
         QueueModule,
         ContextModule
     ],

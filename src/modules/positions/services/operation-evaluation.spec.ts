@@ -124,5 +124,24 @@ describe('evaluateOperations', () => {
 
         expect(result.resolved).toHaveLength(1);
         expect(result.balance).toEqual(HELD);
+        expect(result.emptied).toBe(false);
+    });
+
+    it('marks emptied when a position is sold to zero even if rebought in the same batch', () => {
+        const fullSell = evaluateOperations(HELD, [op('sell', '300')], []);
+        expect(fullSell.balance).toBeNull();
+        expect(fullSell.emptied).toBe(true);
+
+        const sellAndRebuy = evaluateOperations(
+            HELD,
+            [op('sell', '300', { lineNumber: 1, tradeDate: '2026-01-10' }), op('buy', '100', { lineNumber: 2, tradeDate: '2026-01-11' })],
+            []
+        );
+        expect(sellAndRebuy.balance).toEqual({ quantity: '100', averagePrice: '10' });
+        expect(sellAndRebuy.emptied).toBe(true);
+
+        const partialSell = evaluateOperations(HELD, [op('sell', '100')], []);
+        expect(partialSell.balance).toEqual({ quantity: '200', averagePrice: '30' });
+        expect(partialSell.emptied).toBe(false);
     });
 });
