@@ -148,9 +148,11 @@ describe('GroupTargetsDomain', () => {
         expect(await superseded.domain.undo(IdUtil.newId())).toEqual({ reverted: false, skipped: true, targets: PROTOTYPE_INPUT });
     });
 
-    it('expõe leitura atual, presença e pendência de desfazer', async () => {
+    it('expõe leitura atual, presença e exportação em consulta única', async () => {
         const row = makeRow();
+        const withoutPending = makeRow({ previousTargets: null });
         const present = build({ findCurrent: vi.fn().mockResolvedValue(row) });
+        const settled = build({ findCurrent: vi.fn().mockResolvedValue(withoutPending) });
         const absent = build({ findCurrent: vi.fn().mockResolvedValue(null) });
 
         expect(await present.domain.hasCurrent()).toBe(true);
@@ -162,10 +164,25 @@ describe('GroupTargetsDomain', () => {
             international: 0,
             crypto: 0
         });
-        expect(await present.domain.pendingChange()).toEqual({ changeId: row.changeId, kind: 'empty' });
+        present.repository.findCurrent.mockClear();
+        expect(await present.domain.findCurrentForExport()).toEqual({
+            targets: PROTOTYPE_INPUT,
+            updatedAt: row.updatedAt.toISOString(),
+            pendingChange: { changeId: row.changeId, kind: 'empty' }
+        });
+        expect(present.repository.findCurrent).toHaveBeenCalledTimes(1);
+        expect(await settled.domain.findCurrentForExport()).toEqual({
+            targets: PROTOTYPE_INPUT,
+            updatedAt: withoutPending.updatedAt.toISOString(),
+            pendingChange: null
+        });
         expect(await absent.domain.hasCurrent()).toBe(false);
         expect(await absent.domain.findCurrent()).toBeNull();
         expect(await absent.domain.findCurrentMap()).toBeNull();
-        expect(await absent.domain.pendingChange()).toBeNull();
+        expect(await absent.domain.findCurrentForExport()).toEqual({
+            targets: null,
+            updatedAt: null,
+            pendingChange: null
+        });
     });
 });

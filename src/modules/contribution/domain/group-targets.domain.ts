@@ -6,6 +6,7 @@ import { columnsFromTargets, resolveGroupTargets, sameGroupTargets, targetsFromR
 import {
     GroupTargetItem,
     GroupTargetMap,
+    GroupTargetsExport,
     GroupTargetsInverse,
     GroupTargetsRow,
     GroupTargetsState,
@@ -30,6 +31,13 @@ function isPendingRepeat(existing: GroupTargetsRow, targets: GroupTargetMap): bo
     return existing.previousTargets !== null && sameGroupTargets(targetsFromRow(existing), targets);
 }
 
+function pendingChangeOf(row: GroupTargetsRow): PendingGroupTargetsChange | null {
+    if (row.previousTargets === null) {
+        return null;
+    }
+    return { changeId: row.changeId, ...groupTargetsInverseSchema.parse(row.previousTargets) };
+}
+
 @Injectable()
 export class GroupTargetsDomain {
     public constructor(private readonly repository: PortfolioGroupTargetsRepository) {}
@@ -51,12 +59,16 @@ export class GroupTargetsDomain {
         return (await this.repository.findCurrent()) !== null;
     }
 
-    public async pendingChange(): Promise<PendingGroupTargetsChange | null> {
+    public async findCurrentForExport(): Promise<GroupTargetsExport> {
         const row: GroupTargetsRow | null = await this.repository.findCurrent();
-        if (row?.previousTargets === undefined || row.previousTargets === null) {
-            return null;
+        if (row === null) {
+            return { targets: null, updatedAt: null, pendingChange: null };
         }
-        return { changeId: row.changeId, ...groupTargetsInverseSchema.parse(row.previousTargets) };
+        return {
+            targets: toGroupTargetItems(targetsFromRow(row)),
+            updatedAt: row.updatedAt.toISOString(),
+            pendingChange: pendingChangeOf(row)
+        };
     }
 
     public async save(inputs: readonly GroupTargetItem[]): Promise<GroupTargetsWriteResult> {

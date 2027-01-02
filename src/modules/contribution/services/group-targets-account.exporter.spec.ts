@@ -30,37 +30,33 @@ describe('GroupTargetsAccountExporter', () => {
         ContextHolder.set(context);
     });
 
-    it('exporta a divisão ativa e a mudança pendente dentro do contexto da company pedida', async () => {
+    it('exporta a divisão ativa e a mudança pendente em uma única leitura dentro do contexto da company pedida', async () => {
         runs.length = 0;
         const companyId = IdUtil.newId();
         const changeId = IdUtil.newId();
-        const exporter = new GroupTargetsAccountExporter({
-            findCurrent: vi.fn().mockResolvedValue({ targets: ITEMS, updatedAt: '2027-01-02T10:00:00.000Z' }),
-            pendingChange: vi.fn().mockResolvedValue({ changeId, kind: 'empty' })
-        } as unknown as GroupTargetsDomain);
+        const snapshot = {
+            targets: ITEMS,
+            updatedAt: '2027-01-02T10:00:00.000Z',
+            pendingChange: { changeId, kind: 'empty' as const }
+        };
+        const findCurrentForExport = vi.fn().mockResolvedValue(snapshot);
+        const exporter = new GroupTargetsAccountExporter({ findCurrentForExport } as unknown as GroupTargetsDomain);
 
         const exported = await exporter.exportAll(companyId);
 
         expect(runs.map((entry) => entry.companyId)).toEqual([companyId]);
-        expect(exported).toEqual({
-            targets: ITEMS,
-            updatedAt: '2027-01-02T10:00:00.000Z',
-            pendingChange: { changeId, kind: 'empty' }
-        });
+        expect(findCurrentForExport).toHaveBeenCalledTimes(1);
+        expect(exported).toEqual(snapshot);
     });
 
     it('exporta tudo nulo quando a company não escolheu divisão', async () => {
         runs.length = 0;
         const companyId = IdUtil.newId();
+        const empty = { targets: null, updatedAt: null, pendingChange: null };
         const exporter = new GroupTargetsAccountExporter({
-            findCurrent: vi.fn().mockResolvedValue(null),
-            pendingChange: vi.fn().mockResolvedValue(null)
+            findCurrentForExport: vi.fn().mockResolvedValue(empty)
         } as unknown as GroupTargetsDomain);
 
-        await expect(exporter.exportAll(companyId)).resolves.toEqual({
-            targets: null,
-            updatedAt: null,
-            pendingChange: null
-        });
+        await expect(exporter.exportAll(companyId)).resolves.toEqual(empty);
     });
 });
