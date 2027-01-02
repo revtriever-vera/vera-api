@@ -5,7 +5,6 @@ import { detectFormat } from '../domain/format-detector';
 import { statementOfReading } from '../domain/model-reading';
 import { OpenModelPreview, StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
 import {
-    AccountHint,
     AccountSuggestionRequest,
     IMPORT_FORMAT_VALUES,
     IMPORT_FORMATS,
@@ -22,7 +21,8 @@ import { AccountChoice, StatementCommitService } from './statement-commit.servic
 import { StatementModelPreviewService } from './statement-model-preview.service';
 import { ReviewPreview, StatementPreviewService } from './statement-preview.service';
 
-export type {  AccountSuggestionRequest, ImportChannel, UploadedStatement };
+export type { AccountHint } from '../domain/statement-import.types';
+export type { AccountSuggestionRequest, ImportChannel, UploadedStatement };
 export { IMPORT_CHANNELS };
 
 export type StatementFileFormat = 'ofx' | 'bank_csv';
@@ -306,5 +306,3 @@ export class StatementFileIntakeService {
         };
     }
 }
-
-export {type AccountHint} from '../domain/statement-import.types';
