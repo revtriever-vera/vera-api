@@ -10,6 +10,7 @@ import {
     DateRange,
     FinishImportInput,
     IMPORT_STATUSES,
+    MonthImportActivity,
     RecordImportChangeInput,
     RecordImportInput,
     TransactionImport,
@@ -93,6 +94,10 @@ export class TransactionImportDomain {
 
     public async declaredPeriods(month: string): Promise<AccountDateRange[]> {
         return this.imports.declaredPeriods(month);
+    }
+
+    public async monthActivity(month: string): Promise<MonthImportActivity> {
+        return this.imports.monthActivity(month);
     }
 
     public async latestUndos(months: readonly string[]): Promise<Record<string, Date | null>> {

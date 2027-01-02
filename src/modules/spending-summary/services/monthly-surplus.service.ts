@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PAIR_WINDOW_DAYS, PAYMENT_DAYS } from '../../recurring/services/transaction-pairs';
-import { TransactionImportService } from '../../transactions/services/transaction-import.service';
+import { MonthImportActivity, TransactionImportService } from '../../transactions/services/transaction-import.service';
 import {
     AccountDateRange,
     LedgerTransaction,
@@ -50,8 +50,8 @@ export class MonthlySurplusService {
             this.imports.declaredPeriods(month),
             this.confirmations.current(month)
         ]);
-        const latestUndo: Date | null = current?.confirmed === true ? await this.latestUndo(month) : null;
-        const confirmation: ConfirmationState = confirmationState(current, latestUndo);
+        const activity: MonthImportActivity | null = current?.confirmed === true ? await this.imports.monthActivity(month) : null;
+        const confirmation: ConfirmationState = confirmationState(current, activity?.latestUndo ?? null, activity?.latestUpload ?? null);
         const coverage: MonthCoverage = monthCoverage(month, ledger, periods, confirmation, isPartial);
         return calculateSurplus(month, categorize(ledger.transactions, categories), coverage);
     }

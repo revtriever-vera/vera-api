@@ -31,7 +31,9 @@ const coverageSchema = z.object({
     revision,
     complete: z
         .boolean()
-        .describe('A closed month covered by statements or manual confirmation. An invalidated confirmation requires reconfirmation'),
+        .describe(
+            'A closed month covered by statements or manual confirmation. After invalidation, a new statement for the month allows automatic coverage again'
+        ),
     incompleteAccountIds: z.array(z.string().uuid()).describe('Bank and card accounts without evidence of full coverage')
 });
 

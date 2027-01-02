@@ -13,9 +13,15 @@ export type NewTransaction = Insertable<Transactions>;
 export type TransactionPatch = Updateable<Transactions>;
 export type TransactionImport = Selectable<TransactionImports>;
 export type NewTransactionImport = Insertable<TransactionImports>;
+export type ImportsDb = { TransactionImports: TransactionImports };
 export type TransactionImportChangeRow = Selectable<TransactionImportChanges>;
 export type NewTransactionImportChangeRow = Insertable<TransactionImportChanges>;
 export type TransactionImportChangePatch = Updateable<TransactionImportChanges>;
+
+export interface MonthImportActivity {
+    readonly latestUndo: Date | null;
+    readonly latestUpload: Date | null;
+}
 
 export const ACCOUNT_KINDS = {
     checking: 'checking',

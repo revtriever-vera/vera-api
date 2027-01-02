@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Expression, SqlBool } from 'kysely';
+import type { Expression, ExpressionBuilder, SqlBool } from 'kysely';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
@@ -7,7 +7,23 @@ import { Page } from '../../../shared/pagination/pagination.types';
 import { IdUtil } from '../../../shared/utils/id.util';
 import { toDateString } from '../domain/transaction.mapper';
 import { firstDayOf, lastDayOf } from '../domain/calendar';
-import { AccountDateRange, DateRange, IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../domain/transactions.types';
+import {
+    AccountDateRange,
+    DateRange,
+    IMPORT_STATUSES,
+    ImportsDb,
+    MonthImportActivity,
+    NewTransactionImport,
+    TransactionImport
+} from '../domain/transactions.types';
+
+function overlapsMonth(eb: ExpressionBuilder<ImportsDb, 'TransactionImports'>, month: string): Expression<SqlBool> {
+    const first: Expression<Date> = eb.cast<Date>(eb.val(firstDayOf(month)), 'date');
+    const last: Expression<Date> = eb.cast<Date>(eb.val(lastDayOf(month)), 'date');
+    const observed: Expression<SqlBool> = eb.and([eb('periodStart', '<=', last), eb('periodEnd', '>=', first)]);
+    const declared: Expression<SqlBool> = eb.and([eb('declaredPeriodStart', '<=', last), eb('declaredPeriodEnd', '>=', first)]);
+    return eb.or([observed, declared]);
+}
 
 type DeclaredPeriod = Pick<TransactionImport, 'accountId' | 'declaredPeriodStart' | 'declaredPeriodEnd'>;
 
@@ -57,7 +73,8 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
     }
 
     public async create(data: CreateImportData): Promise<TransactionImport> {
-        return this.createRow({ id: IdUtil.newId(), companyId: this.companyId, ...data });
+        const recordedAt: Date = new Date();
+        return this.createRow({ id: IdUtil.newId(), companyId: this.companyId, ...data, createdAt: recordedAt, updatedAt: recordedAt });
     }
 
     public async finish(id: string, data: FinishImportData): Promise<TransactionImport | null> {
@@ -126,24 +143,23 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
         });
     }
 
+    public async monthActivity(month: string): Promise<MonthImportActivity> {
+        return this.selectScoped()
+            .where('isSample', '=', false)
+            .where((eb) => overlapsMonth(eb, month))
+            .select((eb) => [
+                eb.fn.max<Date | null>('updatedAt').filterWhere('status', '=', IMPORT_STATUSES.undone).as('latestUndo'),
+                eb.fn.max<Date | null>('createdAt').filterWhere('status', '=', IMPORT_STATUSES.completed).as('latestUpload')
+            ])
+            .executeTakeFirstOrThrow();
+    }
+
     public async latestUndos(months: readonly string[]): Promise<Record<string, Date | null>> {
         return this.selectScoped()
             .where('isSample', '=', false)
             .where('status', '=', IMPORT_STATUSES.undone)
             .select((eb) =>
-                months.map((month: string) => {
-                    const first: Expression<Date> = eb.cast<Date>(eb.val(firstDayOf(month)), 'date');
-                    const last: Expression<Date> = eb.cast<Date>(eb.val(lastDayOf(month)), 'date');
-                    const observed: Expression<SqlBool> = eb.and([eb('periodStart', '<=', last), eb('periodEnd', '>=', first)]);
-                    const declared: Expression<SqlBool> = eb.and([
-                        eb('declaredPeriodStart', '<=', last),
-                        eb('declaredPeriodEnd', '>=', first)
-                    ]);
-                    return eb.fn
-                        .max<Date | null>('updatedAt')
-                        .filterWhere(eb.or([observed, declared]))
-                        .as(month);
-                })
+                months.map((month: string) => eb.fn.max<Date | null>('updatedAt').filterWhere(overlapsMonth(eb, month)).as(month))
             )
             .executeTakeFirstOrThrow();
     }

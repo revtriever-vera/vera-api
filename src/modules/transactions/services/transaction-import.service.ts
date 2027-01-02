@@ -9,13 +9,14 @@ import {
     FinishImportInput,
     IMPORT_LIST_PAGE_SIZE,
     ImportView,
+    MonthImportActivity,
     RecordImportInput,
     TransactionImport,
     UndoImportResult
 } from '../domain/transactions.types';
 import { ReplacementFile, TransactionImportUndoService } from './transaction-import-undo.service';
 
-export type { FinishImportInput, ImportView, RecordImportInput, UndoImportResult };
+export type { FinishImportInput, ImportView, MonthImportActivity, RecordImportInput, UndoImportResult };
 export type { ImportChannel } from '../domain/transactions.types';
 export { IMPORT_CHANNELS } from '../domain/transactions.types';
 
@@ -61,6 +62,10 @@ export class TransactionImportService {
 
     public async declaredPeriods(month: string): Promise<AccountDateRange[]> {
         return this.imports.declaredPeriods(month);
+    }
+
+    public async monthActivity(month: string): Promise<MonthImportActivity> {
+        return this.imports.monthActivity(month);
     }
 
     public async latestUndos(months: readonly string[]): Promise<Record<string, Date | null>> {

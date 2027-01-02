@@ -50,12 +50,18 @@ function observedCoverage(ledger: MonthlyLedger, days: Boundaries): Map<string, 
     );
 }
 
-export function confirmationState(row: StoredConfirmation | null, latestUndo: Date | null): ConfirmationState {
+export function confirmationState(
+    row: StoredConfirmation | null,
+    latestUndo: Date | null,
+    latestUpload: Date | null = null
+): ConfirmationState {
     if (row === null) {
-        return { confirmed: false, revision: null, invalidated: false };
+        return { confirmed: false, revision: null, awaitingUpload: false };
     }
-    const invalidated: boolean = row.confirmed && latestUndo !== null && latestUndo > row.updatedAt;
-    return { confirmed: row.confirmed && !invalidated, revision: row.revision, invalidated };
+    if (row.confirmed && latestUndo !== null && latestUndo > row.updatedAt) {
+        return { confirmed: false, revision: row.revision, awaitingUpload: latestUpload === null || latestUpload <= latestUndo };
+    }
+    return { confirmed: row.confirmed, revision: row.revision, awaitingUpload: false };
 }
 
 export function monthCoverage(
@@ -72,7 +78,7 @@ export function monthCoverage(
         ledger.statementAccountIds.has(id)
     );
     const incompleteAccountIds: string[] = accounts.filter((id: string): boolean => !declared.get(id) && !observed.get(id));
-    const { confirmed, revision, invalidated }: ConfirmationState = confirmation;
-    const complete: boolean = !isPartial && !invalidated && (confirmed || (accounts.length > 0 && incompleteAccountIds.length === 0));
+    const { confirmed, revision, awaitingUpload }: ConfirmationState = confirmation;
+    const complete: boolean = !isPartial && !awaitingUpload && (confirmed || (accounts.length > 0 && incompleteAccountIds.length === 0));
     return { confirmed, revision, complete, incompleteAccountIds: complete ? [] : incompleteAccountIds.toSorted(compareCodeUnits) };
 }

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ImportCommitApplication } from '../../src/modules/statement-import/application/import-commit.application';
 import { ImportCommitView } from '../../src/modules/statement-import/domain/statement-import.types';
+import type { CommitInput } from '../../src/modules/statement-import/services/statement-commit.service';
 import { ConfirmationResult } from '../../src/modules/spending-summary/domain/month-coverage.types';
 import { MonthlySurplus } from '../../src/modules/spending-summary/domain/monthly-surplus.types';
 import { MonthlySummary } from '../../src/modules/spending-summary/domain/spending-summary.types';
@@ -37,11 +38,11 @@ describe('monthly surplus', () => {
         await harness.stop();
     });
 
-    async function commit(owner: Account, text: string): Promise<ImportCommitView> {
+    async function commit(owner: Account, text: string, input: CommitInput = {}): Promise<ImportCommitView> {
         const imports = harness.app.get(ImportCommitApplication, { strict: false });
         const buffer = Buffer.from(text);
         const originalname = text.startsWith('<OFX>') ? 'statement.ofx' : 'statement.csv';
-        return harness.inCompany(owner.company.id, () => imports.commit({ buffer, originalname, size: buffer.length }, {}));
+        return harness.inCompany(owner.company.id, () => imports.commit({ buffer, originalname, size: buffer.length }, input));
     }
 
     async function undo(owner: Account, id: string): Promise<void> {
@@ -387,6 +388,63 @@ describe('monthly surplus', () => {
         const INTER =
             '<OFX><FI><ORG>Banco Inter</FI><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>7777</CCACCTFROM><BANKTRANLIST>\n<STMTTRN><DTPOSTED>20251120<TRNAMT>-3000.00<FITID>i1<MEMO>Loja C</STMTTRN>\n</BANKTRANLIST></CCSTMTRS></OFX>';
 
+        it('recupera a cobertura ao reenviar o extrato inteiro depois de desfazer, sem revalidar a confirmação', async () => {
+            const owner = await harness.signUp('resend-full');
+            const original = await commit(owner, december());
+            const first = await confirm(owner, true, null);
+            await undo(owner, original.id);
+            await commit(owner, december());
+            expect(await surplus(owner)).toMatchObject({
+                status: 'certain',
+                coverage: { confirmed: false, complete: true, revision: first.revision }
+            });
+        });
+
+        it('mantém a cobertura ao trocar a conta do extrato completo na mesma operação', async () => {
+            const owner = await harness.signUp('replace-full');
+            const original = await commit(owner, december());
+            const first = await confirm(owner, true, null);
+            const replacement = await commit(owner, december(), {
+                replacesImportId: original.id,
+                newAccountName: 'Destino',
+                newAccountKind: 'checking'
+            });
+            expect(replacement.accountId).not.toBe(original.accountId);
+            expect(await surplus(owner)).toMatchObject({
+                status: 'certain',
+                coverage: { confirmed: false, complete: true, revision: first.revision }
+            });
+        });
+
+        it('mantém o mês parcial quando só a primeira metade é reenviada', async () => {
+            const owner = await harness.signUp('resend-half');
+            const original = await commit(owner, december());
+            const first = await confirm(owner, true, null);
+            await undo(owner, original.id);
+            const half = await commit(owner, statement('341', '20251201', '20251215', ['20251206', '5000.00', 'SALARIO']));
+            expect(await surplus(owner)).toMatchObject({
+                status: 'partial',
+                coverage: { confirmed: false, complete: false, revision: first.revision, incompleteAccountIds: [half.accountId] }
+            });
+        });
+
+        it('mantém o mês parcial ao desfazer mesmo que outro extrato da conta já cubra o mês', async () => {
+            const owner = await harness.signUp('undo-with-coverage');
+            const original = await commit(owner, statement('341', '20251201', '20251231', ['20251214', '-80.00', 'MERCADO']));
+            await commit(owner, december(), { accountId: original.accountId });
+            const first = await confirm(owner, true, null);
+            await undo(owner, original.id);
+            expect(await surplus(owner)).toMatchObject({
+                status: 'partial',
+                coverage: { confirmed: false, complete: false, revision: first.revision, incompleteAccountIds: [] }
+            });
+            await commit(owner, CSV, { accountId: original.accountId });
+            expect(await surplus(owner)).toMatchObject({
+                status: 'certain',
+                coverage: { confirmed: false, complete: true, revision: first.revision }
+            });
+        });
+
         it('derruba a confirmação quando só o período declarado do extrato desfeito alcança o mês', async () => {
             const owner = await harness.signUp('undo-declared');
             await commit(owner, december());
@@ -399,6 +457,10 @@ describe('monthly surplus', () => {
                 reasons: ['incomplete_month'],
                 coverage: { confirmed: false, complete: false }
             });
+            await commit(owner, statement('77', '20251101', '20251130', ['20251130', '-500.00', 'ESCOLA']));
+            expect((await surplus(owner)).coverage).toMatchObject({ confirmed: false, complete: false });
+            await commit(owner, statement('77', '20251101', '20251231', ['20251130', '-500.00', 'ESCOLA']));
+            expect((await surplus(owner)).coverage).toMatchObject({ confirmed: false, complete: true });
         });
 
         it('mantém a confirmação ao enviar outro extrato ou desfazer um extrato de outro mês ou de outra empresa', async () => {

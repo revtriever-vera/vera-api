@@ -6,7 +6,7 @@ export type MonthConfirmation = Pick<ConfirmationRow, 'confirmed' | 'revision'>;
 export type StoredConfirmation = Pick<ConfirmationRow, 'month' | 'confirmed' | 'revision' | 'updatedAt'>;
 
 export interface ConfirmationState extends MonthConfirmation {
-    readonly invalidated: boolean;
+    readonly awaitingUpload: boolean;
 }
 
 export interface ConfirmationChange {

@@ -119,6 +119,19 @@ describe('month coverage', () => {
         });
     });
 
+    it('retoma a cobertura automática só com envio posterior ao último desfazer, sem restaurar a confirmação', () => {
+        const undoneAt = new Date('2027-01-01T12:00:02Z');
+        const full = ledger(range('2026-12-01', '2026-12-31'));
+        const half = ledger(range('2026-12-01', '2026-12-15'));
+        const before = confirmationState(CONFIRMED, undoneAt, new Date('2027-01-01T12:00:01Z'));
+        const same = confirmationState(CONFIRMED, undoneAt, undoneAt);
+        const after = confirmationState(CONFIRMED, undoneAt, new Date('2027-01-01T12:00:03Z'));
+        expect(monthCoverage(MONTH, full, [], before).complete).toBe(false);
+        expect(monthCoverage(MONTH, full, [], same).complete).toBe(false);
+        expect(monthCoverage(MONTH, full, [], after)).toMatchObject({ confirmed: false, complete: true, revision: CONFIRMED.revision });
+        expect(monthCoverage(MONTH, half, [], after)).toMatchObject({ confirmed: false, complete: false, incompleteAccountIds: ['bank'] });
+    });
+
     it('preserva a cobertura automática se não havia confirmação ao desfazer', () => {
         const full = range('2026-12-01', '2026-12-31');
         const state = confirmationState({ ...CONFIRMED, confirmed: false }, new Date('2027-01-01T12:00:01Z'));
