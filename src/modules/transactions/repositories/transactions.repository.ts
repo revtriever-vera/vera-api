@@ -123,11 +123,11 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return this.scopedSelect().selectAll().where('accountId', '=', accountId).where('absorbedExternalId', 'in', externalIds).execute();
     }
 
-    public async listUnabsorbedProviderRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
+    public async listProviderRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
         return this.inDateRange(this.scopedSelect().selectAll(), fromDate, toDate)
             .where('accountId', '=', accountId)
             .where('source', 'in', BANK_CONNECTION_SOURCES)
-            .where('absorbedExternalId', 'is', null)
+            .where('isSample', '=', false)
             .execute();
     }
 
@@ -135,6 +135,7 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return this.inDateRange(this.scopedSelect().selectAll(), fromDate, toDate)
             .where('accountId', '=', accountId)
             .where('source', 'in', FILE_SOURCES)
+            .where('isSample', '=', false)
             .execute();
     }
 
@@ -182,6 +183,16 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
             .select('id')
             .where('isSample', '=', false)
             .where('source', '<>', TRANSACTION_SOURCES.sample)
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
+    }
+
+    public async hasAnyByAccountExcludingImport(accountId: string, excludedImportId: string): Promise<boolean> {
+        const row: { id: string } | undefined = await this.scopedSelect()
+            .select('id')
+            .where('accountId', '=', accountId)
+            .where((eb) => eb.or([eb('importId', 'is', null), eb('importId', '<>', excludedImportId)]))
             .limit(1)
             .executeTakeFirst();
         return row !== undefined;
@@ -279,6 +290,25 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return this.scopedSelect().selectAll().where('id', 'in', ids).execute();
     }
 
+    public async lockByIds(ids: readonly string[]): Promise<Transaction[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+        return this.scopedSelect().selectAll().where('id', 'in', ids).orderBy('id', 'asc').forUpdate().execute();
+    }
+
+    public async lockByImport(importId: string): Promise<Transaction[]> {
+        return this.scopedSelect().selectAll().where('importId', '=', importId).orderBy('id', 'asc').forUpdate().execute();
+    }
+
+    public async reassignImport(ids: readonly string[], importId: string): Promise<number> {
+        if (ids.length === 0) {
+            return 0;
+        }
+        const updated: Transaction[] = await this.updateManyRows({ id: [...ids] }, { importId });
+        return updated.length;
+    }
+
     public async totals(filter: TransactionFilter): Promise<TransactionTotals> {
         const row: { count: unknown; inMinor: unknown; outMinor: unknown } | undefined = await this.filtered(this.scopedSelect(), filter)
             .select((eb) => [
@@ -361,6 +391,14 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
 
     public async softDeleteByImport(importId: string): Promise<number> {
         const removed: Transaction[] = await this.updateManyRows({ importId }, { deletedAt: new Date() });
+        return removed.length;
+    }
+
+    public async softDeleteByIds(ids: readonly string[]): Promise<number> {
+        if (ids.length === 0) {
+            return 0;
+        }
+        const removed: Transaction[] = await this.updateManyRows({ id: [...ids] }, { deletedAt: new Date() });
         return removed.length;
     }
 

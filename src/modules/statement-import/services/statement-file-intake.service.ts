@@ -5,7 +5,7 @@ import { detectFormat } from '../domain/format-detector';
 import { statementOfReading } from '../domain/model-reading';
 import { OpenModelPreview, StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
 import {
-    AccountHint,
+    AccountSuggestionRequest,
     IMPORT_FORMAT_VALUES,
     IMPORT_FORMATS,
     ImportCommitView,
@@ -21,7 +21,8 @@ import { AccountChoice, StatementCommitService } from './statement-commit.servic
 import { StatementModelPreviewService } from './statement-model-preview.service';
 import { ReviewPreview, StatementPreviewService } from './statement-preview.service';
 
-export type { AccountHint, ImportChannel, UploadedStatement };
+export type { AccountHint } from '../domain/statement-import.types';
+export type { AccountSuggestionRequest, ImportChannel, UploadedStatement };
 export { IMPORT_CHANNELS };
 
 export type StatementFileFormat = 'ofx' | 'bank_csv';
@@ -65,6 +66,7 @@ export interface StatementFileReview {
     readonly suggestedAccountId: string | null;
     readonly institution: string | null;
     readonly numberLast4: string | null;
+    readonly accountKind: NewAccountKind | null;
     readonly alreadyImportedAt: string | null;
     readonly uncategorized: number;
 }
@@ -115,10 +117,6 @@ function isImportFormat(format: StoredImportFormat): format is ImportFormat {
     return (IMPORT_FORMAT_VALUES as readonly string[]).includes(format);
 }
 
-function kindOf(format: ImportFormat): NewAccountKind {
-    return format === IMPORT_FORMATS.csvNubankCard ? 'credit_card' : 'other';
-}
-
 function reviewOf(review: ReviewPreview): StatementFileReview {
     const preview: ImportPreview = review.preview;
     return {
@@ -131,6 +129,7 @@ function reviewOf(review: ReviewPreview): StatementFileReview {
         suggestedAccountId: preview.suggestedAccountId,
         institution: preview.accountHint?.institution ?? null,
         numberLast4: preview.accountHint?.numberLast4 ?? null,
+        accountKind: review.accountKind,
         alreadyImportedAt: preview.alreadyImportedAt,
         uncategorized: review.uncategorized
     };
@@ -156,13 +155,14 @@ function readingOf(preview: ImportPreview, previewId: string, expiresAt: string,
     };
 }
 
-function choiceOf(target: StatementTarget, institution: string | null, kind: NewAccountKind): AccountChoice {
+function choiceOf(target: StatementTarget, institution: string | null): AccountChoice {
     if (target.accountId !== null) {
         return { accountId: target.accountId };
     }
+    const newAccountName: string | undefined = target.accountName ?? institution ?? undefined;
     return {
-        newAccountName: target.accountName ?? institution ?? undefined,
-        newAccountKind: kind,
+        newAccountName,
+        newAccountKind: newAccountName === undefined ? 'other' : undefined,
         newAccountInstitution: institution ?? target.accountName ?? undefined
     };
 }
@@ -231,8 +231,8 @@ export class StatementFileIntakeService {
         }
     }
 
-    public async suggestAccounts(hints: readonly AccountHint[]): Promise<(string | null)[]> {
-        return this.previews.suggestAccounts(hints);
+    public async suggestAccounts(requests: readonly AccountSuggestionRequest[]): Promise<(string | null)[]> {
+        return this.previews.suggestAccounts(requests);
     }
 
     public async isOpen(previewId: string): Promise<boolean> {
@@ -240,7 +240,7 @@ export class StatementFileIntakeService {
     }
 
     public async commitReading(previewId: string, target: StatementTarget, channel: ImportChannel): Promise<StatementImported> {
-        const view: ImportCommitView = await this.commits.commitPreview({ previewId, ...choiceOf(target, null, 'other') }, channel);
+        const view: ImportCommitView = await this.commits.commitPreview({ previewId, ...choiceOf(target, null) }, channel);
         return this.importedOf(view);
     }
 
@@ -286,7 +286,7 @@ export class StatementFileIntakeService {
         const chosen: ImportFormat = isImportFormat(format) ? format : IMPORT_FORMATS.csvGeneric;
         const view: ImportCommitView = await this.commits.commit(
             upload,
-            { format: chosen, ...choiceOf(target, preview.accountHint?.institution ?? null, kindOf(chosen)) },
+            { format: chosen, ...choiceOf(target, preview.accountHint?.institution ?? null) },
             channel
         );
         return this.importedOf(view);

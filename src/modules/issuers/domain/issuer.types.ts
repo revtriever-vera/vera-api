@@ -39,6 +39,7 @@ export interface Issuer {
 
 export interface IssuerRecord extends Issuer {
     readonly aliases: readonly string[];
+    readonly bankAliases?: readonly string[];
 }
 
 export interface IssuerGroup {

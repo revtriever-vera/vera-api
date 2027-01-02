@@ -158,6 +158,8 @@ export interface StoredItem {
     readonly duplicate: boolean;
 }
 
+export type AttachmentAccountKind = 'checking' | 'savings' | 'credit_card' | 'other';
+
 export interface AttachmentReading {
     readonly transactions: number;
     readonly periodStart: string | null;
@@ -168,6 +170,7 @@ export interface AttachmentReading {
     readonly pagesNotRead: number;
     readonly institution: string | null;
     readonly numberLast4: string | null;
+    readonly accountKind: AttachmentAccountKind | null;
     readonly suggestedAccountId: string | null;
     readonly alreadyImportedAt: string | null;
     readonly uncategorized: number | null;

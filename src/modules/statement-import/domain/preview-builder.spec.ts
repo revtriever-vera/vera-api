@@ -25,6 +25,7 @@ describe('buildPreview', () => {
             rejections: Array.from({ length: 25 }, (_unused, index: number) => ({ line: index, reason: 'invalid_date' as const })),
             currency: null,
             accountHint: null,
+            accountKind: null,
             columns: ['a'],
             pendingMappingRecords: null
         };
@@ -50,6 +51,7 @@ describe('buildPreview', () => {
             rejections: [],
             currency: null,
             accountHint: null,
+            accountKind: null,
             columns: ['a'],
             pendingMappingRecords: 7
         };

@@ -5,6 +5,8 @@ const MAX_ADDRESS_LENGTH: number = 320;
 const ACCOUNT_NAME_MAX_LENGTH: number = 80;
 const CONTROL_CHARACTERS: RegExp = /^[^\p{Cc}]*$/u;
 
+const ACCOUNT_KIND_VALUES = ['checking', 'savings', 'credit_card', 'other'] as const;
+
 const UNREADABLE_REASON_VALUES = [
     'no_transactions',
     'unreadable',
@@ -74,9 +76,11 @@ export const attachmentPreviewSchema = z.object({
         .describe('Outgoing transactions that the rules, the bank and the dictionary would leave without a category, null when unknown')
 });
 
-export const storedAttachmentReadingSchema = attachmentPreviewSchema
-    .omit({ origin: true, uncategorized: true })
-    .extend({ uncategorized: z.number().int().nullable().default(null), numberLast4: z.string().nullable().default(null) });
+export const storedAttachmentReadingSchema = attachmentPreviewSchema.omit({ origin: true, uncategorized: true }).extend({
+    uncategorized: z.number().int().nullable().default(null),
+    numberLast4: z.string().nullable().default(null),
+    accountKind: z.enum(ACCOUNT_KIND_VALUES).nullable().default(null)
+});
 
 export const attachmentReadingSchema = z.object({
     status: z.enum(['ready', 'unreadable']).describe('ready: read, with the preview; unreadable: could not be read, see reason'),

@@ -14,6 +14,7 @@ const SPENDING_TABLES: readonly string[] = [
     'FinancialAccounts',
     'SpendingCategories',
     'SpendingSettings',
+    'TransactionImportChanges',
     'TransactionImports',
     'Transactions'
 ];
@@ -50,6 +51,17 @@ describe('spending account deletion', () => {
             headers: { authorization: `Bearer ${owner.token}` }
         });
         expect(imported.status).toBe(201);
+        const firstImport: { accountId: string } = (await imported.json()) as { accountId: string };
+        const repeatedForm: FormData = new FormData();
+        repeatedForm.append('format', 'ofx');
+        repeatedForm.append('accountId', firstImport.accountId);
+        repeatedForm.append('file', new Blob([new Uint8Array(fixture('nubank-cartao-1.02.ofx'))]), 'extrato.ofx');
+        const repeated: Response = await fetch(`${origin}/spending/imports`, {
+            method: 'POST',
+            body: repeatedForm,
+            headers: { authorization: `Bearer ${owner.token}` }
+        });
+        expect(repeated.status).toBe(201);
         const categories = await harness.call<{ categories: { id: string; systemKey: string | null }[] }>(
             owner.token,
             'GET',
@@ -100,7 +112,7 @@ describe('spending account deletion', () => {
         return counts;
     }
 
-    it('as nove tabelas de gastos têm companyId', async () => {
+    it('as dez tabelas de gastos têm companyId', async () => {
         const tables: string[] = await tablesWithCompanyId(harness.pg);
 
         expect(tables).toEqual(expect.arrayContaining([...SPENDING_TABLES]));

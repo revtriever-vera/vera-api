@@ -427,7 +427,8 @@
     "fgcAssociated": true,
     "status": "active",
     "mergedInto": null,
-    "aliases": ["Nubank", "Nu", "Banco Nubank"]
+    "aliases": ["Nubank", "Nu", "Banco Nubank"],
+    "bankAliases": ["Nu Pagamentos"]
   },
   {
     "id": "outro",
@@ -497,7 +498,8 @@
     "fgcAssociated": true,
     "status": "active",
     "mergedInto": null,
-    "aliases": ["Santander", "Banco Santander"]
+    "aliases": ["Santander", "Banco Santander"],
+    "bankAliases": ["Banco Santander (Brasil)", "Banco Santander Brasil"]
   },
   {
     "id": "suzano",

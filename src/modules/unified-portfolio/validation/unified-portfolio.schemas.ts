@@ -4,14 +4,15 @@ import { REPLACED_BY_REASONS, UNIFIED_ITEM_KINDS, UNIFIED_VALUE_SOURCES } from '
 
 const minorSchema = (description: string): z.ZodNumber => z.number().int().describe(description);
 
-const institutionLogoUrl = z.string().nullable().describe('API-relative path to the official bank logo, null when unavailable');
-
 const fgcGroupSchema = z.object({
     holderUserId: z.string().uuid().nullable().describe('Holder id, or null for the whole account as a separate holder'),
     groupId: z.string().describe('Financial group id'),
     groupName: z.string().describe('Financial group name'),
     displayName: z.string().describe('Bank name for one bank or financial group name for multiple banks'),
-    institutionLogoUrl,
+    institutionLogoUrl: z
+        .string()
+        .nullable()
+        .describe('Official bank logo for the FGC warning, null for multiple banks or when unavailable'),
     totalMinor: minorSchema('Sum of eligible holdings of this holder and group in BRL cents'),
     state: z.enum(['above', 'near', 'none']).describe('Above includes the limit, near starts at nearFromMinor, none means no warning'),
     itemIds: z.array(z.string().uuid()).describe('Counted portfolio items contributing to this total')
@@ -36,7 +37,6 @@ export const unifiedPortfolioItemSchema = z.object({
     group: z.enum(BALANCE_GROUPS).describe('Investment group this item belongs to'),
     name: z.string().nullable().describe('Display name of the asset, title or balance'),
     symbol: z.string().nullable().describe('Ticker symbol for positions or balances replacing a position'),
-    institutionLogoUrl,
     bank: z.string().nullable().describe('Bank or issuer name when known'),
     product: z.string().nullable().describe('Product or fixed income title kind when known'),
     assetId: z.string().uuid().nullable().describe('Catalog asset id for positions or balances replacing a position'),

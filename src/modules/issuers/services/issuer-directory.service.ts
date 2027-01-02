@@ -3,7 +3,7 @@ import groupsJson from '../data/groups.json';
 import institutionsJson from '../data/institutions.json';
 import { buildIssuerIndex, IssuerIndex, resolveRecord } from '../domain/issuer-index';
 import { issuerFitsTitle } from '../domain/issuer-kind';
-import { bankNamesOf, normalizeSearchText, searchIssuers } from '../domain/issuer-search';
+import { bankNamesOf, normalizeBankName, searchIssuers } from '../domain/issuer-search';
 import { Issuer, IssuerGroup, IssuerKind, IssuerRecord, ResolvedIssuer } from '../domain/issuer.types';
 import { groupsSchema, institutionsSchema } from '../validation/issuer-data.schemas';
 import { IssuersLogService } from './issuers-log.service';
@@ -40,7 +40,7 @@ export class IssuerDirectoryService implements OnModuleInit {
     }
 
     public bankNamed(name: string | null): ResolvedIssuer | null {
-        const id: string | null | undefined = name === null ? null : this.banks.get(normalizeSearchText(name));
+        const id: string | null | undefined = name === null ? null : this.banks.get(normalizeBankName(name));
         return id ? this.resolve(id) : null;
     }
 

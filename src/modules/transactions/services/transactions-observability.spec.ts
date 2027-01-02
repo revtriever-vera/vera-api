@@ -9,7 +9,9 @@ describe('TransactionsLogService', () => {
         const info: ReturnType<typeof vi.fn> = vi.fn();
         const service: TransactionsLogService = new TransactionsLogService({ info } as unknown as LogService);
 
-        service.ingested('pluggy', 'acc', { inserted: 1, updated: 2, unchanged: 3, duplicates: 4, superseded: 5, rejected: 6 }, 12);
+        const ingested = { inserted: 1, updated: 2, unchanged: 3, duplicates: 4, superseded: 5, rejected: 6, similar: [] };
+
+        service.ingested('pluggy', 'acc', ingested, 12);
         service.recategorized('t1', true, 3);
         service.portScope('rule_saved', 3);
 
@@ -40,7 +42,7 @@ describe('TransactionsMetricsService', () => {
         const count: ReturnType<typeof vi.fn> = vi.fn();
         const service: TransactionsMetricsService = new TransactionsMetricsService({ count } as unknown as MetricsService);
 
-        service.ingested('ofx', { inserted: 2, updated: 0, unchanged: 9, duplicates: 3, superseded: 0, rejected: 1 });
+        service.ingested('ofx', { inserted: 2, updated: 0, unchanged: 9, duplicates: 3, superseded: 0, rejected: 1, similar: [] });
 
         expect(count.mock.calls).toEqual([
             ['vera_transactions_ingested_total', { source: 'ofx', result: 'inserted' }, 2],

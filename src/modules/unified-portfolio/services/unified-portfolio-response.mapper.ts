@@ -1,13 +1,9 @@
 import { ExposureItem, fgcExposureOf } from '../../fixed-income-coverage/services/fgc-exposure';
-import { localLogoPath } from '../../issuers/services/bank-brand';
-import { IssuerDirectoryService, ResolvedIssuer } from '../../issuers/services/issuer-directory.service';
+import type { IssuerDirectoryService, ResolvedIssuer } from '../../issuers/services/issuer-directory.service';
 import type { GroupedTitleDetails } from '../../portfolio/services/holding-groups.service';
 import type { UnifiedGroupSummary, UnifiedPortfolioItem } from '../domain/unified-portfolio.types';
 import type { UnifiedPortfolioResponse } from '../validation/unified-portfolio.schemas';
 import type { UnifiedSnapshot } from './unified-portfolio.service';
-
-type GroupResponse = UnifiedPortfolioResponse['groups'][number];
-type ItemResponse = GroupResponse['items'][number];
 
 function titleOf(item: UnifiedPortfolioItem, titles: UnifiedSnapshot['titles']): GroupedTitleDetails | undefined {
     if (item.kind === 'fixed_income') {
@@ -50,18 +46,12 @@ function eligibleSource(item: UnifiedPortfolioItem): boolean {
 }
 
 export function unifiedResponseOf(snapshot: UnifiedSnapshot, issuers: IssuerDirectoryService): UnifiedPortfolioResponse {
-    const exposure: ExposureItem[] = [];
-    const itemOf = (item: UnifiedPortfolioItem): ItemResponse => {
-        const title: GroupedTitleDetails | undefined = titleOf(item, snapshot.titles);
-        const bank: ResolvedIssuer | null = bankOf(item, title, issuers);
-        if (eligibleSource(item)) {
-            exposure.push(exposureOf(item, title, bank));
-        }
-        return { ...item, institutionLogoUrl: localLogoPath(bank?.id ?? null) };
-    };
-    const groups: GroupResponse[] = snapshot.portfolio.groups.map((group: UnifiedGroupSummary): GroupResponse => ({
-        ...group,
-        items: group.items.map(itemOf)
-    }));
-    return { ...snapshot.portfolio, groups, fgc: fgcExposureOf(exposure) };
+    const exposure: ExposureItem[] = snapshot.portfolio.groups
+        .flatMap((group: UnifiedGroupSummary): UnifiedPortfolioItem[] => group.items)
+        .filter(eligibleSource)
+        .map((item: UnifiedPortfolioItem): ExposureItem => {
+            const title: GroupedTitleDetails | undefined = titleOf(item, snapshot.titles);
+            return exposureOf(item, title, bankOf(item, title, issuers));
+        });
+    return { ...snapshot.portfolio, fgc: fgcExposureOf(exposure) };
 }

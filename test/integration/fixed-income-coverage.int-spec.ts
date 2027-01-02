@@ -100,13 +100,7 @@ describe('fixed income coverage (FGC)', () => {
                 itemIds: [corrected.balance.id]
             }
         ]);
-        expect(near.groups.flatMap((group) => group.items)).toMatchObject([
-            {
-                id: corrected.balance.id,
-                institutionLogoUrl: '/spending/institution-logos/nu-financeira'
-            }
-        ]);
-        const lci = await balance(owner, { bank: 'NUBANK', product: 'lci', valueMinor: 3_200_000 });
+        const lci = await balance(owner, { bank: 'Nu Pagamentos S.A.', product: 'lci', valueMinor: 3_200_000 });
         const above = await unified(owner);
         expect(above.fgc.groups).toMatchObject([
             { state: 'above', totalMinor: 27_000_000, itemIds: [corrected.balance.id, lci.balance.id] }

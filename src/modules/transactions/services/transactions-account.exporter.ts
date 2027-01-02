@@ -12,7 +12,9 @@ import {
     PublicTransactionSource,
     Transaction,
     TransactionFilter,
-    TransactionImport
+    TransactionImport,
+    TransactionImportChange,
+    TransactionSnapshot
 } from '../domain/transactions.types';
 
 export const TRANSACTIONS_EXPORT_AREA: string = 'transactions';
@@ -52,10 +54,31 @@ export interface TransactionImportExport {
     readonly status: string;
 }
 
+export interface TransactionImportChangeSnapshotExport {
+    readonly date: string;
+    readonly amountMinor: number;
+    readonly description: string;
+    readonly counterpartyName: string | null;
+    readonly category: string | null;
+    readonly categorySource: string;
+    readonly source: PublicTransactionSource;
+    readonly installment: { readonly number: number; readonly total: number } | null;
+}
+
+export interface TransactionImportChangeExport {
+    readonly importFileName: string;
+    readonly kind: string;
+    readonly categoryUpdated: boolean;
+    readonly beforeState: TransactionImportChangeSnapshotExport;
+    readonly afterState: TransactionImportChangeSnapshotExport;
+    readonly createdAt: string;
+}
+
 export interface TransactionsExport {
     readonly accounts: FinancialAccountExport[];
     readonly transactions: TransactionExport[];
     readonly imports: TransactionImportExport[];
+    readonly importChanges: TransactionImportChangeExport[];
 }
 
 @Injectable()
@@ -79,10 +102,15 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
             accounts.map((account: FinancialAccount): [string, string] => [account.id, account.name])
         );
         const keys: ReadonlyMap<string, string> = await this.categoryKeys();
+        const realImports: TransactionImport[] = await this.allRealImports();
+        const importFiles: ReadonlyMap<string, string> = new Map<string, string>(
+            realImports.map((item: TransactionImport): [string, string] => [item.id, item.fileName])
+        );
         return {
             accounts: accounts.map((account: FinancialAccount): FinancialAccountExport => this.accountOf(account)),
             transactions: await this.allTransactions(names, keys),
-            imports: await this.allImports()
+            imports: realImports.map((item: TransactionImport): TransactionImportExport => this.importOf(item)),
+            importChanges: await this.allImportChanges(importFiles, keys)
         };
     }
 
@@ -110,14 +138,40 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
         return exported;
     }
 
-    private async allImports(): Promise<TransactionImportExport[]> {
-        const exported: TransactionImportExport[] = [];
+    private async allRealImports(): Promise<TransactionImport[]> {
+        const rows: TransactionImport[] = [];
         let page: TransactionImport[] = await this.imports.listRealPage(0, EXPORT_PAGE_SIZE);
         while (page.length > 0) {
-            exported.push(...page.map((item: TransactionImport): TransactionImportExport => this.importOf(item)));
-            page = page.length < EXPORT_PAGE_SIZE ? [] : await this.imports.listRealPage(exported.length, EXPORT_PAGE_SIZE);
+            rows.push(...page);
+            page = page.length < EXPORT_PAGE_SIZE ? [] : await this.imports.listRealPage(rows.length, EXPORT_PAGE_SIZE);
+        }
+        return rows;
+    }
+
+    private async allImportChanges(
+        importFiles: ReadonlyMap<string, string>,
+        keys: ReadonlyMap<string, string>
+    ): Promise<TransactionImportChangeExport[]> {
+        const exported: TransactionImportChangeExport[] = [];
+        let offset: number = 0;
+        let page: TransactionImportChange[] = await this.imports.listChangesPage(offset, EXPORT_PAGE_SIZE);
+        while (page.length > 0) {
+            exported.push(...this.mapChanges(page, importFiles, keys));
+            offset += page.length;
+            page = page.length < EXPORT_PAGE_SIZE ? [] : await this.imports.listChangesPage(offset, EXPORT_PAGE_SIZE);
         }
         return exported;
+    }
+
+    private mapChanges(
+        changes: readonly TransactionImportChange[],
+        importFiles: ReadonlyMap<string, string>,
+        keys: ReadonlyMap<string, string>
+    ): TransactionImportChangeExport[] {
+        return changes.flatMap((change: TransactionImportChange): TransactionImportChangeExport[] => {
+            const importFileName: string | undefined = importFiles.get(change.importId);
+            return importFileName === undefined ? [] : [this.changeOf(change, importFileName, keys)];
+        });
     }
 
     private accountOf(account: FinancialAccount): FinancialAccountExport {
@@ -156,6 +210,35 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
             duplicates: item.duplicates,
             createdAt: item.createdAt.toISOString(),
             status: item.status
+        };
+    }
+
+    private changeOf(
+        change: TransactionImportChange,
+        importFileName: string,
+        keys: ReadonlyMap<string, string>
+    ): TransactionImportChangeExport {
+        return {
+            importFileName,
+            kind: change.kind,
+            categoryUpdated: change.categoryUpdated,
+            beforeState: this.snapshotOf(change.beforeState, keys),
+            afterState: this.snapshotOf(change.afterState, keys),
+            createdAt: change.createdAt.toISOString()
+        };
+    }
+
+    private snapshotOf(snapshot: TransactionSnapshot, keys: ReadonlyMap<string, string>): TransactionImportChangeSnapshotExport {
+        const hasInstallment: boolean = snapshot.installmentNumber !== null && snapshot.installmentTotal !== null;
+        return {
+            date: snapshot.date,
+            amountMinor: snapshot.amountMinor,
+            description: snapshot.description,
+            counterpartyName: snapshot.counterpartyName,
+            category: snapshot.categoryId === null ? null : (keys.get(snapshot.categoryId) ?? null),
+            categorySource: snapshot.categorySource,
+            source: toSource(snapshot.source),
+            installment: hasInstallment ? { number: snapshot.installmentNumber ?? 0, total: snapshot.installmentTotal ?? 0 } : null
         };
     }
 }

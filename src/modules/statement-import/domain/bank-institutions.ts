@@ -18,7 +18,19 @@ const BANKS_BY_CODE: Readonly<Record<number, string>> = {
     756: 'Sicoob'
 };
 
+const INSTITUTION_ALIASES: readonly (readonly [string, string])[] = [
+    ['nupagamentos', 'nubank'],
+    ['nufinanceira', 'nubank']
+];
+
 export function bankNameOf(bankId: string | undefined): string | null {
     const digits: string = (bankId ?? '').replace(/\D/g, '');
     return digits === '' ? null : (BANKS_BY_CODE[Number(digits)] ?? null);
+}
+
+export function canonicalInstitutionKey(key: string): string {
+    const matched: readonly [string, string] | undefined = INSTITUTION_ALIASES.find(([prefix]: readonly [string, string]): boolean =>
+        key.startsWith(prefix)
+    );
+    return matched === undefined ? key : matched[1];
 }

@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ExportCursor, RowSelection, TransactionsRepository } from '../repositories/transactions.repository';
 import { addDays } from './calendar';
+import { chunkOf } from './collections';
 import { TransactionLimitReachedError, TransactionNotFoundError } from './transactions.errors';
 import {
     AccountStats,
     CategorizationOutcome,
     CategoryNet,
     DateRange,
+    INGESTION_CHUNK_SIZE,
     MAX_TRANSACTIONS_PER_COMPANY,
     MonthlyCategoryNet,
     MonthRange,
@@ -52,8 +54,8 @@ export class TransactionDomain {
         return this.transactions.findAbsorbing(accountId, externalIds);
     }
 
-    public async unabsorbedProviderRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
-        return this.transactions.listUnabsorbedProviderRows(accountId, addDays(fromDate, -1), addDays(toDate, 1));
+    public async providerRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
+        return this.transactions.listProviderRows(accountId, addDays(fromDate, -1), addDays(toDate, 1));
     }
 
     public async fileRows(accountId: string, fromDate: string, toDate: string): Promise<Transaction[]> {
@@ -96,7 +98,38 @@ export class TransactionDomain {
     }
 
     public async listByIds(ids: readonly string[]): Promise<Transaction[]> {
-        return this.transactions.listByIds(ids);
+        if (ids.length === 0) {
+            return [];
+        }
+        const rows: Transaction[] = [];
+        for (const chunk of chunkOf(ids, INGESTION_CHUNK_SIZE)) {
+            rows.push(...(await this.transactions.listByIds(chunk)));
+        }
+        return rows;
+    }
+
+    public async lockByIds(ids: readonly string[]): Promise<Transaction[]> {
+        const unique: string[] = [...new Set<string>(ids)].toSorted((left: string, right: string): number => left.localeCompare(right));
+        if (unique.length === 0) {
+            return [];
+        }
+        const rows: Transaction[] = [];
+        for (const chunk of chunkOf(unique, INGESTION_CHUNK_SIZE)) {
+            rows.push(...(await this.transactions.lockByIds(chunk)));
+        }
+        return rows;
+    }
+
+    public async lockByImport(importId: string): Promise<Transaction[]> {
+        return this.transactions.lockByImport(importId);
+    }
+
+    public async reassignImport(ids: readonly string[], importId: string): Promise<number> {
+        let updated: number = 0;
+        for (const chunk of chunkOf(ids, INGESTION_CHUNK_SIZE)) {
+            updated += await this.transactions.reassignImport(chunk, importId);
+        }
+        return updated;
     }
 
     public async totals(filter: TransactionFilter): Promise<TransactionTotals> {
@@ -109,6 +142,10 @@ export class TransactionDomain {
 
     public async hasReal(): Promise<boolean> {
         return this.transactions.hasReal();
+    }
+
+    public async hasAnyByAccountExcludingImport(accountId: string, excludedImportId: string): Promise<boolean> {
+        return this.transactions.hasAnyByAccountExcludingImport(accountId, excludedImportId);
     }
 
     public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
@@ -173,6 +210,14 @@ export class TransactionDomain {
 
     public async removeByImport(importId: string): Promise<number> {
         return this.transactions.softDeleteByImport(importId);
+    }
+
+    public async removeByIds(ids: readonly string[]): Promise<number> {
+        let removed: number = 0;
+        for (const chunk of chunkOf(ids, INGESTION_CHUNK_SIZE)) {
+            removed += await this.transactions.softDeleteByIds(chunk);
+        }
+        return removed;
     }
 
     public async releaseAbsorbedByImport(importId: string): Promise<number> {

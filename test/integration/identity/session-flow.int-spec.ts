@@ -37,6 +37,7 @@ interface MeBody {
     readonly preferredLocale: string | null;
     readonly loginProvider: string;
     readonly companyName: string;
+    readonly newVeraEnabled: boolean;
     readonly modules: { readonly portfolio: boolean; readonly spending: boolean };
 }
 
@@ -276,6 +277,7 @@ describe('identity session flow', () => {
             preferredLocale: null,
             loginProvider: 'facebook',
             companyName: 'Empresa me',
+            newVeraEnabled: false,
             modules: { portfolio: true, spending: true }
         });
     });

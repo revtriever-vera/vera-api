@@ -10,15 +10,20 @@ function build(
     const names: string[] = [
         'findByExternalIds',
         'findAbsorbing',
-        'listUnabsorbedProviderRows',
+        'listProviderRows',
         'listFileRows',
         'insertManyIfAbsent',
         'markSuperseded',
         'markAbsorbed',
         'listPage',
         'listAfter',
+        'listByIds',
+        'lockByIds',
+        'lockByImport',
+        'reassignImport',
         'totals',
         'hasReal',
+        'hasAnyByAccountExcludingImport',
         'countUncategorizedOutgoing',
         'statsByAccount',
         'monthlyNetByCategory',
@@ -26,6 +31,7 @@ function build(
         'countOtherCurrencies',
         'softDeleteByAccounts',
         'softDeleteByImport',
+        'softDeleteByIds',
         'clearAbsorbedByImport',
         'selectBatch',
         'countSelection',
@@ -35,6 +41,9 @@ function build(
     const repo: Record<string, ReturnType<typeof vi.fn>> = Object.fromEntries(
         names.map((name: string) => [name, vi.fn().mockResolvedValue(1)])
     );
+    repo['listByIds'] = vi.fn().mockResolvedValue([makeTransaction({ id: 't1' })]);
+    repo['lockByIds'] = vi.fn().mockResolvedValue([makeTransaction({ id: 't1' })]);
+    repo['lockByImport'] = vi.fn().mockResolvedValue([makeTransaction({ id: 't1' })]);
     repo['countActive'] = vi.fn().mockResolvedValue(count);
     repo['findById'] = vi.fn().mockResolvedValue(found);
     repo['patch'] = vi.fn().mockResolvedValue(found);
@@ -81,10 +90,10 @@ describe('TransactionDomain', () => {
     it('alarga a janela de busca entre fontes em um dia para cada lado', async () => {
         const { domain, repo } = build();
 
-        await domain.unabsorbedProviderRows('a', '2026-09-10', '2026-09-30');
+        await domain.providerRows('a', '2026-09-10', '2026-09-30');
         await domain.fileRows('a', '2026-09-01', '2026-10-01');
 
-        expect(repo['listUnabsorbedProviderRows']).toHaveBeenCalledWith('a', '2026-09-09', '2026-10-01');
+        expect(repo['listProviderRows']).toHaveBeenCalledWith('a', '2026-09-09', '2026-10-01');
         expect(repo['listFileRows']).toHaveBeenCalledWith('a', '2026-08-31', '2026-10-02');
     });
 
@@ -92,9 +101,17 @@ describe('TransactionDomain', () => {
         const { domain, repo } = build();
 
         await expect(domain.removeByAccounts([])).resolves.toBe(0);
+        await expect(domain.removeByIds([])).resolves.toBe(0);
+        await expect(domain.listByIds([])).resolves.toEqual([]);
+        await expect(domain.lockByIds([])).resolves.toEqual([]);
+        await expect(domain.reassignImport([], 'i2')).resolves.toBe(0);
         await expect(domain.applyOutcome([], { categoryId: null, source: 'none', ruleId: null })).resolves.toBe(0);
         await expect(domain.moveCategory([], 'c')).resolves.toBe(0);
         expect(repo['softDeleteByAccounts']).not.toHaveBeenCalled();
+        expect(repo['softDeleteByIds']).not.toHaveBeenCalled();
+        expect(repo['listByIds']).not.toHaveBeenCalled();
+        expect(repo['lockByIds']).not.toHaveBeenCalled();
+        expect(repo['reassignImport']).not.toHaveBeenCalled();
         expect(repo['applyOutcome']).not.toHaveBeenCalled();
         expect(repo['moveCategory']).not.toHaveBeenCalled();
     });
@@ -112,6 +129,7 @@ describe('TransactionDomain', () => {
         await domain.listAfter(filter, null, 1000);
         await domain.totals(filter);
         await domain.hasReal();
+        await domain.hasAnyByAccountExcludingImport('a', 'i1');
         await domain.countUncategorizedOutgoing();
         await domain.statsByAccount(['a']);
         await domain.statsByAccount([]);
@@ -120,6 +138,11 @@ describe('TransactionDomain', () => {
         await domain.countOtherCurrencies('2026-09');
         await domain.removeByAccounts(['a']);
         await domain.removeByImport('i');
+        await domain.removeByIds(['t1']);
+        await domain.listByIds(['t1']);
+        await domain.lockByIds(['t2', 't1', 't2']);
+        await domain.lockByImport('i');
+        await domain.reassignImport(['t1', 't2'], 'i2');
         await domain.releaseAbsorbedByImport('i');
         await domain.selectBatch({ kind: 'rule', ruleId: 'r' }, null, 10, false);
         await domain.countSelection({ kind: 'rule', ruleId: 'r' }, false);
@@ -127,6 +150,10 @@ describe('TransactionDomain', () => {
         await domain.moveCategory(['t'], 'c');
 
         expect(repo['statsByAccount']).toHaveBeenCalledTimes(2);
+        expect(repo['hasAnyByAccountExcludingImport']).toHaveBeenCalledWith('a', 'i1');
+        expect(repo['lockByIds']).toHaveBeenCalledWith(['t1', 't2']);
+        expect(repo['lockByImport']).toHaveBeenCalledWith('i');
+        expect(repo['reassignImport']).toHaveBeenCalledWith(['t1', 't2'], 'i2');
         expect(repo['clearAbsorbedByImport']).toHaveBeenCalledWith('i');
         expect(repo['applyOutcome']).toHaveBeenCalledWith(['t'], { categoryId: 'c', source: 'rule', ruleId: 'r' });
     });
