@@ -3,7 +3,7 @@ import { AppLocale } from '../../../shared/i18n/locale';
 import { CompaniesRepository } from '../repositories/companies.repository';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { AccountClosedError, AccountModulesEmptyError } from './identity.errors';
-import { AccountModules, AccountModulesChange, Company, modulesOf } from './identity.types';
+import { AccountModules, AccountModulesChange, Company, modulesOf, NewVeraChange, NewVeraChangeInput } from './identity.types';
 
 export interface CreateCompanyInput {
     readonly name: string;
@@ -70,6 +70,20 @@ export class CompanyDomain {
             spendingModuleEnabled: next.spending
         });
         return updated ? modulesOf(updated) : next;
+    }
+
+    public async changeNewVera(companyId: string, input: NewVeraChangeInput): Promise<NewVeraChange | null> {
+        const company: Company | null = await this.companies.lockById(companyId);
+        if (!company || company.isPlatform) {
+            return null;
+        }
+        const { enabled } = input;
+        const previousEnabled: boolean | null = company.newVeraEnabled;
+        if (previousEnabled === enabled) {
+            return { previousEnabled, enabled };
+        }
+        const updated: Company | null = await this.companies.setNewVeraEnabled(companyId, enabled);
+        return updated ? { previousEnabled, enabled: updated.newVeraEnabled } : null;
     }
 
     public async eraseCompany(companyId: string): Promise<boolean> {

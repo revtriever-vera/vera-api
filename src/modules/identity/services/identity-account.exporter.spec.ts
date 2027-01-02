@@ -35,6 +35,7 @@ const COMPANY: Company = {
     updatedAt: AT,
     deletedAt: null,
     trialStartedAt: null,
+    newVeraEnabled: null,
     portfolioModuleEnabled: true,
     spendingModuleEnabled: true
 };
@@ -86,6 +87,7 @@ describe('IdentityAccountExporter', () => {
                 name: 'Empresa Teste',
                 locale: 'pt-BR',
                 timezone: 'America/Sao_Paulo',
+                newVeraEnabled: null,
                 modules: { portfolio: true, spending: true },
                 createdAt: AT.toISOString()
             },
