@@ -3,6 +3,7 @@ import { UsingTransaction } from '../../../core/database/using-transaction.decor
 import { CandidatePool } from '../domain/cross-source-matcher';
 import { chunkOf } from '../domain/collections';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
+import { matchedSnapshotOf, snapshotOfRow, updatedSnapshotOf } from '../domain/import-undo';
 import {
     Decision,
     PlannedItem,
@@ -22,6 +23,7 @@ import {
     CategorizationOutcome,
     DateRange,
     FinancialAccount,
+    IMPORT_CHANGE_KINDS,
     INGESTION_CHUNK_SIZE,
     IngestionBatch,
     INGESTION_CHANNELS,
@@ -30,6 +32,7 @@ import {
     IngestionResult,
     NewTransaction,
     PreparedTransaction,
+    RecordImportChangeInput,
     SimilarMatch,
     TRANSACTION_SOURCES,
     Transaction,
@@ -378,9 +381,11 @@ export class TransactionIngestionService {
         const inserted: Set<string> = new Set<string>(await this.transactions.insertMany(rows));
         let result: IngestionResult = EMPTY_RESULT;
         const similar: SimilarMatch[] = [];
+        const changes: RecordImportChangeInput[] = [];
         for (const entry of planned) {
-            result = bump(result, await this.apply(batch, entry, inserted, outcomes, similar));
+            result = bump(result, await this.apply(batch, entry, inserted, outcomes, similar, changes));
         }
+        await this.imports.recordChanges(changes);
         return { result: { ...result, similar }, newBySource: newBySourceOf(rows, inserted) };
     }
 
@@ -457,7 +462,8 @@ export class TransactionIngestionService {
         entry: PlannedItem,
         inserted: ReadonlySet<string>,
         outcomes: ReadonlyMap<string, CategorizationOutcome>,
-        similar: SimilarMatch[]
+        similar: SimilarMatch[],
+        changes: RecordImportChangeInput[]
     ): Promise<Counter> {
         const decision: Decision = entry.decision;
         const item: PreparedTransaction = entry.item;
@@ -466,9 +472,43 @@ export class TransactionIngestionService {
             return 'duplicates';
         }
         if (decision.kind === 'update') {
-            await this.update(decision.row, item, outcomes.get(item.externalId));
+            await this.applyUpdate(batch, decision.row, item, outcomes.get(item.externalId), changes);
             return 'updated';
         }
+        return this.applyRemaining(batch, entry, inserted, similar, changes);
+    }
+
+    private async applyUpdate(
+        batch: IngestionBatch,
+        row: Transaction,
+        item: PreparedTransaction,
+        outcome: CategorizationOutcome | undefined,
+        changes: RecordImportChangeInput[]
+    ): Promise<void> {
+        await this.update(row, item, outcome);
+        const importId: string | null = batch.importId ?? null;
+        if (importId === null) {
+            return;
+        }
+        changes.push({
+            importId,
+            transactionId: row.id,
+            kind: IMPORT_CHANGE_KINDS.updated,
+            beforeState: snapshotOfRow(row),
+            afterState: updatedSnapshotOf(row, item, outcome),
+            categoryUpdated: outcome !== undefined
+        });
+    }
+
+    private async applyRemaining(
+        batch: IngestionBatch,
+        entry: PlannedItem,
+        inserted: ReadonlySet<string>,
+        similar: SimilarMatch[],
+        changes: RecordImportChangeInput[]
+    ): Promise<Counter> {
+        const decision: Decision = entry.decision;
+        const item: PreparedTransaction = entry.item;
         if (decision.kind === 'supersede' && inserted.has(item.externalId)) {
             await this.transactions.markSuperseded(decision.file.id, decision.id);
             return 'superseded';
@@ -477,7 +517,27 @@ export class TransactionIngestionService {
             recordSimilar(decision, item, similar);
             return 'inserted';
         }
+        this.recordMatched(batch, entry, changes);
         return this.alreadyThere(batch, decision) ? 'duplicates' : 'unchanged';
+    }
+
+    private recordMatched(batch: IngestionBatch, entry: PlannedItem, changes: RecordImportChangeInput[]): void {
+        const importId: string | null = batch.importId ?? null;
+        const matched: Transaction | null = entry.matched;
+        if (importId === null || matched === null || !isFileSource(batch.source)) {
+            return;
+        }
+        if (!isFileSource(matched.source) || matched.importId === importId) {
+            return;
+        }
+        changes.push({
+            importId,
+            transactionId: matched.id,
+            kind: IMPORT_CHANGE_KINDS.matched,
+            beforeState: snapshotOfRow(matched),
+            afterState: matchedSnapshotOf(batch.source, entry.item, matched),
+            categoryUpdated: false
+        });
     }
 
     private alreadyThere(batch: IngestionBatch, decision: Decision): boolean {

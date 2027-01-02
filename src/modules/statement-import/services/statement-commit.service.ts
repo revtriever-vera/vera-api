@@ -279,7 +279,9 @@ export class StatementCommitService {
             fileSha256: batch.sha256,
             rows: rows.length,
             periodStart: period.start,
-            periodEnd: period.end
+            periodEnd: period.end,
+            createdAccount: target.created,
+            filledNumberLast4: target.reservation?.numberLast4 ?? null
         });
         return { batch, target, recorded };
     }
