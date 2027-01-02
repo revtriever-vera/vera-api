@@ -18,6 +18,7 @@ function build(
         'listPage',
         'listAfter',
         'listByIds',
+        'lockCompany',
         'lockByIds',
         'lockByImport',
         'reassignImport',
@@ -140,6 +141,7 @@ describe('TransactionDomain', () => {
         await domain.removeByImport('i');
         await domain.removeByIds(['t1']);
         await domain.listByIds(['t1']);
+        await domain.lockCompany();
         await domain.lockByIds(['t2', 't1', 't2']);
         await domain.lockByImport('i');
         await domain.reassignImport(['t1', 't2'], 'i2');
@@ -151,6 +153,7 @@ describe('TransactionDomain', () => {
 
         expect(repo['statsByAccount']).toHaveBeenCalledTimes(2);
         expect(repo['hasAnyByAccountExcludingImport']).toHaveBeenCalledWith('a', 'i1');
+        expect(repo['lockCompany']).toHaveBeenCalledTimes(1);
         expect(repo['lockByIds']).toHaveBeenCalledWith(['t1', 't2']);
         expect(repo['lockByImport']).toHaveBeenCalledWith('i');
         expect(repo['reassignImport']).toHaveBeenCalledWith(['t1', 't2'], 'i2');

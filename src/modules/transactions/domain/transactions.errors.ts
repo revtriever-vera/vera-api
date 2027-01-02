@@ -1,4 +1,5 @@
 import { AppError } from '../../../shared/errors/app.error';
+import { RevertConflictReason } from './transactions.types';
 
 export class TransactionNotFoundError extends AppError {
     public constructor(transactionId: string) {
@@ -84,6 +85,17 @@ export class InvalidCorrectionRuleError extends AppError {
             status: 422,
             detail: 'The rule cannot be created from this transaction.',
             meta: { reason }
+        });
+    }
+}
+
+export class CategoryRevertConflictError extends AppError {
+    public constructor(transactionId: string, reason: RevertConflictReason) {
+        super({
+            code: 'transactions.category_revert_conflict',
+            status: 409,
+            detail: 'The category change can no longer be reverted because the transaction or rule changed afterwards.',
+            meta: { transactionId, reason }
         });
     }
 }

@@ -52,6 +52,7 @@ const TRANSACTION_LINKS = {
     installmentNumber: null,
     installmentTotal: null,
     categoryId: null,
+    categoryUndo: null,
     ruleId: null,
     importId: null,
     absorbedExternalId: null,

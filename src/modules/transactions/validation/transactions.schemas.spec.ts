@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { accountViewSchema, listQuerySchema, recategorizeSchema, renameAccountSchema, transactionViewSchema } from './transactions.schemas';
+import {
+    accountViewSchema,
+    listQuerySchema,
+    recategorizeSchema,
+    renameAccountSchema,
+    revertRecategorizeSchema,
+    transactionViewSchema
+} from './transactions.schemas';
 
 describe('listQuerySchema', () => {
     it('aplica os padrões e converte página e tamanho', () => {
@@ -41,18 +48,37 @@ describe('listQuerySchema', () => {
 describe('recategorizeSchema', () => {
     const id: string = '0199c3a0-1111-7c52-9d0e-3f6a1b2c4d5e';
 
-    it('aceita categoria, categoria nula e regra com categoria', () => {
+    it('aceita categoria, categoria nula e regra com categoria e aplica applyToPast true por padrão', () => {
         expect(recategorizeSchema.safeParse({ categoryId: id }).success).toBe(true);
         expect(recategorizeSchema.safeParse({ categoryId: null }).success).toBe(true);
-        expect(recategorizeSchema.safeParse({ categoryId: id, rule: { scope: 'counterparty' } }).success).toBe(true);
+        expect(recategorizeSchema.parse({ categoryId: id, rule: { scope: 'counterparty' } })).toEqual({
+            categoryId: id,
+            rule: { scope: 'counterparty', applyToPast: true }
+        });
+        expect(recategorizeSchema.parse({ categoryId: id, rule: { scope: 'description', applyToPast: false } })).toEqual({
+            categoryId: id,
+            rule: { scope: 'description', applyToPast: false }
+        });
         expect(recategorizeSchema.safeParse({ categoryId: null, rule: null }).success).toBe(true);
     });
 
     it('recusa regra sem categoria, escopo desconhecido e campos extras', () => {
         expect(recategorizeSchema.safeParse({ categoryId: null, rule: { scope: 'description' } }).success).toBe(false);
         expect(recategorizeSchema.safeParse({ categoryId: id, rule: { scope: 'contains' } }).success).toBe(false);
+        expect(recategorizeSchema.safeParse({ categoryId: id, rule: { scope: 'description', applyToPast: 'no' } }).success).toBe(false);
         expect(recategorizeSchema.safeParse({ categoryId: id, amountMinor: 1 }).success).toBe(false);
         expect(recategorizeSchema.safeParse({}).success).toBe(false);
+    });
+});
+
+describe('revertRecategorizeSchema', () => {
+    const id: string = '0199c3a0-1111-7c52-9d0e-3f6a1b2c4d5e';
+
+    it('aceita correctionId uuid e recusa vazio, formato inválido ou campo extra', () => {
+        expect(revertRecategorizeSchema.parse({ correctionId: id })).toEqual({ correctionId: id });
+        expect(revertRecategorizeSchema.safeParse({}).success).toBe(false);
+        expect(revertRecategorizeSchema.safeParse({ correctionId: 'not-a-uuid' }).success).toBe(false);
+        expect(revertRecategorizeSchema.safeParse({ correctionId: id, extra: true }).success).toBe(false);
     });
 });
 

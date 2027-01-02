@@ -13,10 +13,12 @@ describe('TransactionsLogService', () => {
 
         service.ingested('pluggy', 'acc', ingested, 12);
         service.recategorized('t1', true, 3);
+        service.reverted('t1', 'removed');
         service.portScope('rule_saved', 3);
 
         expect(info.mock.calls.map((call: unknown[]) => (call[0] as { identifier: string }).identifier)).toEqual([
             'transactions-ingest',
+            'transactions-recategorize',
             'transactions-recategorize',
             'transactions-port'
         ]);
@@ -34,6 +36,7 @@ describe('TransactionsLogService', () => {
             }
         });
         expect(Object.keys((info.mock.calls[1]?.[0] as { meta: object }).meta)).toEqual(['transactionId', 'ruleCreated', 'recategorized']);
+        expect(Object.keys((info.mock.calls[2]?.[0] as { meta: object }).meta)).toEqual(['transactionId', 'ruleAction']);
     });
 });
 
@@ -58,10 +61,12 @@ describe('TransactionsMetricsService', () => {
         service.recategorized('manual', 1);
         service.recategorized('rule', 0);
         service.recategorized('rule', 4);
+        service.recategorized('revert', 1);
 
         expect(count.mock.calls).toEqual([
             ['vera_transactions_recategorized_total', { origin: 'manual' }, 1],
-            ['vera_transactions_recategorized_total', { origin: 'rule' }, 4]
+            ['vera_transactions_recategorized_total', { origin: 'rule' }, 4],
+            ['vera_transactions_recategorized_total', { origin: 'revert' }, 1]
         ]);
     });
 });

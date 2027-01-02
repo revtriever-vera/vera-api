@@ -6,7 +6,7 @@ const INGESTED_TOTAL: string = 'vera_transactions_ingested_total';
 const RECATEGORIZED_TOTAL: string = 'vera_transactions_recategorized_total';
 const NEW_TOTAL: string = 'vera_transactions_new_total';
 
-export type RecategorizationOrigin = 'manual' | 'rule';
+export type RecategorizationOrigin = 'manual' | 'rule' | 'revert';
 
 @Injectable()
 export class TransactionsMetricsService {

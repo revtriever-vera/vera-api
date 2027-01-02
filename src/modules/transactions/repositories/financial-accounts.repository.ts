@@ -3,7 +3,13 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { ACCOUNT_KINDS, ACCOUNT_LIST_LIMIT, FinancialAccount, NewFinancialAccount } from '../domain/transactions.types';
+import {
+    ACCOUNT_KINDS,
+    ACCOUNT_LIST_LIMIT,
+    COMPANY_LOCK_PREFIX,
+    FinancialAccount,
+    NewFinancialAccount
+} from '../domain/transactions.types';
 
 type CreateAccountData = Pick<NewFinancialAccount, 'kind' | 'name' | 'institutionName' | 'numberLast4' | 'currency' | 'isSample'>;
 type CashAccountData = Pick<NewFinancialAccount, 'name' | 'currency'>;
@@ -77,7 +83,7 @@ export class FinancialAccountsRepository extends TenantRepository<'FinancialAcco
 
     public async lockCompany(): Promise<void> {
         // eslint-disable-next-line local/repository-escape -- o advisory lock não tem linha nem tabela: serializa a resolução e criação de contas de uma company
-        await this.rawSql`SELECT pg_advisory_xact_lock(hashtext(${'financial-accounts:' + this.companyId}))`.execute(this.db);
+        await this.rawSql`SELECT pg_advisory_xact_lock(hashtext(${COMPANY_LOCK_PREFIX + this.companyId}))`.execute(this.db);
     }
 
     public async lockById(id: string): Promise<FinancialAccount | null> {
