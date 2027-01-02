@@ -84,13 +84,9 @@ describe('monthly surplus', () => {
             coverage: { complete: true, confirmed: false }
         });
         expect(result.entries).toHaveLength(74);
-        expect(result.entries).toEqual(
-            expect.arrayContaining(
-                DECEMBER_STATEMENT.map(({ date, description, amountMinor }) =>
-                    expect.objectContaining({ date, description, amountMinor, countedMinor: amountMinor })
-                )
-            )
-        );
+        for (const { date, description, amountMinor } of DECEMBER_STATEMENT) {
+            expect(result.entries).toContainEqual(expect.objectContaining({ date, description, amountMinor, countedMinor: amountMinor }));
+        }
     });
 
     it('preserves the original response and observed period, persists the declared OFX fields, and recomputes both months on import and undo', async () => {

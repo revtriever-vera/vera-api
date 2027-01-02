@@ -52,7 +52,8 @@ function addCharge(bill: Bill, row: SurplusTransaction, refund: SurplusTransacti
 
 function billsOf(rows: readonly SurplusTransaction[], refunds: ReadonlyMap<string, SurplusTransaction>): Bill[] {
     const bills: Map<string, Bill> = new Map();
-    for (const row of rows.filter(isCharge).sort(byDate)) {
+    const charges: SurplusTransaction[] = rows.filter(isCharge).sort(byDate);
+    for (const row of charges) {
         const key: string = row.accountId + ':' + (row.importId ?? '');
         const bill: Bill = bills.get(key) ?? {
             card: row,

@@ -82,6 +82,7 @@ describe('month coverage', () => {
         const late = range('2026-12-17', '2026-12-28', 'other');
         const card = range('2026-12-01', '2026-12-31', 'card');
         expect(monthCoverage(MONTH, ledger(early, late, card), [card], UNCONFIRMED).incompleteAccountIds).toEqual(['bank', 'other']);
+        expect(monthCoverage(MONTH, ledger(late, early, card), [card], UNCONFIRMED).incompleteAccountIds).toEqual(['bank', 'other']);
         expect(monthCoverage(MONTH, ledger(card), [card], UNCONFIRMED).complete).toBe(false);
         expect(monthCoverage(MONTH, ledger(), [], UNCONFIRMED).complete).toBe(false);
     });

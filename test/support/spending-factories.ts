@@ -99,6 +99,17 @@ export function makeFinancialAccount(overrides: Partial<FinancialAccount> = {}):
     };
 }
 
+const IMPORT_SUMMARY = {
+    rows: 3,
+    inserted: 2,
+    duplicates: 1,
+    rejected: 0,
+    declaredPeriodStart: null,
+    declaredPeriodEnd: null,
+    ledgerBalanceMinor: null,
+    ledgerBalanceDate: null
+};
+
 export function makeTransactionImport(overrides: Partial<TransactionImport> = {}): TransactionImport {
     sequence += 1;
     return {
@@ -109,14 +120,7 @@ export function makeTransactionImport(overrides: Partial<TransactionImport> = {}
         channel: 'upload',
         fileName: 'extrato.ofx',
         fileSha256: 'a'.repeat(64),
-        rows: 3,
-        inserted: 2,
-        duplicates: 1,
-        rejected: 0,
-        declaredPeriodStart: null,
-        declaredPeriodEnd: null,
-        ledgerBalanceMinor: null,
-        ledgerBalanceDate: null,
+        ...IMPORT_SUMMARY,
         periodStart: new Date(2026, 8, 1),
         periodEnd: new Date(2026, 8, 30),
         status: 'completed',

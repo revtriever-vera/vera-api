@@ -1,3 +1,4 @@
+import { compareCodeUnits } from '../../../shared/utils/compare-code-units';
 import { DateUtil } from '../../../shared/utils/date.util';
 import type { AccountDateRange, MonthlyLedger } from '../../transactions/services/transaction-reader.service';
 import { addMonths } from './month';
@@ -62,5 +63,5 @@ export function monthCoverage(
     );
     const incompleteAccountIds: string[] = accounts.filter((id: string): boolean => !(declared.get(id) ?? observed.get(id)));
     const complete: boolean = confirmation.confirmed || (accounts.length > 0 && incompleteAccountIds.length === 0);
-    return { ...confirmation, complete, incompleteAccountIds: complete ? [] : incompleteAccountIds.toSorted() };
+    return { ...confirmation, complete, incompleteAccountIds: complete ? [] : incompleteAccountIds.toSorted(compareCodeUnits) };
 }
