@@ -110,7 +110,12 @@ export class SummaryController {
     })
     @ApiProblemResponse({ status: 422, description: 'Malformed, earlier than 2000-01 or future month', example: INVALID_MONTH })
     public async changeIncome(@Body() body: MonthlyPlanChangeDto): Promise<MonthlyPlanResult> {
-        return this.summary.changePlan({ ...body, kind: 'income' });
+        return this.summary.changePlan({
+            month: body.month,
+            amountMinor: body.amountMinor,
+            expectedRevision: body.expectedRevision,
+            kind: 'income'
+        });
     }
 
     @Put('savings-goal')
@@ -133,6 +138,11 @@ export class SummaryController {
     })
     @ApiProblemResponse({ status: 422, description: 'Malformed, earlier than 2000-01 or future month', example: INVALID_MONTH })
     public async changeSavingsGoal(@Body() body: MonthlyPlanChangeDto): Promise<MonthlyPlanResult> {
-        return this.summary.changePlan({ ...body, kind: 'savings_goal' });
+        return this.summary.changePlan({
+            month: body.month,
+            amountMinor: body.amountMinor,
+            expectedRevision: body.expectedRevision,
+            kind: 'savings_goal'
+        });
     }
 }

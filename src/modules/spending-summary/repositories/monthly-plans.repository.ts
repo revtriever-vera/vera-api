@@ -54,11 +54,6 @@ export class MonthlyPlansRepository extends TenantRepository<'SpendingMonthlyPla
     }
 
     public async listRecorded(): Promise<MonthlyPlanRow[]> {
-        return this.selectScoped()
-            .selectAll()
-            .where('revision', 'is not', null)
-            .orderBy('kind')
-            .orderBy('effectiveFrom')
-            .execute();
+        return this.selectScoped().selectAll().where('revision', 'is not', null).orderBy('kind').orderBy('effectiveFrom').execute();
     }
 }
