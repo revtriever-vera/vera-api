@@ -234,7 +234,7 @@ export class InvestmentBalancesDomain {
         const replacedIds: string[] = replacedRows.map((row: BalanceRow): string => row.id);
         const row: BalanceRow = await this.balances.insert(
             undo,
-            insertFieldsOf({ ...input, replaces: null, snapshot: null }, valueDate, source, true)
+            insertFieldsOf({ group: input.group, valueMinor: input.valueMinor, replaces: null, snapshot: null }, valueDate, source, true)
         );
         await this.changes.save(undo, { kind: 'insert', replacedIds });
         const replacedRecords: BalanceRecord[] = replacedRows.map((item: BalanceRow): BalanceRecord => recordOf(item));

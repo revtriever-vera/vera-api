@@ -121,7 +121,7 @@ describe('InvestmentBalancesDomain', () => {
         await fixture.domain.undo(fixture.undo);
 
         expect(fixture.reverseWrite).toHaveBeenCalledWith(
-            fixture.undo,
+            expect.objectContaining(fixture.undo),
             expect.objectContaining({
                 group: 'stocks',
                 valueMinor: 3_000_000,

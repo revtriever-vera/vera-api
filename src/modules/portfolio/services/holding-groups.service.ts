@@ -10,7 +10,7 @@ import { FixedIncomeValuationService, ValuedTitle } from '../../fixed-income/ser
 import { Position, PositionReaderService } from '../../positions/services/position-reader.service';
 import { buildBrlHoldings } from '../domain/brl-holdings';
 import { resolveHoldingGroup } from '../domain/holding-group';
-import { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf } from '../domain/holding-snapshot';
+import { positionSnapshotOf, titleSnapshotOf } from '../domain/holding-snapshot';
 import {
     BRL_CURRENCY,
     BrlSourceAsset,
@@ -20,7 +20,6 @@ import {
     GroupedHolding,
     GroupedHoldingsSnapshot,
     HoldingClassRef,
-    HoldingSnapshot,
     HoldingTarget,
     InvestmentGroup
 } from '../domain/holding-groups.types';
@@ -28,7 +27,7 @@ import { FIXED_INCOME_TYPE_GROUP, HOLDING_KINDS, HoldingKind, INDEX_DATA_MISSING
 import { AssetPricing, HoldingMarketLoaderService } from './holding-market-loader.service';
 
 export { BRL_CURRENCY, GROUPED_HOLDING_VALUE_SOURCES, INVESTMENT_GROUPS } from '../domain/holding-groups.types';
-export { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf };
+export { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf } from '../domain/holding-snapshot';
 export type {
     GroupedHolding,
     GroupedHoldingsSnapshot,

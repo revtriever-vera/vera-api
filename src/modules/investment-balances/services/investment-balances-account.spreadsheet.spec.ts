@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppContext } from '../../../core/context/app-context.port';
+import { XlsxCell } from '../../../shared/spreadsheet/xlsx';
 import { IdUtil } from '../../../shared/utils/id.util';
 import { HoldingGroupsService } from '../../portfolio/services/holding-groups.service';
 import { InvestmentBalancesDomain } from '../domain/investment-balances.domain';
@@ -66,9 +67,13 @@ describe('InvestmentBalancesAccountSpreadsheet', () => {
         const sheets = await exporter.sheets();
 
         expect(sheets).toHaveLength(1);
-        expect(sheets[0]?.rows).toHaveLength(1);
-        expect(sheets[0]?.rows[0]?.[0]).toBe("'=Itau Unibanco");
-        expect(sheets[0]?.rows[0]?.[1]).toBe('Renda fixa');
-        expect(sheets[0]?.rows[0]?.[4]).toBe(30_000);
+        const rows: (readonly XlsxCell[])[] = [];
+        for await (const row of sheets[0]!.rows) {
+            rows.push(row);
+        }
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.[0]).toBe("'=Itau Unibanco");
+        expect(rows[0]?.[1]).toBe('Renda fixa');
+        expect(rows[0]?.[4]).toBe(30_000);
     });
 });
