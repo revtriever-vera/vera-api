@@ -134,7 +134,17 @@ export interface HoldingTarget {
     readonly snapshot: HoldingSnapshot;
 }
 
+export interface GroupedTitleDetails {
+    readonly kind: string;
+    readonly holderUserId: string | null;
+    readonly issuerId: string | null;
+    readonly currency: string;
+    readonly matured: boolean;
+}
+
 export interface GroupedHoldingsSnapshot {
+    readonly onlyHolderUserId: string | null;
+    readonly titles: ReadonlyMap<string, GroupedTitleDetails>;
     readonly asOf: string;
     readonly usdRate: PortfolioRate | null;
     readonly holdings: readonly GroupedHolding[];

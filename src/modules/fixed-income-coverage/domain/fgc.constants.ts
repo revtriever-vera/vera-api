@@ -6,6 +6,7 @@
  */
 export const FGC_RULE_EFFECTIVE_FROM: string = '2013-05-23';
 export const FGC_LIMIT_PER_GROUP_MINOR: number = 25_000_000;
+export const FGC_NEAR_FROM_MINOR: number = 22_500_000;
 export const FGC_CAP_MINOR: number = 100_000_000;
 export const FGC_CURRENCY: string = 'BRL';
 export const FGC_COVERED_TITLE_KINDS: readonly string[] = ['cdb', 'lci', 'lca', 'lc'];

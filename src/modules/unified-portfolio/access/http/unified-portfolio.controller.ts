@@ -29,7 +29,10 @@ export class UnifiedPortfolioController {
         description:
             'Joins quoted positions, fixed income titles and reported balances into five investment groups in BRL. Each investment ' +
             'counts once: a balance replacing a position or title suppresses it in the sum, and an active group total suppresses all ' +
-            'holdings of that group while listing every superseded item. Net worth items (property, debt, FGTS, pensions) stay out.'
+            'holdings of that group while listing every superseded item. Net worth items (property, debt, FGTS, pensions) stay out. ' +
+            'FGC exposure includes eligible BRL balances and outstanding titles by holder and financial group. ' +
+            'Corrections keep the title holder. Unassigned items count toward the sole named holder when there is exactly one, ' +
+            'otherwise they form a separate whole-account group.'
     })
     @ApiZodResponse({
         status: 200,

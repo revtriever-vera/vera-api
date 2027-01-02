@@ -19,6 +19,7 @@ import {
     BrlSourceTitle,
     GroupedHolding,
     GroupedHoldingsSnapshot,
+    GroupedTitleDetails,
     HoldingClassRef,
     HoldingTarget,
     InvestmentGroup
@@ -32,6 +33,7 @@ export { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf } from '../dom
 export type {
     GroupedHolding,
     GroupedHoldingsSnapshot,
+    GroupedTitleDetails,
     GroupedHoldingValueSource,
     HoldingClassRef,
     HoldingSnapshot,
@@ -60,6 +62,20 @@ interface BuildHoldingsInput {
     readonly classes: readonly HoldingClassRef[];
     readonly assignments: readonly BrlSourceAssignment[];
     readonly usdRate: PortfolioRate | null;
+}
+
+function titleDetailsOf(entry: ValuedTitle): [string, GroupedTitleDetails] {
+    const { id, kind, holderUserId, issuerId, currency } = entry.title;
+    return [id, { kind, holderUserId, issuerId, currency, matured: entry.valuation.matured }];
+}
+
+function onlyHolderOf(positions: readonly Position[], titles: readonly ValuedTitle[]): string | null {
+    const holders: Set<string | null> = new Set([
+        ...positions.map((position: Position): string | null => position.holderUserId),
+        ...titles.map((entry: ValuedTitle): string | null => entry.title.holderUserId)
+    ]);
+    holders.delete(null);
+    return holders.size === 1 ? ([...holders][0] ?? null) : null;
 }
 
 function isRealHeldPosition(position: Position): boolean {
@@ -227,9 +243,10 @@ export class HoldingGroupsService {
             this.classes.listForCompany(),
             this.assignments.listForCompany()
         ]);
-        const positions: Position[] = rawPositions.filter((position: Position): boolean => isRealHeldPosition(position));
+        const positions: Position[] = rawPositions.filter(isRealHeldPosition);
+        const titles: ValuedTitle[] = valuedTitles.filter((entry: ValuedTitle): boolean => !entry.title.isSample);
         const assets: Asset[] = await this.market.findAssets(positions.map((position: Position): string => position.assetId));
-        return this.assembleSnapshot(positions, assets, valuedTitles, rawClasses, rawAssignments, now);
+        return this.assembleSnapshot(positions, assets, titles, rawClasses, rawAssignments, now);
     }
 
     public async listInGroup(group: InvestmentGroup, now: Date = new Date()): Promise<readonly GroupedHolding[]> {
@@ -334,7 +351,8 @@ export class HoldingGroupsService {
             assignments: rawAssignments.map((item: ClassAssignment): BrlSourceAssignment => toAssignment(item)),
             usdRate
         });
-        return { asOf, usdRate, holdings };
+        const onlyHolderUserId: string | null = onlyHolderOf(positions, valuedTitles);
+        return { asOf, usdRate, holdings, titles: new Map(valuedTitles.map(titleDetailsOf)), onlyHolderUserId };
     }
 
     private buildHoldings(input: BuildHoldingsInput): GroupedHolding[] {
