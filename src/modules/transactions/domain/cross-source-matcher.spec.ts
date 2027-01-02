@@ -75,7 +75,6 @@ describe('CandidatePool', () => {
         pool.markUsed('a');
         expect(pool.take({ amountMinor: -5000, date: '2026-09-10', normalizedDescription: 'COMPRA' })?.id).toBe('b');
         expect(pool.take({ amountMinor: -5000, date: '2026-09-10', normalizedDescription: 'COMPRA' })).toBeNull();
-        expect([...pool.usedIds()]).toEqual(['a', 'b']);
     });
 
     it('minAffinity filtra descrições sem relação e maxDays restringe a distância', () => {

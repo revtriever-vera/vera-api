@@ -95,10 +95,6 @@ export class CandidatePool<T extends MatchCandidate = MatchCandidate> {
         this.taken.add(id);
     }
 
-    public usedIds(): ReadonlySet<string> {
-        return this.taken;
-    }
-
     public peek(subject: MatchSubject, criteria?: MatchCriteria<T>): T | null {
         const candidates: T[] = this.byAmount.get(subject.amountMinor) ?? [];
         return bestOf(candidates, this.taken, subject, criteria);
