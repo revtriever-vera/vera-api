@@ -18,7 +18,8 @@ function build(): {
     const accounts: Record<string, ReturnType<typeof vi.fn>> = {
         upsertProvider: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'p' })),
         createFile: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'f' })),
-        fillNumberLast4: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'f', numberLast4: '4321' })),
+        fillNumberLast4IfEmpty: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'f', numberLast4: '4321' })),
+        clearNumberLast4If: vi.fn().mockResolvedValue(true),
         lockCompany: vi.fn().mockResolvedValue(undefined),
         require: vi
             .fn()
@@ -31,8 +32,15 @@ function build(): {
         listAll: vi.fn().mockResolvedValue([makeFinancialAccount({ id: 'f' })]),
         removeMany: vi.fn().mockImplementation((ids: string[]) => Promise.resolve(ids.map((id: string) => makeFinancialAccount({ id }))))
     };
-    const transactions: Record<string, ReturnType<typeof vi.fn>> = { removeByAccounts: vi.fn().mockResolvedValue(4) };
-    const imports: Record<string, ReturnType<typeof vi.fn>> = { removeByAccounts: vi.fn().mockResolvedValue(undefined) };
+    const transactions: Record<string, ReturnType<typeof vi.fn>> = {
+        hasAnyByAccountExcludingImport: vi.fn().mockResolvedValue(false),
+        removeByAccounts: vi.fn().mockResolvedValue(4)
+    };
+    const imports: Record<string, ReturnType<typeof vi.fn>> = {
+        listActiveIdsByAccount: vi.fn().mockResolvedValue(['imp-prev']),
+        hasActiveByAccountExcluding: vi.fn().mockResolvedValue(false),
+        removeByAccounts: vi.fn().mockResolvedValue(undefined)
+    };
     const notify: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const service: FinancialAccountService = new FinancialAccountService(
         accounts as unknown as FinancialAccountDomain,
@@ -96,29 +104,78 @@ describe('FinancialAccountService', () => {
         expect(transactions['removeByAccounts']).not.toHaveBeenCalled();
     });
 
+    it('removeFileAccountIfUnused apaga sob trava só quando não há outro lote ativo nem lançamento de outro lote', async () => {
+        const unused = build();
+        await expect(unused.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(true);
+        expect(unused.accounts['lockCompany']).toHaveBeenCalledTimes(1);
+        expect(unused.imports['hasActiveByAccountExcluding']).toHaveBeenCalledWith('f', ['imp-fail']);
+        expect(unused.transactions['hasAnyByAccountExcludingImport']).toHaveBeenCalledWith('f', 'imp-fail');
+        expect(unused.accounts['removeMany']).toHaveBeenCalledWith(['f']);
+
+        const activeImport = build();
+        activeImport.imports['hasActiveByAccountExcluding']?.mockResolvedValueOnce(true);
+        await expect(activeImport.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(false);
+        expect(activeImport.accounts['removeMany']).not.toHaveBeenCalled();
+
+        const otherTx = build();
+        otherTx.transactions['hasAnyByAccountExcludingImport']?.mockResolvedValueOnce(true);
+        await expect(otherTx.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(false);
+        expect(otherTx.accounts['removeMany']).not.toHaveBeenCalled();
+
+        const provider = build();
+        await expect(provider.service.removeFileAccountIfUnused('p', 'imp-fail')).rejects.toMatchObject({
+            code: 'transactions.account_managed_by_connection'
+        });
+        expect(provider.accounts['removeMany']).not.toHaveBeenCalled();
+    });
+
     it('lista as contas da empresa pelo domínio', async () => {
         const { service } = build();
 
         await expect(service.list()).resolves.toHaveLength(1);
     });
 
-    it('completa os 4 dígitos finais e executa operação crítica sob trava da empresa', async () => {
-        const { service, accounts } = build();
+    it('reserva o final quando vazio e devolve reserva nula quando a conta já tinha final', async () => {
+        const { service, accounts, imports } = build();
         const order: string[] = [];
         accounts['lockCompany']?.mockImplementation(() => {
             order.push('lock');
             return Promise.resolve();
         });
 
-        const updated = await service.fillNumberLast4('f', '4321');
+        const reserved = await service.reserveNumberLast4('f', '4321');
         const result = await service.withAccountLock(() => {
             order.push('work');
             return Promise.resolve('ok');
         });
 
-        expect(updated.numberLast4).toBe('4321');
-        expect(accounts['fillNumberLast4']).toHaveBeenCalledWith('f', '4321');
+        expect(reserved).toEqual({
+            account: expect.objectContaining({ id: 'f', numberLast4: '4321' }),
+            reservation: { numberLast4: '4321', priorImportIds: ['imp-prev'] }
+        });
+        expect(imports['listActiveIdsByAccount']).toHaveBeenCalledWith('f');
+        expect(accounts['fillNumberLast4IfEmpty']).toHaveBeenCalledWith('f', '4321');
         expect(result).toBe('ok');
         expect(order).toEqual(['lock', 'work']);
+
+        accounts['fillNumberLast4IfEmpty']?.mockResolvedValueOnce(null);
+        const alreadySet = await service.reserveNumberLast4('f', '4321');
+        expect(alreadySet).toEqual({ account: expect.objectContaining({ id: 'f' }), reservation: null });
+    });
+
+    it('libera o final reservado só quando nenhum outro envio ativo usou a conta depois', async () => {
+        const { service, accounts, imports } = build();
+        const reservation = { numberLast4: '4321', priorImportIds: ['imp-prev'] };
+
+        await expect(service.releaseNumberLast4('f', reservation, 'imp-fail')).resolves.toBe(true);
+        expect(accounts['lockCompany']).toHaveBeenCalledTimes(1);
+        expect(imports['hasActiveByAccountExcluding']).toHaveBeenCalledWith('f', ['imp-prev', 'imp-fail']);
+        expect(accounts['clearNumberLast4If']).toHaveBeenCalledWith('f', '4321');
+
+        accounts['clearNumberLast4If']?.mockClear();
+        imports['hasActiveByAccountExcluding']?.mockResolvedValueOnce(true);
+
+        await expect(service.releaseNumberLast4('f', reservation, 'imp-fail')).resolves.toBe(false);
+        expect(accounts['clearNumberLast4If']).not.toHaveBeenCalled();
     });
 });

@@ -77,12 +77,12 @@ export class FinancialAccountDomain {
         return account;
     }
 
-    public async fillNumberLast4(id: string, numberLast4: string): Promise<FinancialAccount> {
-        const updated: FinancialAccount | null = await this.accounts.fillNumberLast4(id, numberLast4);
-        if (updated !== null) {
-            return updated;
-        }
-        return this.require(id);
+    public async fillNumberLast4IfEmpty(id: string, numberLast4: string): Promise<FinancialAccount | null> {
+        return this.accounts.fillNumberLast4(id, numberLast4);
+    }
+
+    public async clearNumberLast4If(id: string, numberLast4: string): Promise<boolean> {
+        return this.accounts.clearNumberLast4If(id, numberLast4);
     }
 
     public async findByIds(ids: readonly string[]): Promise<FinancialAccount[]> {

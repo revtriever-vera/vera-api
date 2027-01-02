@@ -540,6 +540,17 @@ describe('auto-hospedada sem admin', () => {
         expect(((await response.json()) as ProblemBody).type).toBe('identity.platform_disabled');
     });
 
+    it('a troca de tela por conta também fica indisponível antes da autenticação', async () => {
+        const response: Response = await fetch(`${booted.origin}/platform/accounts/${crypto.randomUUID()}/new-vera`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ enabled: true })
+        });
+
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({ type: 'identity.platform_disabled' });
+    });
+
     it('a audiência admin é recusada com 404, sem criar nada', async () => {
         const credential: string = GOOGLE.register({ subject: 'g-sh', email: `sh-${crypto.randomUUID()}@example.test`, name: 'Sh' });
         const companies: number = await count(booted, 'Companies');

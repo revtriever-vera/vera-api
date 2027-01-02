@@ -31,17 +31,27 @@ describe('suggestAccount', () => {
 
     it('respeita o tipo do extrato quando informado: fatura, corrente e poupança não se misturam', () => {
         const itauCardSameLast4: SuggestionCandidate = { id: 'a8', kind: 'credit_card', institutionName: 'Itaú', numberLast4: '5678' };
-        const itauOther: SuggestionCandidate = { id: 'a9', kind: 'other', institutionName: 'Itaú', numberLast4: '5678' };
         const itauSavings: SuggestionCandidate = { id: 'a10', kind: 'savings', institutionName: 'Itaú', numberLast4: '5678' };
 
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU], 'credit_card')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauCardSameLast4], 'checking')).toBeNull();
-        expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauOther], 'credit_card')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU], 'savings')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauSavings], 'checking')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU, itauSavings], 'savings')).toBe('a10');
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, ITAU_CARD], 'credit_card')).toBe('a4');
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, ITAU_CARD], 'checking')).toBe('a1');
+    });
+
+    it('prefere a conta do mesmo tipo e usa conta antiga gravada como other só na falta dela', () => {
+        const itauOther: SuggestionCandidate = { id: 'a9', kind: 'other', institutionName: 'Itaú', numberLast4: '5678' };
+        const secondOther: SuggestionCandidate = { id: 'a11', kind: 'other', institutionName: 'Itaú', numberLast4: '9999' };
+
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauOther], 'credit_card')).toBe('a9');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [itauOther], 'credit_card')).toBe('a9');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, itauOther], 'credit_card')).toBe('a9');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, itauOther], 'checking')).toBe('a1');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD, itauOther], 'credit_card')).toBe('a4');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [itauOther, secondOther], 'credit_card')).toBeNull();
     });
 
     it('dá nulo quando não há casamento', () => {
@@ -56,16 +66,22 @@ describe('suggestAccount', () => {
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU, twin])).toBeNull();
     });
 
-    it('sem os últimos dígitos no arquivo, casa a única conta bancária da mesma instituição, fora os cartões', () => {
-        expect(suggestAccount({ institution: 'Itaú Unibanco', numberLast4: null }, [NUBANK, ITAU, ITAU_CARD])).toBe('a1');
+    it('tipo desconhecido sugere a única conta do banco, inclusive quando é cartão', () => {
+        expect(suggestAccount({ institution: 'Itaú Unibanco', numberLast4: null }, [NUBANK, ITAU])).toBe('a1');
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [{ ...ITAU, numberLast4: null }])).toBe('a1');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD])).toBe('a4');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: '1111' }, [ITAU_CARD])).toBe('a4');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD], 'other')).toBe('a4');
     });
 
-    it('sem os últimos dígitos, dá nulo quando há mais de uma conta bancária da instituição ou só o cartão', () => {
+    it('banco com mais de um tipo e tipo desconhecido fica sem sugestão, salvo final do número igual', () => {
         const savings: SuggestionCandidate = { ...ITAU, id: 'a5', kind: 'savings', numberLast4: '9999' };
 
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [NUBANK, ITAU, ITAU_CARD])).toBeNull();
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, ITAU_CARD], 'other')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, savings])).toBeNull();
-        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD])).toBeNull();
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: '1111' }, [ITAU, ITAU_CARD])).toBe('a4');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU, ITAU_CARD])).toBe('a1');
         expect(suggestAccount({ institution: 'Bradesco', numberLast4: null }, [ITAU])).toBeNull();
     });
 

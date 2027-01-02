@@ -26,7 +26,11 @@ function previewOf(attachment: InboxAttachmentSummary, suggestions: AttachmentSu
     if (attachment.reading === null) {
         return null;
     }
-    const { numberLast4: _numberLast4, ...stored }: StoredAttachmentReading = storedAttachmentReadingSchema.parse(attachment.reading);
+    const {
+        numberLast4: _numberLast4,
+        accountKind: _accountKind,
+        ...stored
+    }: StoredAttachmentReading = storedAttachmentReadingSchema.parse(attachment.reading);
     return {
         origin: MODEL_KINDS.has(attachment.kind) ? 'model' : 'file',
         ...stored,

@@ -730,6 +730,104 @@ describe('statement import', () => {
         expect(afterSuccess.rows[0]?.numberLast4).toBe('4321');
     });
 
+    it('dois cartões enviados juntos ficam em contas separadas', async () => {
+        const owner: Account = await harness.signUp('dois_cartoes');
+        await send(owner.token, '/spending/imports', cardCsv([{ date: '2026-11-09', title: 'Uber', amount: '12.50' }]), {}, 'a');
+        const cartao = (id: string, last4: string, valor: string): Buffer =>
+            cardOfx(
+                [
+                    { date: '20261209', amount: '-32.50', id: `${id}1`, memo: 'Uber' },
+                    { date: '20261210', amount: valor, id: `${id}2`, memo: 'Mercado' }
+                ],
+                last4
+            );
+        const [first, second]: Reply[] = await Promise.all([
+            send(owner.token, '/spending/imports', cartao('F', '4321', '-50.00')),
+            send(owner.token, '/spending/imports', cartao('G', '8765', '-70.00'))
+        ]);
+        expect([first?.status, second?.status]).toEqual([201, 201]);
+        expect(first?.body['accountId']).not.toBe(second?.body['accountId']);
+        expect([await count(owner, 'FinancialAccounts'), await count(owner, 'Transactions')]).toEqual([2, 5]);
+    });
+
+    it('final reservado permanece quando outro envio usa a conta antes de o primeiro falhar', async () => {
+        const owner: Account = await harness.signUp('last4_kept_on_concurrent_use');
+        const created: Reply = await send(
+            owner.token,
+            '/spending/imports',
+            cardCsv([{ date: '2026-11-09', title: 'Uber', amount: '12.50' }]),
+            {},
+            'fatura.csv'
+        );
+        expect(created.status).toBe(201);
+        const accountId: string = String(created.body['accountId']);
+        const firstOfx: Buffer = cardOfx([{ date: '20261209', amount: '-32.50', id: 'C1', memo: 'Uber' }], '4321');
+        const secondOfx: Buffer = cardOfx([{ date: '20261210', amount: '-50.00', id: 'C2', memo: 'Mercado' }], '4321');
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        let secondReply: Reply | undefined;
+        const spy = vi.spyOn(ingestion, 'ingest').mockImplementationOnce(async () => {
+            secondReply = await send(owner.token, '/spending/imports', secondOfx);
+            throw new Error('falha_apos_uso_concorrente');
+        });
+        try {
+            const firstReply: Reply = await send(owner.token, '/spending/imports', firstOfx);
+            expect(firstReply.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+        expect(secondReply?.status).toBe(201);
+        expect(secondReply?.body).toMatchObject({ accountId, inserted: 1, duplicates: 0 });
+        const saved = await harness.pg.query<{ numberLast4: string | null }>(
+            'SELECT "numberLast4" FROM "FinancialAccounts" WHERE "id" = $1',
+            [accountId]
+        );
+        expect(saved.rows[0]?.numberLast4).toBe('4321');
+        expect(await count(owner, 'FinancialAccounts')).toBe(1);
+        expect(await count(owner, 'Transactions')).toBe(2);
+    });
+
+    it('conta nova com extrato de outro envio não some quando o primeiro falha', async () => {
+        const owner: Account = await harness.signUp('conta_nova_compartilhada');
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        let second: Reply | undefined;
+        const spy = vi.spyOn(ingestion, 'ingest').mockImplementationOnce(async () => {
+            second = await send(
+                owner.token,
+                '/spending/imports',
+                cardOfx([{ date: '20261210', amount: '-50.00', id: 'N2', memo: 'Mercado' }])
+            );
+            throw new Error('falha');
+        });
+        try {
+            const first: Reply = await send(
+                owner.token,
+                '/spending/imports',
+                cardOfx([{ date: '20261209', amount: '-32.50', id: 'N1', memo: 'Uber' }])
+            );
+            expect(first.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+        expect([second?.status, await count(owner, 'FinancialAccounts'), await count(owner, 'Transactions')]).toEqual([201, 1, 1]);
+    });
+
+    it('conta nova sem outro uso continua sendo apagada quando a importação falha', async () => {
+        const owner: Account = await harness.signUp('conta_nova_falha_isolada');
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        const spy = vi.spyOn(ingestion, 'ingest').mockRejectedValueOnce(new Error('falha_isolada'));
+        try {
+            const failed: Reply = await send(
+                owner.token,
+                '/spending/imports',
+                cardOfx([{ date: '20261209', amount: '-32.50', id: 'N1', memo: 'Uber' }])
+            );
+            expect(failed.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+        expect([await count(owner, 'FinancialAccounts'), await count(owner, 'Transactions')]).toEqual([0, 0]);
+    });
+
     it('OFX real do Nubank (NU PAGAMENTOS S.A. + FID 260) e CSV da mesma fatura ficam em uma conta só nas duas ordens e casam conta legada', async () => {
         const ofx: Buffer = cardOfx([{ date: '20261209', amount: '-32.50', id: 'F1', memo: 'Uber' }], '4321');
         const csv: Buffer = cardCsv([{ date: '2026-12-09', title: 'Uber', amount: '32.50' }]);

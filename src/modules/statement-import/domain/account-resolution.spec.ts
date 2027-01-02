@@ -251,12 +251,35 @@ describe('resolveAccount', () => {
         });
     });
 
-    it('sem identificação de conta: cria se não há conta, usa a única possível e pede escolha com mais de uma', () => {
+    it('tipo desconhecido nunca escolhe cartão sozinho: pede a escolha em todos os caminhos', () => {
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: null }, null, 'BRL', [NUBANK])).toEqual({
+            kind: 'ambiguous',
+            candidates: [NUBANK]
+        });
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: '4321' }, null, 'BRL', [NUBANK])).toEqual({
+            kind: 'ambiguous',
+            candidates: [NUBANK]
+        });
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: null }, 'other', 'BRL', [NUBANK])).toEqual({
+            kind: 'ambiguous',
+            candidates: [NUBANK]
+        });
+        expect(resolveAccount({ institution: null, numberLast4: '4321' }, null, 'BRL', [NUBANK])).toEqual({
+            kind: 'ambiguous',
+            candidates: [NUBANK]
+        });
+    });
+
+    it('sem identificação de conta: cria se não há conta, usa a única possível fora cartão e pede escolha com cartão ou mais de uma', () => {
         expect(resolveAccount(null, null, null, [CASH, SAMPLE])).toEqual({ kind: 'create' });
-        expect(resolveAccount(null, null, null, [CASH, SAMPLE, NUBANK])).toEqual({
+        expect(resolveAccount(null, null, null, [CASH, SAMPLE, ITAU])).toEqual({
             kind: 'existing',
-            account: NUBANK,
+            account: ITAU,
             fillLast4: null
+        });
+        expect(resolveAccount(null, null, null, [CASH, SAMPLE, NUBANK])).toEqual({
+            kind: 'ambiguous',
+            candidates: [NUBANK]
         });
         expect(resolveAccount(null, null, null, [ITAU, NUBANK])).toEqual({ kind: 'ambiguous', candidates: [ITAU, NUBANK] });
         expect(resolveAccount({ institution: null, numberLast4: null }, null, 'USD', [ITAU])).toEqual({ kind: 'create' });

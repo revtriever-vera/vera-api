@@ -10,6 +10,16 @@ import { TransactionsChangedService } from './transactions-changed.service';
 
 export type { CreateFileAccountInput, FinancialAccount, UpsertProviderAccountInput };
 
+export interface Last4Reservation {
+    readonly numberLast4: string;
+    readonly priorImportIds: readonly string[];
+}
+
+export interface ReservedLast4 {
+    readonly account: FinancialAccount;
+    readonly reservation: Last4Reservation | null;
+}
+
 @Injectable()
 export class FinancialAccountService {
     public constructor(
@@ -27,8 +37,23 @@ export class FinancialAccountService {
         return this.accounts.createFile(input);
     }
 
-    public async fillNumberLast4(id: string, numberLast4: string): Promise<FinancialAccount> {
-        return this.accounts.fillNumberLast4(id, numberLast4);
+    public async reserveNumberLast4(id: string, numberLast4: string): Promise<ReservedLast4> {
+        const priorImportIds: string[] = await this.imports.listActiveIdsByAccount(id);
+        const updated: FinancialAccount | null = await this.accounts.fillNumberLast4IfEmpty(id, numberLast4);
+        if (updated === null) {
+            return { account: await this.accounts.require(id), reservation: null };
+        }
+        return { account: updated, reservation: { numberLast4, priorImportIds } };
+    }
+
+    @UsingTransaction()
+    public async releaseNumberLast4(id: string, reservation: Last4Reservation, failedImportId: string): Promise<boolean> {
+        await this.accounts.lockCompany();
+        const excludedIds: string[] = [...reservation.priorImportIds, failedImportId];
+        if (await this.imports.hasActiveByAccountExcluding(id, excludedIds)) {
+            return false;
+        }
+        return this.accounts.clearNumberLast4If(id, reservation.numberLast4);
     }
 
     @UsingTransaction()
@@ -64,6 +89,23 @@ export class FinancialAccountService {
             throw new AccountManagedByConnectionError(id);
         }
         await this.purge([id]);
+    }
+
+    @UsingTransaction()
+    public async removeFileAccountIfUnused(id: string, failedImportId: string): Promise<boolean> {
+        await this.accounts.lockCompany();
+        const account: FinancialAccount = await this.accounts.require(id);
+        if (account.provider !== null) {
+            throw new AccountManagedByConnectionError(id);
+        }
+        if (await this.imports.hasActiveByAccountExcluding(id, [failedImportId])) {
+            return false;
+        }
+        if (await this.transactions.hasAnyByAccountExcludingImport(id, failedImportId)) {
+            return false;
+        }
+        await this.purge([id]);
+        return true;
     }
 
     private async purge(ids: readonly string[]): Promise<number> {

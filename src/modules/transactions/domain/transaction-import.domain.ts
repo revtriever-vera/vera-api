@@ -83,6 +83,14 @@ export class TransactionImportDomain {
         return this.imports.countCompleted();
     }
 
+    public async listActiveIdsByAccount(accountId: string): Promise<string[]> {
+        return this.imports.listActiveIdsByAccount(accountId);
+    }
+
+    public async hasActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<boolean> {
+        return this.imports.hasActiveByAccountExcluding(accountId, excludedIds);
+    }
+
     public async listRealPage(offset: number, size: number): Promise<TransactionImport[]> {
         return this.imports.listRealPage(offset, size);
     }

@@ -121,6 +121,10 @@ export class TransactionDomain {
         return this.transactions.hasReal();
     }
 
+    public async hasAnyByAccountExcludingImport(accountId: string, excludedImportId: string): Promise<boolean> {
+        return this.transactions.hasAnyByAccountExcludingImport(accountId, excludedImportId);
+    }
+
     public async companyIdsWithRealAcrossTenants(): Promise<string[]> {
         return this.transactions.companyIdsWithRealAcrossTenants();
     }

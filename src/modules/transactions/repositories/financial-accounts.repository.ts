@@ -90,6 +90,11 @@ export class FinancialAccountsRepository extends TenantRepository<'FinancialAcco
         return updated[0] ?? null;
     }
 
+    public async clearNumberLast4If(id: string, numberLast4: string): Promise<boolean> {
+        const updated: FinancialAccount[] = await this.updateManyRows({ id, numberLast4 }, { numberLast4: null });
+        return updated.length > 0;
+    }
+
     public async rename(id: string, name: string): Promise<FinancialAccount | null> {
         return this.updateRow(id, { name });
     }

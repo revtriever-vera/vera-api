@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ApiProblemResponse } from '../../../core/http/api-problem.decorator';
 import { ApiZodBody, ApiZodQuery, ApiZodResponse } from '../../../core/http/api-zod.decorators';
@@ -14,6 +14,10 @@ import {
     accountListSchema,
     AccountsQueryDto,
     accountsQuerySchema,
+    ChangeNewVeraDto,
+    changeNewVeraSchema,
+    NewVeraChangeView,
+    newVeraChangeSchema,
     OverviewView,
     overviewSchema
 } from '../validation/platform-accounts.schemas';
@@ -66,6 +70,31 @@ export class PlatformAccountsController {
     @ApiProblemResponse({ status: 404, description: 'Self-hosted deployment (identity.platform_disabled)', example: SELF_HOSTED })
     public async list(@Query() query: AccountsQueryDto): Promise<AccountListView> {
         return this.accounts.list(query);
+    }
+
+    @Patch('accounts/:id/new-vera')
+    @ApiOperation({
+        summary: 'Choose the Vera screen for a customer account',
+        description:
+            'Set enabled to null to follow the product default. Each change records account.new_vera_changed in the same transaction.'
+    })
+    @ApiParam({ name: 'id', type: 'string', format: 'uuid', description: 'Account id' })
+    @ApiZodBody(changeNewVeraSchema)
+    @ApiZodResponse({ status: 200, description: 'Previous and current stored choices', schema: newVeraChangeSchema })
+    @ApiProblemResponse({
+        status: 400,
+        description: 'Invalid account id or screen choice (validation_failed)',
+        example: { type: 'validation_failed', title: 'ZodValidationException', status: 400 }
+    })
+    @ApiProblemResponse({ status: 401, description: 'Missing or invalid access token (identity.unauthorized)', example: UNAUTHORIZED })
+    @ApiProblemResponse({ status: 403, description: 'Not of the platform company (identity.platform_only)', example: NOT_PLATFORM })
+    @ApiProblemResponse({
+        status: 404,
+        description: 'No such customer account (platform.account_not_found) or self-hosted deployment (identity.platform_disabled)',
+        example: { type: 'platform.account_not_found', title: 'PlatformAccountNotFoundError', status: 404 }
+    })
+    public async changeNewVera(@Param() params: AccountIdParamsDto, @Body() body: ChangeNewVeraDto): Promise<NewVeraChangeView> {
+        return this.accounts.changeNewVera(params.id, body);
     }
 
     @Post('accounts/:id/access')
