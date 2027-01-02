@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { TransactionImportsRepository } from '../repositories/transaction-imports.repository';
+import { isInactiveImport } from './import-undo';
 import { TransactionImportChangeDomain } from './transaction-import-change.domain';
 import { ImportNotFoundError } from './transactions.errors';
 import {
@@ -61,7 +62,7 @@ export class TransactionImportDomain {
 
     public async requireOpen(id: string): Promise<TransactionImport> {
         const found: TransactionImport = await this.require(id);
-        if (found.status === IMPORT_STATUSES.undone || found.status === IMPORT_STATUSES.failed) {
+        if (isInactiveImport(found.status)) {
             throw new ImportNotFoundError(id);
         }
         return found;

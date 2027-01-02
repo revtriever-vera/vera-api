@@ -1,0 +1,281 @@
+import { Injectable } from '@nestjs/common';
+import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
+import { CategoryReaderService, SpendingCategory } from '../../spending-categories/services/category-reader.service';
+import { chunkOf } from '../domain/collections';
+import { FinancialAccountDomain } from '../domain/financial-account.domain';
+import {
+    HandoverPlan,
+    OwnedHandover,
+    OwnedSplit,
+    RestorePlan,
+    collectHandoverExternalIds,
+    collectRestoreExternalIds,
+    externalIdOwnerMap,
+    followersToRepoint,
+    groupChangesByTransaction,
+    isExternalIdTaken,
+    isInactiveImport,
+    nextChangeMapOf,
+    planHandover,
+    planRestore,
+    snapshotsEqual,
+    splitOwnedRows,
+    updateTakenOwners
+} from '../domain/import-undo';
+import { TransactionImportDomain } from '../domain/transaction-import.domain';
+import { TransactionDomain } from '../domain/transaction.domain';
+import {
+    FinancialAccount,
+    IMPORT_CHANGE_KINDS,
+    INGESTION_CHUNK_SIZE,
+    Transaction,
+    TransactionImport,
+    TransactionImportChange,
+    UndoImportResult
+} from '../domain/transactions.types';
+import { TransactionsChangedService } from './transactions-changed.service';
+
+const EMPTY_UNDO: UndoImportResult = { removed: 0, restored: 0, skipped: [] };
+
+interface ChangeOutcome {
+    readonly restored: number;
+    readonly skippedId: string | null;
+}
+
+interface HandoverBatch {
+    readonly restored: number;
+    readonly skipped: readonly string[];
+}
+
+interface ChangeUndoContext {
+    readonly txById: ReadonlyMap<string, Transaction>;
+    readonly nextByChangeId: ReadonlyMap<string, TransactionImportChange>;
+    readonly activeCategories: ReadonlySet<string>;
+    readonly takenOwners: Map<string, string>;
+}
+
+@Injectable()
+export class TransactionImportUndoService {
+    public constructor(
+        private readonly imports: TransactionImportDomain,
+        private readonly accounts: FinancialAccountDomain,
+        private readonly transactions: TransactionDomain,
+        private readonly categories: CategoryReaderService,
+        private readonly changed: TransactionsChangedService
+    ) {}
+
+    public async undo(id: string): Promise<UndoImportResult> {
+        const result: UndoImportResult = await this.performUndo(id);
+        if (result.removed > 0 || result.restored > 0) {
+            await this.changed.notify();
+        }
+        return result;
+    }
+
+    @UsingTransaction()
+    private async performUndo(id: string): Promise<UndoImportResult> {
+        await this.accounts.lockCompany();
+        const current: TransactionImport = await this.imports.require(id);
+        if (isInactiveImport(current.status)) {
+            return EMPTY_UNDO;
+        }
+        const account: FinancialAccount | null = await this.accounts.lockIfActive(current.accountId);
+        const owned: UndoImportResult = await this.undoOwned(id, current.accountId);
+        const changed: UndoImportResult = await this.undoChanges(id, current.accountId);
+        await this.imports.removeChangesByImport(id);
+        await this.transactions.releaseAbsorbedByImport(id);
+        await this.imports.markUndone(id);
+        await this.cleanupAccount(current, account);
+        return { removed: owned.removed, restored: owned.restored + changed.restored, skipped: [...owned.skipped, ...changed.skipped] };
+    }
+
+    private async undoOwned(importId: string, accountId: string): Promise<UndoImportResult> {
+        const ownedRows: Transaction[] = await this.transactions.listByImport(importId);
+        if (ownedRows.length === 0) {
+            return EMPTY_UNDO;
+        }
+        const allChanges: TransactionImportChange[] = await this.imports.listChangesByTransactionIds(
+            ownedRows.map((row: Transaction): string => row.id)
+        );
+        const split: OwnedSplit = splitOwnedRows(ownedRows, groupChangesByTransaction(allChanges, importId));
+        const removed: number = await this.transactions.removeByIds(split.toDeleteIds);
+        const handedOver: HandoverBatch = await this.applyHandovers(accountId, split.toHandOver);
+        return { removed, restored: handedOver.restored, skipped: handedOver.skipped };
+    }
+
+    private async applyHandovers(accountId: string, items: readonly OwnedHandover[]): Promise<HandoverBatch> {
+        if (items.length === 0) {
+            return { restored: 0, skipped: [] };
+        }
+        const takenOwners: Map<string, string> = await this.loadExternalIdOwners(accountId, collectHandoverExternalIds(items));
+        let restored: number = 0;
+        const skipped: string[] = [];
+        for (const item of items) {
+            const outcome: ChangeOutcome = await this.handOverOne(item, takenOwners);
+            restored += outcome.restored;
+            if (outcome.skippedId !== null) {
+                skipped.push(outcome.skippedId);
+            }
+        }
+        return { restored, skipped };
+    }
+
+    private async handOverOne(item: OwnedHandover, takenOwners: Map<string, string>): Promise<ChangeOutcome> {
+        const hasLaterUpdate: boolean = item.later.some(
+            (entry: TransactionImportChange): boolean => entry.kind === IMPORT_CHANGE_KINDS.updated
+        );
+        const externalIdTaken: boolean = isExternalIdTaken(takenOwners, item.nextOwner.afterState.externalId, item.row.id);
+        const plan: HandoverPlan = planHandover(item.row, item.nextOwner, hasLaterUpdate, externalIdTaken);
+        await this.transactions.patch(item.row.id, plan.patch);
+        updateTakenOwners(takenOwners, item.row, plan.patch);
+        await this.imports.removeChangesByIds([item.nextOwner.id]);
+        await this.repointFollowers(item.nextOwner, item.later);
+        return { restored: plan.changedContent ? 1 : 0, skippedId: plan.skipped ? item.row.id : null };
+    }
+
+    private async repointFollowers(nextOwner: TransactionImportChange, later: readonly TransactionImportChange[]): Promise<void> {
+        if (nextOwner.kind !== IMPORT_CHANGE_KINDS.matched || snapshotsEqual(nextOwner.beforeState, nextOwner.afterState)) {
+            return;
+        }
+        for (const target of followersToRepoint(later)) {
+            await this.imports.updateChangeBeforeState(target.id, nextOwner.afterState);
+        }
+    }
+
+    private async undoChanges(importId: string, accountId: string): Promise<UndoImportResult> {
+        const ownChanges: TransactionImportChange[] = await this.imports.listChangesByImport(importId);
+        const updatedChanges: TransactionImportChange[] = ownChanges.filter(
+            (change: TransactionImportChange): boolean => change.kind === IMPORT_CHANGE_KINDS.updated
+        );
+        if (updatedChanges.length === 0) {
+            return EMPTY_UNDO;
+        }
+        const context: ChangeUndoContext = await this.loadUndoContext(accountId, updatedChanges);
+        let restored: number = 0;
+        const skipped: string[] = [];
+        for (const change of updatedChanges) {
+            const outcome: ChangeOutcome = await this.undoUpdatedChange(change, context);
+            restored += outcome.restored;
+            if (outcome.skippedId !== null) {
+                skipped.push(outcome.skippedId);
+            }
+        }
+        return { removed: 0, restored, skipped };
+    }
+
+    private async loadUndoContext(accountId: string, updatedChanges: readonly TransactionImportChange[]): Promise<ChangeUndoContext> {
+        const txIds: string[] = updatedChanges.map((change: TransactionImportChange): string => change.transactionId);
+        const rows: Transaction[] = await this.transactions.listByIds(txIds);
+        const allChanges: TransactionImportChange[] = await this.imports.listChangesByTransactionIds(txIds);
+        const chainByTx: Map<string, TransactionImportChange[]> = groupChangesByTransaction(allChanges, null);
+        const activeCategories: ReadonlySet<string> = await this.loadActiveCategories(updatedChanges);
+        const takenOwners: Map<string, string> = await this.loadExternalIdOwners(accountId, collectRestoreExternalIds(updatedChanges));
+        return {
+            txById: new Map<string, Transaction>(rows.map((row: Transaction): [string, Transaction] => [row.id, row])),
+            nextByChangeId: nextChangeMapOf(chainByTx),
+            activeCategories,
+            takenOwners
+        };
+    }
+
+    private async undoUpdatedChange(change: TransactionImportChange, context: ChangeUndoContext): Promise<ChangeOutcome> {
+        const row: Transaction | undefined = context.txById.get(change.transactionId);
+        if (row === undefined) {
+            return { restored: 0, skippedId: null };
+        }
+        const nextChange: TransactionImportChange | undefined = context.nextByChangeId.get(change.id);
+        if (nextChange !== undefined) {
+            await this.spliceFollower(change, nextChange);
+            return { restored: 0, skippedId: row.id };
+        }
+        return this.restoreLatestChange(row, change, context);
+    }
+
+    private async spliceFollower(change: TransactionImportChange, nextChange: TransactionImportChange): Promise<void> {
+        if (nextChange.kind === IMPORT_CHANGE_KINDS.matched) {
+            await this.imports.promoteChangeToUpdated(nextChange.id, change.beforeState, change.afterState, change.categoryUpdated);
+            return;
+        }
+        const categoryUpdated: boolean = nextChange.categoryUpdated || change.categoryUpdated;
+        await this.imports.updateChangeBeforeState(nextChange.id, change.beforeState, categoryUpdated);
+    }
+
+    private async restoreLatestChange(
+        row: Transaction,
+        change: TransactionImportChange,
+        context: ChangeUndoContext
+    ): Promise<ChangeOutcome> {
+        const externalIdTaken: boolean = isExternalIdTaken(context.takenOwners, change.beforeState.externalId, row.id);
+        const plan: RestorePlan = planRestore(row, change, context.activeCategories, externalIdTaken);
+        if (plan.kind === 'skip') {
+            return { restored: 0, skippedId: row.id };
+        }
+        if (plan.kind === 'noop') {
+            return { restored: 0, skippedId: null };
+        }
+        await this.transactions.patch(row.id, plan.patch);
+        updateTakenOwners(context.takenOwners, row, plan.patch);
+        return { restored: 1, skippedId: null };
+    }
+
+    private async loadActiveCategories(updatedChanges: readonly TransactionImportChange[]): Promise<ReadonlySet<string>> {
+        const needsCheck: boolean = updatedChanges.some(
+            (change: TransactionImportChange): boolean => change.categoryUpdated && change.beforeState.categoryId !== null
+        );
+        if (!needsCheck) {
+            return new Set<string>();
+        }
+        const categories: readonly SpendingCategory[] = await this.categories.listForCompany();
+        return new Set<string>(categories.map((category: SpendingCategory): string => category.id));
+    }
+
+    private async loadExternalIdOwners(accountId: string, candidateIds: readonly string[]): Promise<Map<string, string>> {
+        const unique: string[] = [...new Set<string>(candidateIds)];
+        if (unique.length === 0) {
+            return new Map<string, string>();
+        }
+        const existing: Transaction[] = [];
+        for (const chunk of chunkOf(unique, INGESTION_CHUNK_SIZE)) {
+            existing.push(...(await this.transactions.findByExternalIds(accountId, chunk)));
+        }
+        return externalIdOwnerMap(existing);
+    }
+
+    private async cleanupAccount(current: TransactionImport, account: FinancialAccount | null): Promise<void> {
+        if (account?.provider !== null) {
+            return;
+        }
+        if (current.createdAccount && (await this.cleanupCreatedAccount(current))) {
+            return;
+        }
+        if (current.filledNumberLast4 !== null) {
+            await this.cleanupFilledLast4(current, current.filledNumberLast4);
+        }
+    }
+
+    private async cleanupCreatedAccount(current: TransactionImport): Promise<boolean> {
+        const nextImport: TransactionImport | null = await this.imports.findEarliestActiveExcluding(current.accountId, [current.id]);
+        if (nextImport !== null) {
+            await this.imports.markCreatedAccount(nextImport.id);
+            return false;
+        }
+        if (await this.transactions.hasAnyByAccountExcludingImport(current.accountId, current.id)) {
+            return false;
+        }
+        await this.accounts.removeMany([current.accountId]);
+        return true;
+    }
+
+    private async cleanupFilledLast4(current: TransactionImport, numberLast4: string): Promise<void> {
+        const laterImport: TransactionImport | null = await this.imports.findEarliestActiveAfter(
+            current.accountId,
+            current.createdAt,
+            current.id
+        );
+        if (laterImport !== null) {
+            await this.imports.setFilledNumberLast4IfEmpty(laterImport.id, numberLast4);
+            return;
+        }
+        await this.accounts.clearNumberLast4If(current.accountId, numberLast4);
+    }
+}

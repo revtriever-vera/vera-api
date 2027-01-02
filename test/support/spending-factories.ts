@@ -105,26 +105,30 @@ export function makeFinancialAccount(overrides: Partial<FinancialAccount> = {}):
     };
 }
 
+const IMPORT_DEFAULTS = {
+    format: 'ofx',
+    channel: 'upload',
+    fileName: 'extrato.ofx',
+    fileSha256: 'a'.repeat(64),
+    rows: 3,
+    inserted: 2,
+    duplicates: 1,
+    rejected: 0,
+    status: 'completed',
+    isSample: false,
+    createdAccount: false,
+    filledNumberLast4: null
+};
+
 export function makeTransactionImport(overrides: Partial<TransactionImport> = {}): TransactionImport {
     sequence += 1;
     return {
         id: `import-${String(sequence)}`,
         companyId: 'company-1',
         accountId: 'account-1',
-        format: 'ofx',
-        channel: 'upload',
-        fileName: 'extrato.ofx',
-        fileSha256: 'a'.repeat(64),
-        rows: 3,
-        inserted: 2,
-        duplicates: 1,
-        rejected: 0,
         periodStart: new Date(2026, 8, 1),
         periodEnd: new Date(2026, 8, 30),
-        status: 'completed',
-        isSample: false,
-        createdAccount: false,
-        filledNumberLast4: null,
+        ...IMPORT_DEFAULTS,
         ...audit(),
         ...overrides
     };

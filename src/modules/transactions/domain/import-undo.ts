@@ -3,6 +3,7 @@ import {
     CATEGORY_ORIGINS,
     CategorizationOutcome,
     IMPORT_CHANGE_KINDS,
+    IMPORT_STATUSES,
     PreparedTransaction,
     TRANSACTION_SOURCES,
     Transaction,
@@ -23,6 +24,21 @@ export interface HandoverPlan {
     readonly patch: TransactionPatch;
     readonly changedContent: boolean;
     readonly skipped: boolean;
+}
+
+export interface OwnedHandover {
+    readonly row: Transaction;
+    readonly nextOwner: TransactionImportChange;
+    readonly later: readonly TransactionImportChange[];
+}
+
+export interface OwnedSplit {
+    readonly toDeleteIds: readonly string[];
+    readonly toHandOver: readonly OwnedHandover[];
+}
+
+export function isInactiveImport(status: string): boolean {
+    return status === IMPORT_STATUSES.undone || status === IMPORT_STATUSES.failed;
 }
 
 function toStoredSource(value: string): TransactionSource {
@@ -222,4 +238,104 @@ export function planHandover(
         changedContent: !contentMatches(row, nextOwner.afterState),
         skipped: false
     };
+}
+
+export function groupChangesByTransaction(
+    changes: readonly TransactionImportChange[],
+    excludeImportId: string | null
+): Map<string, TransactionImportChange[]> {
+    const grouped: Map<string, TransactionImportChange[]> = new Map<string, TransactionImportChange[]>();
+    for (const change of changes) {
+        if (change.importId === excludeImportId) {
+            continue;
+        }
+        const list: TransactionImportChange[] = grouped.get(change.transactionId) ?? [];
+        list.push(change);
+        grouped.set(change.transactionId, list);
+    }
+    return grouped;
+}
+
+export function splitOwnedRows(
+    ownedRows: readonly Transaction[],
+    followersByTx: ReadonlyMap<string, readonly TransactionImportChange[]>
+): OwnedSplit {
+    const toDeleteIds: string[] = [];
+    const toHandOver: OwnedHandover[] = [];
+    for (const row of ownedRows) {
+        const [nextOwner, ...later] = followersByTx.get(row.id) ?? [];
+        if (nextOwner === undefined) {
+            toDeleteIds.push(row.id);
+            continue;
+        }
+        toHandOver.push({ row, nextOwner, later });
+    }
+    return { toDeleteIds, toHandOver };
+}
+
+export function followersToRepoint(laterFollowers: readonly TransactionImportChange[]): TransactionImportChange[] {
+    const targets: TransactionImportChange[] = [];
+    for (const follower of laterFollowers) {
+        targets.push(follower);
+        if (follower.kind === IMPORT_CHANGE_KINDS.updated) {
+            break;
+        }
+    }
+    return targets;
+}
+
+function linkNextChanges(chain: readonly TransactionImportChange[], nextById: Map<string, TransactionImportChange>): void {
+    for (const [index, entry] of chain.entries()) {
+        const next: TransactionImportChange | undefined = chain[index + 1];
+        if (next !== undefined) {
+            nextById.set(entry.id, next);
+        }
+    }
+}
+
+export function nextChangeMapOf(
+    chainByTx: ReadonlyMap<string, readonly TransactionImportChange[]>
+): Map<string, TransactionImportChange> {
+    const nextById: Map<string, TransactionImportChange> = new Map<string, TransactionImportChange>();
+    for (const chain of chainByTx.values()) {
+        linkNextChanges(chain, nextById);
+    }
+    return nextById;
+}
+
+export function collectHandoverExternalIds(items: readonly OwnedHandover[]): string[] {
+    const ids: string[] = [];
+    for (const item of items) {
+        if (item.nextOwner.afterState.externalId !== item.row.externalId) {
+            ids.push(item.nextOwner.afterState.externalId);
+        }
+    }
+    return ids;
+}
+
+export function collectRestoreExternalIds(changes: readonly TransactionImportChange[]): string[] {
+    const ids: string[] = [];
+    for (const change of changes) {
+        if (change.beforeState.externalId !== change.afterState.externalId) {
+            ids.push(change.beforeState.externalId);
+        }
+    }
+    return ids;
+}
+
+export function externalIdOwnerMap(rows: readonly Transaction[]): Map<string, string> {
+    return new Map<string, string>(rows.map((row: Transaction): [string, string] => [row.externalId, row.id]));
+}
+
+export function isExternalIdTaken(owners: ReadonlyMap<string, string>, externalId: string, rowId: string): boolean {
+    const ownerId: string | undefined = owners.get(externalId);
+    return ownerId !== undefined && ownerId !== rowId;
+}
+
+export function updateTakenOwners(takenOwners: Map<string, string>, row: Transaction, patch: TransactionPatch): void {
+    if (patch.externalId === undefined || patch.externalId === row.externalId) {
+        return;
+    }
+    takenOwners.delete(row.externalId);
+    takenOwners.set(patch.externalId, row.id);
 }
