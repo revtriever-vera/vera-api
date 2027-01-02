@@ -219,6 +219,11 @@ describe('spending ports', () => {
         );
         await harness.call(owner.token, 'PUT', '/spending/settings', { savingsGoalBps: 1500 });
         expect(await importOfx(owner, 'nubank-cartao-1.02.ofx')).toBe(201);
+        const ownerAccount = await harness.pg.query<{ id: string }>(
+            'SELECT "id" FROM "FinancialAccounts" WHERE "companyId" = $1 AND "deletedAt" IS NULL LIMIT 1',
+            [owner.company.id]
+        );
+        expect(await importOfx(owner, 'nubank-cartao-1.02.ofx', ownerAccount.rows[0]?.id ?? null)).toBe(201);
         expect(await importOfx(other, 'itau-conta-1.02.ofx')).toBe(201);
         const categories = await harness.call<CategoriesBody>(owner.token, 'GET', '/spending/categories');
         const leisure: string = categories.body.categories.find((item) => item.systemKey === 'leisure')?.id ?? '';
@@ -244,10 +249,24 @@ describe('spending ports', () => {
         expect(rules).toHaveLength(1);
         expect(rules[0]).toMatchObject({ matchType: 'description', categoryKey: 'leisure' });
         expect(sections['spending_settings']).toEqual({ savingsGoalBps: 1500, incomeMode: 'transactions', declaredIncomeMinor: null });
-        const exported = sections['transactions'] as { accounts: unknown[]; transactions: unknown[]; imports: unknown[] };
+        const exported = sections['transactions'] as {
+            accounts: unknown[];
+            transactions: unknown[];
+            imports: unknown[];
+            importChanges: {
+                importFileName: string;
+                kind: string;
+                beforeState: { amountMinor: number };
+                afterState: { amountMinor: number };
+            }[];
+        };
         expect(exported.accounts).toHaveLength(1);
         expect(exported.transactions).toHaveLength(4);
-        expect(exported.imports).toHaveLength(1);
+        expect(exported.imports).toHaveLength(2);
+        expect(exported.importChanges).toHaveLength(4);
+        expect(exported.importChanges[0]).toMatchObject({ importFileName: 'nubank-cartao-1.02.ofx', kind: 'matched' });
+        expect(typeof exported.importChanges[0]?.beforeState.amountMinor).toBe('number');
+        expect(typeof exported.importChanges[0]?.afterState.amountMinor).toBe('number');
         const bankExport = sections['bank_connections'] as { credentials: unknown; connections: { itemIdHint: string }[] };
         expect(bankExport.credentials).toBeNull();
         expect(bankExport.connections).toHaveLength(1);
@@ -265,6 +284,6 @@ describe('spending ports', () => {
 
         const response = await harness.call<ExportBody>(owner.token, 'GET', '/account/export');
 
-        expect(response.body.sections['transactions']).toEqual({ accounts: [], transactions: [], imports: [] });
+        expect(response.body.sections['transactions']).toEqual({ accounts: [], transactions: [], imports: [], importChanges: [] });
     });
 });

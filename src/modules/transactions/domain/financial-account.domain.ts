@@ -57,6 +57,10 @@ export class FinancialAccountDomain {
         return created;
     }
 
+    public async find(id: string): Promise<FinancialAccount | null> {
+        return this.accounts.findById(id);
+    }
+
     public async require(id: string): Promise<FinancialAccount> {
         const account: FinancialAccount | null = await this.accounts.findById(id);
         if (account === null) {
@@ -75,6 +79,10 @@ export class FinancialAccountDomain {
             throw new AccountNotFoundError(id);
         }
         return account;
+    }
+
+    public async lockIfActive(id: string): Promise<FinancialAccount | null> {
+        return this.accounts.lockById(id);
     }
 
     public async fillNumberLast4IfEmpty(id: string, numberLast4: string): Promise<FinancialAccount | null> {

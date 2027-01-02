@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeFinancialAccount, makeTransaction } from '../../../../test/support/spending-factories';
+import {
+    makeFinancialAccount,
+    makeTransaction,
+    makeTransactionImport,
+    makeTransactionImportChange,
+    makeTransactionSnapshot
+} from '../../../../test/support/spending-factories';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
+import { ImportNotFoundError } from '../domain/transactions.errors';
 import { DateRange, FinancialAccount, IncomingTransaction, NewTransaction, Transaction } from '../domain/transactions.types';
 import { TransactionIngestionService } from './transaction-ingestion.service';
 import { TransactionPreparerService } from './transaction-preparer.service';
@@ -46,6 +53,7 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
     const domain: Record<string, ReturnType<typeof vi.fn>> = {
         findByExternalIds: vi.fn().mockResolvedValue(overrides.existing ?? []),
         findAbsorbing: vi.fn().mockResolvedValue(overrides.absorbing ?? []),
+        listByIds: vi.fn().mockResolvedValue([]),
         fileRows: vi.fn().mockResolvedValue(overrides.fileRows ?? []),
         providerRows: vi.fn().mockResolvedValue(overrides.providerRows ?? []),
         insertMany: vi
@@ -60,7 +68,10 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
         newId: vi.fn().mockImplementation(() => `new-${String(Math.random())}`)
     };
     const imports: Record<string, ReturnType<typeof vi.fn>> = {
-        periodsByIds: vi.fn().mockResolvedValue(overrides.importPeriods ?? new Map<string, DateRange>())
+        requireOpen: vi.fn().mockResolvedValue(makeTransactionImport({ id: 'imp-1', status: 'processing' })),
+        periodsByIds: vi.fn().mockResolvedValue(overrides.importPeriods ?? new Map<string, DateRange>()),
+        findChangeLinksByExternalIds: vi.fn().mockResolvedValue([]),
+        recordChanges: vi.fn().mockResolvedValue(undefined)
     };
     const categorize: ReturnType<typeof vi.fn> = vi
         .fn()
@@ -737,5 +748,232 @@ describe('TransactionIngestionService', () => {
 
         expect(result.inserted).toBe(0);
         expect(built.lock).not.toHaveBeenCalled();
+    });
+
+    it('registra snapshot antes e depois ao atualizar ou casar linhas de arquivo com importId', async () => {
+        const updatedRow: Transaction = makeTransaction({
+            id: 'tx-upd',
+            source: 'ofx',
+            importId: 'imp-a',
+            externalId: 'ofx:1',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-5000',
+            description: 'COMPRA ANTIGA',
+            normalizedDescription: 'COMPRA ANTIGA',
+            categoryId: null,
+            categorySource: 'none'
+        });
+        const matchedRow: Transaction = makeTransaction({
+            id: 'tx-match',
+            source: 'ofx',
+            importId: 'imp-a',
+            externalId: 'ofx:2',
+            date: new Date(2026, 8, 11),
+            amountMinor: '-3250',
+            description: 'UBER *TRIP',
+            normalizedDescription: 'UBER TRIP',
+            categoryId: 'cat-user',
+            categorySource: 'user'
+        });
+        const bankRow: Transaction = makeTransaction({
+            id: 'tx-bank',
+            source: 'bank_connection',
+            importId: null,
+            externalId: 'malvo:1',
+            absorbedExternalId: 'ofx:3',
+            absorbedImportId: 'imp-a',
+            date: new Date(2026, 8, 12),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const built: Built = build(account, {
+            existing: [updatedRow],
+            fileRows: [updatedRow, matchedRow],
+            providerRows: [bankRow],
+            importPeriods: new Map([['imp-a', { fromDate: '2026-09-01', toDate: '2026-09-30' }]])
+        });
+
+        await built.service.ingest({
+            accountId: 'acc',
+            source: 'ofx',
+            importId: 'imp-b',
+            items: [
+                incoming('ofx:1', { date: '2026-09-10', amountMinor: -6500, description: 'COMPRA NOVA' }),
+                incoming('ofx:cross', { date: '2026-09-11', amountMinor: -3250, description: 'Uber' }),
+                incoming('ofx:3', { date: '2026-09-12', amountMinor: -1500, description: 'CAFE' })
+            ]
+        });
+
+        expect(built.imports['recordChanges']).toHaveBeenCalledWith([
+            expect.objectContaining({
+                importId: 'imp-b',
+                transactionId: 'tx-upd',
+                kind: 'updated',
+                categoryUpdated: true,
+                beforeState: expect.objectContaining({ amountMinor: -5000, description: 'COMPRA ANTIGA', categoryId: null }),
+                afterState: expect.objectContaining({ amountMinor: -6500, description: 'COMPRA NOVA', categoryId: 'cat-1' })
+            }),
+            expect.objectContaining({
+                importId: 'imp-b',
+                transactionId: 'tx-match',
+                kind: 'matched',
+                categoryUpdated: false,
+                beforeState: expect.objectContaining({ externalId: 'ofx:2', description: 'UBER *TRIP' }),
+                afterState: expect.objectContaining({ externalId: 'ofx:cross', description: 'Uber' })
+            })
+        ]);
+    });
+
+    it('recusa gravar dentro da trava quando o lote já foi desfeito ou não existe', async () => {
+        const built: Built = build(account);
+        const order: string[] = [];
+        built.lock.mockImplementation(() => {
+            order.push('lock');
+            return Promise.resolve(account);
+        });
+        built.imports['requireOpen']?.mockImplementation((id: string) => {
+            order.push('requireOpen');
+            return Promise.reject(new ImportNotFoundError(id));
+        });
+
+        await expect(
+            built.service.ingest({ accountId: 'acc', source: 'ofx', importId: 'imp-undone', items: [incoming('ofx:1')] })
+        ).rejects.toMatchObject({ code: 'imports.import_not_found' });
+
+        expect(order).toEqual(['lock', 'requireOpen']);
+        expect(built.domain['insertMany']).not.toHaveBeenCalled();
+        expect(built.imports['recordChanges']).not.toHaveBeenCalled();
+        expect(built.notify).not.toHaveBeenCalled();
+    });
+
+    it('reconhece identificadores de vínculos ativos da mesma conta na gravação sem duplicar nem misturar contas', async () => {
+        const linkedRow: Transaction = makeTransaction({
+            id: 'tx-b',
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-b',
+            externalId: 'csv:b',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-3250',
+            description: 'UBER TRIP',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const otherAccountRow: Transaction = makeTransaction({
+            id: 'tx-other',
+            accountId: 'acc-other',
+            source: 'csv',
+            importId: 'imp-x',
+            externalId: 'csv:other'
+        });
+        const built: Built = build(account);
+        built.imports['findChangeLinksByExternalIds']?.mockResolvedValue([
+            makeTransactionImportChange({
+                transactionId: 'tx-b',
+                kind: 'matched',
+                afterState: makeTransactionSnapshot({
+                    source: 'csv',
+                    externalId: 'csv:c',
+                    date: '2026-09-10',
+                    amountMinor: -3250,
+                    description: 'UBER DO BRASIL',
+                    normalizedDescription: 'UBER DO BRASIL'
+                })
+            }),
+            makeTransactionImportChange({
+                transactionId: 'tx-other',
+                kind: 'matched',
+                afterState: makeTransactionSnapshot({
+                    source: 'csv',
+                    externalId: 'csv:foreign',
+                    date: '2026-09-10',
+                    amountMinor: -1200,
+                    description: 'OUTRA CONTA',
+                    normalizedDescription: 'OUTRA CONTA'
+                })
+            })
+        ]);
+        built.domain['listByIds']?.mockResolvedValue([linkedRow, otherAccountRow]);
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-c2',
+            items: [
+                incoming('csv:c', { date: '2026-09-10', amountMinor: -3250, description: 'UBER DO BRASIL' }),
+                incoming('csv:foreign', { date: '2026-09-10', amountMinor: -1200, description: 'OUTRA CONTA' })
+            ]
+        });
+
+        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(insertedRows(built).map((row) => row.externalId)).toEqual(['csv:foreign']);
+        expect(built.imports['recordChanges']).toHaveBeenCalledWith([
+            expect.objectContaining({
+                importId: 'imp-c2',
+                transactionId: 'tx-b',
+                kind: 'matched',
+                afterState: expect.objectContaining({ externalId: 'csv:c', description: 'UBER DO BRASIL' })
+            })
+        ]);
+    });
+
+    it('atualiza lançamento ligado por vínculo quando o conteúdo mudou, guardando a identidade do lote no afterState', async () => {
+        const csvRow: Transaction = makeTransaction({
+            id: 'tx-csv',
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            externalId: 'csv:h1',
+            date: new Date(2026, 8, 11),
+            amountMinor: '-5000',
+            description: 'RESTAURANTE',
+            normalizedDescription: 'RESTAURANTE',
+            categoryId: 'cat-user',
+            categorySource: 'user'
+        });
+        const built: Built = build(account);
+        built.imports['findChangeLinksByExternalIds']?.mockResolvedValue([
+            makeTransactionImportChange({
+                transactionId: 'tx-csv',
+                kind: 'matched',
+                afterState: makeTransactionSnapshot({
+                    source: 'ofx',
+                    externalId: 'ofx:F0',
+                    date: '2026-09-11',
+                    amountMinor: -5000,
+                    description: 'RESTAURANTE',
+                    normalizedDescription: 'RESTAURANTE'
+                })
+            })
+        ]);
+        built.domain['listByIds']?.mockResolvedValue([csvRow]);
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'ofx',
+            importId: 'imp-ofx-2',
+            items: [incoming('ofx:F0', { date: '2026-09-11', amountMinor: -5500, description: 'RESTAURANTE NOVO' })]
+        });
+
+        expect(result).toEqual({ inserted: 0, updated: 1, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(built.domain['patch']).toHaveBeenCalledWith(
+            'tx-csv',
+            expect.objectContaining({ amountMinor: -5500, description: 'RESTAURANTE NOVO' })
+        );
+        expect(built.domain['patch']?.mock.calls[0]?.[1]).not.toHaveProperty('categoryId');
+        expect(built.imports['recordChanges']).toHaveBeenCalledWith([
+            expect.objectContaining({
+                importId: 'imp-ofx-2',
+                transactionId: 'tx-csv',
+                kind: 'updated',
+                beforeState: expect.objectContaining({ source: 'csv', externalId: 'csv:h1', amountMinor: -5000 }),
+                afterState: expect.objectContaining({
+                    source: 'ofx',
+                    externalId: 'ofx:F0',
+                    amountMinor: -5500,
+                    description: 'RESTAURANTE NOVO'
+                })
+            })
+        ]);
     });
 });

@@ -23,6 +23,7 @@ import { TransactionsAccountExporter } from '../services/transactions-account.ex
 import { TransactionsAccountPresence } from '../services/transactions-account.presence';
 import { TransactionAggregatesService } from '../services/transaction-aggregates.service';
 import { TransactionFingerprintService } from '../services/transaction-fingerprint.service';
+import { TransactionImportUndoService } from '../services/transaction-import-undo.service';
 import { TransactionImportService } from '../services/transaction-import.service';
 import { TransactionIngestionService } from '../services/transaction-ingestion.service';
 import { TransactionPreparerService } from '../services/transaction-preparer.service';
@@ -72,6 +73,7 @@ import { TransactionWriteApplication } from './transaction-write.application';
         TransactionPreparerService,
         FinancialAccountService,
         InstitutionLogoService,
+        TransactionImportUndoService,
         TransactionImportService,
         TransactionAggregatesService,
         TransactionReaderService,

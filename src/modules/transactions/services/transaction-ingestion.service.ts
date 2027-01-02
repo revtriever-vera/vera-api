@@ -3,8 +3,10 @@ import { UsingTransaction } from '../../../core/database/using-transaction.decor
 import { CandidatePool } from '../domain/cross-source-matcher';
 import { chunkOf } from '../domain/collections';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
+import { matchedSnapshotOf, snapshotOfRow, updatedSnapshotOf } from '../domain/import-undo';
 import {
     Decision,
+    LinkedRow,
     PlannedItem,
     PlanContext,
     RowCandidate,
@@ -22,6 +24,7 @@ import {
     CategorizationOutcome,
     DateRange,
     FinancialAccount,
+    IMPORT_CHANGE_KINDS,
     INGESTION_CHUNK_SIZE,
     IngestionBatch,
     INGESTION_CHANNELS,
@@ -30,9 +33,11 @@ import {
     IngestionResult,
     NewTransaction,
     PreparedTransaction,
+    RecordImportChangeInput,
     SimilarMatch,
     TRANSACTION_SOURCES,
     Transaction,
+    TransactionImportChange,
     TransactionPatch,
     TransactionSource
 } from '../domain/transactions.types';
@@ -135,6 +140,35 @@ function recordSimilar(decision: Extract<Decision, { kind: 'insert' }>, item: Pr
     if (decision.similarTo !== null) {
         similar.push(toSimilarMatch(decision.id, item, decision.similarTo));
     }
+}
+
+function accountRowMap(rows: readonly Transaction[], accountId: string): Map<string, Transaction> {
+    return new Map<string, Transaction>(
+        rows
+            .filter((row: Transaction): boolean => row.accountId === accountId)
+            .map((row: Transaction): [string, Transaction] => [row.id, row])
+    );
+}
+
+function linkedByExternalIdMap(
+    links: readonly TransactionImportChange[],
+    byId: ReadonlyMap<string, Transaction>
+): Map<string, LinkedRow[]> {
+    const map: Map<string, LinkedRow[]> = new Map<string, LinkedRow[]>();
+    const seen: Set<string> = new Set<string>();
+    for (const link of links) {
+        const row: Transaction | undefined = byId.get(link.transactionId);
+        const externalId: string = link.afterState.externalId;
+        const key: string = `${externalId}\0${link.transactionId}`;
+        if (row === undefined || seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        const list: LinkedRow[] = map.get(externalId) ?? [];
+        list.push({ row, snapshot: link.afterState });
+        map.set(externalId, list);
+    }
+    return map;
 }
 
 function absorbingByExternalId(rows: readonly Transaction[]): Map<string, Transaction> {
@@ -251,6 +285,9 @@ export class TransactionIngestionService {
         items: readonly PreparedTransaction[]
     ): Promise<ChunkOutcome> {
         await this.accounts.lock(account.id);
+        if (batch.importId !== undefined && batch.importId !== null) {
+            await this.imports.requireOpen(batch.importId);
+        }
         const context: PlanContext = await this.loadContext(batch.source, account.id, items);
         const planned: PlannedItem[] = plan(items, context);
         let result: IngestionResult = EMPTY_RESULT;
@@ -267,12 +304,14 @@ export class TransactionIngestionService {
     private async loadContext(source: TransactionSource, accountId: string, items: readonly PreparedTransaction[]): Promise<PlanContext> {
         const externalIds: string[] = items.map((item: PreparedTransaction): string => item.externalId);
         const existing: Transaction[] = await this.loadByExternalIds(accountId, externalIds);
-        const absorbing: Transaction[] = await this.loadAbsorbing(source, accountId, externalIds);
+        const absorbedByExternalId: Map<string, Transaction> = await this.loadAbsorbedMap(source, accountId, externalIds);
+        const linkedByExternalId: Map<string, LinkedRow[]> = await this.loadLinkedMap(source, accountId, externalIds);
         const candidates: RowCandidate[] = await this.loadCandidates(source, accountId, items);
         return {
             source,
             existing: new Map<string, Transaction>(existing.map((row: Transaction): [string, Transaction] => [row.externalId, row])),
-            absorbedByExternalId: absorbingByExternalId(absorbing),
+            absorbedByExternalId,
+            linkedByExternalId,
             pool: new CandidatePool<RowCandidate>(candidates),
             batchRange: rangeOf(items),
             newId: (): string => this.transactions.newId()
@@ -287,15 +326,35 @@ export class TransactionIngestionService {
         return rows;
     }
 
-    private async loadAbsorbing(source: TransactionSource, accountId: string, externalIds: readonly string[]): Promise<Transaction[]> {
+    private async loadAbsorbedMap(
+        source: TransactionSource,
+        accountId: string,
+        externalIds: readonly string[]
+    ): Promise<Map<string, Transaction>> {
         if (!isFileSource(source)) {
-            return [];
+            return new Map<string, Transaction>();
         }
         const rows: Transaction[] = [];
         for (const chunk of chunkOf(externalIds, INGESTION_CHUNK_SIZE)) {
             rows.push(...(await this.transactions.findAbsorbing(accountId, chunk)));
         }
-        return rows;
+        return absorbingByExternalId(rows);
+    }
+
+    private async loadLinkedMap(
+        source: TransactionSource,
+        accountId: string,
+        externalIds: readonly string[]
+    ): Promise<Map<string, LinkedRow[]>> {
+        if (!isFileSource(source)) {
+            return new Map<string, LinkedRow[]>();
+        }
+        const links: TransactionImportChange[] = await this.imports.findChangeLinksByExternalIds(externalIds);
+        if (links.length === 0) {
+            return new Map<string, LinkedRow[]>();
+        }
+        const ids: string[] = [...new Set<string>(links.map((link: TransactionImportChange): string => link.transactionId))];
+        return linkedByExternalIdMap(links, accountRowMap(await this.transactions.listByIds(ids), accountId));
     }
 
     private async loadCandidates(
@@ -378,9 +437,11 @@ export class TransactionIngestionService {
         const inserted: Set<string> = new Set<string>(await this.transactions.insertMany(rows));
         let result: IngestionResult = EMPTY_RESULT;
         const similar: SimilarMatch[] = [];
+        const changes: RecordImportChangeInput[] = [];
         for (const entry of planned) {
-            result = bump(result, await this.apply(batch, entry, inserted, outcomes, similar));
+            result = bump(result, await this.apply(batch, entry, inserted, outcomes, similar, changes));
         }
+        await this.imports.recordChanges(changes);
         return { result: { ...result, similar }, newBySource: newBySourceOf(rows, inserted) };
     }
 
@@ -457,7 +518,8 @@ export class TransactionIngestionService {
         entry: PlannedItem,
         inserted: ReadonlySet<string>,
         outcomes: ReadonlyMap<string, CategorizationOutcome>,
-        similar: SimilarMatch[]
+        similar: SimilarMatch[],
+        changes: RecordImportChangeInput[]
     ): Promise<Counter> {
         const decision: Decision = entry.decision;
         const item: PreparedTransaction = entry.item;
@@ -466,9 +528,43 @@ export class TransactionIngestionService {
             return 'duplicates';
         }
         if (decision.kind === 'update') {
-            await this.update(decision.row, item, outcomes.get(item.externalId));
+            await this.applyUpdate(batch, decision.row, item, outcomes.get(item.externalId), changes);
             return 'updated';
         }
+        return this.applyRemaining(batch, entry, inserted, similar, changes);
+    }
+
+    private async applyUpdate(
+        batch: IngestionBatch,
+        row: Transaction,
+        item: PreparedTransaction,
+        outcome: CategorizationOutcome | undefined,
+        changes: RecordImportChangeInput[]
+    ): Promise<void> {
+        await this.update(row, item, outcome);
+        const importId: string | null = batch.importId ?? null;
+        if (importId === null) {
+            return;
+        }
+        changes.push({
+            importId,
+            transactionId: row.id,
+            kind: IMPORT_CHANGE_KINDS.updated,
+            beforeState: snapshotOfRow(row),
+            afterState: updatedSnapshotOf(batch.source, row, item, outcome),
+            categoryUpdated: outcome !== undefined
+        });
+    }
+
+    private async applyRemaining(
+        batch: IngestionBatch,
+        entry: PlannedItem,
+        inserted: ReadonlySet<string>,
+        similar: SimilarMatch[],
+        changes: RecordImportChangeInput[]
+    ): Promise<Counter> {
+        const decision: Decision = entry.decision;
+        const item: PreparedTransaction = entry.item;
         if (decision.kind === 'supersede' && inserted.has(item.externalId)) {
             await this.transactions.markSuperseded(decision.file.id, decision.id);
             return 'superseded';
@@ -477,7 +573,27 @@ export class TransactionIngestionService {
             recordSimilar(decision, item, similar);
             return 'inserted';
         }
+        this.recordMatched(batch, entry, changes);
         return this.alreadyThere(batch, decision) ? 'duplicates' : 'unchanged';
+    }
+
+    private recordMatched(batch: IngestionBatch, entry: PlannedItem, changes: RecordImportChangeInput[]): void {
+        const importId: string | null = batch.importId ?? null;
+        const matched: Transaction | null = entry.matched;
+        if (importId === null || matched === null || !isFileSource(batch.source)) {
+            return;
+        }
+        if (!isFileSource(matched.source) || matched.importId === importId) {
+            return;
+        }
+        changes.push({
+            importId,
+            transactionId: matched.id,
+            kind: IMPORT_CHANGE_KINDS.matched,
+            beforeState: snapshotOfRow(matched),
+            afterState: matchedSnapshotOf(batch.source, entry.item, matched),
+            categoryUpdated: false
+        });
     }
 
     private alreadyThere(batch: IngestionBatch, decision: Decision): boolean {
