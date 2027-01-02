@@ -41,6 +41,7 @@ const COMPANY: Company = {
     updatedAt: AT,
     deletedAt: null,
     trialStartedAt: null,
+    newVeraEnabled: null,
     portfolioModuleEnabled: true,
     spendingModuleEnabled: true
 };

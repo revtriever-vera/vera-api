@@ -125,6 +125,7 @@ export const meResponseSchema = z.object({
     preferredLocale: z.enum(APP_LOCALES).nullable().describe('Personal locale preference; null follows the company locale'),
     loginProvider: z.nativeEnum(LOGIN_PROVIDERS).describe('Provider the current session signed in with'),
     companyName: z.string().describe('Name of the current tenant'),
+    newVeraEnabled: z.boolean().describe('Whether to show the new Vera screen, with the product default already applied'),
     modules: accountModulesSchema.describe('Modules the account chose to use; a disabled module is only hidden, its data stays')
 });
 

@@ -13,6 +13,7 @@ import { SocialIdentityVerifierPort } from '../../src/modules/identity/ports/soc
 import { GoogleIdentityVerifier } from '../../src/modules/identity/services/google-identity.verifier';
 import { PlatformSeedService } from '../../src/modules/identity/services/platform-seed.service';
 import { accountDataSchema } from '../../src/modules/platform-admin/validation/platform-accounts.schemas';
+import { AuditEntryView, auditListSchema } from '../../src/modules/platform-admin/validation/platform-audit.schemas';
 import { createIsolatedDatabase, IsolatedDatabase } from './support/isolated-database';
 import { isolateRedisForWorker } from './support/queue';
 
@@ -35,7 +36,7 @@ class FakeGoogle extends SocialIdentityVerifierPort {
 
 interface LoginBody {
     readonly accessToken: string;
-    readonly user: { id: string; companyId?: string };
+    readonly user: { id: string; companyId: string };
 }
 
 interface ProblemBody {
@@ -60,6 +61,7 @@ describe('contas e acesso com motivo (hospedada)', () => {
     let isolated: IsolatedDatabase;
     let pg: Client;
     let adminToken: string;
+    let adminUser: LoginBody['user'];
     let customerToken: string;
     let customerCompanyId: string;
     const adminEmail: string = `admin-${crypto.randomUUID()}@example.test`;
@@ -109,14 +111,14 @@ describe('contas e acesso com motivo (hospedada)', () => {
             await request('POST', '/auth/totp/activate', { setupToken: step.setupToken, code: authenticator.generate(enrolled.secret) })
         ).json()) as LoginBody;
         adminToken = login.accessToken;
+        adminUser = login.user;
         const customer = (await (
             await request('POST', '/auth/google', {
                 idToken: GOOGLE.register({ subject: 'g-cliente', email: customerEmail, name: 'Cora Cliente' })
             })
         ).json()) as LoginBody;
         customerToken = customer.accessToken;
-        customerCompanyId = (await pg.query<{ companyId: string }>(`SELECT "companyId" FROM "Users" WHERE email = $1`, [customerEmail]))
-            .rows[0]?.companyId as string;
+        customerCompanyId = customer.user.companyId;
     });
 
     afterAll(async () => {
@@ -146,6 +148,108 @@ describe('contas e acesso com motivo (hospedada)', () => {
         expect(overview.plans.free).toBe(1);
         expect(overview.plans).toMatchObject({ trialsWithCard: 0, trialsWithoutCard: 0, pastDue: 0 });
         expect(overview.revenue.estimatedMonthlyCents).toBe(0);
+    });
+
+    describe('tela nova por conta', () => {
+        let accountId: string;
+        let token: string;
+        let path: string;
+
+        beforeEach(async () => {
+            const subject: string = crypto.randomUUID();
+            const idToken: string = GOOGLE.register({ subject, email: `${subject}@example.test`, name: 'Cliente' });
+            const login = (await (await request('POST', '/auth/google', { idToken })).json()) as LoginBody;
+            accountId = login.user.companyId;
+            token = login.accessToken;
+            path = `/platform/accounts/${accountId}/new-vera`;
+        });
+
+        async function screenOf(accessToken: string): Promise<boolean> {
+            const response: Response = await request('GET', '/auth/me', undefined, accessToken);
+            expect(response.status).toBe(200);
+            return ((await response.json()) as { newVeraEnabled: boolean }).newVeraEnabled;
+        }
+
+        async function changes(): Promise<AuditEntryView[]> {
+            const audit: Response = await request('GET', '/platform/audit', undefined, adminToken);
+            const { items } = auditListSchema.parse(await audit.json());
+            return items.filter((item) => item.action === 'account.new_vera_changed' && item.targetCompanyId === accountId);
+        }
+
+        it('o admin liga só para a conta escolhida, sem novo login, e a auditoria identifica o operador e a mudança', async () => {
+            expect(await screenOf(token)).toBe(false);
+            const response: Response = await request('PATCH', path, { enabled: true }, adminToken);
+
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ accountId, previousEnabled: null, enabled: true });
+            expect(await screenOf(token)).toBe(true);
+            expect(await screenOf(customerToken)).toBe(false);
+            expect(await changes()).toMatchObject([{ operatorUserId: adminUser.id, meta: { previousEnabled: null, enabled: true } }]);
+
+            const off: Response = await request('PATCH', path, { enabled: false }, adminToken);
+            expect(await off.json()).toEqual({ accountId, previousEnabled: true, enabled: false });
+            expect(await screenOf(token)).toBe(false);
+            const exported: Response = await request('GET', '/account/export', undefined, token);
+            expect(await exported.json()).toMatchObject({ account: { company: { newVeraEnabled: false } } });
+        });
+
+        it('volta ao padrão com null e repetir a escolha não gera nova auditoria', async () => {
+            await request('PATCH', path, { enabled: true }, adminToken);
+            const restored: Response = await request('PATCH', path, { enabled: null }, adminToken);
+            expect(await restored.json()).toEqual({ accountId, previousEnabled: true, enabled: null });
+            expect(await screenOf(token)).toBe(false);
+            expect(await changes()).toHaveLength(2);
+
+            const repeated: Response = await request('PATCH', path, { enabled: null }, adminToken);
+            expect(await repeated.json()).toEqual({ accountId, previousEnabled: null, enabled: null });
+            expect(await changes()).toHaveLength(2);
+        });
+
+        it('recusa campo desconhecido com 400 sem trocar a tela nem registrar mudança', async () => {
+            const response: Response = await request('PATCH', path, { enabled: true, extra: true }, adminToken);
+
+            expect(response.status).toBe(400);
+            expect(await screenOf(token)).toBe(false);
+            expect(await changes()).toEqual([]);
+        });
+
+        it('recusa o dono da conta, inclusive pelas preferências e pelos módulos, e exige autenticação', async () => {
+            const denied: Response = await request('PATCH', path, { enabled: true }, token);
+            expect(denied.status).toBe(403);
+            expect(await denied.json()).toMatchObject({ type: 'identity.platform_only' });
+            expect((await request('PATCH', path, { enabled: true })).status).toBe(401);
+            expect((await request('PATCH', '/account/modules', { newVeraEnabled: true }, token)).status).toBe(400);
+            expect((await request('PATCH', '/auth/me/preferences', { newVeraEnabled: true }, token)).status).toBe(400);
+            expect(await screenOf(token)).toBe(false);
+            expect(await changes()).toEqual([]);
+        });
+
+        it('recusa escolha inválida e contas inexistentes, excluídas ou da plataforma', async () => {
+            for (const body of [{}, { enabled: 'false' }]) {
+                expect((await request('PATCH', path, body, adminToken)).status).toBe(400);
+            }
+            await pg.query('UPDATE "Companies" SET "deletedAt" = now() WHERE id = $1', [accountId]);
+            for (const id of [crypto.randomUUID(), adminUser.companyId, accountId]) {
+                const response: Response = await request('PATCH', `/platform/accounts/${id}/new-vera`, { enabled: true }, adminToken);
+                expect(response.status).toBe(404);
+                expect(await response.json()).toMatchObject({ type: 'platform.account_not_found' });
+            }
+            expect(await changes()).toEqual([]);
+        });
+
+        it('reverte a escolha se o banco recusar a auditoria', async () => {
+            await pg.query(
+                `ALTER TABLE "PlatformAuditLog" ADD CONSTRAINT reject_screen_change CHECK (action <> 'account.new_vera_changed') NOT VALID`
+            );
+            try {
+                const response: Response = await request('PATCH', path, { enabled: true }, adminToken);
+                expect(response.status).toBe(500);
+                expect(await screenOf(token)).toBe(false);
+                expect(await changes()).toEqual([]);
+            } finally {
+                await pg.query('ALTER TABLE "PlatformAuditLog" DROP CONSTRAINT reject_screen_change');
+            }
+        });
     });
 
     it('abre resumo e dados com motivo, grava account.viewed e o Dono vê o acesso, sem chaves nem conversas', async () => {

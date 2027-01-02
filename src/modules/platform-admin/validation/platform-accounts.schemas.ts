@@ -76,6 +76,20 @@ export const accountIdParamsSchema = z.object({
 
 export class AccountIdParamsDto extends createZodDto(accountIdParamsSchema) {}
 
+const newVeraChoiceSchema = z.boolean().nullable().describe('True for the new screen, false for the old one, null for the product default');
+
+export const changeNewVeraSchema = z.object({ enabled: newVeraChoiceSchema }).strict();
+
+export class ChangeNewVeraDto extends createZodDto(changeNewVeraSchema) {}
+
+export const newVeraChangeSchema = z.object({
+    accountId: z.string().uuid().describe('Customer account id'),
+    previousEnabled: newVeraChoiceSchema.describe('Stored choice before the request, including null for the product default'),
+    enabled: newVeraChoiceSchema
+});
+
+export type NewVeraChangeView = z.infer<typeof newVeraChangeSchema>;
+
 export const accessRequestSchema = z.object({
     reason: z
         .string()

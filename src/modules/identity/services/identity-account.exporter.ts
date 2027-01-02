@@ -10,6 +10,7 @@ export interface AccountCompanyExport {
     readonly name: string;
     readonly locale: string;
     readonly timezone: string;
+    readonly newVeraEnabled: boolean | null;
     readonly modules: AccountModules;
     readonly createdAt: string;
 }
@@ -72,6 +73,7 @@ export class IdentityAccountExporter {
             name: company.name,
             locale: company.locale,
             timezone: company.timezone,
+            newVeraEnabled: company.newVeraEnabled,
             modules: modulesOf(company),
             createdAt: company.createdAt.toISOString()
         };
