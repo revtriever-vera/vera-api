@@ -42,6 +42,97 @@ interface StoredTransaction {
     readonly systemKey: string | null;
 }
 
+interface StoredChange {
+    readonly importId: string;
+    readonly transactionId: string;
+    readonly kind: string;
+    readonly afterExternalId: string;
+}
+
+interface PurchaseSeed {
+    readonly day: number;
+    readonly memo: string;
+    readonly cents: number;
+    readonly id: string;
+}
+
+interface SampleFile {
+    readonly kind: 'ofx' | 'csv';
+    readonly rows: readonly PurchaseSeed[];
+}
+
+function seededRandom(seed: number): () => number {
+    let state: number = seed >>> 0;
+    return (): number => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let value: number = Math.imul(state ^ (state >>> 15), state | 1);
+        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+        return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+    };
+}
+
+function sampleMemo(
+    kind: 'ofx' | 'csv',
+    purchase: PurchaseSeed,
+    next: () => number,
+    pick: <T>(items: readonly T[]) => T,
+    memos: readonly string[]
+): string {
+    if (kind === 'ofx' && next() < 0.25) {
+        return pick(memos);
+    }
+    if (kind === 'csv' && next() < 0.3) {
+        return `${purchase.memo} SP`;
+    }
+    return purchase.memo;
+}
+
+function sampleWorld(next: () => number): { readonly bought: readonly PurchaseSeed[]; readonly nextFile: () => SampleFile } {
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+    const memos: readonly string[] = ['PADARIA', 'UBER', 'NETFLIX', 'MERCADO LUA', 'IFOOD'];
+    const bought: PurchaseSeed[] = Array.from({ length: 3 + Math.floor(next() * 3) }, (_, index: number) => ({
+        day: 10 + Math.floor(next() * 3),
+        memo: pick(memos),
+        cents: pick([1000, 1500]),
+        id: `F${String(index)}`
+    }));
+    const nextFile = (): SampleFile => {
+        const kind: 'ofx' | 'csv' = next() < 0.55 ? 'ofx' : 'csv';
+        const rows: PurchaseSeed[] = bought
+            .filter(() => next() < 0.8)
+            .map((purchase: PurchaseSeed): PurchaseSeed => ({
+                id: purchase.id,
+                day: kind === 'csv' && next() < 0.3 ? purchase.day + 1 : purchase.day,
+                memo: sampleMemo(kind, purchase, next, pick, memos),
+                cents: kind === 'ofx' && next() < 0.35 ? pick([1000, 1500, 2000]) : purchase.cents
+            }));
+        return { kind, rows: rows.length === 0 ? [bought[0]!] : rows };
+    };
+    return { bought, nextFile };
+}
+
+function sampleBuffer(file: SampleFile): Buffer {
+    const pad = (value: number): string => String(value).padStart(2, '0');
+    const money = (cents: number): string => (cents / 100).toFixed(2);
+    if (file.kind === 'ofx') {
+        return cardOfx(
+            file.rows.map((row: PurchaseSeed): OfxEntry => ({
+                date: `202609${pad(row.day)}`,
+                amount: `-${money(row.cents)}`,
+                id: row.id,
+                memo: row.memo
+            }))
+        );
+    }
+    return cardCsv(
+        file.rows.map((row: PurchaseSeed): CardCsvEntry => ({
+            date: `2026-09-${pad(row.day)}`,
+            title: row.memo,
+            amount: money(row.cents)
+        }))
+    );
+}
+
 function cardOfx(entries: readonly OfxEntry[], last4: string = '4321'): Buffer {
     const transactions: string = entries
         .map(
@@ -135,6 +226,103 @@ describe('statement import undo', () => {
             [owner.company.id]
         );
         return Number(result.rows[0]?.total ?? 0);
+    }
+
+    async function activeChanges(owner: Account): Promise<StoredChange[]> {
+        const result = await harness.pg.query<StoredChange>(
+            `SELECT "importId", "transactionId", "kind", "afterState"->>'externalId' AS "afterExternalId"
+               FROM "TransactionImportChanges"
+              WHERE "companyId" = $1 AND "deletedAt" IS NULL
+              ORDER BY "createdAt" ASC, "id" ASC`,
+            [owner.company.id]
+        );
+        return result.rows;
+    }
+
+    async function assertCompletedImportCounts(owner: Account): Promise<void> {
+        const storedRows: StoredTransaction[] = await activeTransactions(owner);
+        const owned: Map<string, number> = new Map<string, number>();
+        for (const row of storedRows) {
+            if (row.importId !== null) {
+                owned.set(row.importId, (owned.get(row.importId) ?? 0) + 1);
+            }
+        }
+        const completed = await harness.pg.query<{ id: string; inserted: number }>(
+            'SELECT "id", "inserted" FROM "TransactionImports" WHERE "companyId" = $1 AND "deletedAt" IS NULL AND "status" = \'completed\'',
+            [owner.company.id]
+        );
+        for (const imp of completed.rows) {
+            expect(imp.inserted).toBe(owned.get(imp.id) ?? 0);
+        }
+    }
+
+    function assertLinkedOfxAmounts(
+        file: SampleFile,
+        importId: string,
+        knownBefore: ReadonlySet<string>,
+        nowRows: readonly StoredTransaction[],
+        nowChanges: readonly StoredChange[]
+    ): void {
+        if (file.kind !== 'ofx') {
+            return;
+        }
+        const mine: StoredChange[] = nowChanges.filter((entry) => entry.importId === importId && entry.kind !== 'identity');
+        for (const purchase of file.rows) {
+            const externalId: string = `ofx:${purchase.id}`;
+            if (!knownBefore.has(externalId)) {
+                continue;
+            }
+            const change: StoredChange | undefined = mine.find((entry) => entry.afterExternalId === externalId);
+            const row: StoredTransaction | undefined =
+                change !== undefined
+                    ? nowRows.find((candidate) => candidate.id === change.transactionId)
+                    : nowRows.find((candidate) => candidate.externalId === externalId && candidate.importId === importId);
+            expect(row).toBeDefined();
+            expect(row?.amountMinor).toBe(-purchase.cents);
+        }
+    }
+
+    async function runSeedSequence(seed: number): Promise<void> {
+        const next: () => number = seededRandom(seed * 15_485_863);
+        const { bought, nextFile } = sampleWorld(next);
+        const owner: Account = await harness.signUp(`seq_sorteada_${String(seed)}`);
+        const active: string[] = [];
+        for (let step = 0; step < 5; step += 1) {
+            if (next() < 0.25 && active.length > 1) {
+                const [id] = active.splice(Math.floor(next() * active.length), 1);
+                expect((await undo(owner.token, id!)).status).toBe(200);
+                await assertCompletedImportCounts(owner);
+                continue;
+            }
+            const file: SampleFile = step === 4 ? { kind: 'ofx', rows: bought } : nextFile();
+            const beforeRows: StoredTransaction[] = await activeTransactions(owner);
+            const beforeChanges: StoredChange[] = await activeChanges(owner);
+            const knownBefore: Set<string> = new Set<string>([
+                ...beforeRows.map((row) => row.externalId),
+                ...beforeChanges.map((entry) => entry.afterExternalId)
+            ]);
+            const reply: Reply = await upload(owner.token, sampleBuffer(file), {}, file.kind === 'ofx' ? 'a.ofx' : 'a.csv');
+            expect(reply.status).toBe(201);
+            const importId: string = String(reply.body['id']);
+            active.push(importId);
+            const nowRows: StoredTransaction[] = await activeTransactions(owner);
+            const nowChanges: StoredChange[] = await activeChanges(owner);
+            const targets: Set<string> = new Set<string>([
+                ...nowRows.filter((row) => row.importId === importId).map((row) => row.id),
+                ...nowChanges
+                    .filter((entry) => entry.importId === importId && entry.kind !== 'identity')
+                    .map((entry) => entry.transactionId)
+            ]);
+            expect(targets.size).toBe(file.rows.length);
+            assertLinkedOfxAmounts(file, importId, knownBefore, nowRows, nowChanges);
+            await assertCompletedImportCounts(owner);
+        }
+        for (const id of active) {
+            expect((await undo(owner.token, id)).status).toBe(200);
+        }
+        expect(await activeTransactions(owner)).toEqual([]);
+        expect(await activeChanges(owner)).toEqual([]);
+        expect(await activeAccountCount(owner)).toBe(0);
     }
 
     it('A, B, desfazer B volta ao valor de A, remove linha de B mesmo recategorizada, preserva categoria de A e repetir não muda nada', async () => {
@@ -860,5 +1048,225 @@ describe('statement import undo', () => {
         expect(listed.status).toBe(200);
         expect(listed.body.data).toEqual([]);
         expect(await activeAccountCount(owner)).toBe(0);
+    });
+
+    it('dois cafés iguais no mesmo dia não somem ao reenviar juntos após vínculos entre OFX e CSV', async () => {
+        const ofxOnly: Account = await harness.signUp('dois_cafes_ofx');
+        await upload(ofxOnly.token, cardOfx([{ date: '20260911', amount: '-5.00', id: 'F0', memo: 'CAFE' }]));
+        await upload(ofxOnly.token, cardOfx([{ date: '20260911', amount: '-5.00', id: 'F1', memo: 'CAFE' }]));
+        const bothOfx: Reply = await upload(
+            ofxOnly.token,
+            cardOfx([
+                { date: '20260911', amount: '-5.00', id: 'F0', memo: 'CAFE' },
+                { date: '20260911', amount: '-5.00', id: 'F1', memo: 'CAFE' }
+            ])
+        );
+        expect(bothOfx.body).toMatchObject({ inserted: 1, duplicates: 1 });
+        expect(await activeTransactions(ofxOnly)).toMatchObject([
+            { externalId: 'ofx:F0', amountMinor: -500, description: 'CAFE' },
+            { externalId: 'ofx:F1', amountMinor: -500, description: 'CAFE' }
+        ]);
+
+        const csvFirst: Account = await harness.signUp('dois_cafes_csv_ofx');
+        await upload(csvFirst.token, cardCsv([{ date: '2026-09-11', title: 'CAFE', amount: '5.00' }]), {}, 'a.csv');
+        await upload(csvFirst.token, cardOfx([{ date: '20260911', amount: '-5.00', id: 'F0', memo: 'CAFE' }]));
+        await upload(csvFirst.token, cardOfx([{ date: '20260911', amount: '-5.00', id: 'F1', memo: 'CAFE' }]));
+        const csvBoth: Reply = await upload(
+            csvFirst.token,
+            cardOfx([
+                { date: '20260911', amount: '-5.00', id: 'F0', memo: 'CAFE' },
+                { date: '20260911', amount: '-5.00', id: 'F1', memo: 'CAFE' }
+            ])
+        );
+        expect(csvBoth.body).toMatchObject({ inserted: 1, duplicates: 1 });
+        expect(await activeTransactions(csvFirst)).toHaveLength(2);
+
+        const nextDay: Account = await harness.signUp('dois_cafes_dia_seguinte');
+        await upload(
+            nextDay.token,
+            cardOfx([
+                { date: '20260909', amount: '-1.00', id: 'E', memo: 'X' },
+                { date: '20260911', amount: '-5.00', id: 'F0', memo: 'CAFE' },
+                { date: '20260912', amount: '-3.00', id: 'E2', memo: 'Z' }
+            ])
+        );
+        await upload(
+            nextDay.token,
+            cardOfx([
+                { date: '20260911', amount: '-7.00', id: 'G0', memo: 'W' },
+                { date: '20260912', amount: '-5.00', id: 'F1', memo: 'CAFE' },
+                { date: '20260914', amount: '-2.00', id: 'G', memo: 'Y' }
+            ])
+        );
+        const bothDays: Reply = await upload(
+            nextDay.token,
+            cardOfx([
+                { date: '20260911', amount: '-5.00', id: 'F0', memo: 'CAFE' },
+                { date: '20260912', amount: '-5.00', id: 'F1', memo: 'CAFE' }
+            ])
+        );
+        expect(bothDays.body).toMatchObject({ inserted: 1, duplicates: 1 });
+        const cafes: StoredTransaction[] = (await activeTransactions(nextDay)).filter((row) => row.description === 'CAFE');
+        expect(cafes).toMatchObject([
+            { externalId: 'ofx:F0', date: '2026-09-11', amountMinor: -500 },
+            { externalId: 'ofx:F1', date: '2026-09-12', amountMinor: -500 }
+        ]);
+    });
+
+    it('correção em OFX ligado por vínculo a CSV atualiza valor, data e descrição, preserva categoria da pessoa e reverte ao desfazer', async () => {
+        const owner: Account = await harness.signUp('correcao_pelo_vinculo');
+        const leisureId: string = await categoryIdByKey(owner, 'leisure');
+
+        const impCsv: Reply = await upload(
+            owner.token,
+            cardCsv([{ date: '2026-09-11', title: 'RESTAURANTE', amount: '50.00' }]),
+            {},
+            'a.csv'
+        );
+        const tx: StoredTransaction = (await activeTransactions(owner))[0]!;
+        await harness.call(owner.token, 'PATCH', `/spending/transactions/${tx.id}`, { categoryId: leisureId });
+
+        const impOfx1: Reply = await upload(owner.token, cardOfx([{ date: '20260911', amount: '-50.00', id: 'F0', memo: 'RESTAURANTE' }]));
+        const impOfx2: Reply = await upload(owner.token, cardOfx([{ date: '20260911', amount: '-55.00', id: 'F0', memo: 'RESTAURANTE' }]));
+        expect(await activeTransactions(owner)).toMatchObject([
+            { id: tx.id, date: '2026-09-11', amountMinor: -5500, description: 'RESTAURANTE', systemKey: 'leisure', categorySource: 'user' }
+        ]);
+
+        const impOfx3: Reply = await upload(owner.token, cardOfx([{ date: '20260914', amount: '-99.00', id: 'F0', memo: 'MERCADO LUA' }]));
+        expect(await activeTransactions(owner)).toMatchObject([
+            { id: tx.id, date: '2026-09-14', amountMinor: -9900, description: 'MERCADO LUA', systemKey: 'leisure', categorySource: 'user' }
+        ]);
+
+        expect((await undo(owner.token, String(impOfx3.body['id']))).body).toEqual({ removed: 0, restored: 1, skipped: [] });
+        expect(await activeTransactions(owner)).toMatchObject([
+            { id: tx.id, date: '2026-09-11', amountMinor: -5500, description: 'RESTAURANTE', systemKey: 'leisure', categorySource: 'user' }
+        ]);
+
+        expect((await undo(owner.token, String(impCsv.body['id']))).status).toBe(200);
+        expect((await undo(owner.token, String(impOfx1.body['id']))).status).toBe(200);
+        expect(await activeTransactions(owner)).toMatchObject([
+            { id: tx.id, source: 'ofx', externalId: 'ofx:F0', amountMinor: -5500, systemKey: 'leisure', categorySource: 'user' }
+        ]);
+
+        expect((await undo(owner.token, String(impOfx2.body['id']))).body).toEqual({ removed: 1, restored: 0, skipped: [] });
+        expect(await activeTransactions(owner)).toEqual([]);
+        expect(await activeAccountCount(owner)).toBe(0);
+    });
+
+    it('identidade do primeiro extrato continua reconhecida após desfazer B enquanto A estiver ativo', async () => {
+        const owner: Account = await harness.signUp('identidade_primeiro_extrato');
+        const imports = harness.app.get(TransactionImportService, { strict: false });
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+
+        const impA: Reply = await upload(
+            owner.token,
+            cardOfx([
+                { date: '20260910', amount: '-50.00', id: 'F1', memo: 'UBER *TRIP' },
+                { date: '20260912', amount: '-10.00', id: 'F2', memo: 'PADARIA' }
+            ])
+        );
+        const accountId: string = String(impA.body['accountId']);
+        const impB: Reply = await upload(
+            owner.token,
+            cardOfx([
+                { date: '20260910', amount: '-65.00', id: 'F1', memo: 'UBER *TRIP B' },
+                { date: '20260912', amount: '-10.00', id: 'F2', memo: 'PADARIA' }
+            ])
+        );
+        const impC = await harness.inCompany(owner.company.id, async () => {
+            const recorded = await imports.record({
+                accountId,
+                format: 'csv_nubank_card',
+                channel: 'upload',
+                fileName: 'c.csv',
+                fileSha256: 'e'.repeat(64),
+                rows: 2,
+                periodStart: '2026-09-09',
+                periodEnd: '2026-09-12'
+            });
+            const ingested = await ingestion.ingest({
+                accountId,
+                source: 'csv',
+                importId: recorded.id,
+                items: [
+                    { externalId: 'csv:nubank:X', date: '2026-09-11', amountMinor: -6500, currency: 'BRL', description: 'Uber' },
+                    { externalId: 'csv:nubank:Y', date: '2026-09-09', amountMinor: -1200, currency: 'BRL', description: 'Lanche' }
+                ]
+            });
+            expect(ingested).toMatchObject({ inserted: 1, duplicates: 1 });
+            return imports.finish(recorded.id, { inserted: 1, duplicates: 1, rejected: 0 });
+        });
+
+        expect((await undo(owner.token, String(impB.body['id']))).status).toBe(200);
+
+        const resendA: Reply = await upload(
+            owner.token,
+            cardOfx([
+                { date: '20260910', amount: '-50.00', id: 'F1', memo: 'UBER *TRIP' },
+                { date: '20260912', amount: '-10.00', id: 'F2', memo: 'PADARIA' }
+            ])
+        );
+        expect(resendA.status).toBe(201);
+        expect(resendA.body).toMatchObject({ inserted: 0, duplicates: 2 });
+        expect(await activeTransactions(owner)).toHaveLength(3);
+
+        expect((await undo(owner.token, String(resendA.body['id']))).status).toBe(200);
+        expect((await undo(owner.token, String(impA.body['id']))).status).toBe(200);
+        expect((await undo(owner.token, impC.id)).status).toBe(200);
+        expect(await activeTransactions(owner)).toEqual([]);
+        expect(await activeAccountCount(owner)).toBe(0);
+    });
+
+    it('finish de B após desfazer A entregar linhas soma o recebido sem sobrescrever inserted nem duplicates', async () => {
+        const owner: Account = await harness.signUp('finish_soma_recebidos');
+        const imports = harness.app.get(TransactionImportService, { strict: false });
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+
+        const impA: Reply = await upload(
+            owner.token,
+            cardOfx([
+                { date: '20260910', amount: '-50.00', id: 'S1', memo: 'UBER *TRIP' },
+                { date: '20260911', amount: '-15.00', id: 'S2', memo: 'CAFE CENTRAL' }
+            ])
+        );
+        const accountId: string = String(impA.body['accountId']);
+
+        const impB = await harness.inCompany(owner.company.id, async () => {
+            const recorded = await imports.record({
+                accountId,
+                format: 'csv_nubank_card',
+                channel: 'upload',
+                fileName: 'b.csv',
+                fileSha256: 'b'.repeat(64),
+                rows: 2,
+                periodStart: '2026-09-10',
+                periodEnd: '2026-09-11'
+            });
+            const ingested = await ingestion.ingest({
+                accountId,
+                source: 'csv',
+                importId: recorded.id,
+                items: [
+                    { externalId: 'csv:s1', date: '2026-09-10', amountMinor: -5000, currency: 'BRL', description: 'Uber' },
+                    { externalId: 'csv:s2', date: '2026-09-11', amountMinor: -1500, currency: 'BRL', description: 'Cafe Central' }
+                ]
+            });
+            expect(ingested).toMatchObject({ inserted: 0, duplicates: 2 });
+            return recorded;
+        });
+
+        expect((await undo(owner.token, String(impA.body['id']))).status).toBe(200);
+
+        const finished = await harness.inCompany(owner.company.id, async () =>
+            imports.finish(impB.id, { inserted: 0, duplicates: 2, rejected: 0 })
+        );
+        expect(finished).toMatchObject({ id: impB.id, status: 'completed', inserted: 2, duplicates: 0 });
+        await assertCompletedImportCounts(owner);
+    });
+
+    it('sequências sorteadas com semente fixa não perdem compras, não ignoram valores corrigidos e zeram tudo ao desfazer', async () => {
+        for (let seed = 1; seed <= 12; seed += 1) {
+            await runSeedSequence(seed);
+        }
     });
 });
