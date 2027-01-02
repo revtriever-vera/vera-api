@@ -40,7 +40,7 @@ function groupFromAliases(aliasKeys: readonly string[]): InvestmentGroup | null 
     return groups.size === 1 ? ([...groups][0] ?? null) : null;
 }
 
-function groupFromClass(assigned: HoldingClassRef | null): InvestmentGroup | null {
+export function resolveClassGroup(assigned: HoldingClassRef | null): InvestmentGroup | null {
     if (assigned === null) {
         return null;
     }
@@ -48,7 +48,7 @@ function groupFromClass(assigned: HoldingClassRef | null): InvestmentGroup | nul
 }
 
 export function resolveHoldingGroup(input: HoldingGroupInput): InvestmentGroup {
-    const fromClass: InvestmentGroup | null = groupFromClass(input.assignedClass);
+    const fromClass: InvestmentGroup | null = resolveClassGroup(input.assignedClass);
     if (fromClass !== null) {
         return fromClass;
     }
