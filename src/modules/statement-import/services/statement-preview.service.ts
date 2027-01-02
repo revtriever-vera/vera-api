@@ -112,6 +112,7 @@ export class StatementPreviewService {
         if (file.statement.accountHint === null) {
             return null;
         }
-        return (await this.suggestAccounts([file.statement.accountHint]))[0] ?? null;
+        const accounts: FinancialAccount[] = await this.accounts.list();
+        return suggestAccount(file.statement.accountHint, accounts, file.statement.accountKind);
     }
 }

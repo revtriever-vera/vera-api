@@ -86,7 +86,6 @@ export const MAX_VALID_ROWS: number = 10_000;
 export const MAX_RAW_RECORDS: number = 50_000;
 export const MAX_RANGE_YEARS: number = 5;
 export const MAX_REJECTION_EXAMPLES: number = 20;
-export const MAX_SIMILAR_EXAMPLES: number = 50;
 export const PREVIEW_SAMPLE_SIZE: number = 10;
 export const MAX_CELL_LENGTH: number = 500;
 export const DESCRIPTION_MAX_LENGTH: number = 200;

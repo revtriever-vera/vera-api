@@ -214,7 +214,7 @@ export class ImportsController {
     @ApiBody({ schema: multipartBodyOf(commitBodySchema) })
     @ApiZodResponse({
         status: 201,
-        description: 'The import with its counters, up to 20 rejected rows and up to 50 similar rows kept for review',
+        description: 'The import with its counters, up to 20 rejected rows and all similar rows kept for review',
         schema: importCommitSchema,
         example: { ...IMPORT_EXAMPLE, rejections: [REJECTION_EXAMPLE], similar: [] }
     })
@@ -254,7 +254,7 @@ export class ImportsController {
     @ApiZodBody(modelCommitBodySchema)
     @ApiZodResponse({
         status: 201,
-        description: 'The import with its counters, up to 20 rejected rows and up to 50 similar rows kept for review',
+        description: 'The import with its counters, up to 20 rejected rows and all similar rows kept for review',
         schema: importCommitSchema,
         example: { ...IMPORT_EXAMPLE, format: 'model', fileName: 'extrato-outubro.pdf', rejections: [], similar: [] }
     })

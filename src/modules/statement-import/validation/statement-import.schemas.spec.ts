@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { commitBodySchema, csvMappingSchema, modelCommitBodySchema, multipartBodyOf, previewBodySchema } from './statement-import.schemas';
+import {
+    commitBodySchema,
+    csvMappingSchema,
+    importCommitSchema,
+    modelCommitBodySchema,
+    multipartBodyOf,
+    previewBodySchema
+} from './statement-import.schemas';
 
 const MAPPING = {
     hasHeader: true,
@@ -69,5 +76,41 @@ describe('multipartBodyOf', () => {
         expect(body.properties['file']?.format).toBe('binary');
         expect(body.required).toContain('file');
         expect(Object.keys(body.properties)).toEqual(expect.arrayContaining(['format', 'mapping']));
+    });
+});
+
+describe('importCommitSchema', () => {
+    it('aceita mais de 50 lançamentos parecidos sem limitar a lista', () => {
+        const id = '0199c3a0-2222-7c52-9d0e-3f6a1b2c4d5e';
+        const similar = Array.from({ length: 60 }, (_, index: number) => ({
+            transactionId: id,
+            existingTransactionId: id,
+            date: '2026-09-10',
+            amountMinor: -1500,
+            description: `Nova ${String(index)}`,
+            existingDate: '2026-09-10',
+            existingDescription: `Antiga ${String(index)}`
+        }));
+        const parsed = importCommitSchema.safeParse({
+            id,
+            accountId: id,
+            accountName: 'Nubank',
+            format: 'ofx',
+            channel: 'upload',
+            fileName: 'extrato.ofx',
+            rows: 60,
+            inserted: 60,
+            duplicates: 0,
+            rejected: 0,
+            periodStart: '2026-09-10',
+            periodEnd: '2026-09-10',
+            status: 'completed',
+            createdAt: '2026-10-12T10:00:00.000Z',
+            rejections: [],
+            similar
+        });
+
+        expect(parsed.success).toBe(true);
+        expect(parsed.success ? parsed.data.similar : []).toHaveLength(60);
     });
 });

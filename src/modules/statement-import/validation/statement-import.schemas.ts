@@ -7,7 +7,6 @@ import {
     IMPORT_STATUS_VALUES,
     MAX_FIELD_BYTES,
     MAX_REJECTION_EXAMPLES,
-    MAX_SIMILAR_EXAMPLES,
     NEW_ACCOUNT_KINDS,
     PREVIEW_SAMPLE_SIZE,
     REJECTION_REASON_VALUES,
@@ -262,10 +261,7 @@ export const importCommitSchema = importViewSchema.extend({
     rejections: z.array(rejectionSchema).max(MAX_REJECTION_EXAMPLES).describe('Up to 20 examples of rejected rows'),
     similar: z
         .array(similarTransactionSchema)
-        .max(MAX_SIMILAR_EXAMPLES)
-        .describe(
-            'Up to 50 transactions kept by this import that match an existing transaction in value and date with a different description'
-        )
+        .describe('Transactions kept by this import that match an existing transaction in value and date with a different description')
 });
 
 export const importListSchema = z.object({

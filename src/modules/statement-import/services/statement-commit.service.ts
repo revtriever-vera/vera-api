@@ -15,7 +15,6 @@ import {
     ImportCommitView,
     ImportFormat,
     MAX_REJECTION_EXAMPLES,
-    MAX_SIMILAR_EXAMPLES,
     MODEL_FORMAT,
     NewAccountKind,
     ParsedRow,
@@ -256,7 +255,7 @@ export class StatementCommitService {
         return {
             ...toImportSummary(finished, account.name),
             rejections: batch.statement.rejections.slice(0, MAX_REJECTION_EXAMPLES),
-            similar: result.similar.slice(0, MAX_SIMILAR_EXAMPLES)
+            similar: result.similar
         };
     }
 

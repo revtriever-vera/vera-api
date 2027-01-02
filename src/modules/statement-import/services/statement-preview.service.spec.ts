@@ -13,7 +13,7 @@ import { StatementPreviewService } from './statement-preview.service';
 function build(previous: { createdAt: string } | null = null) {
     const imports = { findCompletedByHash: vi.fn().mockResolvedValue(previous) };
     const accounts = {
-        list: vi.fn().mockResolvedValue([{ id: 'acc-1', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' }])
+        list: vi.fn().mockResolvedValue([{ id: 'acc-1', kind: 'checking', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' }])
     };
     const logs = { record: vi.fn() };
     const metrics = { imported: vi.fn() };
@@ -67,10 +67,25 @@ describe('StatementPreviewService', () => {
     it('não consulta contas quando o arquivo não diz nada sobre a conta', async () => {
         const { application, accounts } = build();
 
-        const preview = await application.preview(upload('nubank-conta.csv'), {});
+        const preview = await application.preview(upload('generico-ponto-virgula.csv'), {});
 
         expect(preview.suggestedAccountId).toBeNull();
         expect(accounts.list).not.toHaveBeenCalled();
+    });
+
+    it('CSVs reconhecidos do Nubank informam a instituição e sugerem só a conta Nubank do mesmo tipo', async () => {
+        const { application, accounts } = build();
+        accounts.list.mockResolvedValue([
+            { id: 'itau-1', kind: 'checking', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' },
+            { id: 'nu-conta', kind: 'checking', name: 'Nubank Conta', institutionName: 'Nubank', numberLast4: null },
+            { id: 'nu-cartao', kind: 'credit_card', name: 'Nubank Cartão', institutionName: 'Nubank', numberLast4: '4321' }
+        ]);
+
+        const conta = await application.preview(upload('nubank-conta.csv'), {});
+        const cartao = await application.preview(upload('nubank-cartao.csv'), {});
+
+        expect(conta).toMatchObject({ accountHint: { institution: 'Nubank', numberLast4: null }, suggestedAccountId: 'nu-conta' });
+        expect(cartao).toMatchObject({ accountHint: { institution: 'Nubank', numberLast4: null }, suggestedAccountId: 'nu-cartao' });
     });
 
     it('CSV genérico sem mapping devolve as colunas', async () => {
