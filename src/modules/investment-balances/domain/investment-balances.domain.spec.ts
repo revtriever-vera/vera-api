@@ -24,6 +24,11 @@ function makeRow(overrides: Partial<BalanceRow> = {}): BalanceRow {
         uncertain: true,
         replacesKind: null,
         replacesId: null,
+        replacesQuantity: null,
+        replacesAveragePrice: null,
+        replacesAppliedMinor: null,
+        replacesAppliedAt: null,
+        replacesCurrency: null,
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
@@ -37,12 +42,13 @@ function undoCase(inverse: BalanceInverse | null) {
     const reverseWrite = vi.fn().mockResolvedValue(true);
     const restore = vi.fn().mockResolvedValue([]);
     const consume = vi.fn().mockResolvedValue(undefined);
+    const lockCompany = vi.fn().mockResolvedValue(undefined);
     const lock = vi.fn().mockResolvedValue({ id, ...undo, inverse });
     const domain = new InvestmentBalancesDomain(
         { reverseWrite, restore } as unknown as InvestmentBalancesRepository,
-        { lock, consume } as unknown as InvestmentBalanceChangesRepository
+        { lockCompany, lock, consume } as unknown as InvestmentBalanceChangesRepository
     );
-    return { domain, undo, id, reverseWrite, restore, consume };
+    return { domain, undo, id, reverseWrite, restore, consume, lockCompany };
 }
 
 describe('resolveBalanceDate', () => {
@@ -66,6 +72,7 @@ describe('InvestmentBalancesDomain', () => {
 
         const result = await fixture.domain.undo(fixture.undo);
 
+        expect(fixture.lockCompany).toHaveBeenCalledTimes(1);
         expect(result).toEqual({ revertedIds: [fixture.undo.balanceId, first], skippedIds: [updated] });
         expect(fixture.restore).toHaveBeenCalledWith([first, updated], fixture.undo.changeId);
         expect(fixture.consume).toHaveBeenCalledWith(fixture.id);
@@ -96,6 +103,35 @@ describe('InvestmentBalancesDomain', () => {
         expect(fixture.consume).not.toHaveBeenCalled();
     });
 
+    it('restores previousGroup and previousSnapshot when undoing a replacement correction', async () => {
+        const fixture = undoCase({
+            kind: 'correct',
+            previous: {
+                name: null,
+                bank: null,
+                product: null,
+                uncertain: false,
+                valueMinor: 3_000_000,
+                valueDate: '2026-10-02'
+            },
+            previousGroup: 'stocks',
+            previousSnapshot: { kind: 'position', quantity: '1000', averagePrice: '28' }
+        });
+
+        await fixture.domain.undo(fixture.undo);
+
+        expect(fixture.reverseWrite).toHaveBeenCalledWith(
+            fixture.undo,
+            expect.objectContaining({
+                group: 'stocks',
+                valueMinor: 3_000_000,
+                replacesQuantity: '1000',
+                replacesAveragePrice: '28',
+                replacesAppliedMinor: null
+            })
+        );
+    });
+
     it('clears uncertain on a new value unless uncertain is explicitly kept', async () => {
         const current = makeRow({ uncertain: true });
         const updated = makeRow({ ...current, valueMinor: '950000', uncertain: false });
@@ -122,33 +158,22 @@ describe('InvestmentBalancesDomain', () => {
         );
     });
 
-    it('preserves the original undo when the exact same correction is sent twice', async () => {
+    it('preserves the original undo when the exact same correction is sent twice or repeated by PATCH right after POST', async () => {
         const current = makeRow({ valueMinor: '950000', uncertain: false });
-        const pending = {
+        const pendingInsert = {
             id: IdUtil.newId(),
             companyId: current.companyId,
             balanceId: current.id,
             changeId: current.changeId,
-            inverse: {
-                kind: 'correct',
-                previous: {
-                    name: 'Shares',
-                    bank: 'Bank A',
-                    product: 'Equities',
-                    uncertain: true,
-                    valueMinor: 900_000,
-                    valueDate: '2026-10-02'
-                }
-            }
+            inverse: { kind: 'insert', replacedIds: [] }
         };
         const findById = vi.fn().mockResolvedValue(current);
         const update = vi.fn();
-        const lockCompany = vi.fn().mockResolvedValue(pending);
         const begin = vi.fn();
         const save = vi.fn();
         const domain = new InvestmentBalancesDomain(
             { findById, update } as unknown as InvestmentBalancesRepository,
-            { lockCompany, begin, save } as unknown as InvestmentBalanceChangesRepository
+            { lockCompany: vi.fn().mockResolvedValue(pendingInsert), begin, save } as unknown as InvestmentBalanceChangesRepository
         );
 
         const result = await domain.correct(current.id, { valueMinor: 950_000 }, '2026-10-02');
@@ -157,32 +182,6 @@ describe('InvestmentBalancesDomain', () => {
         expect(begin).not.toHaveBeenCalled();
         expect(update).not.toHaveBeenCalled();
         expect(save).not.toHaveBeenCalled();
-    });
-
-    it('does not reuse an insert undo when a no-op correction runs right after creation', async () => {
-        const current = makeRow({ valueMinor: '900000', uncertain: false });
-        const pending = {
-            id: IdUtil.newId(),
-            companyId: current.companyId,
-            balanceId: current.id,
-            changeId: current.changeId,
-            inverse: { kind: 'insert', replacedIds: [] }
-        };
-        const findById = vi.fn().mockResolvedValue(current);
-        const update = vi.fn().mockResolvedValue(current);
-        const lockCompany = vi.fn().mockResolvedValue(pending);
-        const begin = vi.fn().mockResolvedValue(undefined);
-        const save = vi.fn().mockResolvedValue(undefined);
-        const domain = new InvestmentBalancesDomain(
-            { findById, update } as unknown as InvestmentBalancesRepository,
-            { lockCompany, begin, save } as unknown as InvestmentBalanceChangesRepository
-        );
-
-        const result = await domain.correct(current.id, { valueMinor: 900_000 }, '2026-10-02');
-
-        expect(result.undo.changeId).not.toBe(current.changeId);
-        expect(begin).toHaveBeenCalledTimes(1);
-        expect(save).toHaveBeenCalledWith(result.undo, expect.objectContaining({ kind: 'correct' }));
     });
 
     it('refuses replacing an individual holding when a group total is already active in that group', async () => {
@@ -197,14 +196,19 @@ describe('InvestmentBalancesDomain', () => {
 
         await expect(
             domain.replaceHolding(
-                { group: 'stocks', valueMinor: 3_000_000, replaces: { kind: 'position', id: targetId } },
+                {
+                    group: 'stocks',
+                    valueMinor: 3_000_000,
+                    replaces: { kind: 'position', id: targetId },
+                    snapshot: { kind: 'position', quantity: '1000', averagePrice: null }
+                },
                 '2027-01-02',
                 'manual'
             )
         ).rejects.toBeInstanceOf(InvestmentBalanceGroupTotalActiveError);
     });
 
-    it('keeps the original insert undo when the exact same holding replacement is sent twice', async () => {
+    it('keeps the original insert undo when the exact same holding replacement is repeated by POST or PATCH', async () => {
         const targetId = IdUtil.newId();
         const existing = makeRow({
             name: null,
@@ -213,7 +217,9 @@ describe('InvestmentBalancesDomain', () => {
             uncertain: false,
             valueMinor: '3000000',
             replacesKind: 'position',
-            replacesId: targetId
+            replacesId: targetId,
+            replacesQuantity: '1000.0000000000',
+            replacesAveragePrice: null
         });
         const pending = {
             id: IdUtil.newId(),
@@ -224,17 +230,127 @@ describe('InvestmentBalancesDomain', () => {
         };
         const update = vi.fn();
         const domain = new InvestmentBalancesDomain(
-            { findByReplaces: vi.fn().mockResolvedValue(existing), update } as unknown as InvestmentBalancesRepository,
+            {
+                hasGroupTotal: vi.fn().mockResolvedValue(false),
+                findByReplaces: vi.fn().mockResolvedValue(existing),
+                findById: vi.fn().mockResolvedValue(existing),
+                update
+            } as unknown as InvestmentBalancesRepository,
             { lockCompany: vi.fn().mockResolvedValue(pending) } as unknown as InvestmentBalanceChangesRepository
+        );
+        const snapshot = { kind: 'position' as const, quantity: '1000', averagePrice: null };
+
+        const postRepeat = await domain.replaceHolding(
+            { group: 'stocks', valueMinor: 3_000_000, replaces: { kind: 'position', id: targetId }, snapshot },
+            '2026-10-02',
+            'manual'
+        );
+        const patchRepeat = await domain.correctReplacement(existing.id, { valueMinor: 3_000_000 }, '2026-10-02', 'stocks', snapshot);
+
+        expect(postRepeat.undo).toEqual({ balanceId: existing.id, changeId: existing.changeId });
+        expect(patchRepeat.undo).toEqual({ balanceId: existing.id, changeId: existing.changeId });
+        expect(update).not.toHaveBeenCalled();
+    });
+
+    it('retires a stale override row and inserts a fresh one when re-overriding after the holding changed', async () => {
+        const targetId = IdUtil.newId();
+        const stale = makeRow({
+            name: null,
+            bank: null,
+            product: null,
+            uncertain: false,
+            valueMinor: '3000000',
+            replacesKind: 'position',
+            replacesId: targetId,
+            replacesQuantity: '1000.0000000000',
+            replacesAveragePrice: null
+        });
+        const inserted = makeRow({
+            name: null,
+            bank: null,
+            product: null,
+            uncertain: false,
+            valueMinor: '4500000',
+            replacesKind: 'position',
+            replacesId: targetId,
+            replacesQuantity: '1500.0000000000',
+            replacesAveragePrice: '28.00000000'
+        });
+        const retireStale = vi.fn().mockResolvedValue(undefined);
+        const insert = vi.fn().mockResolvedValue(inserted);
+        const save = vi.fn().mockResolvedValue(undefined);
+        const domain = new InvestmentBalancesDomain(
+            {
+                hasGroupTotal: vi.fn().mockResolvedValue(false),
+                findByReplaces: vi.fn().mockResolvedValue(stale),
+                retireStale,
+                insert
+            } as unknown as InvestmentBalancesRepository,
+            {
+                lockCompany: vi.fn().mockResolvedValue(undefined),
+                begin: vi.fn().mockResolvedValue(undefined),
+                save
+            } as unknown as InvestmentBalanceChangesRepository
         );
 
         const result = await domain.replaceHolding(
-            { group: 'stocks', valueMinor: 3_000_000, replaces: { kind: 'position', id: targetId } },
+            {
+                group: 'stocks',
+                valueMinor: 4_500_000,
+                replaces: { kind: 'position', id: targetId },
+                snapshot: { kind: 'position', quantity: '1500', averagePrice: '28' }
+            },
             '2026-10-02',
             'manual'
         );
 
-        expect(result.undo).toEqual({ balanceId: existing.id, changeId: existing.changeId });
-        expect(update).not.toHaveBeenCalled();
+        expect(retireStale).toHaveBeenCalledWith(stale.id);
+        expect(insert).toHaveBeenCalledWith(
+            expect.any(Object),
+            expect.objectContaining({ replacesQuantity: '1500', replacesAveragePrice: '28', valueMinor: 4_500_000 })
+        );
+        expect(save).toHaveBeenCalledWith(result.undo, { kind: 'insert', replacedIds: [] });
+    });
+
+    it('supersedes only balances whose current group matches when setting a group total', async () => {
+        const movedPositionId = IdUtil.newId();
+        const stalePositionId = IdUtil.newId();
+        const movedOverride = makeRow({
+            group: 'stocks',
+            replacesKind: 'position',
+            replacesId: movedPositionId,
+            replacesQuantity: '1000',
+            replacesAveragePrice: null
+        });
+        const staleOverride = makeRow({
+            group: 'fixed_income',
+            replacesKind: 'position',
+            replacesId: stalePositionId,
+            replacesQuantity: '1000',
+            replacesAveragePrice: null
+        });
+        const freeRf = makeRow({ group: 'fixed_income' });
+        const freeStocks = makeRow({ group: 'stocks' });
+        const totalRow = makeRow({ group: 'fixed_income', isGroupTotal: true, valueMinor: '5000000' });
+        const replaceByIds = vi.fn().mockResolvedValue([movedOverride, freeRf]);
+        const domain = new InvestmentBalancesDomain(
+            {
+                list: vi.fn().mockResolvedValue([movedOverride, staleOverride, freeRf, freeStocks]),
+                replaceByIds,
+                insert: vi.fn().mockResolvedValue(totalRow)
+            } as unknown as InvestmentBalancesRepository,
+            {
+                lockCompany: vi.fn().mockResolvedValue(undefined),
+                begin: vi.fn().mockResolvedValue(undefined),
+                save: vi.fn().mockResolvedValue(undefined)
+            } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        await domain.setGroupTotal({ group: 'fixed_income', valueMinor: 5_000_000 }, '2026-10-02', 'manual', [
+            { kind: 'position', id: movedPositionId, snapshot: { kind: 'position', quantity: '1000', averagePrice: null } },
+            { kind: 'position', id: stalePositionId, snapshot: { kind: 'position', quantity: '1500', averagePrice: null } }
+        ]);
+
+        expect(replaceByIds).toHaveBeenCalledWith([movedOverride.id, freeRf.id], expect.any(String));
     });
 });

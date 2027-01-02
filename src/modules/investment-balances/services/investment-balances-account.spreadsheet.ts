@@ -5,9 +5,10 @@ import { spreadsheetSafeText } from '../../../shared/spreadsheet/spreadsheet-saf
 import { currencyFormatOf, XlsxCell, XlsxColumn } from '../../../shared/spreadsheet/xlsx';
 import { currencyExponent } from '../../../shared/utils/decimal.util';
 import { AccountSpreadsheetExporterPort, SpreadsheetSheet } from '../../identity/services/account-spreadsheet-exporter.port';
+import { HoldingGroupsService, HoldingTarget } from '../../portfolio/services/holding-groups.service';
+import { resolveEffectiveBalances, ResolvedBalance } from '../domain/effective-balances';
 import { InvestmentBalancesDomain } from '../domain/investment-balances.domain';
-import { BalanceGroup, BalanceSource } from '../domain/investment-balances.types';
-import { InvestmentBalance } from '../validation/investment-balances.schemas';
+import { BalanceGroup, BalanceRecord, BalanceSource } from '../domain/investment-balances.types';
 
 interface Labels {
     readonly sheet: string;
@@ -58,9 +59,10 @@ function columnOf(header: string, index: number): XlsxColumn {
     return { header, width: 23, type: index === 5 ? 'date' : 'text' };
 }
 
-function rowOf(balance: InvestmentBalance, labels: Labels): XlsxCell[] {
+function rowOf(entry: ResolvedBalance, labels: Labels): XlsxCell[] {
+    const { balance, target } = entry;
     return [
-        spreadsheetSafeText(balance.name ?? ''),
+        spreadsheetSafeText(balance.name ?? target?.name ?? ''),
         labels.groups[balance.group],
         spreadsheetSafeText(balance.bank ?? ''),
         spreadsheetSafeText(balance.product ?? ''),
@@ -78,6 +80,7 @@ export class InvestmentBalancesAccountSpreadsheet extends AccountSpreadsheetExpo
 
     public constructor(
         private readonly balances: InvestmentBalancesDomain,
+        private readonly holdingGroups: HoldingGroupsService,
         private readonly context: AppContext
     ) {
         super();
@@ -85,8 +88,15 @@ export class InvestmentBalancesAccountSpreadsheet extends AccountSpreadsheetExpo
 
     public async sheets(): Promise<readonly SpreadsheetSheet[]> {
         const labels: Labels = LABELS[this.context.get().locale];
-        const balances: InvestmentBalance[] = await this.balances.list();
-        if (balances.length === 0) {
+        const records: BalanceRecord[] = await this.balances.listRecords();
+        if (records.length === 0) {
+            return [];
+        }
+        const targets: readonly HoldingTarget[] = records.some((record: BalanceRecord): boolean => record.balance.replaces !== null)
+            ? await this.holdingGroups.listTargets()
+            : [];
+        const resolved: ResolvedBalance[] = resolveEffectiveBalances(records, targets);
+        if (resolved.length === 0) {
             return [];
         }
         return [
@@ -94,7 +104,7 @@ export class InvestmentBalancesAccountSpreadsheet extends AccountSpreadsheetExpo
                 file: 'carteira',
                 name: labels.sheet,
                 columns: labels.headers.map((header: string, index: number): XlsxColumn => columnOf(header, index)),
-                rows: balances.map((balance: InvestmentBalance): XlsxCell[] => rowOf(balance, labels))
+                rows: resolved.map((entry: ResolvedBalance): XlsxCell[] => rowOf(entry, labels))
             }
         ];
     }

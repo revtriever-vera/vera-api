@@ -24,23 +24,48 @@ describe('InvestmentBalancesService', () => {
         vi.restoreAllMocks();
     });
 
-    it('derives group from the replaced target and rejects missing targets or mismatched groups', async () => {
+    it('locks writes first, derives group and snapshot from the target and rejects missing or mismatched targets', async () => {
         const positionId = IdUtil.newId();
-        const replaceHolding = vi.fn().mockResolvedValue({ balance: { id: 'b1' }, undo: { balanceId: 'b1', changeId: 'c1' } });
+        const snapshot = { kind: 'position' as const, quantity: '100', averagePrice: '80' };
+        const order: string[] = [];
+        const lockWrites = vi.fn().mockImplementation(() => {
+            order.push('lock');
+            return Promise.resolve();
+        });
+        const replaceHolding = vi.fn().mockImplementation(() => {
+            order.push('write');
+            return Promise.resolve({ balance: { id: 'b1' }, undo: { balanceId: 'b1', changeId: 'c1' } });
+        });
         const findTarget = vi
             .fn()
-            .mockResolvedValueOnce({ kind: 'position', id: positionId, group: 'fixed_income', name: 'IMAB11', symbol: 'IMAB11' })
-            .mockResolvedValueOnce({ kind: 'position', id: positionId, group: 'fixed_income', name: 'IMAB11', symbol: 'IMAB11' })
+            .mockImplementationOnce(() => {
+                order.push('read');
+                return Promise.resolve({
+                    kind: 'position',
+                    id: positionId,
+                    group: 'fixed_income',
+                    name: 'IMAB11',
+                    symbol: 'IMAB11',
+                    snapshot
+                });
+            })
+            .mockResolvedValueOnce({ kind: 'position', id: positionId, group: 'fixed_income', name: 'IMAB11', symbol: 'IMAB11', snapshot })
             .mockResolvedValueOnce(null);
         const service = new InvestmentBalancesService(
-            { replaceHolding } as unknown as InvestmentBalancesDomain,
+            { lockWrites, replaceHolding } as unknown as InvestmentBalancesDomain,
             { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
             { findTarget } as unknown as HoldingGroupsService
         );
 
         await service.add({ valueMinor: 3_000_000, replaces: { kind: 'position', id: positionId } }, 'manual');
+        expect(order).toEqual(['lock', 'read', 'write']);
         expect(replaceHolding).toHaveBeenCalledWith(
-            expect.objectContaining({ group: 'fixed_income', valueMinor: 3_000_000, replaces: { kind: 'position', id: positionId } }),
+            expect.objectContaining({
+                group: 'fixed_income',
+                valueMinor: 3_000_000,
+                replaces: { kind: 'position', id: positionId },
+                snapshot
+            }),
             '2027-01-02',
             'manual'
         );
@@ -56,7 +81,7 @@ describe('InvestmentBalancesService', () => {
 
     it('rejects future dates and missing group on standalone add', async () => {
         const service = new InvestmentBalancesService(
-            {} as unknown as InvestmentBalancesDomain,
+            { lockWrites: vi.fn().mockResolvedValue(undefined) } as unknown as InvestmentBalancesDomain,
             { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
             {} as unknown as HoldingGroupsService
         );
@@ -67,46 +92,117 @@ describe('InvestmentBalancesService', () => {
         await expect(service.add({ valueMinor: 100 }, 'manual')).rejects.toBeInstanceOf(InvestmentBalanceGroupRequiredError);
     });
 
-    it('lists superseded balances and holdings when setting a group total', async () => {
+    it('lists superseded balances and holdings when setting a group total after acquiring the lock', async () => {
         const positionId = IdUtil.newId();
         const balanceId = IdUtil.newId();
+        const lockWrites = vi.fn().mockResolvedValue(undefined);
+        const holding = {
+            kind: 'position' as const,
+            id: positionId,
+            name: 'Itau',
+            symbol: 'ITUB4',
+            valueMinor: 2_800_000,
+            valueDate: '2027-01-02',
+            missingQuote: false,
+            missingRate: false,
+            snapshot: { kind: 'position' as const, quantity: '1000', averagePrice: null }
+        };
         const service = new InvestmentBalancesService(
             {
+                lockWrites,
                 setGroupTotal: vi.fn().mockResolvedValue({
                     balance: { id: 'gt-1', group: 'stocks', valueMinor: 4_000_000, isGroupTotal: true },
                     undo: { balanceId: 'gt-1', changeId: 'c1' },
-                    replacedBalances: [
+                    replacedRecords: [
                         {
-                            id: balanceId,
-                            group: 'stocks',
-                            currency: 'BRL',
-                            source: 'manual',
-                            isGroupTotal: false,
-                            name: 'XP',
-                            bank: null,
-                            product: null,
-                            uncertain: false,
-                            valueMinor: 500_000,
-                            valueDate: '2027-01-01',
-                            replaces: null
+                            balance: {
+                                id: balanceId,
+                                group: 'stocks',
+                                currency: 'BRL',
+                                source: 'manual',
+                                isGroupTotal: false,
+                                name: 'XP',
+                                bank: null,
+                                product: null,
+                                uncertain: false,
+                                valueMinor: 500_000,
+                                valueDate: '2027-01-01',
+                                replaces: null
+                            },
+                            snapshot: null
                         }
                     ]
                 })
             } as unknown as InvestmentBalancesDomain,
             { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
-            {
-                listInGroup: vi
-                    .fn()
-                    .mockResolvedValue([
-                        { kind: 'position', id: positionId, name: 'Itau', symbol: 'ITUB4', valueMinor: 2_800_000, valueDate: '2027-01-02' }
-                    ])
-            } as unknown as HoldingGroupsService
+            { listInGroup: vi.fn().mockResolvedValue([holding]) } as unknown as HoldingGroupsService
         );
 
         const written = await service.setGroupTotal({ group: 'stocks', valueMinor: 4_000_000 });
 
+        expect(lockWrites).toHaveBeenCalledTimes(1);
         expect(written.replacedItems).toHaveLength(2);
-        expect(written.replacedItems[0]).toMatchObject({ kind: 'position', id: positionId, symbol: 'ITUB4', valueMinor: 2_800_000 });
+        expect(written.replacedItems[0]).toMatchObject({
+            kind: 'position',
+            id: positionId,
+            symbol: 'ITUB4',
+            valueMinor: 2_800_000,
+            missingQuote: false,
+            missingRate: false
+        });
         expect(written.replacedItems[1]).toMatchObject({ kind: 'balance', id: balanceId, name: 'XP', valueMinor: 500_000 });
+    });
+
+    it('projects current group and filters stale replacements in list, and updates snapshot on replacement PATCH', async () => {
+        const positionId = IdUtil.newId();
+        const balanceId = IdUtil.newId();
+        const snapshot = { kind: 'position' as const, quantity: '1000', averagePrice: null };
+        const balance = {
+            id: balanceId,
+            group: 'stocks' as const,
+            currency: 'BRL' as const,
+            source: 'manual' as const,
+            isGroupTotal: false,
+            name: null,
+            bank: null,
+            product: null,
+            uncertain: false,
+            valueMinor: 3_000_000,
+            valueDate: '2027-01-01',
+            replaces: { kind: 'position' as const, id: positionId }
+        };
+        const correctReplacement = vi
+            .fn()
+            .mockResolvedValue({ balance: { ...balance, group: 'fixed_income' }, undo: { balanceId, changeId: 'c2' } });
+        const service = new InvestmentBalancesService(
+            {
+                lockWrites: vi.fn().mockResolvedValue(undefined),
+                listRecords: vi.fn().mockResolvedValue([{ balance, snapshot }]),
+                findRecordById: vi.fn().mockResolvedValue({ balance, snapshot }),
+                correctReplacement
+            } as unknown as InvestmentBalancesDomain,
+            { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
+            {
+                listTargets: vi
+                    .fn()
+                    .mockResolvedValue([
+                        { kind: 'position', id: positionId, group: 'fixed_income', name: 'ITUB4', symbol: 'ITUB4', snapshot }
+                    ]),
+                findTarget: vi
+                    .fn()
+                    .mockResolvedValue({
+                        kind: 'position',
+                        id: positionId,
+                        group: 'fixed_income',
+                        name: 'ITUB4',
+                        symbol: 'ITUB4',
+                        snapshot
+                    })
+            } as unknown as HoldingGroupsService
+        );
+
+        expect(await service.list()).toEqual([{ ...balance, group: 'fixed_income' }]);
+        await service.correct(balanceId, { valueMinor: 3_100_000 });
+        expect(correctReplacement).toHaveBeenCalledWith(balanceId, { valueMinor: 3_100_000 }, '2027-01-02', 'fixed_income', snapshot);
     });
 });

@@ -1,6 +1,51 @@
 import { DateUtil } from '../../../shared/utils/date.util';
+import { HoldingSnapshot, positionSnapshotOf, titleSnapshotOf } from '../../portfolio/services/holding-groups.service';
 import { BalanceFields, balanceSchema, InvestmentBalance } from '../validation/investment-balances.schemas';
-import { BalanceRow } from './investment-balances.types';
+import { BalanceRecord, BalanceRow, NewBalance } from './investment-balances.types';
+
+export type BalanceSnapshotColumns = Pick<
+    NewBalance,
+    'replacesQuantity' | 'replacesAveragePrice' | 'replacesAppliedMinor' | 'replacesAppliedAt' | 'replacesCurrency'
+>;
+
+const EMPTY_SNAPSHOT_COLUMNS: BalanceSnapshotColumns = {
+    replacesQuantity: null,
+    replacesAveragePrice: null,
+    replacesAppliedMinor: null,
+    replacesAppliedAt: null,
+    replacesCurrency: null
+};
+
+export function snapshotColumnsOf(snapshot: HoldingSnapshot | null): BalanceSnapshotColumns {
+    if (snapshot === null) {
+        return EMPTY_SNAPSHOT_COLUMNS;
+    }
+    if (snapshot.kind === 'position') {
+        return { ...EMPTY_SNAPSHOT_COLUMNS, replacesQuantity: snapshot.quantity, replacesAveragePrice: snapshot.averagePrice };
+    }
+    return {
+        ...EMPTY_SNAPSHOT_COLUMNS,
+        replacesAppliedMinor: snapshot.appliedMinor,
+        replacesAppliedAt: snapshot.appliedAt,
+        replacesCurrency: snapshot.currency
+    };
+}
+
+export function snapshotOf(row: BalanceRow): HoldingSnapshot | null {
+    if (row.replacesKind === 'position' && row.replacesQuantity !== null) {
+        return positionSnapshotOf(row.replacesQuantity, row.replacesAveragePrice);
+    }
+    if (
+        row.replacesKind === 'fixed_income' &&
+        row.replacesAppliedMinor !== null &&
+        row.replacesAppliedAt !== null &&
+        row.replacesCurrency !== null
+    ) {
+        const appliedAt: string = DateUtil.onlyLocalDateString(row.replacesAppliedAt).padStart(10, '0');
+        return titleSnapshotOf(Number(row.replacesAppliedMinor), appliedAt, row.replacesCurrency);
+    }
+    return null;
+}
 
 export function fieldsOf(row: BalanceRow): BalanceFields {
     return {
@@ -25,4 +70,8 @@ export function balanceOf(row: BalanceRow): InvestmentBalance {
         isGroupTotal: row.isGroupTotal,
         replaces
     });
+}
+
+export function recordOf(row: BalanceRow): BalanceRecord {
+    return { balance: balanceOf(row), snapshot: snapshotOf(row) };
 }

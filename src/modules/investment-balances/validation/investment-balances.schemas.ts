@@ -82,8 +82,12 @@ export const replacedGroupItemSchema = z.object({
     id: z.string().uuid().describe('Identifier of the replaced position, fixed income title or balance'),
     name: z.string().nullable().describe('Display name of the replaced item'),
     symbol: z.string().nullable().describe('Ticker symbol when the replaced item is a position or replaces one'),
-    valueMinor: valueMinor.describe('Value of the item in BRL cents before replacement'),
+    valueMinor: valueMinor
+        .nullable()
+        .describe('Value of the item in BRL cents before replacement, or null when a quote or exchange rate is missing'),
     valueDate: valueDate.nullable().describe('Date of the item value when known, YYYY-MM-DD'),
+    missingQuote: z.boolean().describe('True when a replaced position has no quote or manual price'),
+    missingRate: z.boolean().describe('True when a replaced non-BRL holding cannot be converted for lack of USD exchange rate'),
     replaces: replacedTargetSchema
         .nullable()
         .describe('Replaced holding reference when the superseded item was itself a replacement balance')
@@ -99,9 +103,32 @@ export const balanceUndoResultSchema = z.object({
     skippedIds: z.array(id).describe('Balances left untouched because the operation was superseded or a row changed')
 });
 
+export const holdingSnapshotSchema = z.discriminatedUnion('kind', [
+    z
+        .object({
+            kind: z.literal('position'),
+            quantity: z.string(),
+            averagePrice: z.string().nullable()
+        })
+        .strict(),
+    z
+        .object({
+            kind: z.literal('fixed_income'),
+            appliedMinor: z.number().int(),
+            appliedAt: z.string(),
+            currency: z.string()
+        })
+        .strict()
+]);
+
 export const balanceInverseSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('insert'), replacedIds: z.array(id) }),
-    z.object({ kind: z.literal('correct'), previous: fields }),
+    z.object({
+        kind: z.literal('correct'),
+        previous: fields,
+        previousGroup: group.optional(),
+        previousSnapshot: holdingSnapshotSchema.nullable().optional()
+    }),
     z.object({ kind: z.literal('remove') })
 ]);
 
