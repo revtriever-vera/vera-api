@@ -233,10 +233,10 @@ describe('identificação do cartão e fechamento', () => {
         expect(december(salary(), debit, inter, itau)).toMatchObject({ expensesMinor: 0, savedMinor: 500_000, status: 'certain' });
     });
 
-    it('um final ausente fica fora do saldo quando todos os bancos são conhecidos', () => {
+    it('outro final conhecido fica fora do saldo, e um final não informado não é outro final', () => {
         const marked = { ...payment(), description: 'PAGAMENTO FATURA FINAL 9999' };
         expect(december(salary(), marked, itau).undetailedCardMinor).toBe(250_000);
-        expect(december(salary(), marked, { ...itau, numberLast4: null }).undetailedCardMinor).toBe(250_000);
+        expect(december(salary(), marked, { ...itau, numberLast4: null }).undetailedCardMinor).toBe(0);
         expect(december(salary(), marked, { ...itau, institutionName: null }).undetailedCardMinor).toBe(0);
         expect(december(salary(), { ...payment(), description: 'FATURA ****4321' }, inter, itau).undetailedCardMinor).toBe(0);
         expect(

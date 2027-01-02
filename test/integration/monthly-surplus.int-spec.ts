@@ -360,6 +360,24 @@ describe('monthly surplus', () => {
             expect(await surplus(owner)).toMatchObject({ expensesMinor: 525_000, undetailedCardMinor: 0 });
         });
 
+        it('volta a ser certa três meses depois, com todas as faturas do período', async () => {
+            const owner = await harness.signUp('recupera');
+            const month = (ym: string, last: string, ...lines: Line[]): string =>
+                statement('341', ym + '01', ym + last, [ym + '06', '5000.00', 'SALARIO'], ...lines);
+            await commit(owner, month('202512', '31', ['20251210', '-2500.00', NUBANK]));
+            await commit(owner, month('202601', '31', ['20260110', '-900.00', NUBANK]));
+            await commit(owner, month('202602', '28', ['20260210', '-820.00', NUBANK]));
+            await commit(owner, month('202603', '31', ['20260310', '-680.00', NUBANK]));
+            const bill = (previous: string, a: string, b: string, paidAt: string, total: string): string =>
+                invoice(`${previous}-05,Mercado,${a}`, `${previous}-10,Pagamento recebido,-${total}`, `${previous}-27,Loja,${b}`, paidAt);
+            await commit(owner, bill('2025-11', '1000.00', '1400.00', '2025-12-02,Padaria,100.00', '1900.00'));
+            await commit(owner, bill('2025-12', '300.00', '550.00', '2026-01-02,Padaria,50.00', '2500.00'));
+            await commit(owner, bill('2026-01', '320.00', '450.00', '2026-02-02,Padaria,50.00', '900.00'));
+            await commit(owner, bill('2026-02', '280.00', '350.00', '2026-03-02,Padaria,50.00', '820.00'));
+            await commit(owner, bill('2026-03', '310.00', '250.00', '2026-04-02,Padaria,50.00', '680.00'));
+            expect(await surplus(owner, '2026-02')).toMatchObject({ status: 'certain', expensesMinor: 68_000 });
+        });
+
         it.each<[string, string[], object]>([
             [
                 'mantém parcial o pagamento sem banco de outro cartão nunca importado',
@@ -466,6 +484,25 @@ describe('monthly surplus', () => {
                     'Data,Valor,Identificador,Descricao\n02/12/2025,-50.00,c1,PADARIA\n06/12/2025,5000.00,c2,SALARIO\n30/12/2025,-100.00,c3,FARMACIA'
                 ],
                 { status: 'certain' }
+            ],
+            [
+                'a primeira fatura traz o pagamento da anterior',
+                [
+                    paid(NUBANK),
+                    invoice(
+                        '2025-11-05,Loja A,1000.00',
+                        '2025-11-10,Pagamento recebido,-1900.00',
+                        '2025-11-18,Loja B,800.00',
+                        '2025-12-02,Loja C,700.00'
+                    ),
+                    invoice('2025-12-05,Mercado,100.00', '2025-12-10,Pagamento recebido,-2500.00', '2025-12-28,Farmacia,50.00')
+                ],
+                { status: 'certain', expensesMinor: 460_000 }
+            ],
+            [
+                'final na descrição e cartão sem final conhecido',
+                [paid('PAGAMENTO FATURA CARTAO FINAL 1234'), invoice(A, B)],
+                { expensesMinor: 445_000 }
             ]
         ])('%s', async (_name, files, expected) => {
             const owner = await harness.signUp('review');
