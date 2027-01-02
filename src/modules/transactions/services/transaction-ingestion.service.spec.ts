@@ -4,9 +4,11 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
+import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
-import { FinancialAccount, IncomingTransaction, NewTransaction, Transaction } from '../domain/transactions.types';
+import { DateRange, FinancialAccount, IncomingTransaction, NewTransaction, Transaction } from '../domain/transactions.types';
 import { TransactionIngestionService } from './transaction-ingestion.service';
+import { TransactionPreparerService } from './transaction-preparer.service';
 import { TransactionsChangedService } from './transactions-changed.service';
 import { TransactionsLogService } from './transactions-log.service';
 import { TransactionsMetricsService } from './transactions-metrics.service';
@@ -16,6 +18,7 @@ const KEY: string = 'f'.repeat(64);
 interface Built {
     readonly service: TransactionIngestionService;
     readonly domain: Record<string, ReturnType<typeof vi.fn>>;
+    readonly imports: Record<string, ReturnType<typeof vi.fn>>;
     readonly categorize: ReturnType<typeof vi.fn>;
     readonly lock: ReturnType<typeof vi.fn>;
     readonly ingested: ReturnType<typeof vi.fn>;
@@ -30,6 +33,7 @@ interface Overrides {
     readonly absorbing?: Transaction[];
     readonly fileRows?: Transaction[];
     readonly providerRows?: Transaction[];
+    readonly importPeriods?: ReadonlyMap<string, DateRange>;
     readonly insertConflict?: boolean;
 }
 
@@ -43,7 +47,7 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
         findByExternalIds: vi.fn().mockResolvedValue(overrides.existing ?? []),
         findAbsorbing: vi.fn().mockResolvedValue(overrides.absorbing ?? []),
         fileRows: vi.fn().mockResolvedValue(overrides.fileRows ?? []),
-        unabsorbedProviderRows: vi.fn().mockResolvedValue(overrides.providerRows ?? []),
+        providerRows: vi.fn().mockResolvedValue(overrides.providerRows ?? []),
         insertMany: vi
             .fn()
             .mockImplementation((rows: NewTransaction[]) =>
@@ -55,6 +59,9 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
         patch: vi.fn().mockResolvedValue(undefined),
         newId: vi.fn().mockImplementation(() => `new-${String(Math.random())}`)
     };
+    const imports: Record<string, ReturnType<typeof vi.fn>> = {
+        periodsByIds: vi.fn().mockResolvedValue(overrides.importPeriods ?? new Map<string, DateRange>())
+    };
     const categorize: ReturnType<typeof vi.fn> = vi
         .fn()
         .mockImplementation((inputs: unknown[]) =>
@@ -65,17 +72,21 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
     const newTransactions: ReturnType<typeof vi.fn> = vi.fn();
     const sha256Hex: ReturnType<typeof vi.fn> = vi.fn().mockReturnValue(KEY);
     const notify: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
+    const preparer: TransactionPreparerService = new TransactionPreparerService(
+        { normalize: (text: string): string => text.toUpperCase() },
+        { sha256Hex }
+    );
     const service: TransactionIngestionService = new TransactionIngestionService(
         { require: vi.fn().mockResolvedValue(account), lock } as unknown as FinancialAccountDomain,
         domain as unknown as TransactionDomain,
+        imports as unknown as TransactionImportDomain,
         { categorizeMany: categorize, previewMany: categorize } as unknown as TransactionCategorizerService,
-        { normalize: (text: string): string => text.toUpperCase() },
-        { sha256Hex },
+        preparer,
         { ingested } as unknown as TransactionsLogService,
         { ingested: metricsIngested, newTransactions } as unknown as TransactionsMetricsService,
         { notify } as unknown as TransactionsChangedService
     );
-    return { service, domain, categorize, lock, ingested, metricsIngested, newTransactions, sha256Hex, notify };
+    return { service, domain, imports, categorize, lock, ingested, metricsIngested, newTransactions, sha256Hex, notify };
 }
 
 function insertedRows(built: Built): NewTransaction[] {
@@ -98,7 +109,7 @@ describe('TransactionIngestionService', () => {
             items: [incoming('pluggy:1'), incoming('pluggy:2', { currency: 'USD' })]
         });
 
-        expect(result).toEqual({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0 });
+        expect(result).toEqual({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
         expect(built.categorize).toHaveBeenCalledTimes(1);
         expect(built.lock).toHaveBeenCalledWith('acc');
         expect(insertedRows(built)).toMatchObject([
@@ -171,7 +182,7 @@ describe('TransactionIngestionService', () => {
         ]);
         expect(built.categorize).toHaveBeenCalledWith([expect.objectContaining({ amountMinor: -5000 })]);
         expect(built.domain['fileRows']).not.toHaveBeenCalled();
-        expect(built.domain['unabsorbedProviderRows']).not.toHaveBeenCalled();
+        expect(built.domain['providerRows']).not.toHaveBeenCalled();
     });
 
     it('reingestão sem mudança dá unchanged e não escreve nada', async () => {
@@ -379,10 +390,331 @@ describe('TransactionIngestionService', () => {
         expect(insertedRows(sample)[0]?.isSample).toBe(true);
         expect(insertedRows(explicit)[0]?.isSample).toBe(false);
         expect(sample.domain['fileRows']).not.toHaveBeenCalled();
-        expect(sample.domain['unabsorbedProviderRows']).not.toHaveBeenCalled();
+        expect(sample.domain['providerRows']).not.toHaveBeenCalled();
     });
 
-    it('divide lotes grandes em transações de 500 linhas e junta os contadores', async () => {
+    it('CSV depois de OFX no mesmo período reconhece duplicatas com 1 dia de diferença sem criar linha', async () => {
+        const ofxRows: Transaction[] = [
+            makeTransaction({
+                id: 'ofx-1',
+                source: 'ofx',
+                importId: 'imp-ofx',
+                externalId: 'ofx:1',
+                date: new Date(2026, 8, 9),
+                amountMinor: '-3490',
+                description: 'Spotify',
+                normalizedDescription: 'SPOTIFY'
+            }),
+            makeTransaction({
+                id: 'ofx-2',
+                source: 'ofx',
+                importId: 'imp-ofx',
+                externalId: 'ofx:2',
+                date: new Date(2026, 8, 10),
+                amountMinor: '-3250',
+                description: 'Uber *Trip',
+                normalizedDescription: 'UBER TRIP'
+            })
+        ];
+        const built: Built = build(account, {
+            fileRows: ofxRows,
+            importPeriods: new Map([['imp-ofx', { fromDate: '2026-09-09', toDate: '2026-09-12' }]])
+        });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [
+                incoming('csv:1', { date: '2026-09-09', amountMinor: -3490, description: 'Spotify Brasil' }),
+                incoming('csv:2', { date: '2026-09-11', amountMinor: -3250, description: 'Uber' })
+            ]
+        });
+
+        expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 2, superseded: 0, rejected: 0, similar: [] });
+        expect(built.imports['periodsByIds']).toHaveBeenCalledWith(['imp-ofx']);
+        expect(insertedRows(built)).toEqual([]);
+        expect(built.domain['markAbsorbed']).not.toHaveBeenCalled();
+    });
+
+    it('com 1 dia de diferença sem período conhecido no envio anterior entra como novo e volta em similar', async () => {
+        const ofxRow: Transaction = makeTransaction({
+            id: 'ofx-2',
+            source: 'ofx',
+            importId: null,
+            externalId: 'ofx:2',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-3250',
+            description: 'Uber *Trip',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const built: Built = build(account, { fileRows: [ofxRow] });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [
+                incoming('csv:1', { date: '2026-09-09', amountMinor: -1000, description: 'Lanche' }),
+                incoming('csv:2', { date: '2026-09-11', amountMinor: -3250, description: 'Uber' })
+            ]
+        });
+
+        expect(result).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(result.similar).toEqual([
+            expect.objectContaining({ existingTransactionId: 'ofx-2', date: '2026-09-11', existingDate: '2026-09-10' })
+        ]);
+    });
+
+    it('mesmo valor e data com descrição diferente não descarta: insere e devolve em similar', async () => {
+        const existing: Transaction = makeTransaction({
+            id: 'ofx-1',
+            source: 'ofx',
+            externalId: 'ofx:1',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-5000',
+            description: 'Uber *Trip',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const built: Built = build(account, { fileRows: [existing] });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [incoming('csv:1', { date: '2026-09-10', amountMinor: -5000, description: 'Farmacia Sao Paulo' })]
+        });
+
+        expect(result).toMatchObject({ inserted: 1, duplicates: 0 });
+        expect(insertedRows(built)).toHaveLength(1);
+        expect(result.similar).toEqual([
+            {
+                transactionId: insertedRows(built)[0]?.id,
+                existingTransactionId: 'ofx-1',
+                date: '2026-09-10',
+                amountMinor: -5000,
+                description: 'Farmacia Sao Paulo',
+                existingDate: '2026-09-10',
+                existingDescription: 'Uber *Trip'
+            }
+        ]);
+    });
+
+    it('CSV chegando depois de linha de banco já absorvida por OFX reconhece duplicata sem sobrescrever o vínculo do OFX', async () => {
+        const absorbedBank: Transaction = makeTransaction({
+            id: 'bank-1',
+            source: 'bank_connection',
+            externalId: 'malvo:1',
+            absorbedExternalId: 'ofx:1',
+            absorbedImportId: 'imp-ofx',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-1500',
+            description: 'CAFE CENTRAL',
+            normalizedDescription: 'CAFE CENTRAL'
+        });
+        const built: Built = build(account, { providerRows: [absorbedBank] });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [incoming('csv:1', { date: '2026-09-10', amountMinor: -1500, description: 'Cafe Central' })]
+        });
+
+        expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(built.domain['markAbsorbed']).not.toHaveBeenCalled();
+    });
+
+    it('lote com mais de 500 linhas é planejado inteiro de uma vez sem reutilizar candidata nem confundir linhas do próprio lote', async () => {
+        const existingCafe: Transaction = makeTransaction({
+            id: 'old-cafe',
+            source: 'ofx',
+            externalId: 'ofx:cafe',
+            date: new Date(2026, 8, 20),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const built: Built = build(account, { fileRows: [existingCafe] });
+        const items: IncomingTransaction[] = [
+            ...Array.from({ length: 498 }, (_, index: number) =>
+                incoming(`csv:${String(index).padStart(5, '0')}`, {
+                    date: '2026-09-01',
+                    amountMinor: -(index + 100),
+                    description: `ITEM ${String(index)}`
+                })
+            ),
+            incoming('csv:00498', { date: '2026-09-20', amountMinor: -1500, description: 'CAFE' }),
+            incoming('csv:00499', { date: '2026-09-20', amountMinor: -2000, description: 'LANCHE' }),
+            incoming('csv:00500', { date: '2026-09-20', amountMinor: -1500, description: 'CAFE' }),
+            incoming('csv:00501', { date: '2026-09-20', amountMinor: -2000, description: 'LANCHE' })
+        ];
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'csv', importId: 'imp-big', items });
+
+        expect(result).toMatchObject({ inserted: 501, duplicates: 1, similar: [] });
+        expect(built.domain['fileRows']).toHaveBeenCalledTimes(1);
+    });
+
+    it('em lote com mais de 500 linhas, o período usado para tolerância de 1 dia é o do arquivo inteiro', async () => {
+        const existingBoundary: Transaction = makeTransaction({
+            id: 'ofx-d20',
+            source: 'ofx',
+            importId: 'imp-prev',
+            externalId: 'ofx:d20',
+            date: new Date(2026, 8, 20),
+            amountMinor: '-3250',
+            description: 'UBER *TRIP',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const built: Built = build(account, {
+            fileRows: [existingBoundary],
+            importPeriods: new Map([['imp-prev', { fromDate: '2026-09-01', toDate: '2026-09-30' }]])
+        });
+        const items: IncomingTransaction[] = [
+            ...Array.from({ length: 500 }, (_, index: number) =>
+                incoming(`csv:${String(index).padStart(5, '0')}`, {
+                    date: '2026-09-01',
+                    amountMinor: -(index + 100),
+                    description: `ITEM ${String(index)}`
+                })
+            ),
+            incoming('csv:00500', { date: '2026-09-21', amountMinor: -3250, description: 'UBER' })
+        ];
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'csv', importId: 'imp-wide', items });
+
+        expect(result).toMatchObject({ inserted: 500, duplicates: 1, similar: [] });
+    });
+
+    it('planeja o arquivo inteiro antes de gravar: linha 500 (táxi 31/12) não absorve o café de banco de 01/01 que casa na linha 501', async () => {
+        const bankCafeJan1: Transaction = makeTransaction({
+            id: 'bank-jan1',
+            source: 'bank_connection',
+            externalId: 'malvo:jan1',
+            absorbedExternalId: null,
+            date: new Date(2027, 0, 1),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const built: Built = build(account, { providerRows: [bankCafeJan1] });
+        const items: IncomingTransaction[] = [
+            ...Array.from({ length: 499 }, (_, index: number) =>
+                incoming(`ofx:a${String(index).padStart(4, '0')}`, {
+                    date: '2026-12-15',
+                    amountMinor: -(10000 + index),
+                    description: `ITEM ${String(index)}`
+                })
+            ),
+            incoming('ofx:d31-taxi', { date: '2026-12-31', amountMinor: -1500, description: 'TAXI' }),
+            incoming('ofx:jan1-cafe', { date: '2027-01-01', amountMinor: -1500, description: 'CAFE' })
+        ];
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'ofx', importId: 'imp-501', items });
+
+        expect(result).toEqual({ inserted: 500, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(built.domain['markAbsorbed']).toHaveBeenCalledWith('bank-jan1', 'ofx:jan1-cafe', 'imp-501');
+        expect(insertedRows(built).map((row) => row.externalId)).toContain('ofx:d31-taxi');
+        expect(insertedRows(built).map((row) => row.externalId)).not.toContain('ofx:jan1-cafe');
+    });
+
+    it('reserva identificadores exatos e absorvidos de todos os blocos antes de processar o primeiro bloco de 500', async () => {
+        const jan1Row: Transaction = makeTransaction({
+            id: 'row-jan1',
+            source: 'ofx',
+            importId: 'imp-prev',
+            externalId: 'ofx:j1',
+            date: new Date(2027, 0, 1),
+            amountMinor: '-1500',
+            description: 'PADARIA CENTRAL',
+            normalizedDescription: 'PADARIA CENTRAL'
+        });
+        const absorbedRow: Transaction = makeTransaction({
+            id: 'row-abs',
+            source: 'bank_connection',
+            externalId: 'malvo:a1',
+            absorbedExternalId: 'ofx:j2',
+            absorbedImportId: 'imp-prev',
+            date: new Date(2027, 0, 1),
+            amountMinor: '-2500',
+            description: 'MERCADO',
+            normalizedDescription: 'MERCADO'
+        });
+        const built: Built = build(account, {
+            importPeriods: new Map([['imp-prev', { fromDate: '2026-12-20', toDate: '2027-01-10' }]])
+        });
+        built.domain['findByExternalIds']?.mockImplementation((_acc: string, ids: string[]) =>
+            Promise.resolve(ids.includes('ofx:j1') ? [jan1Row] : [])
+        );
+        built.domain['findAbsorbing']?.mockImplementation((_acc: string, ids: string[]) =>
+            Promise.resolve(ids.includes('ofx:j2') ? [absorbedRow] : [])
+        );
+        built.domain['fileRows']?.mockResolvedValue([jan1Row]);
+        built.domain['providerRows']?.mockResolvedValue([absorbedRow]);
+        const items: IncomingTransaction[] = [
+            ...Array.from({ length: 498 }, (_, index: number) =>
+                incoming(`ofx:a${String(index).padStart(4, '0')}`, {
+                    date: '2026-12-15',
+                    amountMinor: -(10000 + index),
+                    description: `ITEM ${String(index)}`
+                })
+            ),
+            incoming('ofx:d31-cafe', { date: '2026-12-31', amountMinor: -1500, description: 'PADARIA CENTRAL' }),
+            incoming('ofx:d31-merc', { date: '2026-12-31', amountMinor: -2500, description: 'MERCADO' }),
+            incoming('ofx:j1', { date: '2027-01-01', amountMinor: -1500, description: 'PADARIA CENTRAL' }),
+            incoming('ofx:j2', { date: '2027-01-01', amountMinor: -2500, description: 'MERCADO' })
+        ];
+
+        const result = await built.service.ingest({ accountId: 'acc', source: 'ofx', importId: 'imp-new', items });
+
+        expect(result).toEqual({ inserted: 500, updated: 0, unchanged: 0, duplicates: 2, superseded: 0, rejected: 0, similar: [] });
+        expect(insertedRows(built).map((row) => row.externalId)).toEqual(expect.arrayContaining(['ofx:d31-cafe', 'ofx:d31-merc']));
+    });
+
+    it('par do próprio dia com banco ainda não ligado vence o dia vizinho e preserva o táxi do dia seguinte', async () => {
+        const day10Absorbed: Transaction = makeTransaction({
+            id: 'bank-10',
+            source: 'bank_connection',
+            externalId: 'malvo:10',
+            absorbedExternalId: 'ofx:10',
+            absorbedImportId: 'imp-ofx',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const day11Open: Transaction = makeTransaction({
+            id: 'bank-11',
+            source: 'bank_connection',
+            externalId: 'malvo:11',
+            absorbedExternalId: null,
+            date: new Date(2026, 8, 11),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const built: Built = build(account, {
+            providerRows: [day10Absorbed, day11Open],
+            importPeriods: new Map([['imp-ofx', { fromDate: '2026-09-01', toDate: '2026-09-30' }]])
+        });
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            items: [
+                incoming('csv:11', { date: '2026-09-11', amountMinor: -1500, description: 'Cafe' }),
+                incoming('csv:12', { date: '2026-09-12', amountMinor: -1500, description: 'Taxi' })
+            ]
+        });
+
+        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(built.domain['markAbsorbed']).toHaveBeenCalledWith('bank-11', 'csv:11', 'imp-csv');
+        expect(insertedRows(built)).toMatchObject([{ externalId: 'csv:12', description: 'Taxi' }]);
+    });
+
+    it('divide lotes grandes em blocos de 500 na consulta por id e na gravação sob um único lock da conta', async () => {
         const built: Built = build(account);
         const items: IncomingTransaction[] = Array.from({ length: 1201 }, (_, index: number) =>
             incoming(`pluggy:${String(index).padStart(5, '0')}`)
@@ -391,7 +723,10 @@ describe('TransactionIngestionService', () => {
         const result = await built.service.ingest({ accountId: 'acc', source: 'pluggy', items });
 
         expect(result.inserted).toBe(1201);
-        expect(built.lock).toHaveBeenCalledTimes(3);
+        expect(built.lock).toHaveBeenCalledTimes(1);
+        expect(built.domain['findByExternalIds']?.mock.calls.map((call: unknown[]) => (call[1] as unknown[]).length)).toEqual([
+            500, 500, 201
+        ]);
         expect(built.domain['insertMany']?.mock.calls.map((call: unknown[]) => (call[0] as unknown[]).length)).toEqual([500, 500, 201]);
     });
 

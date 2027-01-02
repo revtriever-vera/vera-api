@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { TransactionImportsRepository } from '../repositories/transaction-imports.repository';
 import { ImportNotFoundError } from './transactions.errors';
-import { FinishImportInput, IMPORT_STATUSES, RecordImportInput, TransactionImport } from './transactions.types';
+import { DateRange, FinishImportInput, IMPORT_STATUSES, RecordImportInput, TransactionImport } from './transactions.types';
 
 @Injectable()
 export class TransactionImportDomain {
@@ -60,8 +60,20 @@ export class TransactionImportDomain {
         return this.imports.findCompletedByHash(fileSha256);
     }
 
+    public async periodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {
+        return ids.length === 0 ? new Map<string, DateRange>() : this.imports.findPeriodsByIds(ids);
+    }
+
     public async countCompleted(): Promise<number> {
         return this.imports.countCompleted();
+    }
+
+    public async listActiveIdsByAccount(accountId: string): Promise<string[]> {
+        return this.imports.listActiveIdsByAccount(accountId);
+    }
+
+    public async hasActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<boolean> {
+        return this.imports.hasActiveByAccountExcluding(accountId, excludedIds);
     }
 
     public async listRealPage(offset: number, size: number): Promise<TransactionImport[]> {

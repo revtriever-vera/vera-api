@@ -13,7 +13,7 @@ import { StatementPreviewService } from './statement-preview.service';
 function build(previous: { createdAt: string } | null = null) {
     const imports = { findCompletedByHash: vi.fn().mockResolvedValue(previous) };
     const accounts = {
-        list: vi.fn().mockResolvedValue([{ id: 'acc-1', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' }])
+        list: vi.fn().mockResolvedValue([{ id: 'acc-1', kind: 'checking', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' }])
     };
     const logs = { record: vi.fn() };
     const metrics = { imported: vi.fn() };
@@ -67,10 +67,65 @@ describe('StatementPreviewService', () => {
     it('não consulta contas quando o arquivo não diz nada sobre a conta', async () => {
         const { application, accounts } = build();
 
-        const preview = await application.preview(upload('nubank-conta.csv'), {});
+        const preview = await application.preview(upload('generico-ponto-virgula.csv'), {});
 
         expect(preview.suggestedAccountId).toBeNull();
         expect(accounts.list).not.toHaveBeenCalled();
+    });
+
+    it('CSVs reconhecidos do Nubank informam a instituição e sugerem só a conta Nubank do mesmo tipo', async () => {
+        const { application, accounts } = build();
+        accounts.list.mockResolvedValue([
+            { id: 'itau-1', kind: 'checking', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' },
+            { id: 'nu-conta', kind: 'checking', name: 'Nubank Conta', institutionName: 'Nubank', numberLast4: null },
+            { id: 'nu-cartao', kind: 'credit_card', name: 'Nubank Cartão', institutionName: 'Nubank', numberLast4: '4321' }
+        ]);
+
+        const conta = await application.preview(upload('nubank-conta.csv'), {});
+        const cartao = await application.preview(upload('nubank-cartao.csv'), {});
+
+        expect(conta).toMatchObject({ accountHint: { institution: 'Nubank', numberLast4: null }, suggestedAccountId: 'nu-conta' });
+        expect(cartao).toMatchObject({ accountHint: { institution: 'Nubank', numberLast4: null }, suggestedAccountId: 'nu-cartao' });
+    });
+
+    it('sugestão em lote aplica o tipo do extrato como a prévia individual e não mistura corrente, poupança e cartão', async () => {
+        const { application, accounts } = build();
+        accounts.list.mockResolvedValue([
+            { id: 'nu-cc', kind: 'checking', name: 'Nubank Conta', institutionName: 'Nubank', numberLast4: '4321' },
+            { id: 'nu-poup', kind: 'savings', name: 'Nubank Poupança', institutionName: 'Nubank', numberLast4: '4321' },
+            { id: 'nu-card', kind: 'credit_card', name: 'Nubank Cartão', institutionName: 'Nubank', numberLast4: '4321' }
+        ]);
+
+        const suggested = await application.suggestAccounts([
+            { hint: { institution: 'Nubank', numberLast4: '4321' }, kind: 'credit_card' },
+            { hint: { institution: 'Nubank', numberLast4: '4321' }, kind: 'checking' },
+            { hint: { institution: 'Nubank', numberLast4: '4321' }, kind: 'savings' },
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: 'credit_card' },
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: null }
+        ]);
+
+        expect(suggested).toEqual(['nu-card', 'nu-cc', 'nu-poup', 'nu-card', null]);
+        expect(accounts.list).toHaveBeenCalledTimes(1);
+
+        accounts.list.mockResolvedValueOnce([
+            { id: 'nu-cc', kind: 'checking', name: 'Nubank Conta', institutionName: 'Nubank', numberLast4: null },
+            { id: 'nu-card', kind: 'credit_card', name: 'Nubank Cartão', institutionName: 'Nubank', numberLast4: '4321' }
+        ]);
+        const mixedWithoutKind = await application.suggestAccounts([
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: null },
+            { hint: { institution: 'Nubank', numberLast4: null }, kind: 'credit_card' }
+        ]);
+        expect(mixedWithoutKind).toEqual([null, 'nu-card']);
+    });
+
+    it('previewForReview devolve o tipo de conta detectado no extrato para a caixa de entrada', async () => {
+        const { application } = build();
+
+        const card = await application.previewForReview(upload('nubank-cartao.csv'));
+        const checking = await application.previewForReview(upload('nubank-conta.csv'));
+
+        expect(card.accountKind).toBe('credit_card');
+        expect(checking.accountKind).toBe('checking');
     });
 
     it('CSV genérico sem mapping devolve as colunas', async () => {

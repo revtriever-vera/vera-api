@@ -19,6 +19,8 @@ describe('parseNubankAccountCsv', () => {
             ['2026-09-05', -4_500, 'csv:nubank:NU-ID-0003']
         ]);
         expect(statement.rows[0]?.description).toBe('Transferência recebida pelo Pix - FULANO DE TAL');
+        expect(statement.accountHint).toEqual({ institution: 'Nubank', numberLast4: null });
+        expect(statement.accountKind).toBe('checking');
     });
 
     it('sem Identificador (ou gigante) deixa o fingerprint decidir', () => {

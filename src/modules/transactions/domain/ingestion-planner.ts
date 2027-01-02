@@ -1,9 +1,21 @@
-import { CandidatePool, MatchCandidate } from './cross-source-matcher';
+import { CandidatePool, MatchCandidate, MatchCriteria, MatchSubject } from './cross-source-matcher';
+import { CONFIDENT_AFFINITY, EXACT_AFFINITY } from './description-affinity';
 import { toDateString } from './transaction.mapper';
-import { BANK_CONNECTION_SOURCES, FILE_SOURCES, PreparedTransaction, Transaction, TransactionSource } from './transactions.types';
+import {
+    BANK_CONNECTION_SOURCES,
+    DateRange,
+    FILE_SOURCES,
+    PreparedTransaction,
+    Transaction,
+    TransactionSource
+} from './transactions.types';
+
+const FILE_SOURCE_SET: ReadonlySet<string> = new Set<string>(FILE_SOURCES);
+const BANK_SOURCE_SET: ReadonlySet<string> = new Set<string>(BANK_CONNECTION_SOURCES);
 
 export interface RowCandidate extends MatchCandidate {
     readonly row: Transaction;
+    readonly importPeriod: DateRange | null;
 }
 
 export type Decision =
@@ -11,7 +23,7 @@ export type Decision =
     | { readonly kind: 'duplicate' }
     | { readonly kind: 'absorb'; readonly target: Transaction }
     | { readonly kind: 'update'; readonly row: Transaction; readonly recategorize: boolean }
-    | { readonly kind: 'insert'; readonly id: string }
+    | { readonly kind: 'insert'; readonly id: string; readonly similarTo: Transaction | null }
     | { readonly kind: 'supersede'; readonly id: string; readonly file: Transaction };
 
 export interface PlannedItem {
@@ -22,21 +34,48 @@ export interface PlannedItem {
 export interface PlanContext {
     readonly source: TransactionSource;
     readonly existing: ReadonlyMap<string, Transaction>;
-    readonly absorbedIds: ReadonlySet<string>;
+    readonly absorbedByExternalId: ReadonlyMap<string, Transaction>;
     readonly pool: CandidatePool<RowCandidate>;
+    readonly batchRange: DateRange | null;
     readonly newId: () => string;
 }
 
-export function toCandidate(row: Transaction): RowCandidate {
-    return { id: row.id, amountMinor: Number(row.amountMinor), date: toDateString(row.date), createdAt: row.createdAt, row };
+export function rangeOf(items: readonly Pick<PreparedTransaction, 'date'>[]): DateRange | null {
+    const first: Pick<PreparedTransaction, 'date'> | undefined = items[0];
+    if (first === undefined) {
+        return null;
+    }
+    let fromDate: string = first.date;
+    let toDate: string = first.date;
+    for (const item of items) {
+        if (item.date < fromDate) {
+            fromDate = item.date;
+        }
+        if (item.date > toDate) {
+            toDate = item.date;
+        }
+    }
+    return { fromDate, toDate };
+}
+
+export function toCandidate(row: Transaction, importPeriod: DateRange | null): RowCandidate {
+    return {
+        id: row.id,
+        amountMinor: Number(row.amountMinor),
+        date: toDateString(row.date),
+        createdAt: row.createdAt,
+        normalizedDescription: row.normalizedDescription,
+        row,
+        importPeriod
+    };
 }
 
 export function isFileSource(source: TransactionSource): boolean {
-    return FILE_SOURCES.includes(source);
+    return FILE_SOURCE_SET.has(source);
 }
 
 export function isBankConnectionSource(source: TransactionSource): boolean {
-    return BANK_CONNECTION_SOURCES.includes(source);
+    return BANK_SOURCE_SET.has(source);
 }
 
 export function hasChanged(row: Transaction, item: PreparedTransaction): boolean {
@@ -58,27 +97,101 @@ function decideExisting(row: Transaction, item: PreparedTransaction): Decision {
     return hasChanged(row, item) ? { kind: 'update', row, recategorize: needsRecategorization(row, item) } : { kind: 'unchanged' };
 }
 
-function decideCrossSource(item: PreparedTransaction, context: PlanContext): Decision {
-    const match: RowCandidate | null = context.pool.take(item);
-    if (match === null) {
-        return { kind: 'insert', id: context.newId() };
-    }
-    return isBankConnectionSource(context.source)
-        ? { kind: 'supersede', id: context.newId(), file: match.row }
-        : { kind: 'absorb', target: match.row };
+function isUnabsorbedBankRow(candidate: RowCandidate): boolean {
+    return BANK_SOURCE_SET.has(candidate.row.source) && candidate.row.absorbedExternalId === null;
 }
 
-export function decide(item: PreparedTransaction, context: PlanContext): Decision {
+function isFileOrAbsorbed(candidate: RowCandidate): boolean {
+    return !isUnabsorbedBankRow(candidate);
+}
+
+function isInRange(date: string, range: DateRange | null): boolean {
+    return range !== null && date >= range.fromDate && date <= range.toDate;
+}
+
+function isMutualPeriodMatch(candidate: RowCandidate, subject: MatchSubject, batchRange: DateRange | null): boolean {
+    return isInRange(candidate.date, batchRange) && isInRange(subject.date, candidate.importPeriod);
+}
+
+function decisionForMatch(match: RowCandidate, context: PlanContext): Decision {
+    if (isBankConnectionSource(context.source)) {
+        return { kind: 'supersede', id: context.newId(), file: match.row };
+    }
+    if (isUnabsorbedBankRow(match)) {
+        return { kind: 'absorb', target: match.row };
+    }
+    return { kind: 'duplicate' };
+}
+
+function decideExact(item: PreparedTransaction, context: PlanContext): Decision | null {
     const row: Transaction | undefined = context.existing.get(item.externalId);
     if (row !== undefined) {
+        context.pool.markUsed(row.id);
         return decideExisting(row, item);
     }
-    if (isFileSource(context.source) && context.absorbedIds.has(item.externalId)) {
+    const absorbing: Transaction | undefined = isFileSource(context.source) ? context.absorbedByExternalId.get(item.externalId) : undefined;
+    if (absorbing !== undefined) {
+        context.pool.markUsed(absorbing.id);
         return { kind: 'duplicate' };
     }
-    return decideCrossSource(item, context);
+    return null;
+}
+
+function matchPass(
+    items: readonly PreparedTransaction[],
+    decisions: (Decision | null)[],
+    context: PlanContext,
+    criteria: MatchCriteria<RowCandidate>
+): void {
+    for (const [index, item] of items.entries()) {
+        if (decisions[index] !== null) {
+            continue;
+        }
+        const match: RowCandidate | null = context.pool.take(item, criteria);
+        if (match !== null) {
+            decisions[index] = decisionForMatch(match, context);
+        }
+    }
+}
+
+function runFilePasses(items: readonly PreparedTransaction[], decisions: (Decision | null)[], context: PlanContext): void {
+    const range: DateRange | null = context.batchRange;
+    const nextDayFile = (candidate: RowCandidate, subject: MatchSubject): boolean =>
+        isFileOrAbsorbed(candidate) && isMutualPeriodMatch(candidate, subject, range);
+    matchPass(items, decisions, context, { maxDays: 0, minAffinity: EXACT_AFFINITY, accept: isFileOrAbsorbed, rankByAffinity: true });
+    matchPass(items, decisions, context, { maxDays: 0, minAffinity: CONFIDENT_AFFINITY, accept: isFileOrAbsorbed, rankByAffinity: true });
+    matchPass(items, decisions, context, { maxDays: 0, accept: isUnabsorbedBankRow, rankByAffinity: false });
+    matchPass(items, decisions, context, { maxDays: 1, minAffinity: EXACT_AFFINITY, accept: nextDayFile, rankByAffinity: true });
+    matchPass(items, decisions, context, { maxDays: 1, minAffinity: CONFIDENT_AFFINITY, accept: nextDayFile, rankByAffinity: true });
+    matchPass(items, decisions, context, { maxDays: 1, accept: isUnabsorbedBankRow, rankByAffinity: false });
+}
+
+function runMatchPasses(items: readonly PreparedTransaction[], decisions: (Decision | null)[], context: PlanContext): void {
+    if (isBankConnectionSource(context.source)) {
+        matchPass(items, decisions, context, { maxDays: 0, rankByAffinity: false });
+        matchPass(items, decisions, context, { maxDays: 1, rankByAffinity: false });
+        return;
+    }
+    runFilePasses(items, decisions, context);
+}
+
+function finalizeDecision(item: PreparedTransaction, context: PlanContext): Decision {
+    const similar: RowCandidate | null = isFileSource(context.source) ? context.pool.peek(item, { rankByAffinity: true }) : null;
+    return { kind: 'insert', id: context.newId(), similarTo: similar?.row ?? null };
 }
 
 export function plan(items: readonly PreparedTransaction[], context: PlanContext): PlannedItem[] {
-    return items.map((item: PreparedTransaction): PlannedItem => ({ item, decision: decide(item, context) }));
+    const decisions: (Decision | null)[] = items.map((item: PreparedTransaction): Decision | null => decideExact(item, context));
+    if (isFileSource(context.source) || isBankConnectionSource(context.source)) {
+        runMatchPasses(items, decisions, context);
+    }
+    return items.map((item: PreparedTransaction, index: number): PlannedItem => ({
+        item,
+        decision: decisions[index] ?? finalizeDecision(item, context)
+    }));
+}
+
+export function decide(item: PreparedTransaction, context: PlanContext): Decision {
+    const planned: PlannedItem | undefined = plan([item], context)[0];
+    return planned === undefined ? { kind: 'insert', id: context.newId(), similarTo: null } : planned.decision;
 }

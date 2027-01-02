@@ -160,6 +160,16 @@ export interface IngestionBatch {
     readonly items: readonly IncomingTransaction[];
 }
 
+export interface SimilarMatch {
+    readonly transactionId: string;
+    readonly existingTransactionId: string;
+    readonly date: string;
+    readonly amountMinor: number;
+    readonly description: string;
+    readonly existingDate: string;
+    readonly existingDescription: string;
+}
+
 export interface IngestionResult {
     readonly inserted: number;
     readonly updated: number;
@@ -167,6 +177,7 @@ export interface IngestionResult {
     readonly duplicates: number;
     readonly superseded: number;
     readonly rejected: number;
+    readonly similar: readonly SimilarMatch[];
 }
 
 export interface PreparedTransaction {

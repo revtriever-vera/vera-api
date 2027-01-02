@@ -95,7 +95,7 @@ export class RecordingIngestion {
             this.seen.add(key);
             inserted += 1;
         }
-        return Promise.resolve({ inserted, updated: 0, unchanged, duplicates: 0, superseded: 0, rejected: 0 });
+        return Promise.resolve({ inserted, updated: 0, unchanged, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
     }
 
     public items(): IngestionBatch['items'][number][] {

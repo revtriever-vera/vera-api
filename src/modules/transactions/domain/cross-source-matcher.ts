@@ -1,39 +1,87 @@
-import { MAX_CROSS_SOURCE_DAYS } from './transactions.types';
 import { daysBetween } from './calendar';
+import { descriptionAffinity } from './description-affinity';
+import { MAX_CROSS_SOURCE_DAYS } from './transactions.types';
 
 export interface MatchCandidate {
     readonly id: string;
     readonly amountMinor: number;
     readonly date: string;
     readonly createdAt: Date;
+    readonly normalizedDescription: string;
 }
 
 export interface MatchSubject {
     readonly amountMinor: number;
     readonly date: string;
+    readonly normalizedDescription: string;
 }
 
-function isCloser(challenger: MatchCandidate, incumbent: MatchCandidate, date: string): boolean {
-    const byDistance: number = daysBetween(challenger.date, date) - daysBetween(incumbent.date, date);
-    if (byDistance !== 0) {
-        return byDistance < 0;
+export interface MatchCriteria<T extends MatchCandidate = MatchCandidate> {
+    readonly maxDays?: number;
+    readonly minAffinity?: number;
+    readonly accept?: (candidate: T, subject: MatchSubject) => boolean;
+    readonly rankByAffinity?: boolean;
+}
+
+interface ScoredCandidate<T extends MatchCandidate> {
+    readonly candidate: T;
+    readonly affinity: number;
+    readonly distance: number;
+}
+
+function isBetter<T extends MatchCandidate>(
+    challenger: ScoredCandidate<T>,
+    incumbent: ScoredCandidate<T>,
+    rankByAffinity: boolean
+): boolean {
+    if (rankByAffinity && challenger.affinity !== incumbent.affinity) {
+        return challenger.affinity > incumbent.affinity;
     }
-    const byAge: number = challenger.createdAt.getTime() - incumbent.createdAt.getTime();
-    return byAge !== 0 ? byAge < 0 : challenger.id < incumbent.id;
+    if (challenger.distance !== incumbent.distance) {
+        return challenger.distance < incumbent.distance;
+    }
+    const byAge: number = challenger.candidate.createdAt.getTime() - incumbent.candidate.createdAt.getTime();
+    return byAge !== 0 ? byAge < 0 : challenger.candidate.id < incumbent.candidate.id;
 }
 
-function bestOf<T extends MatchCandidate>(candidates: readonly T[], date: string): T | null {
-    let best: T | null = null;
+function scoreOf<T extends MatchCandidate>(candidate: T, subject: MatchSubject, criteria?: MatchCriteria<T>): ScoredCandidate<T> | null {
+    if (criteria?.accept !== undefined && !criteria.accept(candidate, subject)) {
+        return null;
+    }
+    const distance: number = daysBetween(candidate.date, subject.date);
+    if (distance > (criteria?.maxDays ?? MAX_CROSS_SOURCE_DAYS)) {
+        return null;
+    }
+    const affinity: number = descriptionAffinity(candidate.normalizedDescription, subject.normalizedDescription);
+    if (affinity < (criteria?.minAffinity ?? 0)) {
+        return null;
+    }
+    return { candidate, affinity, distance };
+}
+
+function bestOf<T extends MatchCandidate>(
+    candidates: readonly T[],
+    used: ReadonlySet<string>,
+    subject: MatchSubject,
+    criteria?: MatchCriteria<T>
+): T | null {
+    const rankByAffinity: boolean = criteria?.rankByAffinity ?? true;
+    let best: ScoredCandidate<T> | null = null;
     for (const candidate of candidates) {
-        if (daysBetween(candidate.date, date) <= MAX_CROSS_SOURCE_DAYS && (best === null || isCloser(candidate, best, date))) {
-            best = candidate;
+        if (used.has(candidate.id)) {
+            continue;
+        }
+        const scored: ScoredCandidate<T> | null = scoreOf(candidate, subject, criteria);
+        if (scored !== null && (best === null || isBetter(scored, best, rankByAffinity))) {
+            best = scored;
         }
     }
-    return best;
+    return best?.candidate ?? null;
 }
 
 export class CandidatePool<T extends MatchCandidate = MatchCandidate> {
     private readonly byAmount: Map<number, T[]> = new Map<number, T[]>();
+    private readonly taken: Set<string> = new Set<string>();
 
     public constructor(candidates: readonly T[]) {
         for (const candidate of candidates) {
@@ -43,16 +91,21 @@ export class CandidatePool<T extends MatchCandidate = MatchCandidate> {
         }
     }
 
-    public take(subject: MatchSubject): T | null {
+    public markUsed(id: string): void {
+        this.taken.add(id);
+    }
+
+    public peek(subject: MatchSubject, criteria?: MatchCriteria<T>): T | null {
         const candidates: T[] = this.byAmount.get(subject.amountMinor) ?? [];
-        const best: T | null = bestOf(candidates, subject.date);
+        return bestOf(candidates, this.taken, subject, criteria);
+    }
+
+    public take(subject: MatchSubject, criteria?: MatchCriteria<T>): T | null {
+        const best: T | null = this.peek(subject, criteria);
         if (best === null) {
             return null;
         }
-        this.byAmount.set(
-            subject.amountMinor,
-            candidates.filter((candidate: T): boolean => candidate.id !== best.id)
-        );
+        this.taken.add(best.id);
         return best;
     }
 }

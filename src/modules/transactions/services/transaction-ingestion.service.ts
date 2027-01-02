@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { HmacPort } from '../../../core/crypto/hmac.port';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { CandidatePool } from '../domain/cross-source-matcher';
 import { chunkOf } from '../domain/collections';
@@ -12,13 +11,16 @@ import {
     isBankConnectionSource,
     isFileSource,
     plan,
+    rangeOf,
     toCandidate
 } from '../domain/ingestion-planner';
+import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
-import { compareByDateAndExternalId, isIngestible, prepare, PreparationTools } from '../domain/transaction-preparer';
+import { toDateString } from '../domain/transaction.mapper';
 import {
     CATEGORY_ORIGINS,
     CategorizationOutcome,
+    DateRange,
     FinancialAccount,
     INGESTION_CHUNK_SIZE,
     IngestionBatch,
@@ -28,24 +30,19 @@ import {
     IngestionResult,
     NewTransaction,
     PreparedTransaction,
+    SimilarMatch,
     TRANSACTION_SOURCES,
     Transaction,
     TransactionPatch,
     TransactionSource
 } from '../domain/transactions.types';
-import { DescriptionNormalizerService } from '../../spending-categories/services/description-normalizer.service';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
+import { PreparedBatch, TransactionPreparerService } from './transaction-preparer.service';
 import { TransactionsChangedService } from './transactions-changed.service';
 import { TransactionsLogService } from './transactions-log.service';
 import { TransactionsMetricsService } from './transactions-metrics.service';
 
-export type { IngestionBatch, IngestionResult };
-
-interface PreparedBatch {
-    readonly items: PreparedTransaction[];
-    readonly rejected: number;
-    readonly duplicates: number;
-}
+export type { IngestionBatch, IngestionResult, SimilarMatch };
 
 interface CategoryFields {
     readonly categoryId: string | null;
@@ -53,7 +50,7 @@ interface CategoryFields {
     readonly ruleId: string | null;
 }
 
-type Counter = keyof IngestionResult;
+type Counter = Exclude<keyof IngestionResult, 'similar'>;
 
 type NewBySource = ReadonlyMap<string, number>;
 
@@ -73,7 +70,7 @@ type ContentColumn =
     | 'installmentNumber'
     | 'installmentTotal';
 
-const EMPTY_RESULT: IngestionResult = { inserted: 0, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0 };
+const EMPTY_RESULT: IngestionResult = { inserted: 0, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] };
 const UNCATEGORIZED: CategorizationOutcome = { categoryId: null, source: CATEGORY_ORIGINS.none, ruleId: null };
 
 function bump(result: IngestionResult, counter: Counter, amount: number = 1): IngestionResult {
@@ -96,6 +93,32 @@ function addCounts(target: Map<string, number>, counts: NewBySource): void {
     }
 }
 
+function copyPeriods(target: Map<string, DateRange>, source: ReadonlyMap<string, DateRange>): void {
+    for (const [id, range] of source) {
+        target.set(id, range);
+    }
+}
+
+function importIdOf(row: Transaction): string | null {
+    return row.importId ?? row.absorbedImportId;
+}
+
+function periodOfRow(row: Transaction, periods: ReadonlyMap<string, DateRange>): DateRange | null {
+    const importId: string | null = importIdOf(row);
+    return importId === null ? null : (periods.get(importId) ?? null);
+}
+
+function uniqueImportIds(rows: readonly Transaction[]): string[] {
+    const ids: Set<string> = new Set<string>();
+    for (const row of rows) {
+        const importId: string | null = importIdOf(row);
+        if (importId !== null) {
+            ids.add(importId);
+        }
+    }
+    return [...ids];
+}
+
 function merge(left: IngestionResult, right: IngestionResult): IngestionResult {
     return {
         inserted: left.inserted + right.inserted,
@@ -103,7 +126,36 @@ function merge(left: IngestionResult, right: IngestionResult): IngestionResult {
         unchanged: left.unchanged + right.unchanged,
         duplicates: left.duplicates + right.duplicates,
         superseded: left.superseded + right.superseded,
-        rejected: left.rejected + right.rejected
+        rejected: left.rejected + right.rejected,
+        similar: [...left.similar, ...right.similar]
+    };
+}
+
+function recordSimilar(decision: Extract<Decision, { kind: 'insert' }>, item: PreparedTransaction, similar: SimilarMatch[]): void {
+    if (decision.similarTo !== null) {
+        similar.push(toSimilarMatch(decision.id, item, decision.similarTo));
+    }
+}
+
+function absorbingByExternalId(rows: readonly Transaction[]): Map<string, Transaction> {
+    const map: Map<string, Transaction> = new Map<string, Transaction>();
+    for (const row of rows) {
+        if (row.absorbedExternalId !== null) {
+            map.set(row.absorbedExternalId, row);
+        }
+    }
+    return map;
+}
+
+function toSimilarMatch(transactionId: string, item: PreparedTransaction, existing: Transaction): SimilarMatch {
+    return {
+        transactionId,
+        existingTransactionId: existing.id,
+        date: item.date,
+        amountMinor: item.amountMinor,
+        description: item.description,
+        existingDate: toDateString(existing.date),
+        existingDescription: existing.description
     };
 }
 
@@ -136,50 +188,53 @@ function newBySourceOf(rows: readonly NewTransaction[], inserted: ReadonlySet<st
 
 @Injectable()
 export class TransactionIngestionService {
-    private readonly tools: PreparationTools;
-
     public constructor(
         private readonly accounts: FinancialAccountDomain,
         private readonly transactions: TransactionDomain,
+        private readonly imports: TransactionImportDomain,
         private readonly categorizer: TransactionCategorizerService,
-        normalizer: DescriptionNormalizerService,
-        hmac: HmacPort,
+        private readonly preparer: TransactionPreparerService,
         private readonly logs: TransactionsLogService,
         private readonly metrics: TransactionsMetricsService,
         private readonly changed: TransactionsChangedService
-    ) {
-        this.tools = {
-            normalize: (text: string): string => normalizer.normalize(text),
-            hashDocument: (digits: string): string => hmac.sha256Hex(`doc:${digits}`)
-        };
-    }
+    ) {}
 
     public async ingest(batch: IngestionBatch): Promise<IngestionResult> {
         const startedAt: number = Date.now();
         const account: FinancialAccount = await this.accounts.require(batch.accountId);
-        const prepared: PreparedBatch = this.prepareBatch(batch.items);
+        const prepared: PreparedBatch = this.preparer.prepareBatch(batch.items);
         let total: IngestionResult = { ...EMPTY_RESULT, rejected: prepared.rejected, duplicates: prepared.duplicates };
         const newBySource: Map<string, number> = new Map<string, number>();
-        for (const chunk of chunkOf(prepared.items, INGESTION_CHUNK_SIZE)) {
-            const outcome: ChunkOutcome = await this.ingestChunk(batch, account, chunk);
+        if (prepared.items.length > 0) {
+            const outcome: ChunkOutcome = await this.persistBatch(batch, account, prepared.items);
             total = merge(total, outcome.result);
             addCounts(newBySource, outcome.newBySource);
         }
-        this.metrics.ingested(batch.source, total);
-        this.countNew(batch, newBySource);
-        this.logs.ingested(batch.source, account.id, total, Date.now() - startedAt);
-        if (total.inserted + total.updated + total.superseded > 0) {
-            await this.changed.notify();
-        }
+        await this.finishIngest(batch, account.id, total, newBySource, startedAt);
         return total;
     }
 
     public async countUncategorizedOutgoing(items: readonly IncomingTransaction[]): Promise<number> {
-        const outgoing: PreparedTransaction[] = items
-            .filter((item: IncomingTransaction): boolean => isIngestible(item) && item.amountMinor < 0)
-            .map((item: IncomingTransaction): PreparedTransaction => prepare(item, this.tools));
-        const results: readonly CategorizationOutcome[] = await this.categorizer.previewMany(outgoing.map(categorizationInputOf));
+        const outgoing: PreparedTransaction[] = this.preparer.prepareOutgoing(items);
+        const results: readonly CategorizationOutcome[] = await this.categorizer.previewMany(
+            outgoing.map((item: PreparedTransaction): CategoryProbe => categorizationInputOf(item))
+        );
         return results.filter((result: CategorizationOutcome): boolean => result.categoryId === null).length;
+    }
+
+    private async finishIngest(
+        batch: IngestionBatch,
+        accountId: string,
+        total: IngestionResult,
+        newBySource: NewBySource,
+        startedAt: number
+    ): Promise<void> {
+        this.metrics.ingested(batch.source, total);
+        this.countNew(batch, newBySource);
+        this.logs.ingested(batch.source, accountId, total, Date.now() - startedAt);
+        if (total.inserted + total.updated + total.superseded > 0) {
+            await this.changed.notify();
+        }
     }
 
     private countNew(batch: IngestionBatch, newBySource: NewBySource): void {
@@ -189,23 +244,8 @@ export class TransactionIngestionService {
         }
     }
 
-    private prepareBatch(incoming: IngestionBatch['items']): PreparedBatch {
-        const valid: IncomingTransaction[] = incoming.filter(isIngestible);
-        const unique: Map<string, PreparedTransaction> = new Map<string, PreparedTransaction>();
-        for (const item of valid) {
-            if (!unique.has(item.externalId)) {
-                unique.set(item.externalId, prepare(item, this.tools));
-            }
-        }
-        return {
-            items: [...unique.values()].sort(compareByDateAndExternalId),
-            rejected: incoming.length - valid.length,
-            duplicates: valid.length - unique.size
-        };
-    }
-
     @UsingTransaction()
-    private async ingestChunk(
+    private async persistBatch(
         batch: IngestionBatch,
         account: FinancialAccount,
         items: readonly PreparedTransaction[]
@@ -213,27 +253,72 @@ export class TransactionIngestionService {
         await this.accounts.lock(account.id);
         const context: PlanContext = await this.loadContext(batch.source, account.id, items);
         const planned: PlannedItem[] = plan(items, context);
-        const outcomes: Map<string, CategorizationOutcome> = await this.categorize(planned);
-        return this.write(batch, account, planned, outcomes);
+        let result: IngestionResult = EMPTY_RESULT;
+        const newBySource: Map<string, number> = new Map<string, number>();
+        for (const chunk of chunkOf(planned, INGESTION_CHUNK_SIZE)) {
+            const outcomes: Map<string, CategorizationOutcome> = await this.categorize(chunk);
+            const outcome: ChunkOutcome = await this.write(batch, account, chunk, outcomes);
+            result = merge(result, outcome.result);
+            addCounts(newBySource, outcome.newBySource);
+        }
+        return { result, newBySource };
     }
 
     private async loadContext(source: TransactionSource, accountId: string, items: readonly PreparedTransaction[]): Promise<PlanContext> {
         const externalIds: string[] = items.map((item: PreparedTransaction): string => item.externalId);
-        const existing: Transaction[] = await this.transactions.findByExternalIds(accountId, externalIds);
-        const absorbing: Transaction[] = isFileSource(source) ? await this.transactions.findAbsorbing(accountId, externalIds) : [];
-        const candidates: Transaction[] = await this.loadCandidates(source, accountId, items);
+        const existing: Transaction[] = await this.loadByExternalIds(accountId, externalIds);
+        const absorbing: Transaction[] = await this.loadAbsorbing(source, accountId, externalIds);
+        const candidates: RowCandidate[] = await this.loadCandidates(source, accountId, items);
         return {
             source,
             existing: new Map<string, Transaction>(existing.map((row: Transaction): [string, Transaction] => [row.externalId, row])),
-            absorbedIds: new Set<string>(
-                absorbing.flatMap((row: Transaction): string[] => (row.absorbedExternalId === null ? [] : [row.absorbedExternalId]))
-            ),
-            pool: new CandidatePool<RowCandidate>(candidates.map(toCandidate)),
+            absorbedByExternalId: absorbingByExternalId(absorbing),
+            pool: new CandidatePool<RowCandidate>(candidates),
+            batchRange: rangeOf(items),
             newId: (): string => this.transactions.newId()
         };
     }
 
+    private async loadByExternalIds(accountId: string, externalIds: readonly string[]): Promise<Transaction[]> {
+        const rows: Transaction[] = [];
+        for (const chunk of chunkOf(externalIds, INGESTION_CHUNK_SIZE)) {
+            rows.push(...(await this.transactions.findByExternalIds(accountId, chunk)));
+        }
+        return rows;
+    }
+
+    private async loadAbsorbing(source: TransactionSource, accountId: string, externalIds: readonly string[]): Promise<Transaction[]> {
+        if (!isFileSource(source)) {
+            return [];
+        }
+        const rows: Transaction[] = [];
+        for (const chunk of chunkOf(externalIds, INGESTION_CHUNK_SIZE)) {
+            rows.push(...(await this.transactions.findAbsorbing(accountId, chunk)));
+        }
+        return rows;
+    }
+
     private async loadCandidates(
+        source: TransactionSource,
+        accountId: string,
+        items: readonly PreparedTransaction[]
+    ): Promise<RowCandidate[]> {
+        const rows: Transaction[] = await this.candidateRows(source, accountId, items);
+        const periods: ReadonlyMap<string, DateRange> = isFileSource(source)
+            ? await this.loadImportPeriods(rows)
+            : new Map<string, DateRange>();
+        return rows.map((row: Transaction): RowCandidate => toCandidate(row, periodOfRow(row, periods)));
+    }
+
+    private async loadImportPeriods(rows: readonly Transaction[]): Promise<ReadonlyMap<string, DateRange>> {
+        const periods: Map<string, DateRange> = new Map<string, DateRange>();
+        for (const chunk of chunkOf(uniqueImportIds(rows), INGESTION_CHUNK_SIZE)) {
+            copyPeriods(periods, await this.imports.periodsByIds(chunk));
+        }
+        return periods;
+    }
+
+    private async candidateRows(
         source: TransactionSource,
         accountId: string,
         items: readonly PreparedTransaction[]
@@ -246,14 +331,21 @@ export class TransactionIngestionService {
         if (isBankConnectionSource(source)) {
             return this.transactions.fileRows(accountId, first, last);
         }
-        return isFileSource(source) ? this.transactions.unabsorbedProviderRows(accountId, first, last) : [];
+        if (!isFileSource(source)) {
+            return [];
+        }
+        const providers: Transaction[] = await this.transactions.providerRows(accountId, first, last);
+        const files: Transaction[] = await this.transactions.fileRows(accountId, first, last);
+        return [...providers, ...files];
     }
 
     private async categorize(planned: readonly PlannedItem[]): Promise<Map<string, CategorizationOutcome>> {
         const pending: PreparedTransaction[] = planned
             .filter((entry: PlannedItem): boolean => this.needsCategory(entry))
             .map((entry: PlannedItem): PreparedTransaction => entry.item);
-        const results: readonly CategorizationOutcome[] = await this.categorizer.categorizeMany(pending.map(categorizationInputOf));
+        const results: readonly CategorizationOutcome[] = await this.categorizer.categorizeMany(
+            pending.map((item: PreparedTransaction): CategoryProbe => categorizationInputOf(item))
+        );
         return new Map<string, CategorizationOutcome>(
             pending.map((item: PreparedTransaction, index: number): [string, CategorizationOutcome] => [
                 item.externalId,
@@ -285,10 +377,11 @@ export class TransactionIngestionService {
         await this.transactions.assertRoomFor(rows.length);
         const inserted: Set<string> = new Set<string>(await this.transactions.insertMany(rows));
         let result: IngestionResult = EMPTY_RESULT;
+        const similar: SimilarMatch[] = [];
         for (const entry of planned) {
-            result = bump(result, await this.apply(batch, entry, inserted, outcomes));
+            result = bump(result, await this.apply(batch, entry, inserted, outcomes, similar));
         }
-        return { result, newBySource: newBySourceOf(rows, inserted) };
+        return { result: { ...result, similar }, newBySource: newBySourceOf(rows, inserted) };
     }
 
     private newRow(
@@ -363,7 +456,8 @@ export class TransactionIngestionService {
         batch: IngestionBatch,
         entry: PlannedItem,
         inserted: ReadonlySet<string>,
-        outcomes: ReadonlyMap<string, CategorizationOutcome>
+        outcomes: ReadonlyMap<string, CategorizationOutcome>,
+        similar: SimilarMatch[]
     ): Promise<Counter> {
         const decision: Decision = entry.decision;
         const item: PreparedTransaction = entry.item;
@@ -380,6 +474,7 @@ export class TransactionIngestionService {
             return 'superseded';
         }
         if (decision.kind === 'insert' && inserted.has(item.externalId)) {
+            recordSimilar(decision, item, similar);
             return 'inserted';
         }
         return this.alreadyThere(batch, decision) ? 'duplicates' : 'unchanged';

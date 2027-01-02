@@ -1,4 +1,5 @@
-import { AccountHint } from './statement-import.types';
+import { canonicalInstitutionKey } from './bank-institutions';
+import { AccountHint, NewAccountKind } from './statement-import.types';
 
 export interface SuggestionCandidate {
     readonly id: string;
@@ -7,19 +8,26 @@ export interface SuggestionCandidate {
     readonly numberLast4: string | null;
 }
 
-const CREDIT_CARD_KIND: string = 'credit_card';
+const OTHER_KIND: string = 'other';
 
 const COMBINING_MARKS: RegExp = /\p{M}/gu;
 const NON_ALPHANUMERIC: RegExp = /[^a-z0-9]/g;
 const MIN_PARTIAL_LENGTH: number = 3;
 
 function institutionKey(name: string): string {
-    return name.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase().replace(NON_ALPHANUMERIC, '');
+    const normalized: string = name.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase().replace(NON_ALPHANUMERIC, '');
+    return canonicalInstitutionKey(normalized);
 }
 
-function sameInstitution(left: string, right: string): boolean {
+export function sameInstitution(left: string, right: string): boolean {
     const first: string = institutionKey(left);
     const second: string = institutionKey(right);
+    if (first.length === 0 || second.length === 0) {
+        return false;
+    }
+    if (first === second) {
+        return true;
+    }
     const comparable: boolean = Math.min(first.length, second.length) >= MIN_PARTIAL_LENGTH;
     return comparable && (first.includes(second) || second.includes(first));
 }
@@ -28,28 +36,40 @@ function ofInstitution(institution: string, candidate: SuggestionCandidate): boo
     return candidate.institutionName !== null && sameInstitution(candidate.institutionName, institution);
 }
 
-function matchesNumber(institution: string, numberLast4: string, candidate: SuggestionCandidate): boolean {
-    return candidate.numberLast4 === numberLast4 && ofInstitution(institution, candidate);
+function isUnknownKind(statementKind: NewAccountKind | null): boolean {
+    return statementKind === null || statementKind === OTHER_KIND;
 }
 
-function isBankAccountOf(institution: string, candidate: SuggestionCandidate): boolean {
-    return candidate.kind !== CREDIT_CARD_KIND && ofInstitution(institution, candidate);
-}
-
-function matchesHint(hint: AccountHint, institution: string, candidate: SuggestionCandidate): boolean {
-    if (hint.numberLast4 === null) {
-        return isBankAccountOf(institution, candidate);
+function matchesBase(hint: AccountHint, institution: string, candidate: SuggestionCandidate): boolean {
+    if (!ofInstitution(institution, candidate)) {
+        return false;
     }
-    return matchesNumber(institution, hint.numberLast4, candidate);
+    return hint.numberLast4 === null || candidate.numberLast4 === hint.numberLast4;
 }
 
-export function suggestAccount(hint: AccountHint | null, candidates: readonly SuggestionCandidate[]): string | null {
+function filterByKind(candidates: readonly SuggestionCandidate[], statementKind: NewAccountKind | null): readonly SuggestionCandidate[] {
+    if (isUnknownKind(statementKind)) {
+        return candidates;
+    }
+    const exact: SuggestionCandidate[] = candidates.filter((candidate: SuggestionCandidate): boolean => candidate.kind === statementKind);
+    if (exact.length > 0) {
+        return exact;
+    }
+    return candidates.filter((candidate: SuggestionCandidate): boolean => candidate.kind === OTHER_KIND);
+}
+
+export function suggestAccount(
+    hint: AccountHint | null,
+    candidates: readonly SuggestionCandidate[],
+    statementKind: NewAccountKind | null = null
+): string | null {
     const institution: string | null = hint?.institution ?? null;
     if (hint === null || institution === null) {
         return null;
     }
-    const found: SuggestionCandidate[] = candidates.filter((candidate: SuggestionCandidate): boolean =>
-        matchesHint(hint, institution, candidate)
+    const matching: SuggestionCandidate[] = candidates.filter((candidate: SuggestionCandidate): boolean =>
+        matchesBase(hint, institution, candidate)
     );
+    const found: readonly SuggestionCandidate[] = filterByKind(matching, statementKind);
     return found.length === 1 ? (found[0]?.id ?? null) : null;
 }

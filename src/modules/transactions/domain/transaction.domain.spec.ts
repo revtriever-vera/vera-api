@@ -10,7 +10,7 @@ function build(
     const names: string[] = [
         'findByExternalIds',
         'findAbsorbing',
-        'listUnabsorbedProviderRows',
+        'listProviderRows',
         'listFileRows',
         'insertManyIfAbsent',
         'markSuperseded',
@@ -19,6 +19,7 @@ function build(
         'listAfter',
         'totals',
         'hasReal',
+        'hasAnyByAccountExcludingImport',
         'countUncategorizedOutgoing',
         'statsByAccount',
         'monthlyNetByCategory',
@@ -81,10 +82,10 @@ describe('TransactionDomain', () => {
     it('alarga a janela de busca entre fontes em um dia para cada lado', async () => {
         const { domain, repo } = build();
 
-        await domain.unabsorbedProviderRows('a', '2026-09-10', '2026-09-30');
+        await domain.providerRows('a', '2026-09-10', '2026-09-30');
         await domain.fileRows('a', '2026-09-01', '2026-10-01');
 
-        expect(repo['listUnabsorbedProviderRows']).toHaveBeenCalledWith('a', '2026-09-09', '2026-10-01');
+        expect(repo['listProviderRows']).toHaveBeenCalledWith('a', '2026-09-09', '2026-10-01');
         expect(repo['listFileRows']).toHaveBeenCalledWith('a', '2026-08-31', '2026-10-02');
     });
 
@@ -112,6 +113,7 @@ describe('TransactionDomain', () => {
         await domain.listAfter(filter, null, 1000);
         await domain.totals(filter);
         await domain.hasReal();
+        await domain.hasAnyByAccountExcludingImport('a', 'i1');
         await domain.countUncategorizedOutgoing();
         await domain.statsByAccount(['a']);
         await domain.statsByAccount([]);
@@ -127,6 +129,7 @@ describe('TransactionDomain', () => {
         await domain.moveCategory(['t'], 'c');
 
         expect(repo['statsByAccount']).toHaveBeenCalledTimes(2);
+        expect(repo['hasAnyByAccountExcludingImport']).toHaveBeenCalledWith('a', 'i1');
         expect(repo['clearAbsorbedByImport']).toHaveBeenCalledWith('i');
         expect(repo['applyOutcome']).toHaveBeenCalledWith(['t'], { categoryId: 'c', source: 'rule', ruleId: 'r' });
     });

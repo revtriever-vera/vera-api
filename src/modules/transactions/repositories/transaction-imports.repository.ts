@@ -4,7 +4,26 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../domain/transactions.types';
+import { toDateString } from '../domain/transaction.mapper';
+import { DateRange, IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../domain/transactions.types';
+
+interface ImportPeriodRow {
+    readonly id: string;
+    readonly periodStart: Date | null;
+    readonly periodEnd: Date | null;
+}
+
+function periodsOf(rows: readonly ImportPeriodRow[]): Map<string, DateRange> {
+    const periods: Map<string, DateRange> = new Map<string, DateRange>();
+    for (const row of rows) {
+        if (row.periodStart !== null && row.periodEnd !== null) {
+            periods.set(row.id, { fromDate: toDateString(row.periodStart), toDate: toDateString(row.periodEnd) });
+        }
+    }
+    return periods;
+}
+
+const ACTIVE_IMPORT_STATUSES: readonly string[] = [IMPORT_STATUSES.processing, IMPORT_STATUSES.completed];
 
 type CreateImportData = Pick<
     NewTransactionImport,
@@ -54,6 +73,37 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
             .limit(1)
             .executeTakeFirst();
         return row ?? null;
+    }
+
+    public async findPeriodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {
+        if (ids.length === 0) {
+            return new Map<string, DateRange>();
+        }
+        const rows: ImportPeriodRow[] = await this.selectScoped()
+            .select(['id', 'periodStart', 'periodEnd'])
+            .where('id', 'in', ids)
+            .execute();
+        return periodsOf(rows);
+    }
+
+    public async listActiveIdsByAccount(accountId: string): Promise<string[]> {
+        const rows: { id: string }[] = await this.selectScoped()
+            .select('id')
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .execute();
+        return rows.map((row: { id: string }): string => row.id);
+    }
+
+    public async hasActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped()
+            .select('id')
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .$if(excludedIds.length > 0, (builder) => builder.where('id', 'not in', excludedIds))
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
     }
 
     public async listRealPage(offset: number, size: number): Promise<TransactionImport[]> {

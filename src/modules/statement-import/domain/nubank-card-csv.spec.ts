@@ -20,6 +20,8 @@ describe('parseNubankCardCsv', () => {
             ['2026-09-15', -1_800, 'Padaria "Estrela", Centro', null]
         ]);
         expect(statement.currency).toBeNull();
+        expect(statement.accountHint).toEqual({ institution: 'Nubank', numberLast4: null });
+        expect(statement.accountKind).toBe('credit_card');
     });
 
     it('rejeita data, valor e descrição ruins com o número da linha', () => {
