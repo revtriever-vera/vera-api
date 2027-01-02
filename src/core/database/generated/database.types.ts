@@ -1143,6 +1143,21 @@ export interface PortfolioEvents {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface PortfolioGroupTargets {
+    changeId: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    cryptoBps: number;
+    deletedAt: Timestamp | null;
+    fixedIncomeBps: number;
+    id: string;
+    internationalBps: number;
+    previousTargets: Json | null;
+    realEstateFundsBps: number;
+    stocksBps: number;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface PortfolioHistoryRebuilds {
     companyId: string;
     createdAt: Generated<Timestamp>;
@@ -1760,6 +1775,7 @@ export interface DB {
     PlatformAccessTokens: PlatformAccessTokens;
     PlatformAuditLog: PlatformAuditLog;
     PortfolioEvents: PortfolioEvents;
+    PortfolioGroupTargets: PortfolioGroupTargets;
     PortfolioHistoryRebuilds: PortfolioHistoryRebuilds;
     PortfolioIncomeLedger: PortfolioIncomeLedger;
     PortfolioMonthlySnapshots: PortfolioMonthlySnapshots;
