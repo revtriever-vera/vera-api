@@ -50,6 +50,14 @@ function batchItemsOf(allocations: readonly GroupContributionAllocation[], value
     }));
 }
 
+function matchesPlan(plan: GroupContributionPlan, totalBeforeMinor: number, normalized: readonly GroupContributionAllocation[]): boolean {
+    return (
+        plan.status === 'ready' &&
+        plan.totalBeforeMinor === totalBeforeMinor &&
+        sameAllocations(fundedAllocationsOf(plan.groups), normalized)
+    );
+}
+
 @Injectable()
 export class GroupContributionApplication {
     public constructor(
@@ -81,16 +89,17 @@ export class GroupContributionApplication {
         return this.createRegistration(input, normalized);
     }
 
-    private replayExisting(
+    private async replayExisting(
         existing: readonly RequestBalanceRecord[],
         input: RegisterGroupContributionBodyDto,
         normalized: readonly GroupContributionAllocation[]
-    ): RegisterGroupContributionResponse {
-        if (!existingMatchesRequest(existing, input.amountMinor, normalized, input.valueDate)) {
+    ): Promise<RegisterGroupContributionResponse> {
+        const valueDate: string = input.valueDate ?? (await this.balances.today());
+        if (!existingMatchesRequest(existing, input.amountMinor, normalized, valueDate)) {
             this.reportRegister('request_id_conflict', 0);
             throw new GroupContributionRequestConflictError(input.requestId);
         }
-        const replay: RegisterGroupContributionResponse | null = activeBatchUndoOf(existing);
+        const replay: RegisterGroupContributionResponse | null = activeBatchUndoOf(existing, input.requestId);
         if (replay === null) {
             this.reportRegister('already_used', 0);
             throw new GroupContributionRequestAlreadyUsedError(input.requestId);
@@ -107,7 +116,7 @@ export class GroupContributionApplication {
             this.reportRegister('allocations_mismatch', 0);
             throw new GroupContributionAllocationsMismatchError();
         }
-        await this.requireMatchingPlan(input.amountMinor, normalized);
+        await this.requireMatchingPlan(input.amountMinor, input.totalBeforeMinor, normalized);
         const batch: BalanceBatchWrite = await this.balances.addBatch(
             batchItemsOf(normalized, input.valueDate),
             'contribution',
@@ -117,7 +126,11 @@ export class GroupContributionApplication {
         return batch.undo;
     }
 
-    private async requireMatchingPlan(amountMinor: number, normalized: readonly GroupContributionAllocation[]): Promise<void> {
+    private async requireMatchingPlan(
+        amountMinor: number,
+        totalBeforeMinor: number,
+        normalized: readonly GroupContributionAllocation[]
+    ): Promise<void> {
         const lookup: ContributionTargetLookup = await this.targets.readForContribution();
         if (lookup.targets === null) {
             this.reportRegister('missing_split', 0);
@@ -129,7 +142,7 @@ export class GroupContributionApplication {
             this.reportRegister('uncertain_balances', 0);
             throw new GroupContributionUncertainBalancesError(plan.blockedItems.length);
         }
-        if (plan.status !== 'ready' || !sameAllocations(fundedAllocationsOf(plan.groups), normalized)) {
+        if (!matchesPlan(plan, totalBeforeMinor, normalized)) {
             this.reportRegister('plan_changed', 0);
             throw new GroupContributionPlanChangedError();
         }

@@ -99,11 +99,12 @@ export class GroupContributionController {
     @ApiOperation({
         summary: 'Register a group contribution as investment balances',
         description:
-            'Recalculates the group contribution plan under the per-company balance lock and verifies that the submitted allocations ' +
-            'sum to amountMinor and still match the current portfolio and split. Records one contribution-sourced balance per funded ' +
-            'group in a single batch and returns the undo handle for POST /investment-balances/undo without creating assets or spending ' +
-            'transactions. Idempotent per (companyId, requestId): repeating the same body returns the original handle; a different body ' +
-            'answers 409 request_id_conflict; repeating after undo or replacement answers 409 request_already_used.'
+            'Recalculates the group contribution plan under the per-company balance lock and verifies that totalBeforeMinor and the ' +
+            'submitted allocations sum to amountMinor and still match the current portfolio and split. Records one contribution-sourced ' +
+            'balance per funded group in a single batch and returns the undo handle for POST /investment-balances/undo without creating ' +
+            'assets or spending transactions. Idempotent per (companyId, requestId): repeating the same body returns the original ' +
+            'handle; a different body answers 409 request_id_conflict; repeating after undo, correction or replacement answers 409 ' +
+            'request_already_used.'
     })
     @ApiZodBody(registerGroupContributionBodySchema)
     @ApiZodResponse({

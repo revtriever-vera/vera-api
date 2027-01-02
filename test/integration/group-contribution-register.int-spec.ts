@@ -23,6 +23,8 @@ const BALANCES_PATH: string = '/investment-balances';
 const UNDO_PATH: string = '/investment-balances/undo';
 const UNIFIED_PATH: string = '/portfolio/unified';
 
+const PROTOTYPE_TOTAL: number = 6_240_000;
+
 const PROTOTYPE_SPLIT = [
     { group: 'fixed_income', targetBps: 6000 },
     { group: 'stocks', targetBps: 2500 },
@@ -120,12 +122,15 @@ describe('group contribution register and undo', () => {
         const owner = await harness.signUp('reg-proto-1200');
         await seedPrototypePortfolio(owner);
 
+        const requestId = IdUtil.newId();
         const undo = await registerContribution(owner, {
-            requestId: IdUtil.newId(),
+            requestId,
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
         expect(Object.keys(undo).sort()).toEqual(['balanceIds', 'changeId']);
+        expect(undo.changeId).toBe(requestId);
         expect(undo.balanceIds).toHaveLength(1);
 
         const after = await readUnified(owner);
@@ -158,7 +163,7 @@ describe('group contribution register and undo', () => {
 
         expect(await undoBatch(owner, undo)).toEqual({ revertedIds: undo.balanceIds, skippedIds: [] });
         expect(await undoBatch(owner, undo)).toEqual({ revertedIds: [], skippedIds: [] });
-        expect((await readUnified(owner)).totalMinor).toBe(6_240_000);
+        expect((await readUnified(owner)).totalMinor).toBe(PROTOTYPE_TOTAL);
     });
 
     it('protótipo R$ 9.000 em dois grupos volta inteiro em um único desfazer e pula linha alterada', async () => {
@@ -168,6 +173,7 @@ describe('group contribution register and undo', () => {
         const first = await registerContribution(owner, {
             requestId: IdUtil.newId(),
             amountMinor: 900_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [
                 { group: 'stocks', amountMinor: 857_374 },
                 { group: 'fixed_income', amountMinor: 42_626 }
@@ -186,13 +192,14 @@ describe('group contribution register and undo', () => {
         expect(undone.revertedIds.sort()).toEqual([...first.balanceIds].sort());
 
         const back = await readUnified(owner);
-        expect(back.totalMinor).toBe(6_240_000);
+        expect(back.totalMinor).toBe(PROTOTYPE_TOTAL);
         expect(groupValueOf(back, 'fixed_income')).toBe(4_240_000);
         expect(groupValueOf(back, 'stocks')).toBe(900_000);
 
         const second = await registerContribution(owner, {
             requestId: IdUtil.newId(),
             amountMinor: 900_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [
                 { group: 'fixed_income', amountMinor: 42_626 },
                 { group: 'stocks', amountMinor: 857_374 }
@@ -228,6 +235,7 @@ describe('group contribution register and undo', () => {
         const contribution = await registerContribution(owner, {
             requestId,
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
 
@@ -255,6 +263,7 @@ describe('group contribution register and undo', () => {
         const repeatAfterReplace = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
             requestId,
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
         expect(repeatAfterReplace.status).toBe(409);
@@ -265,7 +274,7 @@ describe('group contribution register and undo', () => {
         expect((await readUnified(owner)).totalMinor).toBe(6_360_000);
     });
 
-    it('recalcula no servidor e recusa soma errada, sem divisão, em dúvida, carteira/divisão mudadas, data futura e corrida', async () => {
+    it('recalcula no servidor e recusa soma errada, sem divisão, em dúvida, carteira/divisão mudadas, data futura e duas abas com mesma divisão', async () => {
         const owner = await harness.signUp('reg-validation');
         await addBalance(owner, { group: 'fixed_income', valueMinor: 4_240_000 });
         await addBalance(owner, { group: 'stocks', valueMinor: 900_000 });
@@ -274,6 +283,7 @@ describe('group contribution register and undo', () => {
         const missingSplit = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
             requestId: IdUtil.newId(),
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
         expect(missingSplit.status).toBe(422);
@@ -284,6 +294,7 @@ describe('group contribution register and undo', () => {
         const badSum = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
             requestId: IdUtil.newId(),
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 100_000 }]
         });
         expect(badSum.status).toBe(422);
@@ -293,6 +304,7 @@ describe('group contribution register and undo', () => {
         const blocked = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
             requestId: IdUtil.newId(),
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL + 10_000,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
         expect(blocked.status).toBe(422);
@@ -305,6 +317,7 @@ describe('group contribution register and undo', () => {
         const futureDate = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
             requestId: IdUtil.newId(),
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }],
             valueDate: tomorrow
         });
@@ -317,6 +330,7 @@ describe('group contribution register and undo', () => {
         const staleSplit = await harness.call<ProblemBody>(splitChanged.token, 'POST', REGISTER_PATH, {
             requestId: IdUtil.newId(),
             amountMinor: 900_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [
                 { group: 'fixed_income', amountMinor: 42_626 },
                 { group: 'stocks', amountMinor: 857_374 }
@@ -324,7 +338,7 @@ describe('group contribution register and undo', () => {
         });
         expect(staleSplit.status).toBe(409);
         expect(staleSplit.body.type).toBe('contribution.plan_changed');
-        expect((await readUnified(splitChanged)).totalMinor).toBe(6_240_000);
+        expect((await readUnified(splitChanged)).totalMinor).toBe(PROTOTYPE_TOTAL);
 
         const portfolioChanged = await harness.signUp('reg-portfolio-changed');
         await seedPrototypePortfolio(portfolioChanged);
@@ -332,44 +346,43 @@ describe('group contribution register and undo', () => {
         const stalePortfolio = await harness.call<ProblemBody>(portfolioChanged.token, 'POST', REGISTER_PATH, {
             requestId: IdUtil.newId(),
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
         expect(stalePortfolio.status).toBe(409);
         expect(stalePortfolio.body.type).toBe('contribution.plan_changed');
 
-        const raceOwner = await harness.signUp('reg-distinct-race');
-        await seedPrototypePortfolio(raceOwner);
-        const [raceA, raceB] = await Promise.all([
-            harness.call<RegisterGroupContributionResponse | ProblemBody>(raceOwner.token, 'POST', REGISTER_PATH, {
+        const twoTabs = await harness.signUp('reg-two-tabs-same-split');
+        await addBalance(twoTabs, { group: 'fixed_income', valueMinor: 100_000 });
+        await saveSplit(twoTabs, HALF_SPLIT);
+        const [tabA, tabB] = await Promise.all([
+            harness.call<RegisterGroupContributionResponse | ProblemBody>(twoTabs.token, 'POST', REGISTER_PATH, {
                 requestId: IdUtil.newId(),
-                amountMinor: 900_000,
-                allocations: [
-                    { group: 'fixed_income', amountMinor: 42_626 },
-                    { group: 'stocks', amountMinor: 857_374 }
-                ]
+                amountMinor: 10_000,
+                totalBeforeMinor: 100_000,
+                allocations: [{ group: 'stocks', amountMinor: 10_000 }]
             }),
-            harness.call<RegisterGroupContributionResponse | ProblemBody>(raceOwner.token, 'POST', REGISTER_PATH, {
+            harness.call<RegisterGroupContributionResponse | ProblemBody>(twoTabs.token, 'POST', REGISTER_PATH, {
                 requestId: IdUtil.newId(),
-                amountMinor: 900_000,
-                allocations: [
-                    { group: 'fixed_income', amountMinor: 42_626 },
-                    { group: 'stocks', amountMinor: 857_374 }
-                ]
+                amountMinor: 10_000,
+                totalBeforeMinor: 100_000,
+                allocations: [{ group: 'stocks', amountMinor: 10_000 }]
             })
         ]);
-        expect([raceA.status, raceB.status].sort((left, right) => left - right)).toEqual([200, 409]);
-        const failed = raceA.status === 409 ? (raceA.body as ProblemBody) : (raceB.body as ProblemBody);
+        expect([tabA.status, tabB.status].sort((left, right) => left - right)).toEqual([200, 409]);
+        const failed = tabA.status === 409 ? (tabA.body as ProblemBody) : (tabB.body as ProblemBody);
         expect(failed.type).toBe('contribution.plan_changed');
-        expect((await readUnified(raceOwner)).totalMinor).toBe(7_140_000);
+        expect((await readUnified(twoTabs)).totalMinor).toBe(110_000);
     });
 
-    it('garante idempotência no banco em dois toques simultâneos, corpo diferente e repetição depois de desfazer', async () => {
+    it('garante idempotência no banco em dois toques simultâneos, correção do saldo, datas e repetição depois de desfazer', async () => {
         const owner = await harness.signUp('reg-idempotency');
         await seedPrototypePortfolio(owner);
         const requestId = IdUtil.newId();
         const payload = {
             requestId,
             amountMinor: 900_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [
                 { group: 'stocks', amountMinor: 857_374 },
                 { group: 'fixed_income', amountMinor: 42_626 }
@@ -383,6 +396,7 @@ describe('group contribution register and undo', () => {
         const diffAmount = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
             requestId,
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
         expect(diffAmount.status).toBe(409);
@@ -397,7 +411,7 @@ describe('group contribution register and undo', () => {
 
         const [undoA, undoB] = await Promise.all([undoBatch(owner, tapA), undoBatch(owner, tapA)]);
         expect(undoA.revertedIds.length + undoB.revertedIds.length).toBe(2);
-        expect((await readUnified(owner)).totalMinor).toBe(6_240_000);
+        expect((await readUnified(owner)).totalMinor).toBe(PROTOTYPE_TOTAL);
 
         const repeatAfterUndo = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, payload);
         expect(repeatAfterUndo.status).toBe(409);
@@ -406,19 +420,53 @@ describe('group contribution register and undo', () => {
         const diffAfterUndo = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
             requestId,
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
         expect(diffAfterUndo.status).toBe(409);
         expect(diffAfterUndo.body.type).toBe('contribution.request_id_conflict');
-        expect((await readUnified(owner)).totalMinor).toBe(6_240_000);
+        expect((await readUnified(owner)).totalMinor).toBe(PROTOTYPE_TOTAL);
 
-        const fresh = await registerContribution(owner, {
-            requestId: IdUtil.newId(),
+        const correctedRequestId = IdUtil.newId();
+        const single = await registerContribution(owner, {
+            requestId: correctedRequestId,
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         });
-        expect(fresh.balanceIds).toHaveLength(1);
-        expect((await readUnified(owner)).totalMinor).toBe(6_360_000);
+        const edited = await harness.call<BalanceWrite>(owner.token, 'PATCH', `${BALANCES_PATH}/${single.balanceIds[0]!}`, {
+            valueMinor: 120_000,
+            bank: 'Banco Corrigido'
+        });
+        expect(edited.status).toBe(200);
+        const repeatAfterCorrection = await harness.call<ProblemBody>(owner.token, 'POST', REGISTER_PATH, {
+            requestId: correctedRequestId,
+            amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
+            allocations: [{ group: 'stocks', amountMinor: 120_000 }]
+        });
+        expect(repeatAfterCorrection.status).toBe(409);
+        expect(repeatAfterCorrection.body.type).toBe('contribution.request_already_used');
+        expect((await listBalances(owner)).find((item) => item.id === single.balanceIds[0])?.bank).toBe('Banco Corrigido');
+
+        const pastOwner = await harness.signUp('reg-past-date');
+        await seedPrototypePortfolio(pastOwner);
+        const pastRequestId = IdUtil.newId();
+        await registerContribution(pastOwner, {
+            requestId: pastRequestId,
+            amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
+            allocations: [{ group: 'stocks', amountMinor: 120_000 }],
+            valueDate: '2026-10-02'
+        });
+        const omittedDateRepeat = await harness.call<ProblemBody>(pastOwner.token, 'POST', REGISTER_PATH, {
+            requestId: pastRequestId,
+            amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
+            allocations: [{ group: 'stocks', amountMinor: 120_000 }]
+        });
+        expect(omittedDateRepeat.status).toBe(409);
+        expect(omittedDateRepeat.body.type).toBe('contribution.request_id_conflict');
     });
 
     it('exige sessão, bloqueia viewer, isola empresas e mantém exportação e exclusão em cascata dos saldos', async () => {
@@ -433,6 +481,7 @@ describe('group contribution register and undo', () => {
         const body = {
             requestId: sharedRequestId,
             amountMinor: 120_000,
+            totalBeforeMinor: PROTOTYPE_TOTAL,
             allocations: [{ group: 'stocks', amountMinor: 120_000 }]
         };
 

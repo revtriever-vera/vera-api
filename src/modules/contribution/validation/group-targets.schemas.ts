@@ -123,6 +123,12 @@ export const registerGroupContributionBodySchema = z
     .object({
         requestId: z.string().uuid().describe('Client-generated UUID identifying this registration request for idempotency'),
         amountMinor: positiveContributionSchema('Total contribution amount in BRL cents, from 1 to 100,000,000,000'),
+        totalBeforeMinor: z
+            .number()
+            .int()
+            .nonnegative()
+            .max(Number.MAX_SAFE_INTEGER)
+            .describe('Unified portfolio total before the contribution, in BRL cents, as returned by POST /portfolio/contributions/groups'),
         allocations: z
             .array(registerContributionAllocationSchema)
             .min(1)

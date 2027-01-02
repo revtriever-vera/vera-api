@@ -92,6 +92,7 @@ function makeDeps() {
     const readPortfolio = vi.fn().mockResolvedValue(unified([4_240_000, 900_000, 1_100_000, 0, 0]));
     const lockBalances = vi.fn().mockResolvedValue(undefined);
     const findByRequestId = vi.fn().mockResolvedValue([]);
+    const today = vi.fn().mockResolvedValue('2027-01-02');
     const addBatch = vi.fn();
     const groupContributionComputed = vi.fn();
     const groupContributionRegistered = vi.fn();
@@ -100,7 +101,7 @@ function makeDeps() {
     const app = new GroupContributionApplication(
         { readForContribution } as unknown as GroupTargetsService,
         { read: readPortfolio } as unknown as UnifiedPortfolioService,
-        { lockWrites: lockBalances, findByRequestId, addBatch } as unknown as InvestmentBalancesService,
+        { lockWrites: lockBalances, findByRequestId, today, addBatch } as unknown as InvestmentBalancesService,
         { groupContributionComputed, groupContributionRegistered } as unknown as ContributionLogService,
         { groupContribution, groupContributionRegister } as unknown as ContributionMetricsService
     );
@@ -110,6 +111,7 @@ function makeDeps() {
         readPortfolio,
         lockBalances,
         findByRequestId,
+        today,
         addBatch,
         groupContributionComputed,
         groupContributionRegistered,
@@ -190,7 +192,6 @@ describe('GroupContributionApplication', () => {
     it('registra o aporte de R$ 9.000 em ordem canônica sob a trava dos saldos e devolve apenas o handle de desfazer', async () => {
         const deps = makeDeps();
         const requestId = IdUtil.newId();
-        const changeId = IdUtil.newId();
         const rfId = IdUtil.newId();
         const stocksId = IdUtil.newId();
         const order: string[] = [];
@@ -204,12 +205,13 @@ describe('GroupContributionApplication', () => {
         });
         deps.addBatch.mockResolvedValue({
             balances: [{ id: rfId }, { id: stocksId }],
-            undo: { changeId, balanceIds: [rfId, stocksId] }
+            undo: { changeId: requestId, balanceIds: [rfId, stocksId] }
         });
 
         const result = await deps.app.register({
             requestId,
             amountMinor: 900_000,
+            totalBeforeMinor: 6_240_000,
             allocations: [
                 { group: 'stocks', amountMinor: 857_374 },
                 { group: 'fixed_income', amountMinor: 42_626 }
@@ -225,18 +227,17 @@ describe('GroupContributionApplication', () => {
             'contribution',
             requestId
         );
-        expect(result).toEqual({ changeId, balanceIds: [rfId, stocksId] });
+        expect(result).toEqual({ changeId: requestId, balanceIds: [rfId, stocksId] });
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('registered');
         expect(deps.groupContributionRegistered).toHaveBeenCalledWith({ result: 'registered', groupsFunded: 2 });
     });
 
-    it('reaproveita pedido repetido com mesmo corpo e recusa corpo diferente ou saldos já desfeitos/substituídos', async () => {
+    it('reaproveita pedido repetido, compara data gravada e recusa saldo corrigido, desfeito ou corpo diferente', async () => {
         const deps = makeDeps();
         const requestId = IdUtil.newId();
-        const changeId = IdUtil.newId();
         const balanceId = IdUtil.newId();
         const active = [
-            { id: balanceId, changeId, group: 'stocks' as const, valueMinor: 120_000, valueDate: '2027-01-02', deleted: false }
+            { id: balanceId, changeId: requestId, group: 'stocks' as const, valueMinor: 120_000, valueDate: '2027-01-02', deleted: false }
         ];
         deps.findByRequestId.mockResolvedValue(active);
 
@@ -244,9 +245,19 @@ describe('GroupContributionApplication', () => {
             await deps.app.register({
                 requestId,
                 amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
                 allocations: [{ group: 'stocks', amountMinor: 120_000 }]
             })
-        ).toEqual({ changeId, balanceIds: [balanceId] });
+        ).toEqual({ changeId: requestId, balanceIds: [balanceId] });
+        expect(
+            await deps.app.register({
+                requestId,
+                amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
+                allocations: [{ group: 'stocks', amountMinor: 120_000 }],
+                valueDate: '2027-01-02'
+            })
+        ).toEqual({ changeId: requestId, balanceIds: [balanceId] });
         expect(deps.addBatch).not.toHaveBeenCalled();
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('replayed');
 
@@ -254,23 +265,45 @@ describe('GroupContributionApplication', () => {
             deps.app.register({
                 requestId,
                 amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
                 allocations: [{ group: 'fixed_income', amountMinor: 120_000 }]
             })
         ).rejects.toBeInstanceOf(GroupContributionRequestConflictError);
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('request_id_conflict');
+
+        deps.findByRequestId.mockResolvedValue([{ ...active[0]!, valueDate: '2026-10-02' }]);
+        await expect(
+            deps.app.register({
+                requestId,
+                amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
+                allocations: [{ group: 'stocks', amountMinor: 120_000 }]
+            })
+        ).rejects.toBeInstanceOf(GroupContributionRequestConflictError);
+
+        deps.findByRequestId.mockResolvedValue([{ ...active[0]!, changeId: IdUtil.newId() }]);
+        await expect(
+            deps.app.register({
+                requestId,
+                amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
+                allocations: [{ group: 'stocks', amountMinor: 120_000 }]
+            })
+        ).rejects.toBeInstanceOf(GroupContributionRequestAlreadyUsedError);
 
         deps.findByRequestId.mockResolvedValue([{ ...active[0]!, deleted: true }]);
         await expect(
             deps.app.register({
                 requestId,
                 amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
                 allocations: [{ group: 'stocks', amountMinor: 120_000 }]
             })
         ).rejects.toBeInstanceOf(GroupContributionRequestAlreadyUsedError);
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('already_used');
     });
 
-    it('recusa soma divergente, divisão ausente, saldo em dúvida e plano desatualizado sem gravar saldos', async () => {
+    it('recusa soma divergente, divisão ausente, saldo em dúvida, total anterior mudado e plano desatualizado sem gravar saldos', async () => {
         const deps = makeDeps();
         const requestId = IdUtil.newId();
 
@@ -278,6 +311,7 @@ describe('GroupContributionApplication', () => {
             deps.app.register({
                 requestId,
                 amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
                 allocations: [{ group: 'stocks', amountMinor: 100_000 }]
             })
         ).rejects.toBeInstanceOf(GroupContributionAllocationsMismatchError);
@@ -288,6 +322,7 @@ describe('GroupContributionApplication', () => {
             deps.app.register({
                 requestId,
                 amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
                 allocations: [{ group: 'stocks', amountMinor: 120_000 }]
             })
         ).rejects.toBeInstanceOf(GroupContributionMissingSplitError);
@@ -298,6 +333,7 @@ describe('GroupContributionApplication', () => {
             deps.app.register({
                 requestId,
                 amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
                 allocations: [{ group: 'stocks', amountMinor: 120_000 }]
             })
         ).rejects.toBeInstanceOf(GroupContributionUncertainBalancesError);
@@ -307,6 +343,16 @@ describe('GroupContributionApplication', () => {
             deps.app.register({
                 requestId,
                 amountMinor: 120_000,
+                totalBeforeMinor: 6_140_000,
+                allocations: [{ group: 'stocks', amountMinor: 120_000 }]
+            })
+        ).rejects.toBeInstanceOf(GroupContributionPlanChangedError);
+
+        await expect(
+            deps.app.register({
+                requestId,
+                amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
                 allocations: [{ group: 'fixed_income', amountMinor: 120_000 }]
             })
         ).rejects.toBeInstanceOf(GroupContributionPlanChangedError);

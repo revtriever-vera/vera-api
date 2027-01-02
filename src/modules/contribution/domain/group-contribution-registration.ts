@@ -42,7 +42,7 @@ export function existingMatchesRequest(
     existing: readonly RequestBalanceRecord[],
     amountMinor: number,
     allocations: readonly GroupContributionAllocation[],
-    valueDate: string | undefined
+    valueDate: string
 ): boolean {
     if (existing.length !== allocations.length || sumAllocations(allocations) !== amountMinor) {
         return false;
@@ -52,19 +52,12 @@ export function existingMatchesRequest(
     );
     return allocations.every((item: GroupContributionAllocation): boolean => {
         const row: RequestBalanceRecord | undefined = byGroup.get(item.group);
-        if (row?.valueMinor !== item.amountMinor) {
-            return false;
-        }
-        return valueDate === undefined || row.valueDate === valueDate;
+        return row?.valueMinor === item.amountMinor && row.valueDate === valueDate;
     });
 }
 
-export function activeBatchUndoOf(existing: readonly RequestBalanceRecord[]): RegisterGroupContributionResponse | null {
-    const first: RequestBalanceRecord | undefined = existing[0];
-    if (first === undefined) {
-        return null;
-    }
-    if (existing.some((row: RequestBalanceRecord): boolean => row.deleted || row.changeId !== first.changeId)) {
+export function activeBatchUndoOf(existing: readonly RequestBalanceRecord[], requestId: string): RegisterGroupContributionResponse | null {
+    if (existing.length === 0 || existing.some((row: RequestBalanceRecord): boolean => row.deleted || row.changeId !== requestId)) {
         return null;
     }
     const byGroup: ReadonlyMap<InvestmentGroup, RequestBalanceRecord> = new Map<InvestmentGroup, RequestBalanceRecord>(
@@ -74,5 +67,5 @@ export function activeBatchUndoOf(existing: readonly RequestBalanceRecord[]): Re
         const row: RequestBalanceRecord | undefined = byGroup.get(group);
         return row === undefined ? [] : [row.id];
     });
-    return { changeId: first.changeId, balanceIds };
+    return { changeId: requestId, balanceIds };
 }
