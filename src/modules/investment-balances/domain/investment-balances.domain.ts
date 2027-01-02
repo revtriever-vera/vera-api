@@ -15,10 +15,17 @@ import {
     UndoBalanceDto
 } from '../validation/investment-balances.schemas';
 import { balanceOf, fieldsOf } from './balance.mapper';
-import { InvestmentBalanceNotFoundError } from './investment-balances.errors';
+import { InvestmentBalanceDateInFutureError, InvestmentBalanceNotFoundError } from './investment-balances.errors';
 import { BalanceChangeRow, BalanceRow, BalanceSource } from './investment-balances.types';
 
 export type PendingBalanceChange = { readonly balanceId: string } & BalanceInverse;
+
+export function resolveBalanceDate(valueDate: string | undefined, today: string): string {
+    if (valueDate !== undefined && valueDate > today) {
+        throw new InvestmentBalanceDateInFutureError(valueDate);
+    }
+    return valueDate ?? today;
+}
 
 function skipped(balanceId: string): BalanceUndoResult {
     return { revertedIds: [], skippedIds: [balanceId] };
@@ -31,6 +38,38 @@ function requireBalance(row: BalanceRow | null): BalanceRow {
     return row;
 }
 
+function nextFieldsOf(previous: BalanceFields, input: CorrectBalanceDto, valueDate: string): BalanceFields {
+    return {
+        name: input.name === undefined ? previous.name : input.name,
+        bank: input.bank === undefined ? previous.bank : input.bank,
+        product: input.product === undefined ? previous.product : input.product,
+        uncertain: input.uncertain ?? false,
+        valueMinor: input.valueMinor,
+        valueDate
+    };
+}
+
+function sameFields(left: BalanceFields, right: BalanceFields): boolean {
+    return (
+        left.name === right.name &&
+        left.bank === right.bank &&
+        left.product === right.product &&
+        left.uncertain === right.uncertain &&
+        left.valueMinor === right.valueMinor &&
+        left.valueDate === right.valueDate
+    );
+}
+
+function isPendingCorrect(change: BalanceChangeRow | undefined, row: BalanceRow): boolean {
+    if (change?.inverse === undefined || change.inverse === null) {
+        return false;
+    }
+    if (change.balanceId !== row.id || change.changeId !== row.changeId) {
+        return false;
+    }
+    return balanceInverseSchema.parse(change.inverse).kind === 'correct';
+}
+
 @Injectable()
 export class InvestmentBalancesDomain {
     public constructor(
@@ -39,7 +78,7 @@ export class InvestmentBalancesDomain {
     ) {}
 
     public async list(): Promise<InvestmentBalance[]> {
-        return (await this.balances.list()).map(balanceOf);
+        return (await this.balances.list()).map((row: BalanceRow): InvestmentBalance => balanceOf(row));
     }
 
     public async hasAny(): Promise<boolean> {
@@ -73,21 +112,14 @@ export class InvestmentBalancesDomain {
     }
 
     public async correct(id: string, input: CorrectBalanceDto, valueDate: string): Promise<BalanceWrite> {
-        const undo: UndoBalanceDto = await this.begin(id);
-        const previous: BalanceFields = fieldsOf(requireBalance(await this.balances.findById(id)));
-        const row: BalanceRow = requireBalance(
-            await this.balances.update(id, {
-                name: input.name,
-                bank: input.bank,
-                product: input.product,
-                uncertain: input.uncertain,
-                valueMinor: input.valueMinor,
-                valueDate,
-                changeId: undo.changeId
-            })
-        );
-        await this.changes.save(undo, { kind: 'correct', previous });
-        return { balance: balanceOf(row), undo };
+        const existingChange: BalanceChangeRow | undefined = await this.changes.lockCompany();
+        const current: BalanceRow = requireBalance(await this.balances.findById(id));
+        const previous: BalanceFields = fieldsOf(current);
+        const next: BalanceFields = nextFieldsOf(previous, input, valueDate);
+        if (sameFields(previous, next) && isPendingCorrect(existingChange, current)) {
+            return { balance: balanceOf(current), undo: { balanceId: current.id, changeId: current.changeId } };
+        }
+        return this.applyCorrection(current.id, previous, next);
     }
 
     public async remove(id: string): Promise<BalanceRemoval> {
@@ -108,6 +140,13 @@ export class InvestmentBalancesDomain {
         const result: BalanceUndoResult = await this.reverse(change, balanceInverseSchema.parse(change.inverse));
         await this.changes.consume(change.id);
         return result;
+    }
+
+    private async applyCorrection(id: string, previous: BalanceFields, next: BalanceFields): Promise<BalanceWrite> {
+        const undo: UndoBalanceDto = await this.begin(id);
+        const row: BalanceRow = requireBalance(await this.balances.update(id, { ...next, changeId: undo.changeId }));
+        await this.changes.save(undo, { kind: 'correct', previous });
+        return { balance: balanceOf(row), undo };
     }
 
     private async begin(balanceId: string): Promise<UndoBalanceDto> {

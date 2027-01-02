@@ -24,6 +24,10 @@ export class InvestmentBalanceChangesRepository extends TenantRepository<'Invest
         await this.updateManyRows({ changeId: undo.changeId }, { inverse: JSON.stringify(inverse) });
     }
 
+    public async lockCompany(): Promise<BalanceChangeRow | undefined> {
+        return this.selectScoped().selectAll().forUpdate().executeTakeFirst();
+    }
+
     public async lock(undo: UndoBalanceDto): Promise<BalanceChangeRow | undefined> {
         return this.selectScoped()
             .selectAll()

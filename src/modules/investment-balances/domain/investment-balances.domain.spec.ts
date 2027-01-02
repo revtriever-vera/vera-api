@@ -3,7 +3,31 @@ import { IdUtil } from '../../../shared/utils/id.util';
 import { InvestmentBalanceChangesRepository } from '../repositories/investment-balance-changes.repository';
 import { InvestmentBalancesRepository } from '../repositories/investment-balances.repository';
 import { BalanceInverse } from '../validation/investment-balances.schemas';
-import { InvestmentBalancesDomain } from './investment-balances.domain';
+import { InvestmentBalancesDomain, resolveBalanceDate } from './investment-balances.domain';
+import { InvestmentBalanceDateInFutureError } from './investment-balances.errors';
+import { BalanceRow } from './investment-balances.types';
+
+function makeRow(overrides: Partial<BalanceRow> = {}): BalanceRow {
+    const now = new Date('2026-10-02T12:00:00Z');
+    return {
+        id: IdUtil.newId(),
+        companyId: IdUtil.newId(),
+        changeId: IdUtil.newId(),
+        group: 'stocks',
+        name: 'Shares',
+        bank: 'Bank A',
+        product: 'Equities',
+        valueMinor: '900000',
+        valueDate: new Date(2026, 9, 2),
+        source: 'manual',
+        isGroupTotal: false,
+        uncertain: true,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        ...overrides
+    };
+}
 
 function undoCase(inverse: BalanceInverse | null) {
     const undo = { changeId: IdUtil.newId(), balanceId: IdUtil.newId() };
@@ -18,6 +42,18 @@ function undoCase(inverse: BalanceInverse | null) {
     );
     return { domain, undo, id, reverseWrite, restore, consume };
 }
+
+describe('resolveBalanceDate', () => {
+    it('defaults to today and accepts today or earlier dates', () => {
+        expect(resolveBalanceDate(undefined, '2027-01-02')).toBe('2027-01-02');
+        expect(resolveBalanceDate('2027-01-02', '2027-01-02')).toBe('2027-01-02');
+        expect(resolveBalanceDate('2026-12-31', '2027-01-02')).toBe('2026-12-31');
+    });
+
+    it('rejects a balance date after today in the company timezone', () => {
+        expect(() => resolveBalanceDate('2027-01-03', '2027-01-02')).toThrow(InvestmentBalanceDateInFutureError);
+    });
+});
 
 describe('InvestmentBalancesDomain', () => {
     it('restores only unchanged balances and reports the ones skipped by the revision check', async () => {
@@ -56,5 +92,94 @@ describe('InvestmentBalancesDomain', () => {
         expect(fixture.reverseWrite).not.toHaveBeenCalled();
         expect(fixture.restore).not.toHaveBeenCalled();
         expect(fixture.consume).not.toHaveBeenCalled();
+    });
+
+    it('clears uncertain on a new value unless uncertain is explicitly kept', async () => {
+        const current = makeRow({ uncertain: true });
+        const updated = makeRow({ ...current, valueMinor: '950000', uncertain: false });
+        const findById = vi.fn().mockResolvedValue(current);
+        const update = vi.fn().mockResolvedValue(updated);
+        const lockCompany = vi.fn().mockResolvedValue(undefined);
+        const begin = vi.fn().mockResolvedValue(undefined);
+        const save = vi.fn().mockResolvedValue(undefined);
+        const domain = new InvestmentBalancesDomain(
+            { findById, update } as unknown as InvestmentBalancesRepository,
+            { lockCompany, begin, save } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        const result = await domain.correct(current.id, { valueMinor: 950_000 }, '2026-10-02');
+
+        expect(result.balance.uncertain).toBe(false);
+        expect(update).toHaveBeenCalledWith(
+            current.id,
+            expect.objectContaining({ valueMinor: 950_000, uncertain: false, valueDate: '2026-10-02' })
+        );
+        expect(save).toHaveBeenCalledWith(
+            result.undo,
+            expect.objectContaining({ kind: 'correct', previous: expect.objectContaining({ uncertain: true, valueMinor: 900_000 }) })
+        );
+    });
+
+    it('preserves the original undo when the exact same correction is sent twice', async () => {
+        const current = makeRow({ valueMinor: '950000', uncertain: false });
+        const pending = {
+            id: IdUtil.newId(),
+            companyId: current.companyId,
+            balanceId: current.id,
+            changeId: current.changeId,
+            inverse: {
+                kind: 'correct',
+                previous: {
+                    name: 'Shares',
+                    bank: 'Bank A',
+                    product: 'Equities',
+                    uncertain: true,
+                    valueMinor: 900_000,
+                    valueDate: '2026-10-02'
+                }
+            }
+        };
+        const findById = vi.fn().mockResolvedValue(current);
+        const update = vi.fn();
+        const lockCompany = vi.fn().mockResolvedValue(pending);
+        const begin = vi.fn();
+        const save = vi.fn();
+        const domain = new InvestmentBalancesDomain(
+            { findById, update } as unknown as InvestmentBalancesRepository,
+            { lockCompany, begin, save } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        const result = await domain.correct(current.id, { valueMinor: 950_000 }, '2026-10-02');
+
+        expect(result.undo).toEqual({ balanceId: current.id, changeId: current.changeId });
+        expect(begin).not.toHaveBeenCalled();
+        expect(update).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it('does not reuse an insert undo when a no-op correction runs right after creation', async () => {
+        const current = makeRow({ valueMinor: '900000', uncertain: false });
+        const pending = {
+            id: IdUtil.newId(),
+            companyId: current.companyId,
+            balanceId: current.id,
+            changeId: current.changeId,
+            inverse: { kind: 'insert', replacedIds: [] }
+        };
+        const findById = vi.fn().mockResolvedValue(current);
+        const update = vi.fn().mockResolvedValue(current);
+        const lockCompany = vi.fn().mockResolvedValue(pending);
+        const begin = vi.fn().mockResolvedValue(undefined);
+        const save = vi.fn().mockResolvedValue(undefined);
+        const domain = new InvestmentBalancesDomain(
+            { findById, update } as unknown as InvestmentBalancesRepository,
+            { lockCompany, begin, save } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        const result = await domain.correct(current.id, { valueMinor: 900_000 }, '2026-10-02');
+
+        expect(result.undo.changeId).not.toBe(current.changeId);
+        expect(begin).toHaveBeenCalledTimes(1);
+        expect(save).toHaveBeenCalledWith(result.undo, expect.objectContaining({ kind: 'correct' }));
     });
 });

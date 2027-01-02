@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
-import { InvestmentBalancesDomain } from '../domain/investment-balances.domain';
+import { InvestmentBalancesDomain, resolveBalanceDate } from '../domain/investment-balances.domain';
 import { InvestmentBalancesService } from '../services/investment-balances.service';
 import {
     AddBalanceDto,
@@ -32,12 +32,14 @@ export class InvestmentBalancesApplication {
 
     @UsingTransaction()
     public async setGroupTotal(input: SetGroupTotalDto): Promise<BalanceWrite> {
-        return this.balances.insert(input, input.valueDate ?? (await this.timezones.todayInCompany()), 'manual', true);
+        const valueDate: string = resolveBalanceDate(input.valueDate, await this.timezones.todayInCompany());
+        return this.balances.insert(input, valueDate, 'manual', true);
     }
 
     @UsingTransaction()
     public async correct(id: string, input: CorrectBalanceDto): Promise<BalanceWrite> {
-        return this.balances.correct(id, input, input.valueDate ?? (await this.timezones.todayInCompany()));
+        const valueDate: string = resolveBalanceDate(input.valueDate, await this.timezones.todayInCompany());
+        return this.balances.correct(id, input, valueDate);
     }
 
     @UsingTransaction()

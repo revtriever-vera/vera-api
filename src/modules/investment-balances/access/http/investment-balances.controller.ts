@@ -47,6 +47,16 @@ const NOT_FOUND: ProblemDoc = {
     description: 'Balance not found in this account',
     example: { type: 'investment_balances.not_found', title: 'InvestmentBalanceNotFoundError', status: 404 }
 };
+const DATE_IN_FUTURE: ProblemDoc = {
+    status: 422,
+    description: 'Balance date is after today in the company time zone',
+    example: {
+        type: 'investment_balances.date_in_future',
+        title: 'InvestmentBalanceDateInFutureError',
+        status: 422,
+        meta: { valueDate: '2027-01-03' }
+    }
+};
 
 @ApiTags('investment-balances')
 @ApiBearerAuth()
@@ -79,6 +89,7 @@ export class InvestmentBalancesController {
     @ApiProblemResponse(INVALID)
     @ApiProblemResponse(UNAUTHORIZED)
     @ApiProblemResponse(FORBIDDEN)
+    @ApiProblemResponse(DATE_IN_FUTURE)
     public async add(@Body() input: AddBalanceDto): Promise<BalanceWrite> {
         return this.balances.add(input);
     }
@@ -94,6 +105,7 @@ export class InvestmentBalancesController {
     @ApiProblemResponse(INVALID)
     @ApiProblemResponse(UNAUTHORIZED)
     @ApiProblemResponse(FORBIDDEN)
+    @ApiProblemResponse(DATE_IN_FUTURE)
     public async setGroupTotal(@Body() input: SetGroupTotalDto): Promise<BalanceWrite> {
         return this.balances.setGroupTotal(input);
     }
@@ -102,7 +114,8 @@ export class InvestmentBalancesController {
     @RequiresRole('editor')
     @ApiOperation({
         summary: 'Correct an investment balance',
-        description: 'Updates its amount and date, retaining its source, group and any omitted details.'
+        description:
+            'Updates its amount and date, retaining its source, group and any omitted details. Clears uncertain unless uncertain: true is sent.'
     })
     @ApiParam(BALANCE_ID)
     @ApiZodBody(correctBalanceSchema)
@@ -111,6 +124,7 @@ export class InvestmentBalancesController {
     @ApiProblemResponse(UNAUTHORIZED)
     @ApiProblemResponse(FORBIDDEN)
     @ApiProblemResponse(NOT_FOUND)
+    @ApiProblemResponse(DATE_IN_FUTURE)
     public async correct(@Param() params: BalanceParamsDto, @Body() input: CorrectBalanceDto): Promise<BalanceWrite> {
         return this.balances.correct(params.id, input);
     }

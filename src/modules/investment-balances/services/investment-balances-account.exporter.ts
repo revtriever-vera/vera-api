@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AsCompany } from '../../../core/context/as-company.decorator';
 import { AccountDataExporterPort } from '../../identity/services/account-data-exporter.port';
 import { InvestmentBalancesDomain, PendingBalanceChange } from '../domain/investment-balances.domain';
 import { InvestmentBalance } from '../validation/investment-balances.schemas';
@@ -16,7 +17,8 @@ export class InvestmentBalancesAccountExporter extends AccountDataExporterPort {
         super();
     }
 
-    public async exportAll(): Promise<InvestmentBalancesExport> {
+    @AsCompany()
+    public async exportAll(_companyId: string): Promise<InvestmentBalancesExport> {
         return { balances: await this.balances.list(), pendingChange: await this.balances.pendingChange() };
     }
 }

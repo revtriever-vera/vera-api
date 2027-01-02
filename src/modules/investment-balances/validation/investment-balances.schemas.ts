@@ -16,7 +16,9 @@ const valueDate = z
     .date()
     .refine((day: string): boolean => !day.startsWith('0000'))
     .describe('Balance date, YYYY-MM-DD');
-const inputDate = valueDate.optional().describe('Balance date, YYYY-MM-DD. Defaults to today in the company time zone');
+const inputDate = valueDate
+    .optional()
+    .describe('Balance date, YYYY-MM-DD. Defaults to today in the company time zone; a date after today answers 422');
 const id = z.string().uuid().describe('Investment balance id');
 const fields = z
     .object({
