@@ -17,10 +17,8 @@ function indexByKind(rows: readonly MonthlyPlanRow[]): ReadonlyMap<string, Month
 }
 
 function amountOf(row: MonthlyPlanRow | null): number | null {
-    if (row === null || row.amountMinor === null) {
-        return null;
-    }
-    return Number(row.amountMinor);
+    const value: string | null = row?.amountMinor ?? null;
+    return value === null ? null : Number(value);
 }
 
 function resolvePlanValue(active: MonthlyPlanRow | null, own: MonthlyPlanRow | null): MonthlyPlanValue {
