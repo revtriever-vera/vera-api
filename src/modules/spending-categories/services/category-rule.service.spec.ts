@@ -18,9 +18,11 @@ interface Built {
 function build(existing: CategoryRule | null): Built {
     const rules: Record<string, ReturnType<typeof vi.fn>> = {
         listActive: vi.fn().mockResolvedValue([]),
+        findById: vi.fn().mockResolvedValue(existing),
         findByMatch: vi.fn().mockResolvedValue(existing),
         create: vi.fn().mockImplementation((input: object) => Promise.resolve(makeRule({ ...input }))),
-        update: vi.fn().mockImplementation((_id: string, input: object) => Promise.resolve(makeRule({ ...existing, ...input })))
+        update: vi.fn().mockImplementation((_id: string, input: object) => Promise.resolve(makeRule({ ...existing, ...input }))),
+        remove: vi.fn().mockResolvedValue(undefined)
     };
     const ruleWritten: ReturnType<typeof vi.fn> = vi.fn();
     const ruleAction: ReturnType<typeof vi.fn> = vi.fn();
@@ -183,5 +185,74 @@ describe('CategoryRuleService samples', () => {
 
         expect(built.rules['create']).toHaveBeenCalledWith(expect.objectContaining({ isSample: false }));
         await expect(built.service.removeSamples()).resolves.toBe(2);
+    });
+});
+
+describe('CategoryRuleService reversão de correção', () => {
+    it('upsertFromCorrectionWithBefore devolve previous nulo quando cria e o estado anterior quando atualiza', async () => {
+        const fresh: Built = build(null);
+        const created = await fresh.service.upsertFromCorrectionWithBefore({
+            matchType: 'description',
+            pattern: 'Cine Bistrô',
+            label: 'Cine Bistrô',
+            appliesTo: 'out',
+            categoryId: 'c1'
+        });
+        expect(created.previous).toBeNull();
+        expect(created.rule.categoryId).toBe('c1');
+
+        const existing: CategoryRule = makeRule({ id: 'r1', matchType: 'description', pattern: 'CINE BISTRO', categoryId: 'old' });
+        const updating: Built = build(existing);
+        const updated = await updating.service.upsertFromCorrectionWithBefore({
+            matchType: 'description',
+            pattern: 'Cine Bistrô',
+            label: 'Cine Bistrô',
+            appliesTo: 'out',
+            categoryId: 'new'
+        });
+        expect(updated.previous).toBe(existing);
+        expect(updated.rule.categoryId).toBe('new');
+    });
+
+    it('findById delega ao domínio', async () => {
+        const existing: CategoryRule = makeRule({ id: 'r1' });
+        const built: Built = build(existing);
+
+        await expect(built.service.findById('r1')).resolves.toBe(existing);
+    });
+
+    it('restoreFromCorrection devolve a regra restaurada, ignora regra ausente e valida categoria', async () => {
+        const missing: Built = build(null);
+        await expect(missing.service.restoreFromCorrection('r1', { categoryId: 'c1', label: 'A', appliesTo: 'out' })).resolves.toBeNull();
+
+        const existing: CategoryRule = makeRule({ id: 'r1', matchType: 'description', categoryId: 'new' });
+        const built: Built = build(existing);
+        const restored = await built.service.restoreFromCorrection('r1', { categoryId: 'old', label: 'x'.repeat(120), appliesTo: 'out' });
+
+        expect(restored?.categoryId).toBe('old');
+        expect(built.rules['update']).toHaveBeenCalledWith('r1', { categoryId: 'old', label: 'x'.repeat(80), appliesTo: 'out' }, existing);
+        expect(built.ruleWritten).toHaveBeenCalledWith('r1', 'description', 'updated', 0);
+        expect(built.ruleAction).toHaveBeenCalledWith('updated', 'description');
+
+        built.rules['update']?.mockResolvedValueOnce(null);
+        await expect(built.service.restoreFromCorrection('r1', { categoryId: 'old', label: 'A', appliesTo: 'out' })).resolves.toBeNull();
+
+        await expect(
+            built.service.restoreFromCorrection('r1', { categoryId: 'missing', label: 'A', appliesTo: 'out' })
+        ).rejects.toBeInstanceOf(CategoryNotFoundError);
+    });
+
+    it('removeFromCorrection remove a regra existente e ignora quando já não existe', async () => {
+        const missing: Built = build(null);
+        await missing.service.removeFromCorrection('r1');
+        expect(missing.rules['remove']).not.toHaveBeenCalled();
+
+        const existing: CategoryRule = makeRule({ id: 'r1', matchType: 'description' });
+        const built: Built = build(existing);
+        await built.service.removeFromCorrection('r1');
+
+        expect(built.rules['remove']).toHaveBeenCalledWith('r1');
+        expect(built.ruleWritten).toHaveBeenCalledWith('r1', 'description', 'removed', 0);
+        expect(built.ruleAction).toHaveBeenCalledWith('removed', 'description');
     });
 });
