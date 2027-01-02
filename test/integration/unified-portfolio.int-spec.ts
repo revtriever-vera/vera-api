@@ -998,6 +998,17 @@ describe('unified portfolio', () => {
                     missingQuote: false
                 })
             ]);
+            expect((await unified(missingRateOwner)).groups.find((group) => group.group === 'international')?.replacedItems).toEqual([
+                expect.objectContaining({
+                    kind: 'position',
+                    id: vooPosId,
+                    symbol: 'VOO',
+                    valueMinor: null,
+                    missingRate: true,
+                    missingQuote: false,
+                    replacedBy: 'group_total'
+                })
+            ]);
         } finally {
             await seedUsdRate(harness, '5.42');
         }
@@ -1022,9 +1033,82 @@ describe('unified portfolio', () => {
                     missingRate: false
                 })
             ]);
-            expect((await unified(queueFailOwner)).totalMinor).toBe(500_000);
+            const afterQueueFail = await unified(queueFailOwner);
+            expect(afterQueueFail.totalMinor).toBe(500_000);
+            expect(afterQueueFail.groups.find((group) => group.group === 'stocks')?.replacedItems).toEqual([
+                expect.objectContaining({
+                    kind: 'position',
+                    id: missingQuotePosId,
+                    symbol: 'NOQU4',
+                    valueMinor: null,
+                    missingQuote: true,
+                    missingRate: false,
+                    replacedBy: 'group_total'
+                })
+            ]);
         } finally {
             publisher.publish = originalPublish;
         }
+    });
+
+    it('exports effective balances in JSON export and reuses repeated identical group totals so undo restores the original state', async () => {
+        const exportOwner = await harness.signUp('rev-json-export');
+        const movedPosId = await addPosition(exportOwner, itubId, '1000');
+        const stalePosId = await addPosition(exportOwner, imabId, '10');
+        const activeOverride = await harness.call<BalanceWrite>(exportOwner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: movedPosId }
+        });
+        await harness.call(exportOwner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 90_000,
+            replaces: { kind: 'position', id: stalePosId }
+        });
+        const exportClasses = await harness.call<{ data: { id: string; systemKey: string | null }[] }>(
+            exportOwner.token,
+            'GET',
+            '/allocation/classes'
+        );
+        const rfClassId = exportClasses.body.data.find((item) => item.systemKey === 'rf_ipca')!.id;
+        await harness.call(exportOwner.token, 'PUT', `/allocation/assignments/position/${movedPosId}`, { classId: rfClassId });
+        await harness.call(exportOwner.token, 'PATCH', `/positions/${stalePosId}`, { quantity: '20' });
+
+        const exported = await harness.call<{ sections: { 'investment-balances': { balances: InvestmentBalance[] } } }>(
+            exportOwner.token,
+            'GET',
+            '/account/export'
+        );
+        expect(exported.status).toBe(200);
+        expect(exported.body.sections['investment-balances'].balances).toEqual([
+            expect.objectContaining({ id: activeOverride.body.balance.id, group: 'fixed_income', valueMinor: 3_000_000 })
+        ]);
+
+        const repeatOwner = await harness.signUp('rev-repeat-total');
+        const free = await harness.call<BalanceWrite>(repeatOwner.token, 'POST', BALANCES_PATH, {
+            group: 'stocks',
+            name: 'Carteira XP',
+            valueMinor: 500_000
+        });
+        await addPosition(repeatOwner, itubId, '1000');
+
+        const firstTotal = await harness.call<GroupTotalWrite>(repeatOwner.token, 'PUT', `${BALANCES_PATH}/total`, {
+            group: 'stocks',
+            valueMinor: 4_000_000
+        });
+        const secondTotal = await harness.call<GroupTotalWrite>(repeatOwner.token, 'PUT', `${BALANCES_PATH}/total`, {
+            group: 'stocks',
+            valueMinor: 4_000_000
+        });
+        expect(firstTotal.status).toBe(200);
+        expect(secondTotal.status).toBe(200);
+        expect(secondTotal.body.balance.id).toBe(firstTotal.body.balance.id);
+        expect(secondTotal.body.undo).toEqual(firstTotal.body.undo);
+        expect(secondTotal.body.replacedItems).toEqual(firstTotal.body.replacedItems);
+
+        const undone = await harness.call<BalanceUndoResult>(repeatOwner.token, 'POST', `${BALANCES_PATH}/undo`, secondTotal.body.undo);
+        expect(undone.status).toBe(200);
+        expect(undone.body.revertedIds.sort()).toEqual([firstTotal.body.balance.id, free.body.balance.id].sort());
+        expect(undone.body.skippedIds).toEqual([]);
+        expect((await unified(repeatOwner)).totalMinor).toBe(3_300_000);
+        expect((await harness.call<InvestmentBalance[]>(repeatOwner.token, 'GET', BALANCES_PATH)).body).toEqual([free.body.balance]);
     });
 });
