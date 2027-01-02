@@ -347,7 +347,7 @@ describe('statement import read by the model', () => {
         expect(chosen.body).toMatchObject({ accountId, inserted: 3, duplicates: 0 });
     });
 
-    it('PDF sem tipo com só o cartão do banco cadastrado fica sem sugestão e pede escolha na gravação', async () => {
+    it('PDF sem tipo com só o cartão do banco cadastrado sugere o cartão na prévia e pede escolha na gravação', async () => {
         const owner: Account = await harness.signUp('model_only_card');
         const insertedCard = await harness.pg.query<{ id: string }>(
             `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "institutionName", "numberLast4", "currency")
@@ -358,7 +358,7 @@ describe('statement import read by the model', () => {
         mock.enqueue(modelAnswer(READ_TRANSACTIONS, 'Nubank', null));
         const preview: Reply = await upload(owner, await statementPdf('M4'), { modelConsent: 'true' }, 'extrato-conta.pdf');
         expect(preview.status).toBe(200);
-        expect(preview.body['suggestedAccountId']).toBeNull();
+        expect(preview.body['suggestedAccountId']).toBe(cardId);
         const previewId: string = (preview.body['model'] as ModelBody).previewId;
 
         const asked = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', { previewId });

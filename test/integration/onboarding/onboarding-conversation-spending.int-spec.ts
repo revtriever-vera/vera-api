@@ -299,6 +299,44 @@ describe('conversa do onboarding: etapas de gastos', () => {
         await act(account, { type: 'CONFIRM_STATEMENT' });
     }
 
+    const FATURA: Buffer = Buffer.from('date,title,amount\n2026-10-03,Padaria Central,12.90\n2026-10-05,Uber Trip,32.50\n', 'utf-8');
+
+    async function importFatura(account: Account): Promise<void> {
+        const form: FormData = new FormData();
+        form.append('file', new Blob([new Uint8Array(FATURA)]), 'fatura.csv');
+        const headers = { authorization: `Bearer ${account.token}` };
+        expect((await fetch(`${origin}/spending/imports`, { method: 'POST', body: form, headers })).status).toBe(201);
+    }
+
+    it('a fatura em PDF não repete a que já entrou em CSV', async () => {
+        const owner: Account = await harness.signUp('fatura_pdf_depois_do_csv');
+        await importFatura(owner);
+        await toStatement(owner, 'otherbank');
+        const file: Buffer = await statementPdf('FATURA');
+        await send(owner, file, 'fatura.pdf');
+        const rows: unknown[] = [
+            { date: '2026-10-03', description: 'Padaria Central', amountMinor: -1290 },
+            { date: '2026-10-05', description: 'Uber Trip', amountMinor: -3250 }
+        ];
+        llm.enqueue(modelAnswer(rows, 'Nubank'));
+        await send(owner, file, 'fatura.pdf', { modelConsent: 'true' });
+        await act(owner, { type: 'CONFIRM_STATEMENT' });
+        expect(await count('Transactions', owner)).toBe(2);
+    });
+
+    it('a fatura em CSV não se repete quando existe conta other do mesmo banco', async () => {
+        const owner: Account = await harness.signUp('fatura_csv_com_other');
+        await importFatura(owner);
+        await harness.pg.query(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "institutionName", "currency")
+             VALUES (gen_random_uuid(), $1, 'other', 'Nubank', 'Nubank', 'BRL')`,
+            [owner.company.id]
+        );
+        await toStatement(owner, 'otherbank');
+        await send(owner, FATURA, 'fatura.csv');
+        expect(await count('Transactions', owner)).toBe(2);
+    });
+
     it('o PDF do banco que já tem conta, sem o final da conta no arquivo, cai na conta existente desse banco', async () => {
         const owner: Account = await harness.signUp('spending_pdf_existing');
         await importOfx(owner, 'Itaú');

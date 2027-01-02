@@ -8,7 +8,6 @@ export interface SuggestionCandidate {
     readonly numberLast4: string | null;
 }
 
-const CREDIT_CARD_KIND: string = 'credit_card';
 const OTHER_KIND: string = 'other';
 
 const COMBINING_MARKS: RegExp = /\p{M}/gu;
@@ -41,23 +40,22 @@ function isUnknownKind(statementKind: NewAccountKind | null): boolean {
     return statementKind === null || statementKind === OTHER_KIND;
 }
 
-function matchesKind(candidate: SuggestionCandidate, statementKind: NewAccountKind | null): boolean {
-    if (isUnknownKind(statementKind)) {
-        return true;
-    }
-    return candidate.kind === statementKind || candidate.kind === OTHER_KIND;
-}
-
-function matchesHint(
-    hint: AccountHint,
-    institution: string,
-    statementKind: NewAccountKind | null,
-    candidate: SuggestionCandidate
-): boolean {
-    if (!ofInstitution(institution, candidate) || !matchesKind(candidate, statementKind)) {
+function matchesBase(hint: AccountHint, institution: string, candidate: SuggestionCandidate): boolean {
+    if (!ofInstitution(institution, candidate)) {
         return false;
     }
     return hint.numberLast4 === null || candidate.numberLast4 === hint.numberLast4;
+}
+
+function filterByKind(candidates: readonly SuggestionCandidate[], statementKind: NewAccountKind | null): readonly SuggestionCandidate[] {
+    if (isUnknownKind(statementKind)) {
+        return candidates;
+    }
+    const exact: SuggestionCandidate[] = candidates.filter((candidate: SuggestionCandidate): boolean => candidate.kind === statementKind);
+    if (exact.length > 0) {
+        return exact;
+    }
+    return candidates.filter((candidate: SuggestionCandidate): boolean => candidate.kind === OTHER_KIND);
 }
 
 export function suggestAccount(
@@ -69,12 +67,9 @@ export function suggestAccount(
     if (hint === null || institution === null) {
         return null;
     }
-    const found: SuggestionCandidate[] = candidates.filter((candidate: SuggestionCandidate): boolean =>
-        matchesHint(hint, institution, statementKind, candidate)
+    const matching: SuggestionCandidate[] = candidates.filter((candidate: SuggestionCandidate): boolean =>
+        matchesBase(hint, institution, candidate)
     );
-    const only: SuggestionCandidate | undefined = found.length === 1 ? found[0] : undefined;
-    if (only === undefined || (isUnknownKind(statementKind) && only.kind === CREDIT_CARD_KIND)) {
-        return null;
-    }
-    return only.id;
+    const found: readonly SuggestionCandidate[] = filterByKind(matching, statementKind);
+    return found.length === 1 ? (found[0]?.id ?? null) : null;
 }
