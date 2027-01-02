@@ -12,6 +12,7 @@ import {
     MAX_PAGE_SIZE,
     MAX_RANGE_DAYS,
     PUBLIC_TRANSACTION_SOURCES,
+    RULE_REVERT_ACTIONS,
     RULE_SCOPES,
     SEARCH_MAX_LENGTH,
     SEARCH_MIN_LENGTH
@@ -190,12 +191,20 @@ export const recategorizeSchema = z
         categoryId: z.string().uuid().nullable().describe('Category chosen by the user; null goes back to the automatic categorization'),
         rule: z
             .object({
-                scope: z.nativeEnum(RULE_SCOPES).describe('`counterparty` matches the same payee, `description` the same description')
+                scope: z.nativeEnum(RULE_SCOPES).describe('`counterparty` matches the same payee, `description` the same description'),
+                applyToPast: z
+                    .boolean()
+                    .default(true)
+                    .describe(
+                        'Whether past transactions that match are recategorized now (default true). Set false to apply only to future transactions'
+                    )
             })
             .strict()
             .nullable()
             .optional()
-            .describe('Also create the rule "always to this category" and apply it to the past in the same database transaction')
+            .describe(
+                'Also create or update the rule "always to this category"; with `applyToPast` (default true) it also applies to the past in the same database transaction'
+            )
     })
     .strict()
     .refine((body) => body.rule === null || body.rule === undefined || body.categoryId !== null, {
@@ -221,7 +230,30 @@ export const groupCategorizedSchema = z.object({
 export const recategorizedSchema = z.object({
     transaction: transactionViewSchema,
     rule: ruleViewSchema.nullable().describe('The rule created or updated; null when the request asked for none'),
-    recategorized: z.number().int().describe('Other transactions whose category changed because of the rule')
+    recategorized: z.number().int().describe('Other transactions whose category changed because of the rule'),
+    correctionId: z
+        .string()
+        .uuid()
+        .describe('Identifier of this category correction; send it to `POST /spending/transactions/{id}/revert` to undo it')
+});
+
+export const revertRecategorizeSchema = z
+    .object({
+        correctionId: z
+            .string()
+            .uuid()
+            .describe('Identifier returned as `correctionId` by the `PATCH /spending/transactions/{id}` call to undo')
+    })
+    .strict();
+
+export const revertedRecategorizeSchema = z.object({
+    transaction: transactionViewSchema.describe('Transaction restored to its previous category and origin'),
+    rule: ruleViewSchema
+        .nullable()
+        .describe('Rule restored to its previous category when the correction updated an existing rule; null otherwise'),
+    ruleAction: z
+        .nativeEnum(RULE_REVERT_ACTIONS)
+        .describe('`none` when no rule changed, `removed` when a created rule was deleted, `restored` when an existing rule was restored')
 });
 
 export const accountViewSchema = z.object({
@@ -272,6 +304,7 @@ export const accountIdParamsSchema = z.object({
 export class ListQueryDto extends createZodDto(listQuerySchema) {}
 export class TransactionIdParamsDto extends createZodDto(transactionIdParamsSchema) {}
 export class RecategorizeDto extends createZodDto(recategorizeSchema) {}
+export class RevertRecategorizeDto extends createZodDto(revertRecategorizeSchema) {}
 export class UncategorizedCountQueryDto extends createZodDto(uncategorizedCountQuerySchema) {}
 export class UncategorizedGroupsQueryDto extends createZodDto(uncategorizedGroupsQuerySchema) {}
 export class CategorizeGroupDto extends createZodDto(categorizeGroupSchema) {}

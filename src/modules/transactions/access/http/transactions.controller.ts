@@ -6,7 +6,12 @@ import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { TransactionListApplication, TransactionListView, UncategorizedGroupsView } from '../../application/transaction-list.application';
-import { GroupCategorizedView, RecategorizedView, TransactionWriteApplication } from '../../application/transaction-write.application';
+import {
+    GroupCategorizedView,
+    RecategorizedView,
+    RevertedRecategorizeView,
+    TransactionWriteApplication
+} from '../../application/transaction-write.application';
 import {
     CategorizeGroupDto,
     categorizeGroupSchema,
@@ -16,6 +21,9 @@ import {
     RecategorizeDto,
     recategorizeSchema,
     recategorizedSchema,
+    RevertRecategorizeDto,
+    revertedRecategorizeSchema,
+    revertRecategorizeSchema,
     TransactionIdParamsDto,
     transactionListSchema,
     UncategorizedCountQueryDto,
@@ -36,6 +44,12 @@ const NOT_FOUND_EXAMPLE: Record<string, unknown> = {
     type: 'transactions.transaction_not_found',
     title: 'TransactionNotFoundError',
     status: 404
+};
+const REVERT_CONFLICT_EXAMPLE: Record<string, unknown> = {
+    type: 'transactions.category_revert_conflict',
+    title: 'CategoryRevertConflictError',
+    status: 409,
+    meta: { transactionId: '0199c3a0-7b1e-7c52-9d0e-3f6a1b2c4d5e', reason: 'rule_changed' }
 };
 
 const TRANSACTION_EXAMPLE: Record<string, unknown> = {
@@ -196,8 +210,10 @@ export class TransactionsController {
         summary: 'Recategorize a transaction',
         description:
             'A category chosen here is final: no sync and no rule overwrites it. `categoryId: null` goes back to the automatic ' +
-            'categorization. With `rule` it also creates or updates the rule "always to this category" and applies it to the past, ' +
-            'all in one database transaction; `recategorized` counts the other transactions that changed.'
+            'categorization. With `rule` it also creates or updates the rule "always to this category"; with `rule.applyToPast` ' +
+            '(default true) it recategorizes the past in the same database transaction (`recategorized` counts the other transactions ' +
+            'that changed). Set `rule.applyToPast: false` to keep past transactions untouched and apply the rule only to future ' +
+            'transactions. Returns `correctionId` to undo this change via `POST /spending/transactions/{id}/revert`.'
     })
     @ApiParam(TRANSACTION_ID_PARAM)
     @ApiZodBody(recategorizeSchema)
@@ -216,7 +232,8 @@ export class TransactionsController {
                 createdAt: '2026-10-12T10:00:00.000Z',
                 updatedAt: '2026-10-12T10:00:00.000Z'
             },
-            recategorized: 1
+            recategorized: 1,
+            correctionId: '0199c3a0-4444-7c52-9d0e-3f6a1b2c4d5e'
         }
     })
     @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
@@ -236,6 +253,53 @@ export class TransactionsController {
     })
     public async recategorize(@Param() params: TransactionIdParamsDto, @Body() body: RecategorizeDto): Promise<RecategorizedView> {
         return this.writes.recategorize(params.id, body);
+    }
+
+    @Post(':id/revert')
+    @RequiresRole('editor')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Revert a category correction on a transaction',
+        description:
+            'Restores the transaction to its category and origin from before the correction identified by `correctionId`, and removes ' +
+            'the rule it created or restores the rule it updated. Refuses with 409 `transactions.category_revert_conflict` when the ' +
+            'transaction or rule changed afterwards, so newer edits are never overwritten.'
+    })
+    @ApiParam(TRANSACTION_ID_PARAM)
+    @ApiZodBody(revertRecategorizeSchema)
+    @ApiZodResponse({
+        status: 200,
+        description: 'Transaction and rule restored',
+        schema: revertedRecategorizeSchema,
+        example: {
+            transaction: TRANSACTION_EXAMPLE,
+            rule: null,
+            ruleAction: 'removed'
+        }
+    })
+    @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
+    @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
+    @ApiProblemResponse({
+        status: 403,
+        description: 'The role of the user cannot write (members.forbidden_role)',
+        example: { type: 'members.forbidden_role', title: 'RoleForbiddenError', status: 403 }
+    })
+    @ApiProblemResponse({
+        status: 404,
+        description: 'The transaction does not exist in this company (transactions.transaction_not_found)',
+        example: NOT_FOUND_EXAMPLE
+    })
+    @ApiProblemResponse({
+        status: 409,
+        description:
+            'The transaction or its rule changed after the correction, or the correction was already reverted (transactions.category_revert_conflict)',
+        example: REVERT_CONFLICT_EXAMPLE
+    })
+    public async revertRecategorize(
+        @Param() params: TransactionIdParamsDto,
+        @Body() body: RevertRecategorizeDto
+    ): Promise<RevertedRecategorizeView> {
+        return this.writes.revertRecategorize(params.id, body);
     }
 
     @Delete(':id')
