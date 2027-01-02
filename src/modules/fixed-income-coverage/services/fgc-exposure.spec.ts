@@ -78,7 +78,8 @@ describe('unified FGC exposure', () => {
         const holderUserId = IdUtil.newId();
         const pan = item(20_000_000, 'Pan');
         const btg = item(5_000_000, 'BTG', 'LCI');
-        expect(fgcExposureOf([pan, btg, { ...item(9_000_000, 'Banco Pan'), holderUserId }]).groups).toMatchObject([
+        const other = { ...item(1_000_000, 'Inter'), holderUserId: IdUtil.newId() };
+        expect(fgcExposureOf([pan, btg, { ...item(9_000_000, 'Banco Pan'), holderUserId }, other]).groups).toMatchObject([
             {
                 holderUserId: null,
                 groupId: 'btg-pactual',
@@ -87,7 +88,17 @@ describe('unified FGC exposure', () => {
                 totalMinor: 25_000_000,
                 state: 'above'
             },
-            { holderUserId, displayName: 'Banco Pan', totalMinor: 9_000_000, state: 'none' }
+            { holderUserId, displayName: 'Banco Pan', totalMinor: 9_000_000, state: 'none' },
+            { holderUserId: other.holderUserId, displayName: 'Inter', totalMinor: 1_000_000, state: 'none' }
+        ]);
+    });
+
+    it('sums balances without a holder with the titles of the only named holder', () => {
+        const holderUserId = IdUtil.newId();
+        const first = { ...item(12_000_000), holderUserId };
+        const second = { ...item(3_000_000), holderUserId };
+        expect(fgcExposureOf([item(10_000_000), first, second]).groups).toMatchObject([
+            { holderUserId, displayName: 'Nubank', totalMinor: 25_000_000, state: 'above' }
         ]);
     });
 

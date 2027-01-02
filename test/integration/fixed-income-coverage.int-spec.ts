@@ -131,21 +131,21 @@ describe('fixed income coverage (FGC)', () => {
         ]);
     });
 
-    it('groups titles and balances across banks, retaining the holder when a title is corrected', async () => {
+    it('groups titles and balances across banks under the only named holder', async () => {
         const owner = await harness.signUp('fgc-holders');
         const mine = await createTitle(owner, { issuerId: 'banco-pan', holderUserId: owner.user.id });
-        await createTitle(owner, { issuerId: 'banco-pan', appliedMinor: 20_000_000 });
-        await balance(owner, { replaces: { kind: 'fixed_income', id: mine }, valueMinor: 22_499_999 });
-        await balance(owner, { bank: 'BTG', product: 'LCD', valueMinor: 5_000_000 });
+        const unassigned = await createTitle(owner, { issuerId: 'banco-pan', appliedMinor: 20_000_000 });
+        const corrected = await balance(owner, { replaces: { kind: 'fixed_income', id: mine }, valueMinor: 22_499_999 });
+        const lcd = await balance(owner, { bank: 'BTG', product: 'LCD', valueMinor: 5_000_000 });
         await balance(owner, { bank: 'Itaú', product: 'CDB', valueMinor: 30_000_000, uncertain: true });
         await balance(owner, { bank: 'Itaú', product: null, valueMinor: 30_000_000 });
         await balance(owner, { bank: null, product: 'LCI', valueMinor: 30_000_000 });
         await balance(owner, { bank: 'Itaú', product: 'Ações', group: 'stocks', valueMinor: 30_000_000 });
         const response = await unified(owner);
         expect(response.fgc.groups).toMatchObject([
-            { holderUserId: null, displayName: 'BTG Pactual', state: 'above' },
-            { holderUserId: owner.user.id, displayName: 'Banco Pan', totalMinor: 22_499_999, state: 'none' }
+            { holderUserId: owner.user.id, groupId: 'btg-pactual', displayName: 'BTG Pactual', state: 'above' }
         ]);
+        expect(response.fgc.groups[0]?.itemIds.toSorted()).toEqual([corrected.balance.id, unassigned, lcd.balance.id].toSorted());
     });
 
     it('groups Pan and BTG Pactual, keeps the debenture outside and ignores the other company', async () => {

@@ -97,10 +97,18 @@ function accumulate(buckets: Map<string, ExposureBucket>, item: ExposureItem): v
     buckets.set(key, bucket);
 }
 
+function onlyHolderOf(items: readonly ExposureItem[]): string | null {
+    const holders: string[] = [
+        ...new Set(items.flatMap((item: ExposureItem): string[] => (item.holderUserId === null ? [] : [item.holderUserId])))
+    ];
+    return holders.length === 1 ? (holders[0] ?? null) : null;
+}
+
 export function fgcExposureOf(items: readonly ExposureItem[]): FgcExposure {
     const buckets: Map<string, ExposureBucket> = new Map();
+    const onlyHolder: string | null = onlyHolderOf(items);
     for (const item of items) {
-        accumulate(buckets, item);
+        accumulate(buckets, { ...item, holderUserId: item.holderUserId ?? onlyHolder });
     }
     return {
         limitPerGroupMinor: FGC_LIMIT_PER_GROUP_MINOR,
