@@ -173,8 +173,14 @@ function placeBalances(
     buckets: GroupBuckets
 ): void {
     for (const balance of balances) {
-        const replaced: GroupedHolding | null =
-            balance.replaces === null ? null : (holdingsByKey.get(holdingKeyOf(balance.replaces.kind, balance.replaces.id)) ?? null);
+        if (balance.replaces === null) {
+            buckets.items.get(balance.group)?.push(balanceToItem(balance, null));
+            continue;
+        }
+        const replaced: GroupedHolding | undefined = holdingsByKey.get(holdingKeyOf(balance.replaces.kind, balance.replaces.id));
+        if (replaced === undefined) {
+            continue;
+        }
         buckets.items.get(balance.group)?.push(balanceToItem(balance, replaced));
     }
 }

@@ -126,6 +126,54 @@ describe('HoldingGroupsService', () => {
         expect(loadUsdRate).not.toHaveBeenCalled();
     });
 
+    it('excludes zero-quantity positions and keeps matured non-deleted titles in listInGroup just like the snapshot', async () => {
+        const service = new HoldingGroupsService(
+            {
+                listForCompany: vi.fn().mockResolvedValue([{ id: 'p-zero', assetId: 'a-itub', quantity: '0', isSample: false }])
+            } as unknown as PositionReaderService,
+            {
+                listRealByHolder: vi
+                    .fn()
+                    .mockResolvedValue([
+                        { id: 't-matured', name: 'CDB Vencido', kind: 'cdb', issuerId: 'banco-a', currency: 'BRL', isSample: false }
+                    ])
+            } as unknown as FixedIncomeTitleReaderService,
+            {
+                valueAll: vi.fn().mockResolvedValue([
+                    {
+                        title: { id: 't-matured', name: 'CDB Vencido', kind: 'cdb', issuerId: 'banco-a', isSample: false },
+                        valuation: {
+                            valueMinor: 1_120_000,
+                            currency: 'BRL',
+                            asOf: '2027-01-02',
+                            estimated: false,
+                            matured: true,
+                            status: 'ok'
+                        }
+                    }
+                ])
+            } as unknown as FixedIncomeValuationService,
+            {
+                findAssets: vi.fn().mockResolvedValue([]),
+                loadPricing: vi.fn().mockResolvedValue({ quotes: [], manualPrices: [] }),
+                loadUsdRate: vi.fn().mockResolvedValue(null),
+                issuerNameOf: vi.fn().mockReturnValue('Banco A')
+            } as unknown as HoldingMarketLoaderService,
+            { listForCompany: vi.fn().mockResolvedValue(CLASSES) } as unknown as ClassReaderService,
+            {
+                listForCompany: vi.fn().mockResolvedValue([
+                    { subjectType: 'position', subjectId: 'p-zero', classId: 'c-stocks' },
+                    { subjectType: 'fixed_income', subjectId: 't-matured', classId: 'c-rf' }
+                ])
+            } as unknown as ClassAssignmentService
+        );
+
+        await expect(service.listInGroup('stocks', new Date('2027-01-02T15:00:00Z'))).resolves.toEqual([]);
+        const fixedIncome = await service.listInGroup('fixed_income', new Date('2027-01-02T15:00:00Z'));
+        expect(fixedIncome).toHaveLength(1);
+        expect(fixedIncome[0]).toMatchObject({ id: 't-matured', group: 'fixed_income', valueMinor: 1_120_000, matured: true });
+    });
+
     it('resolves position and fixed-income targets and rejects zero-quantity or missing holdings', async () => {
         const findRealPosition = vi
             .fn()

@@ -232,4 +232,107 @@ describe('buildUnifiedPortfolio', () => {
         expect(empty.totalMinor).toBe(0);
         expect(empty.groups.every((group) => group.valueMinor === 0 && group.shareBps === 0)).toBe(true);
     });
+
+    it('drops a replacement balance when its position or title is sold or deleted and does not revive it on rebuy', () => {
+        const originalPosition = makeHolding({ valueMinor: 2_800_000, nativeValueMinor: 2_800_000 });
+        const override = makeBalance({
+            group: 'stocks',
+            valueMinor: 3_000_000,
+            uncertain: true,
+            replaces: { kind: 'position', id: originalPosition.id }
+        });
+        const deletedTitleOverride = makeBalance({
+            group: 'fixed_income',
+            valueMinor: 1_500_000,
+            uncertain: true,
+            replaces: { kind: 'fixed_income', id: IdUtil.newId() }
+        });
+
+        const afterExit = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [],
+            balances: [override, deletedTitleOverride]
+        });
+
+        expect(afterExit.empty).toBe(true);
+        expect(afterExit.totalMinor).toBe(0);
+        expect(afterExit.quality.uncertainBalances).toBe(0);
+        expect(afterExit.groups.every((group) => group.items.length === 0 && group.valueMinor === 0)).toBe(true);
+
+        const reboughtPosition = makeHolding({
+            assetId: originalPosition.assetId,
+            quantity: '500',
+            valueMinor: 1_400_000,
+            nativeValueMinor: 1_400_000
+        });
+        const afterRebuy = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [reboughtPosition],
+            balances: [override]
+        });
+
+        expect(afterRebuy.totalMinor).toBe(1_400_000);
+        const stocks = afterRebuy.groups.find((group) => group.group === 'stocks')!;
+        expect(stocks.items).toHaveLength(1);
+        expect(stocks.items[0]).toMatchObject({ kind: 'position', id: reboughtPosition.id, valueMinor: 1_400_000 });
+        expect(stocks.replacedItems).toEqual([]);
+    });
+
+    it('keeps a matured title in the total like the current snapshot and drops its override once redeemed', () => {
+        const maturedTitle = makeHolding({
+            kind: 'fixed_income',
+            group: 'fixed_income',
+            symbol: null,
+            name: 'CDB Vencido',
+            bank: 'Banco A',
+            product: 'cdb',
+            assetId: null,
+            market: null,
+            quantity: null,
+            unitPrice: null,
+            priceCurrency: null,
+            valueSource: 'curve',
+            valueMinor: 1_120_000,
+            nativeValueMinor: 1_120_000,
+            matured: true
+        });
+        const titleOverride = makeBalance({
+            group: 'fixed_income',
+            valueMinor: 1_200_000,
+            replaces: { kind: 'fixed_income', id: maturedTitle.id }
+        });
+
+        const maturedSnapshot = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [maturedTitle],
+            balances: []
+        });
+        expect(maturedSnapshot.totalMinor).toBe(1_120_000);
+        expect(maturedSnapshot.groups.find((group) => group.group === 'fixed_income')?.items[0]).toMatchObject({
+            kind: 'fixed_income',
+            id: maturedTitle.id,
+            matured: true,
+            valueMinor: 1_120_000
+        });
+
+        const overriddenMatured = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [maturedTitle],
+            balances: [titleOverride]
+        });
+        expect(overriddenMatured.totalMinor).toBe(1_200_000);
+
+        const afterRedeem = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [],
+            balances: [titleOverride]
+        });
+        expect(afterRedeem.empty).toBe(true);
+        expect(afterRedeem.totalMinor).toBe(0);
+    });
 });
