@@ -146,7 +146,7 @@ export class ImportsController {
             'a sample, the totals in and out, the rows it could not read and the account of the company that matches the file. ' +
             'Nothing is stored: the file is read in memory and discarded, and the confirmed import sends the same file again. A ' +
             'generic CSV sent without `mapping` returns only `columns` and the number of data lines, so the client can ask for the ' +
-            'mapping. A PDF or an image (PNG, JPEG, WEBP, HEIC) is read by the language model only with `modelConsent=true`: the text ' +
+            'mapping. A PDF or an image (PNG, JPEG, WEBP, HEIC) is read by the language model only with unified permission: the text ' +
             'of a PDF goes with the holder name, documents and account numbers masked, the transaction descriptions go as printed, ' +
             'and the cost counts in the AI limit of the account. The reading is kept for 30 minutes and returned in `model` with ' +
             'every transaction, to be checked and saved with POST /spending/imports/model; sending the same file again in that time ' +
@@ -175,7 +175,7 @@ export class ImportsController {
     @ApiProblemResponse({
         status: 428,
         description:
-            'A PDF or an image sent without `modelConsent=true` (imports.model_confirmation_required). Nothing was sent to the model; ' +
+            'A PDF or an image sent without unified permission (imports.model_confirmation_required). Nothing was sent to the model; ' +
             'meta says that the transaction descriptions go with the file and may hold names of stores and people',
         example: MODEL_CONSENT_EXAMPLE
     })
@@ -188,7 +188,7 @@ export class ImportsController {
     })
     @ApiProblemResponse({
         status: 503,
-        description: 'No language model is configured: a PDF or an image cannot be read (imports.model_unavailable)',
+        description: 'No model configured (imports.model_unavailable) or no eligible provider (ai.provider_unavailable)',
         example: { type: 'imports.model_unavailable', title: 'ModelUnavailableError', status: 503 }
     })
     public async preview(@UploadedFile() file: UploadedStatement | undefined, @Body() body: PreviewBodyDto): Promise<ImportPreview> {

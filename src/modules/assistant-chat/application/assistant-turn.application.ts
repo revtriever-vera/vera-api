@@ -5,7 +5,7 @@ import { AssistantConversation, AssistantMessage, StartedTurn, TurnMode, MESSAGE
 import { TurnNotFoundError, TurnTextRequiredError } from '../domain/assistant-chat.errors';
 import { AssistantConversationDomain } from '../domain/assistant-conversation.domain';
 import { AssistantMessageDomain } from '../domain/assistant-message.domain';
-import { accessOf, modeOf, sentAvailableOf, sentOf, splitNotice, toolsOf } from '../domain/turn-view';
+import { accessOf, failureOf, modeOf, sentAvailableOf, sentOf, splitNotice, toolsOf } from '../domain/turn-view';
 import type { ImportProposal, UploadedReport } from '../../investment-import/services/investment-import-assistant.service';
 import { questionTextOf } from '../domain/attachment-line';
 import { AssistantAccessService } from '../services/assistant-access.service';
@@ -57,7 +57,7 @@ export class AssistantTurnApplication {
             }
             return null;
         }
-        return this.attachments.propose(this.userId(), file, input.modelConsent === 'true');
+        return this.attachments.propose(this.userId(), file, input.modelConsent === undefined ? undefined : input.modelConsent === 'true');
     }
 
     public async get(turnId: string): Promise<TurnView> {
@@ -65,7 +65,7 @@ export class AssistantTurnApplication {
         const mode: TurnMode = modeOf(turn);
         const usage: TurnView['usage'] = await this.access.usageOf(mode);
         if (turn.status !== MESSAGE_STATUSES.done) {
-            return { status: turn.status as TurnView['status'], usage };
+            return { status: turn.status as TurnView['status'], usage, ...failureOf(turn) };
         }
         const split: { text: string; notice: string | null } = splitNotice(turn.text);
         return {

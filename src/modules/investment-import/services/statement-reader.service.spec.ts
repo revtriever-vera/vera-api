@@ -28,7 +28,8 @@ function rig(rateOf: (day: string) => StoredRate | null): {
     };
     const service: StatementReaderService = new StatementReaderService(
         { latest } as unknown as ExchangeRateReaderService,
-        model as ModelReaderService
+        model as ModelReaderService,
+        { fileCheck: () => () => Promise.resolve(true) } as never
     );
     return { service, latest };
 }

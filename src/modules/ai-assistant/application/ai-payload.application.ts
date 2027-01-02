@@ -4,7 +4,7 @@ import { ContributionPlannerService, ContributionSuggestion } from '../../contri
 import { PortfolioSnapshot, PortfolioSnapshotService } from '../../portfolio/services/portfolio-snapshot.service';
 import { SpendingCutsService } from '../../spending-cuts/services/spending-cuts.service';
 import { MonthlySummary, SpendingSummaryService } from '../../spending-summary/services/spending-summary.service';
-import { AI_NOTICE_VERSION } from '../domain/ai-notice';
+import { AGGREGATE_NOTICE_VERSION } from '../domain/ai-notice';
 import { GeneratedSummaryKind } from '../domain/summary.types';
 import { AiContext, BuiltContext } from '../domain/context/ai-context.types';
 import { serializeContext } from '../domain/context/context-hash';
@@ -42,7 +42,7 @@ export class AiPayloadApplication {
         const bytes: number = Buffer.byteLength(serializeContext(built.payload));
         this.logs.payloadBuilt(query.kind, bytes);
         this.metrics.contextBytes(query.kind, bytes);
-        return { kind: query.kind, noticeVersion: AI_NOTICE_VERSION, payload: built.payload };
+        return { kind: query.kind, noticeVersion: AGGREGATE_NOTICE_VERSION, payload: built.payload };
     }
 
     private async builtFor(query: PayloadQuery): Promise<BuiltContext<AiContext> | null> {

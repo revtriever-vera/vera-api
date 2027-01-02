@@ -38,11 +38,9 @@ export const previewBodySchema = z.object({
         .describe('Date of the position report, YYYY-MM-DD, used to infer fixed income rates; defaults to the last business day'),
     modelConsent: z
         .enum(['true', 'false'])
+        .transform((value: 'true' | 'false'): boolean => value === 'true')
         .optional()
-        .transform((value: 'true' | 'false' | undefined): boolean => value === 'true')
-        .describe(
-            'Send `true` after the person agrees that this file goes to a language model (a PDF, image or photo). Without it, such a file is refused with model.confirmation_required and nothing is sent. Valid only for this request'
-        )
+        .describe('Legacy field. False declines this upload. True does not replace the account permission in /ai/consent')
 });
 
 const lineEditSchema = z
@@ -259,7 +257,7 @@ export function multipartBodyOf(schema: ZodTypeAny): Record<string, unknown> {
             file: {
                 type: 'string',
                 format: 'binary',
-                description: `The report (xlsx or csv) or, with modelConsent, a PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(limit)} MB`
+                description: `The report (xlsx or csv) or, with account permission, a PDF or image (PNG, JPEG, HEIC, WEBP), up to ${String(limit)} MB`
             },
             ...properties
         },

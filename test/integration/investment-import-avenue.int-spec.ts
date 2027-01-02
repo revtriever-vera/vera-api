@@ -4,6 +4,7 @@ import { AddressInfo, Server } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { LogService } from '../../src/core/observability/log.service';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
 interface LineBody {
@@ -135,7 +136,7 @@ describe('investment import of a monthly Avenue statement', () => {
     }
 
     it('reads three months in order: dollar lines with the PTAX of the day, withheld tax apart, average price from the history', async () => {
-        const owner: Account = await harness.signUp('avenue');
+        const owner: Account = await allowModel(harness, await harness.signUp('avenue'));
 
         const july: PreviewBody = await preview(owner, 'avenue-2026-07.pdf', answerOf('2026-07'));
 
@@ -158,7 +159,7 @@ describe('investment import of a monthly Avenue statement', () => {
     });
 
     it('the same month again is already imported, by the file and by the lines of another file of the same period', async () => {
-        const owner: Account = await harness.signUp('avenue-duplicado');
+        const owner: Account = await allowModel(harness, await harness.signUp('avenue-duplicado'));
         const first: PreviewBody = await preview(owner, 'avenue-2026-07.pdf', answerOf('2026-07'));
         await commit(owner, first, null);
 
@@ -180,7 +181,7 @@ describe('investment import of a monthly Avenue statement', () => {
     }
 
     it('creates the positions of a summary with no trade in the month as check lines with the summary price as assumed cost', async () => {
-        const owner: Account = await harness.signUp('avenue-resumo');
+        const owner: Account = await allowModel(harness, await harness.signUp('avenue-resumo'));
 
         const summary: PreviewBody = await preview(owner, 'avenue-2026-09.pdf', summaryOnlyAnswer());
 
@@ -199,7 +200,7 @@ describe('investment import of a monthly Avenue statement', () => {
     });
 
     it('leaves alone a summary row of an asset that already has a position', async () => {
-        const owner: Account = await harness.signUp('avenue-resumo-existente');
+        const owner: Account = await allowModel(harness, await harness.signUp('avenue-resumo-existente'));
         await commit(owner, await preview(owner, 'avenue-2026-07.pdf', answerOf('2026-07')), null);
 
         const summary: PreviewBody = await preview(owner, 'avenue-2026-09.pdf', summaryOnlyAnswer());
@@ -212,7 +213,7 @@ describe('investment import of a monthly Avenue statement', () => {
     });
 
     it('warns about a trade that comes before the ones already recorded for the asset', async () => {
-        const owner: Account = await harness.signUp('avenue-ordem');
+        const owner: Account = await allowModel(harness, await harness.signUp('avenue-ordem'));
         await commit(owner, await preview(owner, 'avenue-2026-07.pdf', answerOf('2026-07')), null);
         await commit(owner, await preview(owner, 'avenue-2026-08.pdf', answerOf('2026-08')), 'add');
 

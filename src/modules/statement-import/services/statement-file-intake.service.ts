@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { isGatewayPrivacyRefusal } from '../../../core/llm/llm.errors';
+import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { AppError } from '../../../shared/errors/app.error';
 import { IMPORT_CHANNELS, ImportChannel, TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { detectFormat } from '../domain/format-detector';
@@ -174,7 +176,8 @@ export class StatementFileIntakeService {
         private readonly models: StatementModelPreviewService,
         private readonly commits: StatementCommitService,
         private readonly previewDomain: StatementImportPreviewDomain,
-        private readonly imports: TransactionImportService
+        private readonly imports: TransactionImportService,
+        private readonly consent: AiConsentService
     ) {}
 
     public formatOf(bytes: Buffer): StatementFileFormat | null {
@@ -218,9 +221,12 @@ export class StatementFileIntakeService {
 
     public async readWithModel(upload: UploadedStatement, keepUntil: Date): Promise<StatementModelOutcome> {
         try {
-            const preview: ImportPreview = await this.models.preview(upload, true, keepUntil);
+            const preview: ImportPreview = await this.models.preview(upload, this.consent.fileCheck(undefined), keepUntil);
             return { kind: 'read', reading: await this.withUncategorized(this.modelReadingOf(preview)) };
         } catch (error: unknown) {
+            if (isGatewayPrivacyRefusal(error)) {
+                return { kind: 'unavailable' };
+            }
             if (error instanceof AppError && error.code === MODEL_UNAVAILABLE_CODE) {
                 return { kind: 'unavailable' };
             }
@@ -262,7 +268,7 @@ export class StatementFileIntakeService {
         modelConsent: boolean,
         accountName: string | null
     ): Promise<StatementFileOutcome> {
-        const preview: ImportPreview = await this.previews.preview(upload, { modelConsent });
+        const preview: ImportPreview = await this.previews.preview(upload, {}, modelConsent);
         if (preview.model !== null) {
             const reading: StatementReading = readingOf(
                 preview,

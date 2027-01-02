@@ -3,6 +3,7 @@ import { LlmInvalidResponseError } from '../../../core/llm/llm.errors';
 import { LlmGenerationRequest, LlmGenerationResponse } from '../../../core/llm/llm.types';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { AiContext, BuiltContext } from '../domain/context/ai-context.types';
+import { AiConsentRequiredError } from '../domain/ai-assistant.errors';
 import { AiTextRenderer } from '../domain/context/ai-text-renderer';
 import { AiAssistantLogService } from './ai-assistant-log.service';
 import { AiAssistantMetricsService } from './ai-assistant-metrics.service';
@@ -32,13 +33,15 @@ function build(responses: (LlmGenerationResponse | Error)[]) {
     });
     const logs = { summaryGenerated: vi.fn(), summaryGuardFailed: vi.fn() };
     const metrics = { summary: vi.fn(), summaryGuardFailure: vi.fn() };
+    const assertGranted = vi.fn().mockResolvedValue(undefined);
     const service: SummaryGeneratorService = new SummaryGeneratorService(
         { generate },
         new AiTextRenderer(),
         logs as unknown as AiAssistantLogService,
-        metrics as unknown as AiAssistantMetricsService
+        metrics as unknown as AiAssistantMetricsService,
+        { assertGranted } as never
     );
-    return { service, generate, logs, metrics };
+    return { service, generate, logs, metrics, assertGranted };
 }
 
 const REQUEST = { kind: 'month', periodKey: '2026-09', built: BUILT, locale: 'pt-BR' } as const;
@@ -55,6 +58,14 @@ describe('SummaryGeneratorService', () => {
         expect(sent.messages).toEqual([{ role: 'user', content: JSON.stringify(BUILT.payload) }]);
         expect(sent.responseSchema).toMatchObject({ type: 'object', required: ['paragraphs'] });
         expect(result).toEqual({ paragraphs: ['Entraram **R$ 28.000**, com Delivery em alta.'], callId: 'call-1', promptVersion: 4 });
+    });
+
+    it('o resumo verifica a permissão de totais também antes de pedir uma correção', async () => {
+        const { service, assertGranted, generate } = build([answer('invalid')]);
+        assertGranted.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new AiConsentRequiredError());
+        await expect(service.generate(REQUEST)).rejects.toMatchObject({ code: 'ai.consent_required' });
+        expect(assertGranted.mock.calls).toEqual([['aggregates'], ['aggregates']]);
+        expect(generate).toHaveBeenCalledTimes(1);
     });
 
     it('reprovou na primeira: descreve a falha ao modelo e grava a segunda', async () => {

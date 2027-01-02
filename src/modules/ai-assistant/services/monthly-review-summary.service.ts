@@ -45,7 +45,7 @@ export class MonthlyReviewSummaryService {
     }
 
     public async paragraphsOf(input: MonthlyReviewSummaryInput): Promise<readonly string[] | null> {
-        if (!(await this.gate.allows(AI_FEATURE)) || !(await this.consent.isGranted())) {
+        if (!(await this.gate.allows(AI_FEATURE)) || !(await this.consent.isGranted('aggregates'))) {
             return null;
         }
         const locale: AppLocale = this.context.get().locale;

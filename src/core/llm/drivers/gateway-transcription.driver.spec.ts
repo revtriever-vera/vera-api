@@ -58,14 +58,17 @@ describe('GatewayTranscriptionDriver', () => {
         vi.useRealTimers();
     });
 
-    it('manda os bytes ao modelo de transcrição do gateway, sem retries do SDK, e devolve texto, duração e custo', async () => {
+    it('transcreve com privacidade, sem fixar fornecedor nem repetir no SDK, e devolve texto, duração e custo', async () => {
         transcribeMock.mockResolvedValueOnce(answer());
 
         const result = await driver.transcribe(call());
 
-        expect(createGateway).toHaveBeenCalledWith({ apiKey: 'secret-key' });
+        expect(createGateway).toHaveBeenCalledWith({ apiKey: 'secret-key', fetch: expect.any(Function) });
         expect(transcriptionModel).toHaveBeenCalledWith('microsoft/mai-transcribe-2');
         const options = transcribeMock.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
+        expect(options['providerOptions']).toEqual({
+            gateway: { zeroDataRetention: true, disallowPromptTraining: true }
+        });
         expect(options['audio']).toBe(AUDIO);
         expect(options['maxRetries']).toBe(0);
         expect(result).toMatchObject({
@@ -115,11 +118,26 @@ describe('GatewayTranscriptionDriver', () => {
         expect(JSON.stringify([logService.warn.mock.calls, logService.error.mock.calls])).not.toContain('secret-key');
     });
 
-    it('não repete em 400', async () => {
-        transcribeMock.mockRejectedValue(failure(400));
+    it('não repete nem troca de provedor quando nenhum atende às exigências', async () => {
+        transcribeMock.mockRejectedValue({ statusCode: 503, type: 'no_zdr_providers_available' });
+
+        await expect(driver.transcribe(call())).rejects.toMatchObject({
+            code: 'ai.provider_unavailable',
+            status: 503,
+            meta: { reason: 'no_zdr_providers_available', attempts: 1 }
+        });
+        expect(transcribeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('registra a recusa 400 sem repetir nem expor a resposta do gateway', async () => {
+        transcribeMock.mockRejectedValue({ statusCode: 400, message: 'private gateway response' });
 
         await expect(driver.transcribe(call())).rejects.toBeInstanceOf(LlmProviderUnavailableError);
 
         expect(transcribeMock).toHaveBeenCalledTimes(1);
+        expect(logService.warn).toHaveBeenCalledWith(
+            expect.objectContaining({ meta: expect.objectContaining({ status: 400, reason: 'request_rejected' }) })
+        );
+        expect(JSON.stringify([logService.warn.mock.calls, logService.error.mock.calls])).not.toContain('private gateway response');
     });
 });

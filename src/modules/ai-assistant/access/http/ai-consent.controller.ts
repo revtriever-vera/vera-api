@@ -7,6 +7,7 @@ import { RequiresRole } from '../../../identity/services/requires-role.decorator
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { PremiumGuard } from '../../../plans/services/premium.guard';
 import { RequiresFeature } from '../../../plans/services/requires-feature.decorator';
+import { AI_NOTICE_VERSION, aiNoticeOf } from '../../domain/ai-notice';
 import { AiConsentApplication } from '../../application/ai-consent.application';
 import { ConsentRequestDto, consentRequestSchema, ConsentView, consentViewSchema } from '../../validation/ai-consent.schemas';
 
@@ -17,6 +18,7 @@ const VIEW_EXAMPLE: ConsentView = {
     granted: true,
     needsConsent: false,
     noticeVersion: 1,
+    unified: { granted: false, noticeVersion: AI_NOTICE_VERSION, notice: aiNoticeOf('pt-BR', 'hosted') },
     acceptedNoticeVersion: 1,
     grantedAt: '2026-11-22T12:00:00.000Z',
     source: 'summary_card',
@@ -36,11 +38,10 @@ export class AiConsentController {
     @Get()
     @Header('Cache-Control', NO_STORE)
     @ApiOperation({
-        summary: 'Whether the account allowed sending aggregated figures to a language model',
+        summary: 'Read the account permission and the notice for this installation',
         description:
-            'The permission belongs to the account, not to the person. `needsConsent` is true when it was never given, was turned off, or ' +
-            'was given on an older notice version: the summary card must then show the request. `canChange` is false for members who ' +
-            'only read (they get 403 on PUT and DELETE).'
+            'Use unified.granted for files, questions and audio. Display unified.notice before sending its version on PUT. ' +
+            'The original fields remain available for aggregate summaries. Only owners and editors can change the permission.'
     })
     @ApiZodResponse({ status: 200, description: 'Permission state', schema: consentViewSchema, example: VIEW_EXAMPLE })
     @ApiProblemResponse({
@@ -58,11 +59,10 @@ export class AiConsentController {
     @UseGuards(PremiumGuard)
     @Header('Cache-Control', NO_STORE)
     @ApiOperation({
-        summary: 'Allow the account to send aggregated figures to a language model',
+        summary: 'Accept the displayed language model notice for this account',
         description:
-            'Records that the account accepted the current notice. Only totals and shares are sent, never names, descriptions or ids. ' +
-            'The notice states that the model provider may use inputs and outputs to train its models (no zero retention). Owner and ' +
-            'editor only; the plan must include the feature.'
+            'Records the exact notice version. The original notice covers aggregate summaries only. ' +
+            'The unified notice also covers files, transactions, questions and audio. Owner and editor only.'
     })
     @ApiZodBody(consentRequestSchema)
     @ApiZodResponse({ status: 200, description: 'Permission state after the change', schema: consentViewSchema, example: VIEW_EXAMPLE })
@@ -88,8 +88,8 @@ export class AiConsentController {
     })
     @ApiProblemResponse({
         status: 409,
-        description: 'The accepted notice is not the current one (ai.notice_outdated)',
-        example: { type: 'ai.notice_outdated', title: 'AiNoticeOutdatedError', status: 409, meta: { currentVersion: 1 } }
+        description: 'The accepted notice version is unknown (ai.notice_outdated)',
+        example: { type: 'ai.notice_outdated', title: 'AiNoticeOutdatedError', status: 409, meta: { currentVersion: AI_NOTICE_VERSION } }
     })
     @ApiProblemResponse({
         status: 503,

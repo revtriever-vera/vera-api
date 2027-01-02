@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiAssistantApplicationModule } from '../../ai-assistant/application/ai-assistant-application.module';
 import { ContextModule } from '../../../core/context/context.module';
 import { LlmModule } from '../../../core/llm/llm.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
@@ -21,6 +22,7 @@ import { ImportPreviewApplication } from './import-preview.application';
 
 @Module({
     imports: [
+        AiAssistantApplicationModule,
         StatementImportDomainModule,
         TransactionsApplicationModule,
         InvestmentImportApplicationModule,

@@ -40,6 +40,8 @@ function catalogOf(): AssetCatalogService {
     } as unknown as AssetCatalogService;
 }
 
+const allowed = () => Promise.resolve(true);
+
 function build(): { readonly reader: ModelReaderService; readonly generate: ReturnType<typeof vi.fn> } {
     const generate = vi.fn();
     const reader: ModelReaderService = new ModelReaderService(
@@ -74,7 +76,7 @@ describe('ModelReaderService com as notas sintéticas', () => {
             const kit = build();
             kit.generate.mockResolvedValue(response(JSON.stringify(item.modelAnswer)));
 
-            await kit.reader.read(new Uint8Array(noteFileOf(item)), true);
+            await kit.reader.read(new Uint8Array(noteFileOf(item)), allowed);
 
             const sent: string = JSON.stringify(
                 kit.generate.mock.calls.map((call: unknown[]): string => textOf(call[0] as LlmGenerationRequest))
@@ -98,7 +100,7 @@ describe('ModelReaderService com as notas sintéticas', () => {
             const kit = build();
             kit.generate.mockResolvedValue(response(JSON.stringify(item.modelAnswer)));
 
-            const statement: ParsedInvestmentStatement = await kit.reader.read(new Uint8Array(noteFileOf(item)), true);
+            const statement: ParsedInvestmentStatement = await kit.reader.read(new Uint8Array(noteFileOf(item)), allowed);
 
             expect(problemsOfNoteStatement(item, statement)).toEqual([]);
         }
@@ -109,7 +111,7 @@ describe('ModelReaderService com as notas sintéticas', () => {
         const kit = build();
         kit.generate.mockResolvedValue(response(JSON.stringify(scanned.modelAnswer)));
 
-        await kit.reader.read(new Uint8Array(noteFileOf(scanned)), true);
+        await kit.reader.read(new Uint8Array(noteFileOf(scanned)), allowed);
 
         const blocks: LlmContentBlock[] = blocksOf(kit.generate.mock.calls[0]?.[0] as LlmGenerationRequest);
         expect(blocks.map((block: LlmContentBlock): string => block.kind)).toEqual(['text', 'file']);

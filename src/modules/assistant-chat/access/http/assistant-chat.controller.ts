@@ -185,7 +185,7 @@ const CAP_REACHED: ProblemDoc = {
 };
 const PROVIDER_DISABLED: ProblemDoc = {
     status: 503,
-    description: 'The installation has no model credentials (ai.provider_disabled)',
+    description: 'No model credentials (ai.provider_disabled) or no eligible provider for the file (ai.provider_unavailable)',
     example: { type: 'ai.provider_disabled', title: 'LlmProviderDisabledError', status: 503 }
 };
 
@@ -196,7 +196,7 @@ const FILE_TOO_LARGE: ProblemDoc = {
 };
 const CONFIRMATION_REQUIRED: ProblemDoc = {
     status: 428,
-    description: 'The file goes to a language model and `modelConsent=true` was not sent (model.confirmation_required)',
+    description: 'The file cannot be sent to the model (model.confirmation_required)',
     example: { type: 'model.confirmation_required', title: 'ModelConfirmationRequiredError', status: 428 }
 };
 const FILE_UNREADABLE: ProblemDoc = {
@@ -212,7 +212,7 @@ function sendTurnRequestDoc(): Record<string, unknown> {
     const file: Record<string, unknown> = {
         type: 'string',
         format: 'binary',
-        description: 'Multipart only. The report to import, up to 10 MB: xlsx or csv, or with `modelConsent` a PDF or an image'
+        description: 'Multipart only. The report to import, up to 10 MB: xlsx or csv, or a PDF or an image'
     };
     return { ...json, properties: { file, ...properties } };
 }
@@ -243,14 +243,14 @@ export class AssistantChatController {
     @ApiOperation({
         summary: 'Ask the assistant a question',
         description:
-            'Stores the question and queues the answer; the answer is read from `GET /assistant/turns/{id}`. The turn is in `help` mode ' +
+            'Requires unified permission even in help mode. Stores the question and queues the answer; the answer is read from `GET /assistant/turns/{id}`. The turn is in `help` mode ' +
             '(answers from the help content) unless the plan includes the AI and the account allowed sending figures, then it is in `ai` mode. ' +
             'Refused up front, with nothing stored, when the usage band of the mode is used up. Limited to 20 turns per hour per person. ' +
             'Sent as multipart with a `file` (the same files and limits as POST /investment-imports/preview, editors only), the turn runs the ' +
             'preview of the import before the answer: the language model of the assistant never receives the file, the lines or the amounts, ' +
             'only that a file was attached. The answer then carries a pending action (`investment_import`) whose card shows the preview ' +
             '(GET /assistant/actions/{id}) and is confirmed at POST /assistant/actions/{id}/confirm. A PDF or an image goes to a language ' +
-            'reader and needs `modelConsent=true`, otherwise the call is refused with model.confirmation_required and nothing is stored. ' +
+            'reader only with the unified permission. ' +
             'The conversation keeps only "Arquivo: <name>".'
     })
     @UseInterceptors(InvestmentUploadInterceptor)
@@ -260,7 +260,10 @@ export class AssistantChatController {
     @problems(
         INVALID,
         UNAUTHORIZED,
-        FORBIDDEN,
+        {
+            ...FORBIDDEN,
+            description: 'Missing unified permission (ai.consent_required) or read-only member attaching a file (members.forbidden_role)'
+        },
         NOT_FOUND,
         FILE_TOO_LARGE,
         CAP_REACHED,

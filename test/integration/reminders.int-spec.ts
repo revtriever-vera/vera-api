@@ -26,6 +26,7 @@ import { SignatureVerifier } from '../../src/modules/whatsapp/services/signature
 import { LinkContactService } from '../../src/modules/whatsapp-link/services/link-contact.service';
 import { TurnAnsweredHandler } from '../../src/modules/whatsapp-chat/access/queue/answer.handler';
 import { TurnRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/turn.handler';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -219,7 +220,7 @@ describe('lembretes pelo WhatsApp (drivers mock)', () => {
         await harness.inCompany(account.company.id, async () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
-        return account;
+        return allowModel(harness, account);
     }
 
     async function linked(label: string): Promise<{ account: Account; phone: string }> {

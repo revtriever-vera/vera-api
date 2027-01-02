@@ -93,7 +93,8 @@ export class LinkController {
         description:
             'Issues an eight character single-use code valid for ten minutes (only its hash is stored); a new code cancels the previous ' +
             'one. When the account has not allowed sending aggregated figures to a language model, `consent: true` is required and ' +
-            'turns the permission on. Nothing is sent through WhatsApp in this step. Limits: five codes per person per hour and ' +
+            'grants only that original permission. Questions and audio require the unified notice at /ai/consent. ' +
+            'Nothing is sent through WhatsApp in this step. Limits: five codes per person per hour and ' +
             'twenty per account per day.'
     })
     @ApiZodBody(issueCodeRequestSchema)

@@ -158,7 +158,7 @@ export class InvestmentFileIntakeService {
 
     public async read(upload: UploadedReport, modelConsent: boolean): Promise<InvestmentFileOutcome> {
         try {
-            const view: PreviewView = await this.previews.preview(upload, { modelConsent });
+            const view: PreviewView = await this.previews.preview(upload, {}, modelConsent);
             return { kind: 'read', reading: readingOf(view) };
         } catch (error: unknown) {
             if (isUnreadable(error)) {

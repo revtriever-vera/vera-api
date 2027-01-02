@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { suggestAccount } from '../domain/account-suggestion';
 import { sanitizeFileName } from '../domain/file-name';
 import { buildPreview } from '../domain/preview-builder';
@@ -47,12 +48,13 @@ export class StatementPreviewService {
         private readonly models: StatementModelPreviewService,
         private readonly ingestion: TransactionIngestionService,
         private readonly logs: StatementImportLogService,
-        private readonly metrics: StatementImportMetricsService
+        private readonly metrics: StatementImportMetricsService,
+        private readonly consent: AiConsentService
     ) {}
 
-    public async preview(upload: UploadedStatement, input: PreviewInput): Promise<ImportPreview> {
+    public async preview(upload: UploadedStatement, input: PreviewInput, confirmedUpload: boolean = false): Promise<ImportPreview> {
         if (this.models.accepts(upload.buffer)) {
-            return this.models.preview(upload, input.modelConsent === true, null);
+            return this.models.preview(upload, this.consent.fileCheck(input.modelConsent, confirmedUpload), null);
         }
         return this.previewText(upload, input);
     }

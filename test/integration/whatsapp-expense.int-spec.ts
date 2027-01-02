@@ -21,6 +21,7 @@ import { SignatureVerifier } from '../../src/modules/whatsapp/services/signature
 import { TurnAnsweredHandler } from '../../src/modules/whatsapp-chat/access/queue/answer.handler';
 import { TranscriptionRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/transcription.handler';
 import { TurnRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/turn.handler';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -233,7 +234,7 @@ describe('gasto lançado pela conversa do WhatsApp (hospedada, drivers mock)', (
         await harness.inCompany(account.company.id, async () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
-        return account;
+        return allowModel(harness, account);
     }
 
     async function linkWith(token: string, phone: string): Promise<void> {

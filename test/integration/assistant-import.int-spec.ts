@@ -8,6 +8,7 @@ import { QueueEnvelope } from '../../src/core/queue/queue.types';
 import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/access/queue/assistant-turn.handler';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
 import { asRole } from '../support/as-role';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
@@ -124,7 +125,7 @@ describe('assistant chat: arquivo no turno e cartão da importação', () => {
         await harness.inCompany(account.company.id, async () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
-        await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        await allowModel(harness, account);
         return account;
     }
 
@@ -291,7 +292,7 @@ describe('assistant chat: arquivo no turno e cartão da importação', () => {
         expect(messages.rows[0]?.total).toBe(0);
     });
 
-    it('Free com print: sem o envio confirmado nada vai ao modelo e nada é guardado; com ele sai a prévia e o cartão', async () => {
+    it('Free com print exige a permissão da conta e dispensa a confirmação repetida', async () => {
         const owner: Account = await harness.signUp('import-free');
         const print: Buffer = await sharp({ create: { width: 401, height: 300, channels: 3, background: '#ffffff' } })
             .png()
@@ -328,18 +329,14 @@ describe('assistant chat: arquivo no turno e cartão da importação', () => {
 
         const refused: Reply<ProblemBody> = await send<ProblemBody>(owner.token, print, { text: 'importa' }, 'print.png');
 
-        expect(refused.status).toBe(428);
-        expect(refused.body.type).toBe('model.confirmation_required');
+        expect(refused.status).toBe(403);
+        expect(refused.body.type).toBe('ai.consent_required');
         expect(requests).toHaveLength(0);
+        await allowModel(harness, owner);
         llm.enqueue(reading);
         llm.enqueue({ text: '', toolUses: [IMPORT_USE] });
         llm.enqueue('Feito.');
-        const started: Reply<StartedBody> = await send<StartedBody>(
-            owner.token,
-            print,
-            { text: 'importa', modelConsent: 'true' },
-            'print.png'
-        );
+        const started: Reply<StartedBody> = await send<StartedBody>(owner.token, print, { text: 'importa' }, 'print.png');
         expect(started.status).toBe(202);
         await drain(owner);
         const answered = await harness.call<TurnBody>(owner.token, 'GET', `/assistant/turns/${started.body.turnId}`);

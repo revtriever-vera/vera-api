@@ -5,7 +5,7 @@ export class AiConsentRequiredError extends AppError {
         super({
             code: 'ai.consent_required',
             status: 403,
-            detail: 'The account did not allow aggregated figures to be sent to a language model.'
+            detail: 'The account has not granted permission to send this data to a language model.'
         });
     }
 }

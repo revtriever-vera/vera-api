@@ -31,12 +31,17 @@ describe('AskVeraAccessService', () => {
         await expect(service.assertAllowed({ channel: 'app', feature: 'ai' })).rejects.toMatchObject({ code: 'ai.consent_required' });
     });
 
-    it('no app com help passa no Free, sem plano nem permissão, só com o modelo disponível', async () => {
+    it('no app com help é preciso ter permissão e modelo disponível em qualquer plano', async () => {
         const { service, gate, consent, availability } = build();
         await service.assertAllowed({ channel: 'app', feature: 'help' });
         expect(availability.enabled).toHaveBeenCalled();
         expect(gate.assert).not.toHaveBeenCalled();
-        expect(consent.assertGranted).not.toHaveBeenCalled();
+        expect(consent.assertGranted).toHaveBeenCalled();
+    });
+
+    it('recusa a ajuda sem permissão mesmo com o modelo disponível', async () => {
+        const { service } = build({ consent: new AiConsentRequiredError() });
+        await expect(service.assertAllowed({ channel: 'app', feature: 'help' })).rejects.toMatchObject({ code: 'ai.consent_required' });
     });
 
     it('no app com help sem modelo sobe ai.provider_disabled', async () => {

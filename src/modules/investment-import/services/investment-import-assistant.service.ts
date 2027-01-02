@@ -65,7 +65,7 @@ export class InvestmentImportAssistantService {
         private readonly context: AppContext
     ) {}
 
-    public async propose(upload: UploadedReport, modelConsent: boolean): Promise<ImportProposal> {
+    public async propose(upload: UploadedReport, modelConsent: boolean | undefined): Promise<ImportProposal> {
         const reading: PreviewReading = await this.previews.previewWithReading(upload, { modelConsent });
         const view: PreviewView = reading.view;
         const update: PriceUpdateProposal | null = await this.prices.propose(reading.statement, view.previewId);

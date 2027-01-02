@@ -1,6 +1,6 @@
 import { compareCodeUnits } from '../../../../shared/utils/compare-code-units';
 import { HashUtil } from '../../../../shared/utils/hash.util';
-import { AI_NOTICE_VERSION } from '../ai-notice';
+import { AGGREGATE_NOTICE_VERSION } from '../ai-notice';
 import { AiContext } from './ai-context.types';
 
 function canonicalize(value: unknown): unknown {
@@ -26,5 +26,5 @@ export function serializeContext(context: AiContext): string {
 }
 
 export function contextHash(context: AiContext, locale: string, promptVersion: string): string {
-    return HashUtil.sha256([canonicalJson(context), locale, String(AI_NOTICE_VERSION), promptVersion].join('\n'));
+    return HashUtil.sha256([canonicalJson(context), locale, String(AGGREGATE_NOTICE_VERSION), promptVersion].join('\n'));
 }

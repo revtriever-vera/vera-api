@@ -5,6 +5,7 @@ import { LlmDriverCall } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { LogService } from '../../src/core/observability/log.service';
 import { ImportPreviewApplication } from '../../src/modules/statement-import/application/import-preview.application';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
 interface Reply {
@@ -111,11 +112,15 @@ describe('statement import read by the model', () => {
         return (await harness.pg.query(query, params)).rows as T[];
     }
 
-    it('sem modelConsent o PDF responde 428 com o aviso de que as descrições vão junto, e nada vai ao modelo', async () => {
+    it('PDF sem permissão ou só com aceite para resumos não chega ao modelo, mesmo com modelConsent', async () => {
         const owner: Account = await harness.signUp('model_consent');
         const before: number = sent.length;
 
-        const reply: Reply = await upload(owner, await statementPdf('A'));
+        const file: Buffer = await statementPdf('A');
+        const reply: Reply = await upload(owner, file);
+        expect((await upload(owner, file, { modelConsent: 'true' })).status).toBe(428);
+        await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        expect((await upload(owner, file, { modelConsent: 'true' })).status).toBe(428);
 
         expect(reply.status).toBe(428);
         expect(reply.body).toMatchObject({
@@ -127,12 +132,12 @@ describe('statement import read by the model', () => {
     });
 
     it('com a permissão a prévia traz as transações e os totais, mascara titular, documento e conta, e o commit grava como lido pelo modelo', async () => {
-        const owner: Account = await harness.signUp('model_read');
+        const owner: Account = await allowModel(harness, await harness.signUp('model_read'));
         const file: Buffer = await statementPdf('B');
         mock.enqueue(modelAnswer(READ_TRANSACTIONS));
         const before: number = sent.length;
 
-        const reply: Reply = await upload(owner, file, { modelConsent: 'true' }, 'extrato-outubro.pdf');
+        const reply: Reply = await upload(owner, file, {}, 'extrato-outubro.pdf');
 
         expect(reply.status).toBe(200);
         const model = reply.body['model'] as ModelBody;
@@ -200,7 +205,7 @@ describe('statement import read by the model', () => {
     });
 
     it('não consegui ler: o modelo não acha transação, a resposta pede outro arquivo e nada fica guardado', async () => {
-        const owner: Account = await harness.signUp('model_unreadable');
+        const owner: Account = await allowModel(harness, await harness.signUp('model_unreadable'));
         mock.enqueue(modelAnswer([]));
 
         const empty: Reply = await upload(owner, await statementPdf('C'), { modelConsent: 'true' });
@@ -218,7 +223,7 @@ describe('statement import read by the model', () => {
     });
 
     it('a prévia de outra conta não serve, e a prévia vencida some quando o job de expiração roda', async () => {
-        const owner: Account = await harness.signUp('model_owner');
+        const owner: Account = await allowModel(harness, await harness.signUp('model_owner'));
         const stranger: Account = await harness.signUp('model_stranger');
         mock.enqueue(modelAnswer(READ_TRANSACTIONS));
         const reply: Reply = await upload(owner, await statementPdf('E'), { modelConsent: 'true' });
@@ -243,7 +248,7 @@ describe('statement import read by the model', () => {
     });
 
     it('com a cota de IA estourada a leitura responde usage.cap_reached e nada vai ao modelo', async () => {
-        const owner: Account = await harness.signUp('model_cap');
+        const owner: Account = await allowModel(harness, await harness.signUp('model_cap'));
         await harness.pg.query(
             `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
              VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary_month','seed',100000000,'answered')`,

@@ -1,3 +1,4 @@
+import { NO_ZDR_PROVIDERS } from '../llm.errors';
 import { LlmProbeFailure } from '../llm.types';
 
 const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504, 529]);
@@ -25,7 +26,7 @@ export class ProviderCallError extends Error {
     }
 
     public get refusedRequest(): boolean {
-        return this.status === BAD_REQUEST_STATUS;
+        return this.status === BAD_REQUEST_STATUS && this.detail !== NO_ZDR_PROVIDERS;
     }
 
     public get probeReason(): LlmProbeFailure {
@@ -42,7 +43,10 @@ export class ProviderCallError extends Error {
     }
 
     public get logReason(): string {
-        return this.timedOut ? 'timeout' : this.probeReason;
+        if (this.refusedRequest) {
+            return 'request_rejected';
+        }
+        return this.detail === NO_ZDR_PROVIDERS ? NO_ZDR_PROVIDERS : this.probeReason;
     }
 }
 
@@ -72,9 +76,27 @@ function isTransientNetworkError(error: unknown): boolean {
     );
 }
 
+function privacyRefused(error: unknown): boolean {
+    const fields: unknown[] = [
+        error,
+        fieldOf(error, 'error'),
+        fieldOf(error, 'data'),
+        fieldValueOf(error, ['data', 'error']),
+        fieldValueOf(error, ['response', 'error'])
+    ];
+    return (
+        fields.some((item: unknown): boolean => fieldOf(item, 'code') === NO_ZDR_PROVIDERS || fieldOf(item, 'type') === NO_ZDR_PROVIDERS) ||
+        textFieldOf(error, 'responseBody')?.includes(NO_ZDR_PROVIDERS) === true ||
+        textFieldOf(error, 'message')?.includes(NO_ZDR_PROVIDERS) === true
+    );
+}
+
 export function providerCallErrorOf(error: unknown, timedOut: boolean): ProviderCallError {
     if (error instanceof ProviderCallError) {
         return error;
+    }
+    if (privacyRefused(error) || privacyRefused(fieldOf(error, 'cause'))) {
+        return new ProviderCallError(statusOf(error), NO_ZDR_PROVIDERS, false);
     }
     if (timedOut) {
         return new ProviderCallError(null, TIMEOUT_DETAIL, true);

@@ -11,6 +11,7 @@ import { PlanContractService } from '../../src/modules/plans/services/plan-contr
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -96,7 +97,7 @@ describe('assistant chat: ações com confirmação', () => {
         await harness.inCompany(account.company.id, async () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
-        await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        await allowModel(harness, account);
         return account;
     }
 

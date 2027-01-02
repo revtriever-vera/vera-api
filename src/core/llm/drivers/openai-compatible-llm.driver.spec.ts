@@ -98,6 +98,8 @@ describe('OpenAiCompatibleLlmDriver', () => {
         expect(seen[0]?.path).toBe('/v1/chat/completions');
         expect(seen[0]?.authorization).toBe('Bearer account-key');
         expect(seen[0]?.body['model']).toBe('local-model');
+        expect(seen[0]?.body).not.toHaveProperty('providerOptions');
+        expect(seen[0]?.body).not.toHaveProperty('gateway');
         expect(result).toMatchObject({
             text: '{"a":1}',
             usage: { inputTokens: 12, outputTokens: 4 },

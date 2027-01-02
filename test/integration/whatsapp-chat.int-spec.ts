@@ -1,6 +1,7 @@
 import { Injectable, Module } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { LlmProviderUnavailableError, NO_ZDR_PROVIDERS } from '../../src/core/llm/llm.errors';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { MockTranscriptionDriver } from '../../src/core/llm/drivers/mock-transcription.driver';
 import { PaidUsageMeter } from '../../src/core/usage/services/paid-usage-meter.service';
@@ -32,6 +33,7 @@ import { ChatLimitsService } from '../../src/modules/whatsapp-chat/services/chat
 import { TurnRequestedHandler } from '../../src/modules/whatsapp-chat/access/queue/turn.handler';
 import { CalendarCreateEventTool } from '../../src/modules/google-calendar/services/calendar-ask-vera.tools';
 import { CalendarCreateExecutor } from '../../src/modules/google-calendar/services/calendar-pending-actions';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -258,7 +260,7 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         await harness.inCompany(account.company.id, async () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
-        return account;
+        return allowModel(harness, account);
     }
 
     async function linked(label: string, phone: string): Promise<Account> {
@@ -422,6 +424,9 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         const calls = vi.spyOn(llm, 'generate');
 
         await say(PHONES[2] as string, 'quanto gastei este mês?');
+        expect(bodiesTo(PHONES[2] as string).at(-1)).toContain('precisa da sua permissão');
+        await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        await say(PHONES[2] as string, 'quanto gastei no mercado?');
 
         expect(bodiesTo(PHONES[2] as string).at(-1)).toContain('precisa da sua permissão');
         expect(calls).not.toHaveBeenCalled();
@@ -627,6 +632,11 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         const reply: string | null | undefined = bodiesTo(phone).at(-1);
         expect(reply).toBe('A Vera não conseguiu responder agora. Tente de novo em alguns minutos.');
         expect(JSON.stringify(sentTo(phone))).not.toContain('boom');
+
+        llm.enqueueFailure(new LlmProviderUnavailableError(NO_ZDR_PROVIDERS, 1));
+        await say(phone, 'e em transporte?');
+        expect(bodiesTo(phone).at(-1)).toContain('regras de privacidade');
+        expect(bodiesTo(phone).at(-1)).toContain('não usou sua cota');
     });
 
     it('os logs e as mensagens gravadas não vazam o texto fora de WhatsAppMessages', async () => {

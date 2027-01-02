@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { loadEnvFile } from 'node:process';
-import { createGateway, generateText } from 'ai';
+import { generateGatewayText } from '../../src/core/llm/drivers/gateway-privacy';
 
 const MODEL_ID: string = 'meta/muse-ember-1.1';
 const MEDIA_TYPES: Readonly<Record<string, string>> = { '.png': 'image/png', '.pdf': 'application/pdf' };
@@ -20,14 +20,14 @@ function keyOf(): string {
 async function probe(file: string): Promise<void> {
     const mediaType: string = MEDIA_TYPES[extname(file)] ?? 'application/octet-stream';
     const part: { type: 'file'; data: Uint8Array; mediaType: string } = { type: 'file', data: readFileSync(file), mediaType };
-    const gateway: ReturnType<typeof createGateway> = createGateway({ apiKey: keyOf() });
     try {
-        const result: Awaited<ReturnType<typeof generateText>> = await generateText({
-            model: gateway(MODEL_ID),
-            messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, part] }],
-            maxOutputTokens: 4096,
-            providerOptions: { gateway: { only: ['meta'] } }
-        });
+        const result: Awaited<ReturnType<typeof generateGatewayText>> = await generateGatewayText(
+            { apiKey: keyOf(), modelId: MODEL_ID },
+            {
+                messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, part] }],
+                maxOutputTokens: 4096
+            }
+        );
         const text: string = result.text.replaceAll(',', '.');
         const found: string[] = EXPECTED.filter((needle: string): boolean => text.includes(needle));
         process.stdout.write(

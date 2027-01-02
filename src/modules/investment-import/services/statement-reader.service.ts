@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { ExchangeRateReaderService, StoredRate } from '../../market-data/services/exchange-rate-reader.service';
 import { readB3Report } from '../domain/b3/b3-file.reader';
 import { readCryptoCsv } from '../domain/crypto/crypto-csv.reader';
@@ -20,12 +21,17 @@ import { ModelReaderService } from './model-reader.service';
 export class StatementReaderService {
     public constructor(
         private readonly rates: ExchangeRateReaderService,
-        private readonly model: ModelReaderService
+        private readonly model: ModelReaderService,
+        private readonly consent: AiConsentService
     ) {}
 
-    public async read(bytes: Buffer, modelConsent: boolean): Promise<ParsedInvestmentStatement> {
+    public async read(
+        bytes: Buffer,
+        modelConsent: boolean | undefined,
+        confirmedUpload: boolean = false
+    ): Promise<ParsedInvestmentStatement> {
         if (this.model.accepts(bytes)) {
-            return this.withDollarRates(await this.model.read(bytes, modelConsent));
+            return this.withDollarRates(await this.model.read(bytes, this.consent.fileCheck(modelConsent, confirmedUpload)));
         }
         const reading: CryptoReading | null = readCryptoCsv(bytes);
         return reading === null ? readB3Report(bytes) : cryptoStatementOf(reading, await this.usdRatesOf(reading));

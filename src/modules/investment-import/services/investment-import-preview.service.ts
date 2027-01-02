@@ -82,14 +82,18 @@ export class InvestmentImportPreviewService {
         private readonly metrics: InvestmentImportMetricsService
     ) {}
 
-    public async preview(upload: UploadedReport, input: PreviewInput): Promise<PreviewView> {
-        return (await this.previewWithReading(upload, input)).view;
+    public async preview(upload: UploadedReport, input: PreviewInput, confirmedUpload: boolean = false): Promise<PreviewView> {
+        return (await this.previewWithReading(upload, input, confirmedUpload)).view;
     }
 
-    public async previewWithReading(upload: UploadedReport, input: PreviewInput): Promise<PreviewReading> {
+    public async previewWithReading(
+        upload: UploadedReport,
+        input: PreviewInput,
+        confirmedUpload: boolean = false
+    ): Promise<PreviewReading> {
         const startedAt: number = Date.now();
         const holderUserId: string | null = input.holderUserId ?? null;
-        const statement: ParsedInvestmentStatement = await this.reader.read(upload.buffer, input.modelConsent === true);
+        const statement: ParsedInvestmentStatement = await this.reader.read(upload.buffer, input.modelConsent, confirmedUpload);
         if (statement.operations.length > MAX_LINES_PER_IMPORT) {
             throw new ReportTooLargeError(MAX_LINES_PER_IMPORT);
         }

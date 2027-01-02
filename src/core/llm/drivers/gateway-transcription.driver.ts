@@ -1,15 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { createGateway, transcribe } from 'ai';
 import { LogService } from '../../observability/log.service';
 import { LlmProviderUnavailableError } from '../llm.errors';
 import { callSignalOf } from './call-signal';
+import { transcribeGatewayAudio } from './gateway-privacy';
 import { fieldValueOf, ProviderCallError, providerCallErrorOf } from './provider-failures';
 import { TranscriptionDriver, TranscriptionDriverCall, TranscriptionDriverResult } from './transcription-driver';
 
 const BASE_DELAY_MS: number = 500;
 const LOG_IDENTIFIER: string = 'llm-gateway-transcription';
 
-type TranscribeResult = Awaited<ReturnType<typeof transcribe>>;
+type TranscribeResult = Awaited<ReturnType<typeof transcribeGatewayAudio>>;
 
 @Injectable()
 export class GatewayTranscriptionDriver extends TranscriptionDriver {
@@ -39,12 +39,7 @@ export class GatewayTranscriptionDriver extends TranscriptionDriver {
         const startedAt: number = performance.now();
         const signal: AbortSignal = callSignalOf(call.spec.timeoutMs);
         try {
-            const result: TranscribeResult = await transcribe({
-                model: createGateway({ apiKey: call.credentials.apiKey }).transcriptionModel(call.credentials.modelId),
-                audio: call.audio,
-                maxRetries: 0,
-                abortSignal: signal
-            });
+            const result: TranscribeResult = await transcribeGatewayAudio(call.credentials, call.audio, signal);
             return this.resultOf(result, attempt, Math.round(performance.now() - startedAt));
         } catch (error: unknown) {
             return providerCallErrorOf(error, signal.aborted);

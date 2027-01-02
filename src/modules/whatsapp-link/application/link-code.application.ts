@@ -43,7 +43,7 @@ export class LinkCodeApplication {
     }
 
     private async ensureConsent(accepted: boolean): Promise<void> {
-        if (await this.consent.isGranted()) {
+        if (await this.consent.isGranted('aggregates')) {
             return;
         }
         if (!accepted) {

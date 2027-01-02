@@ -7,6 +7,7 @@ import { AssistantChatExporter } from '../../src/modules/assistant-chat/services
 import { AssistantChatMemberLifecycle } from '../../src/modules/assistant-chat/services/assistant-chat.member-lifecycle';
 import { AssistantConversationExport } from '../../src/modules/assistant-chat/domain/assistant-chat.types';
 import { asRole } from '../support/as-role';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
 
@@ -148,7 +149,7 @@ describe('o copiloto continua a conversa do onboarding', () => {
     }
 
     it('current devolve a conversa de onboarding para quem a começou, com o payload do roteiro, e o turno livre entra nela', async () => {
-        const owner: Account = await harness.signUp('onb_chat_paused');
+        const owner: Account = await allowModel(harness, await harness.signUp('onb_chat_paused'));
         const paused: OnboardingBody = await act(owner, { type: 'SKIP' });
         expect(paused.status).toBe('paused');
         const system: ScriptMessage | undefined = paused.messages.find((message: ScriptMessage) => message.role === 'system');
@@ -166,7 +167,7 @@ describe('o copiloto continua a conversa do onboarding', () => {
         expect(started.conversationId).toBe(paused.conversationId);
         const answered = await turn(owner, started.turnId);
         expect(answered.status).toBe(200);
-        expect(answered.body).toMatchObject({ status: 'done', answer: { source: 'help', text: 'Abra **Gastos** no menu.' } });
+        expect(answered.body).toMatchObject({ status: 'done', answer: { source: 'ai', text: 'Abra **Gastos** no menu.' } });
         const sentToModel: string = JSON.stringify(generate.mock.calls);
         expect(sentToModel).toContain('onde vejo meus gastos?');
         expect(sentToModel).not.toContain(system?.text ?? 'system line missing');
@@ -185,7 +186,7 @@ describe('o copiloto continua a conversa do onboarding', () => {
     });
 
     it('na conversa de onboarding concluída o turno com conversationId funciona como num chat normal', async () => {
-        const owner: Account = await harness.signUp('onb_chat_done');
+        const owner: Account = await allowModel(harness, await harness.signUp('onb_chat_done'));
         await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
         const done: OnboardingBody = await act(owner, { type: 'FINISH_NOW' });
         expect(done.status).toBe('done');
@@ -203,7 +204,7 @@ describe('o copiloto continua a conversa do onboarding', () => {
     });
 
     it('uma conversa chat mais recente vence a de onboarding, e a de onboarding volta quando ela fica mais recente', async () => {
-        const owner: Account = await harness.signUp('onb_chat_recent');
+        const owner: Account = await allowModel(harness, await harness.signUp('onb_chat_recent'));
         const opened: OnboardingBody = await onboarding(owner);
         await harness.pg.query(`UPDATE "AssistantConversations" SET "lastMessageAt" = now() - interval '1 hour' WHERE "id" = $1`, [
             opened.conversationId
@@ -223,7 +224,7 @@ describe('o copiloto continua a conversa do onboarding', () => {
     });
 
     it('para outro membro nada muda: current não devolve a conversa de onboarding e o turno nela responde 404', async () => {
-        const owner: Account = await harness.signUp('onb_chat_member');
+        const owner: Account = await allowModel(harness, await harness.signUp('onb_chat_member'));
         const editor: Account = await asRole(harness, owner, 'editor');
         const opened: OnboardingBody = await act(owner, { type: 'SKIP' });
         const started: StartedBody = await ask(owner, { text: 'quanto custa o Premium?' }, 'Veja o [Plano e uso](/settings/plan).');
@@ -247,7 +248,7 @@ describe('o copiloto continua a conversa do onboarding', () => {
     });
 
     it('DELETE na conversa de onboarding apaga só as perguntas livres, responde 204 e mantém a conversa e o roteiro', async () => {
-        const owner: Account = await harness.signUp('onb_chat_delete');
+        const owner: Account = await allowModel(harness, await harness.signUp('onb_chat_delete'));
         const opened: OnboardingBody = await act(owner, { type: 'SKIP' });
         await ask(owner, { text: 'onde vejo meus gastos?' }, 'Abra **Gastos** no menu.');
         expect((await current(owner)).messages).toHaveLength(opened.messages.length + 2);
@@ -268,7 +269,7 @@ describe('o copiloto continua a conversa do onboarding', () => {
     });
 
     it('as perguntas livres de quem começou não aparecem para outro Editor no roteiro, na exportação, e saem com a pessoa', async () => {
-        const owner: Account = await harness.signUp('onb_chat_privacy');
+        const owner: Account = await allowModel(harness, await harness.signUp('onb_chat_privacy'));
         const editor: Account = await asRole(harness, owner, 'editor');
         const opened: OnboardingBody = await act(owner, { type: 'SKIP' });
         await ask(owner, { text: 'quanto gastei com mercado?' }, 'Veja em **Gastos**.');

@@ -184,12 +184,12 @@ export const SETTINGS_HELP_ENTRIES: readonly HelpEntry[] = [
         id: 'settings-privacy',
         pt: {
             title: 'Dados e privacidade',
-            body: 'Reúne a permissão para enviar totais agregados a um modelo de linguagem, a exportação e a exclusão da conta, e a lista de acessos do suporte. Toda vez que alguém da equipe abre os dados da conta, precisa dar um motivo, e cada abertura fica registrada.',
+            body: 'Reúne a permissão para enviar dados ao modelo de linguagem, a exportação e a exclusão da conta, e a lista de acessos do suporte. Toda vez que alguém da equipe abre os dados da conta, precisa dar um motivo, e cada abertura fica registrada.',
             steps: ['Abra Dados e privacidade, em Configurações.']
         },
         en: {
             title: 'Data and privacy',
-            body: 'Gathers the permission to send aggregated totals to a language model, the export and deletion of the account, and the list of support accesses. Every time someone from the team opens the account data, they must give a reason, and each access is recorded.',
+            body: 'Gathers the permission to send data to the language model, the export and deletion of the account, and the list of support accesses. Every time someone from the team opens the account data, they must give a reason, and each access is recorded.',
             steps: ['Open Data and privacy, in Settings.']
         },
         screen: { path: '/settings/privacy', pt: 'Dados e privacidade', en: 'Data and privacy' },

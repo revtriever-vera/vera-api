@@ -23,6 +23,7 @@ import {
     INVESTMENT_EXTRACT_TEXT_INTRO
 } from '../domain/prompts/investment-extract.prompt';
 import { InvestmentImportLogService } from './investment-import-log.service';
+import type { FileConsentCheck } from '../../ai-assistant/services/ai-consent.service';
 import { NoteAssetResolverService } from './note-asset-resolver.service';
 
 const THROTTLE_KEY: string = 'investment-import-model';
@@ -63,15 +64,15 @@ export class ModelReaderService {
         return modelFileKindOf(bytes) !== null;
     }
 
-    public async read(bytes: Uint8Array, consent: boolean): Promise<ParsedInvestmentStatement> {
+    public async read(bytes: Uint8Array, consent: FileConsentCheck): Promise<ParsedInvestmentStatement> {
         const kind: ModelFileKind | null = modelFileKindOf(bytes);
         if (kind === null) {
             throw new ModelUnreadableError('invalid_response');
         }
-        await this.assertAllowed(consent);
+        await this.assertAllowed(await consent());
         const document: ModelDocument = await modelDocumentOf(bytes, kind, INVESTMENT_PROMPTS);
         const answers: ModelAnswers = await collectAnswers(document.requests, specOf().maxCostMicros, async (request: ModelRequest) =>
-            this.generate(request)
+            this.generate(request, consent)
         );
         const statement: ParsedInvestmentStatement = await this.statementOf(answers, kind, bytes.byteLength);
         this.report(answers, statement, kind, bytes.byteLength);
@@ -96,13 +97,16 @@ export class ModelReaderService {
             throw new ModelUnavailableError();
         }
         if (!consent) {
-            throw new ModelConfirmationRequiredError();
+            throw new ModelConfirmationRequiredError(this.availability.selfHosted);
         }
         const companyId: string = this.context.get().companyId ?? '';
         await this.throttle.assertAllowed(`${THROTTLE_KEY}:${companyId}`, MODEL_READS_PER_HOUR, ONE_HOUR_SECONDS);
     }
 
-    private async generate(request: ModelRequest): Promise<LlmGenerationResponse> {
+    private async generate(request: ModelRequest, consent: FileConsentCheck): Promise<LlmGenerationResponse> {
+        if (!(await consent())) {
+            throw new ModelConfirmationRequiredError(this.availability.selfHosted);
+        }
         try {
             return await this.llm.generate({
                 task: LLM_TASKS.investmentExtract,

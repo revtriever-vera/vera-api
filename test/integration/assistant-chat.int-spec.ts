@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppContext } from '../../src/core/context/app-context.port';
+import { LlmProviderUnavailableError, NO_ZDR_PROVIDERS } from '../../src/core/llm/llm.errors';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { UsageSnapshotService } from '../../src/core/usage/services/usage-snapshot.service';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
+import { AssistantAccessService } from '../../src/modules/assistant-chat/services/assistant-access.service';
 import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/access/queue/assistant-turn.handler';
 import { AssistantConversationApplication } from '../../src/modules/assistant-chat/application/assistant-conversation.application';
 import { AssistantChatEraser } from '../../src/modules/assistant-chat/services/assistant-chat.eraser';
@@ -13,6 +15,7 @@ import { User } from '../../src/modules/identity/domain/identity.types';
 import { UserDomain } from '../../src/modules/identity/domain/user.domain';
 import { AuthTokens, SessionIssuerPort } from '../../src/modules/identity/ports/session-issuer.port';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -94,6 +97,13 @@ describe('assistant chat', () => {
         await harness.stop();
     });
 
+    function helpOnly(): void {
+        const mode = vi.spyOn(harness.app.get(AssistantAccessService, { strict: false }), 'modeOf').mockResolvedValue('help');
+        onTestFinished(() => {
+            mode.mockRestore();
+        });
+    }
+
     async function premium(label: string, withConsent: boolean): Promise<Account> {
         const account: Account = await harness.signUp(label);
         const contracts: PlanContractService = harness.app.get(PlanContractService, { strict: false });
@@ -101,7 +111,7 @@ describe('assistant chat', () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
         if (withConsent) {
-            await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+            await allowModel(harness, account);
         }
         return account;
     }
@@ -147,7 +157,7 @@ describe('assistant chat', () => {
 
     async function consented(label: string): Promise<Account> {
         const account: Account = await harness.signUp(label);
-        await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        await allowModel(harness, account);
         return account;
     }
 
@@ -169,7 +179,8 @@ describe('assistant chat', () => {
     }
 
     it('Free pergunta e recebe a resposta em modo help, com a chamada e o uso gravados como help', async () => {
-        const free: Account = await harness.signUp('chat-free');
+        const free: Account = await consented('chat-free');
+        helpOnly();
 
         const started: StartedBody = await ask(free, 'onde vejo meus gastos?');
         const answered = await turn(free, started.turnId);
@@ -188,7 +199,8 @@ describe('assistant chat', () => {
     });
 
     it('em help usa help_search, responde com o link da tela e registra a ferramenta usada', async () => {
-        const free: Account = await harness.signUp('chat-help-tool');
+        const free: Account = await consented('chat-help-tool');
+        helpOnly();
         llm.enqueue({ text: '', toolUses: [{ toolUseId: 'u1', name: 'help_search', input: { query: 'reduzir gastos' } }] });
         llm.enqueue('Veja os cortes em [Cortes](/spending/cuts).');
         const started = await harness.call<StartedBody>(free.token, 'POST', '/assistant/turns', { text: 'como reduzir gastos?' });
@@ -214,51 +226,39 @@ describe('assistant chat', () => {
         expect(calls.rows.map((row) => row.feature)).toEqual(['ai']);
     });
 
-    it('Premium sem permissão cai em help; com permissão responde em ai', async () => {
-        const without: Account = await premium('chat-noconsent', false);
-        const withConsent: Account = await premium('chat-consent', true);
-
-        const helpTurn: StartedBody = await ask(without, 'como adiciono um ativo?');
-        const aiTurn: StartedBody = await ask(withConsent, 'como adiciono um ativo?');
-
-        expect((await turn(without, helpTurn.turnId)).body.answer?.source).toBe('help');
-        expect((await turn(withConsent, aiTurn.turnId)).body.answer?.source).toBe('ai');
-        const calls = await harness.pg.query<{ feature: string }>('SELECT "feature" FROM "LlmCalls" WHERE "companyId" = $1', [
-            withConsent.company.id
-        ]);
-        expect(calls.rows.map((row) => row.feature)).toEqual(['ai']);
-    });
-
-    it('estado de acesso por resposta: Free e Premium sem permissão veem permission_required, e pergunta sobre o plano fica ok', async () => {
+    it('o modo de ajuda também bloqueia perguntas sem autorização ou com o aviso antigo, antes de gravar e enfileirar', async () => {
         const free: Account = await harness.signUp('chat-access-free');
         const without: Account = await premium('chat-access-noconsent', false);
-        const withConsent: Account = await premium('chat-access-consent', true);
-        const lockedTurn = async (account: Account, text: string): Promise<StartedBody> => {
-            llm.enqueue({ text: '', toolUses: [{ toolUseId: 'u1', name: 'data_locked', input: {} }] });
-            llm.enqueue(text);
-            const started = await harness.call<StartedBody>(account.token, 'POST', '/assistant/turns', { text: 'quanto gastei no mês?' });
-            await drain(account);
-            return started.body;
-        };
+        const legacy: Account = await premium('chat-legacy', false);
+        await harness.call(legacy.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        const before: number = publisher.published.length;
+        for (const account of [free, without, legacy]) {
+            const reply = await harness.call<ProblemBody>(account.token, 'POST', '/assistant/turns', { text: 'como exporto meus dados?' });
+            expect(reply).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+            expect(
+                await count('SELECT count(*)::int AS total FROM "AssistantConversations" WHERE "companyId" = $1', [account.company.id])
+            ).toBe(0);
+            expect(await count('SELECT count(*)::int AS total FROM "LlmCalls" WHERE "companyId" = $1', [account.company.id])).toBe(0);
+        }
+        expect(publisher.published).toHaveLength(before);
+    });
 
-        const freeTurn: StartedBody = await lockedTurn(free, 'Falta permitir em [Dados e privacidade](/settings/privacy).');
-        const withoutTurn: StartedBody = await lockedTurn(without, 'Falta permitir em [Dados e privacidade](/settings/privacy).');
-        const planTurn: StartedBody = await ask(without, 'o que o Premium inclui?', 'Veja o [Plano e uso](/settings/plan).');
-        const okTurn: StartedBody = await ask(withConsent, 'como adiciono um ativo?');
-
-        expect((await turn(free, freeTurn.turnId)).body.answer).toMatchObject({ access: 'permission_required', sentAvailable: false });
-        expect((await turn(without, withoutTurn.turnId)).body.answer).toMatchObject({ access: 'permission_required' });
-        expect((await turn(without, planTurn.turnId)).body.answer?.access).toBe('ok');
-        expect((await turn(withConsent, okTurn.turnId)).body.answer?.access).toBe('ok');
-        const history = await harness.call<ConversationBody>(without.token, 'GET', '/assistant/conversations/current');
-        expect(history.body.messages.filter((message) => message.role === 'vera').map((message) => message.access)).toEqual([
-            'permission_required',
-            'ok'
-        ]);
+    it('revogar entre o envio e o processamento bloqueia a chamada mesmo na ajuda', async () => {
+        const owner: Account = await premium('chat-queued', true);
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'como exporto meus dados?' });
+        expect(started.status).toBe(202);
+        expect((await harness.call(owner.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        const generate = vi.spyOn(llm, 'generate');
+        onTestFinished(() => {
+            generate.mockRestore();
+        });
+        await drain(owner);
+        expect(generate).not.toHaveBeenCalled();
+        expect((await turn(owner, started.body.turnId)).body.status).toBe('failed');
     });
 
     it('a conversa é de quem pergunta: outra pessoa da conta e outra conta recebem 404, e a lista da outra conta vem vazia', async () => {
-        const owner: Account = await harness.signUp('chat-private');
+        const owner: Account = await consented('chat-private');
         const colleague: Account = await memberOf(owner);
         const stranger: Account = await harness.signUp('chat-stranger');
         const started: StartedBody = await ask(owner, 'oi, onde fica a carteira?');
@@ -284,7 +284,7 @@ describe('assistant chat', () => {
     });
 
     it('continua a conversa atual, devolve as últimas 20 mensagens e apaga a conversa a pedido', async () => {
-        const owner: Account = await harness.signUp('chat-history');
+        const owner: Account = await consented('chat-history');
         for (let index = 0; index < 11; index += 1) {
             await ask(owner, `pergunta ${String(index)}`);
         }
@@ -306,7 +306,8 @@ describe('assistant chat', () => {
     });
 
     it('teto da ajuda de R$ 0,50 estourado no Free: usage.cap_reached com resetsAt e nada gravado', async () => {
-        const free: Account = await harness.signUp('chat-cap');
+        const free: Account = await consented('chat-cap');
+        helpOnly();
         await harness.pg.query(
             `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
              VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'help','ask_vera_app_step','seed',500000,'answered')`,
@@ -324,7 +325,7 @@ describe('assistant chat', () => {
         );
     });
 
-    it('o Free gasta no máximo R$ 5 no total: com R$ 5 gastos, a ajuda também recebe 429 com plan free, com ou sem permissão', async () => {
+    it('a ajuda respeita o teto do Free e confere a autorização antes de informar a cota', async () => {
         const seed = async (account: Account): Promise<void> => {
             for (const [feature, micros] of [
                 ['ai', 4_600_000],
@@ -337,11 +338,10 @@ describe('assistant chat', () => {
                 );
             }
         };
-        const withConsent: Account = await harness.signUp('chat-free-cap');
+        const withConsent: Account = await consented('chat-free-cap');
         const without: Account = await harness.signUp('chat-free-cap-noconsent');
         await seed(withConsent);
         await seed(without);
-        await harness.call(withConsent.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
 
         const refusedWith = await harness.call<ProblemBody>(withConsent.token, 'POST', '/assistant/turns', { text: 'quanto gastei?' });
         const refusedWithout = await harness.call<ProblemBody>(without.token, 'POST', '/assistant/turns', { text: 'como exporto?' });
@@ -351,14 +351,14 @@ describe('assistant chat', () => {
 
         expect(refusedWith.status).toBe(429);
         expect(refusedWith.body).toMatchObject({ type: 'usage.cap_reached', meta: { feature: 'help', plan: 'free' } });
-        expect(refusedWithout.status).toBe(429);
-        expect(refusedWithout.body).toMatchObject({ type: 'usage.cap_reached', meta: { feature: 'help', plan: 'free' } });
+        expect(refusedWithout).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
         expect(state).toMatchObject({ capMicros: 5_000_000, usedMicros: 5_000_000, state: 'paused' });
         expect(state.help).toMatchObject({ separate: true, capMicros: 500_000, usedMicros: 400_000, state: 'paused' });
     });
 
     it('o teto da ajuda do Free não trava quem tem o plano: no Premium a ajuda divide o teto do total', async () => {
-        const owner: Account = await premium('chat-premium-help', false);
+        const owner: Account = await premium('chat-premium-help', true);
+        helpOnly();
         await harness.pg.query(
             `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")
              VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'help','ask_vera_app_step','seed',900000,'answered')`,
@@ -371,7 +371,7 @@ describe('assistant chat', () => {
     });
 
     it('falha ao enfileirar não deixa conversa nem mensagens; falha do modelo deixa a pergunta e uma resposta failed', async () => {
-        const owner: Account = await harness.signUp('chat-failure');
+        const owner: Account = await consented('chat-failure');
         publisher.failNext = true;
 
         const refused = await harness.call<ProblemBody>(owner.token, 'POST', '/assistant/turns', { text: 'oi?' });
@@ -396,8 +396,21 @@ describe('assistant chat', () => {
         ]);
     });
 
+    it('a recusa por privacidade chega à consulta do turno e ao histórico sem o erro bruto', async () => {
+        const owner = await consented('chat-privacy-failure');
+        llm.enqueueFailure(new LlmProviderUnavailableError(NO_ZDR_PROVIDERS, 1, new Error('private diagnostic')));
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'quanto gastei?' });
+        await drain(owner);
+        const failure = { status: 'failed', error: { code: 'ai.provider_unavailable', reason: NO_ZDR_PROVIDERS } };
+        const response = await turn(owner, started.body.turnId);
+        const history = await harness.call<ConversationBody>(owner.token, 'GET', '/assistant/conversations/current');
+        expect(response.body).toMatchObject(failure);
+        expect(history.body.messages.at(-1)).toMatchObject(failure);
+        expect(JSON.stringify([response.body, history.body])).not.toContain('private diagnostic');
+    });
+
     it('turno pendente além do prazo vira failed na leitura, e a resposta tardia não o reabre', async () => {
-        const owner: Account = await harness.signUp('chat-stale');
+        const owner: Account = await consented('chat-stale');
         llm.enqueue('resposta tardia');
         const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'oi?' });
         await harness.pg.query(`UPDATE "AssistantMessages" SET "createdAt" = now() - interval '10 minutes' WHERE "companyId" = $1`, [
@@ -410,7 +423,7 @@ describe('assistant chat', () => {
     });
 
     it('valida o corpo: texto vazio ou acima de 1000 caracteres dá 400', async () => {
-        const owner: Account = await harness.signUp('chat-validation');
+        const owner: Account = await consented('chat-validation');
 
         expect((await harness.call(owner.token, 'POST', '/assistant/turns', { text: '' })).status).toBe(400);
         expect((await harness.call(owner.token, 'POST', '/assistant/turns', { text: 'a'.repeat(1001) })).status).toBe(400);
@@ -419,7 +432,7 @@ describe('assistant chat', () => {
     });
 
     it('feedback conta o sinal e responde 204', async () => {
-        const owner: Account = await harness.signUp('chat-feedback');
+        const owner: Account = await consented('chat-feedback');
         const started: StartedBody = await ask(owner, 'onde fica?');
 
         const response = await harness.call(owner.token, 'POST', `/assistant/turns/${started.turnId}/feedback`, { helpful: false });
@@ -431,7 +444,7 @@ describe('assistant chat', () => {
     });
 
     it('retenção apaga com 31 dias e mantém com 29; desligar a permissão zera o que foi enviado', async () => {
-        const owner: Account = await harness.signUp('chat-retention');
+        const owner: Account = await consented('chat-retention');
         const old: StartedBody = await ask(owner, 'pergunta antiga');
         const fresh: StartedBody = await ask(owner, 'pergunta recente');
         await harness.pg.query(`UPDATE "AssistantMessages" SET "createdAt" = now() - interval '31 days' WHERE "id" = $1`, [old.turnId]);
@@ -457,7 +470,7 @@ describe('assistant chat', () => {
     });
 
     it('exporta só a conversa de quem pede, apaga a da pessoa que sai e tudo da conta na exclusão', async () => {
-        const owner: Account = await harness.signUp('chat-lgpd');
+        const owner: Account = await consented('chat-lgpd');
         const colleague: Account = await memberOf(owner);
         await ask(owner, 'pergunta do dono');
         await ask(colleague, 'pergunta do colega');

@@ -9,6 +9,7 @@ import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { POSITION_SEEDS, PositionSeed } from '../support/portfolio-fixtures';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedAsset, seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -138,7 +139,7 @@ describe('assistant chat: o print da corretora atualiza os preços', () => {
         await harness.inCompany(account.company.id, async () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
-        await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        await allowModel(harness, account);
         return account;
     }
 
@@ -314,11 +315,11 @@ describe('assistant chat: o print da corretora atualiza os preços', () => {
         expect((await printTurn(other, US_PRINT, IMPORT_USE)).tool).toBe('investment_import');
     });
 
-    it('a leitura conta no uso de IA da conta; sem o envio confirmado nada vai ao modelo; com a cota estourada, a resposta de limite', async () => {
+    it('a leitura conta no uso de IA da conta; uma recusa explícita impede o envio; com a cota estourada, a resposta de limite', async () => {
         const owner: Account = await premium('price-usage');
         await hold(owner, { AAPL: '10', VOO: '2' });
 
-        const refused: Reply<ProblemBody> = await send<ProblemBody>(owner.token, { text: 'atualiza' });
+        const refused: Reply<ProblemBody> = await send<ProblemBody>(owner.token, { text: 'atualiza', modelConsent: 'false' });
 
         expect([refused.status, refused.body.type]).toEqual([428, 'model.confirmation_required']);
         expect(requests).toHaveLength(0);
@@ -328,7 +329,7 @@ describe('assistant chat: o print da corretora atualiza os preços', () => {
         ]);
         expect(usage.rows.map((row) => row.task)).toContain('investment_extract');
 
-        const capped: Account = await harness.signUp('price-capped');
+        const capped: Account = await allowModel(harness, await harness.signUp('price-capped'));
         await hold(capped, { AAPL: '10', VOO: '2' });
         await harness.pg.query(
             `INSERT INTO "PaidUsageEntries" ("id","companyId","period","feature","task","referenceId","costMicros","outcome")

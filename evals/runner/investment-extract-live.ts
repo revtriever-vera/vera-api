@@ -67,7 +67,9 @@ function catalogOf(): AssetCatalogService {
 
 async function runCase(reader: ModelReaderService, item: NoteCase): Promise<string[]> {
     try {
-        const statement: ParsedInvestmentStatement = await reader.read(new Uint8Array(noteFileOf(item)), true);
+        const statement: ParsedInvestmentStatement = await reader.read(new Uint8Array(noteFileOf(item)), (): Promise<boolean> =>
+            Promise.resolve(true)
+        );
         return problemsOfNoteStatement(item, statement);
     } catch (error: unknown) {
         return [`failed: ${error instanceof Error ? error.message : 'unknown error'}`];

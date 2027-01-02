@@ -82,11 +82,9 @@ export const previewBodySchema = z.object({
     mapping: mappingTextSchema.optional(),
     modelConsent: z
         .enum(['true', 'false'])
+        .transform((value: 'true' | 'false'): boolean => value === 'true')
         .optional()
-        .transform((value: 'true' | 'false' | undefined): boolean => value === 'true')
-        .describe(
-            'Send `true` after the person agrees that this PDF or image goes to a language model, transaction descriptions included (they may hold names of stores and people). Without it, such a file is refused with imports.model_confirmation_required and nothing is sent. Valid only for this request'
-        )
+        .describe('Legacy field. False declines this upload. True does not replace the account permission in /ai/consent')
 });
 
 const accountChoiceShape = {

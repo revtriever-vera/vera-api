@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PortfolioSnapshotService } from '../../portfolio/services/portfolio-snapshot.service';
 import { SpendingSummaryService } from '../../spending-summary/services/spending-summary.service';
-import { AI_NOTICE_VERSION } from '../domain/ai-notice';
+import { AGGREGATE_NOTICE_VERSION } from '../domain/ai-notice';
 import { AiAssistantLogService } from '../services/ai-assistant-log.service';
 import { AiAssistantMetricsService } from '../services/ai-assistant-metrics.service';
 import { MonthlyReviewSourceRegistry } from '../services/monthly-review-source.registry';
@@ -39,7 +39,7 @@ describe('AiPayloadApplication', () => {
         const view = await application.build({ kind: 'month', month: '2026-09' });
 
         expect(buildSummary).toHaveBeenCalledWith('2026-09');
-        expect(view).toEqual({ kind: 'month', noticeVersion: AI_NOTICE_VERSION, payload: { mes: '2026-10' } });
+        expect(view).toEqual({ kind: 'month', noticeVersion: AGGREGATE_NOTICE_VERSION, payload: { mes: '2026-10' } });
         expect(payloadBuilt).toHaveBeenCalledWith('month', expect.any(Number));
         expect(contextBytes).toHaveBeenCalledWith('month', expect.any(Number));
     });

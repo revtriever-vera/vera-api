@@ -19,6 +19,7 @@ function build(previous: { createdAt: string } | null = null) {
     const metrics = { imported: vi.fn() };
     const models = { accepts: vi.fn().mockReturnValue(false), preview: vi.fn(), expire: vi.fn() };
     const ingestion = { countUncategorizedOutgoing: vi.fn().mockResolvedValue(1) };
+    const consent = { fileCheck: vi.fn(() => () => Promise.resolve(false)) };
     const application = new StatementPreviewService(
         new StatementParserService(new TransactionFingerprintService()),
         imports as unknown as TransactionImportService,
@@ -26,9 +27,10 @@ function build(previous: { createdAt: string } | null = null) {
         models as unknown as StatementModelPreviewService,
         ingestion as unknown as TransactionIngestionService,
         logs as unknown as StatementImportLogService,
-        metrics as unknown as StatementImportMetricsService
+        metrics as unknown as StatementImportMetricsService,
+        consent as never
     );
-    return { application, imports, accounts, logs, metrics, models, ingestion };
+    return { application, imports, accounts, logs, metrics, models, ingestion, consent };
 }
 
 const upload = (name: string, originalname: string = name) => ({ buffer: fixture(name), originalname, size: fixture(name).length });
@@ -91,17 +93,23 @@ describe('StatementPreviewService', () => {
         expect(metrics.imported).toHaveBeenCalledWith('csv_nubank_card', 'previewed');
     });
 
-    it('PDF ou imagem vai para a leitura pelo modelo com o consentimento do pedido, e o texto fica de fora', async () => {
-        const { application, models, imports } = build();
+    it('um campo do formulário não autoriza a leitura. A tela antiga confirma um arquivo específico', async () => {
+        const { application, models, imports, consent } = build();
         models.accepts.mockReturnValue(true);
         models.preview.mockResolvedValue({ format: 'model' });
         const pdf = { buffer: Buffer.from('%PDF-1.4'), originalname: 'extrato.pdf', size: 8 };
 
         const preview = await application.preview(pdf, { modelConsent: true });
+        await application.preview(pdf, {}, true);
         await application.preview(pdf, {});
 
         expect(preview).toEqual({ format: 'model' });
-        expect(models.preview.mock.calls.map((call: unknown[]) => call[1])).toEqual([true, false]);
+        expect(consent.fileCheck.mock.calls).toEqual([
+            [true, false],
+            [undefined, true],
+            [undefined, false]
+        ]);
+        expect(models.preview).toHaveBeenCalledWith(pdf, expect.any(Function), null);
         expect(imports.findCompletedByHash).not.toHaveBeenCalled();
     });
 

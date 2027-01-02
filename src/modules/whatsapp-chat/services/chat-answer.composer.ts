@@ -4,7 +4,7 @@ import type { ResolvedSender } from '../../whatsapp-link/services/link-resolver.
 import { AskVeraAnswer, AskVeraService } from '../../ai-assistant/services/ask-vera.service';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { WHATSAPP_CHANNEL_TOOLS } from '../domain/channel-tools';
-import { chatTextsFor } from '../domain/fixed-replies';
+import { modelFailureText } from '../domain/fixed-replies';
 import { ChatReplier } from './chat-replier.service';
 import { CollectedTurn } from './chat-turn.collector';
 import { ChatTelemetry } from './chat-telemetry.service';
@@ -64,6 +64,6 @@ export class ChatAnswerComposer {
                 proposals: []
             };
         }
-        return { text: chatTextsFor(sender.locale).unavailable, portfolio: false, proposals: [] };
+        return { text: modelFailureText(sender.locale, error), portfolio: false, proposals: [] };
     }
 }

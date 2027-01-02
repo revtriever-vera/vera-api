@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { MAX_IMPORT_CORRECTIONS, MAX_SCREEN_PATH_CHARS, MAX_TURN_CHARS } from '../domain/assistant-chat.types';
 
 export const sendTurnBodySchema = z
@@ -29,9 +30,7 @@ export const sendTurnBodySchema = z
         modelConsent: z
             .enum(['true', 'false'])
             .optional()
-            .describe(
-                'Multipart only. Send `true` after the person agrees that the `file` goes to a language model (a PDF, image or photo). Without it, such a file is refused with model.confirmation_required and nothing is sent. Valid only for this request'
-            )
+            .describe('Legacy field for attachments. False declines this upload. True does not replace the permission in /ai/consent')
     })
     .strict();
 
@@ -123,8 +122,14 @@ export const turnStartedResponseSchema = z.object({
     conversationId: z.string().uuid().describe('Conversation the turn belongs to')
 });
 
+const turnErrorSchema = z
+    .object({ code: z.literal('ai.provider_unavailable'), reason: z.literal(NO_ZDR_PROVIDERS) })
+    .optional()
+    .describe('Present if the gateway has no provider that meets the required privacy settings');
+
 export const turnResponseSchema = z.object({
     status: z.enum(['pending', 'done', 'failed']).describe('pending while the answer is written'),
+    error: turnErrorSchema,
     answer: z
         .object({
             text: z.string().describe('The answer, in markdown'),
@@ -172,6 +177,7 @@ export const conversationResponseSchema = z.object({
                     .describe('Who wrote it; system lines come only from the onboarding script, in the onboarding conversation'),
                 text: z.string().describe('The text'),
                 status: z.enum(['pending', 'done', 'failed']).describe('Status of the message'),
+                error: turnErrorSchema,
                 toolsUsed: z.array(z.string()).describe('Tools the answer used'),
                 access: accessSchema,
                 sentAvailable: z.boolean().describe('The figures sent to the language model are still stored'),

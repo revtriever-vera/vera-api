@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { LlmDriverCall } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { JsonObject, LlmContentBlock, LlmMessage, LlmToolUse } from '../../src/core/llm/llm.types';
@@ -6,6 +6,7 @@ import { QueueEnvelope } from '../../src/core/queue/queue.types';
 import { moneyText } from '../../src/modules/ai-assistant/domain/context/money-text';
 import { AskVeraToolPort } from '../../src/modules/ai-assistant/services/ask-vera-tool.port';
 import { AskVeraToolRegistry } from '../../src/modules/ai-assistant/services/ask-vera-tool.registry';
+import { AssistantAccessService } from '../../src/modules/assistant-chat/services/assistant-access.service';
 import { AssistantTurnRequestedHandler } from '../../src/modules/assistant-chat/access/queue/assistant-turn.handler';
 import { WHATSAPP_CHANNEL_TOOLS } from '../../src/modules/whatsapp-chat/domain/channel-tools';
 import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
@@ -21,6 +22,7 @@ import { FinancialAccountService } from '../../src/modules/transactions/services
 import { SpendingDataset, SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
+import { allowModel } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { addPrototypePositions, seedPrototypeAssets, seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -154,6 +156,13 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         await harness.stop();
     });
 
+    function helpOnly(): void {
+        const mode = vi.spyOn(harness.app.get(AssistantAccessService, { strict: false }), 'modeOf').mockResolvedValue('help');
+        onTestFinished(() => {
+            mode.mockRestore();
+        });
+    }
+
     async function premium(label: string, withConsent: boolean = true): Promise<Account> {
         const account: Account = await harness.signUp(label);
         const contracts: PlanContractService = harness.app.get(PlanContractService, { strict: false });
@@ -161,7 +170,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
             await contracts.open('premium', { startsAt: new Date(), subscriptionId: crypto.randomUUID() });
         });
         if (withConsent) {
-            await harness.call(account.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+            await allowModel(harness, account);
         }
         return account;
     }
@@ -270,21 +279,25 @@ describe('assistant chat: ferramentas de leitura no app', () => {
     }
 
     it('modo help só oferece as ferramentas de ajuda; modo ai oferece as de leitura, sem agenda nem lembrete', async () => {
-        const free: Account = await harness.signUp('tools-free');
+        const free: Account = await allowModel(harness, await harness.signUp('tools-free'));
         const withoutConsent: Account = await premium('tools-no-consent', false);
         const withConsent: Account = await premium('tools-consent');
 
+        const mode = vi.spyOn(harness.app.get(AssistantAccessService, { strict: false }), 'modeOf').mockResolvedValue('help');
+        onTestFinished(() => {
+            mode.mockRestore();
+        });
         await askWithTools(free, 'como vejo meus números?', [toolUse('help_search', { query: 'números' })]);
         const freeTools: string[] = toolNamesOf(requests[0] as LlmDriverCall);
         requests = [];
-        await askWithTools(withoutConsent, 'como vejo meus números?', [toolUse('help_search', { query: 'números' })]);
-        const withoutTools: string[] = toolNamesOf(requests[0] as LlmDriverCall);
-        requests = [];
+        const blocked = await harness.call(withoutConsent.token, 'POST', '/assistant/turns', { text: 'como vejo meus números?' });
+        expect(blocked).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+        expect(requests).toHaveLength(0);
+        mode.mockRestore();
         await askWithTools(withConsent, 'como vejo meus números?', [toolUse('help_search', { query: 'números' })]);
         const withTools: string[] = toolNamesOf(requests[0] as LlmDriverCall);
 
         expect(freeTools).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
-        expect(withoutTools).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
         expect(withTools).toEqual([...READ_TOOLS, ...OWNER_ACTION_TOOLS].sort());
     });
 
@@ -478,7 +491,7 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         expect(answered.answer?.text).not.toContain('https://');
     });
 
-    it('desligar a permissão no meio da conversa: o sent é apagado e o próximo turno volta a help, sem ferramenta de número', async () => {
+    it('desligar a permissão apaga o sent e bloqueia o próximo turno', async () => {
         const owner: Account = await richAccount('tools-revoke');
         const first: StartedBody = await askWithTools(owner, 'como está minha carteira?', [toolUse('portfolio_overview')]);
         expect((await sentOf(owner, first.turnId)).body.sent).toHaveLength(1);
@@ -489,14 +502,14 @@ describe('assistant chat: ferramentas de leitura no app', () => {
         expect((await sentOf(owner, first.turnId)).body.sent).toEqual([]);
         expect((await turn(owner, first.turnId)).answer?.sentAvailable).toBe(false);
         requests = [];
-        const second: StartedBody = await askWithTools(owner, 'e agora?', [toolUse('help_search', { query: 'carteira' })]);
-        expect((await turn(owner, second.turnId)).answer?.source).toBe('help');
-        expect(toolNamesOf(requests[0] as LlmDriverCall)).toEqual(['data_locked', 'help_search', 'study_search', 'where_is']);
+        const second = await harness.call(owner.token, 'POST', '/assistant/turns', { text: 'e agora?' });
+        expect(second).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+        expect(requests).toHaveLength(0);
         const features = await harness.pg.query<{ feature: string }>(
             'SELECT DISTINCT "feature" FROM "LlmCalls" WHERE "companyId" = $1 ORDER BY "feature"',
             [owner.company.id]
         );
-        expect(features.rows.map((row) => row.feature)).toEqual(['ai', 'help']);
+        expect(features.rows.map((row) => row.feature)).toEqual(['ai']);
     });
 
     it('duas companies: o sent é só de quem perguntou, e as ferramentas leem só a própria conta', async () => {
@@ -641,7 +654,8 @@ describe('assistant chat: ferramentas de leitura no app', () => {
     });
 
     it('turno em help devolve sent vazio', async () => {
-        const free: Account = await harness.signUp('tools-help-sent');
+        const free: Account = await allowModel(harness, await harness.signUp('tools-help-sent'));
+        helpOnly();
         const started: StartedBody = await askWithTools(free, 'onde vejo meus gastos?', [toolUse('where_is', { topic: 'gastos' })]);
 
         const sent = await sentOf(free, started.turnId);

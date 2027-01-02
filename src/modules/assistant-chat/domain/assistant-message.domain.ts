@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { AssistantMessagesRepository } from '../repositories/assistant-messages.repository';
-import { AssistantMessage, AssistantPendingAction, FinishTurnInput, ScriptedMessageInput, TurnMode } from './assistant-chat.types';
+import {
+    AssistantMessage,
+    AssistantPendingAction,
+    FinishTurnInput,
+    ScriptedMessageInput,
+    TurnFailureReason,
+    TurnMode
+} from './assistant-chat.types';
 import { AssistantPendingActionDomain } from './assistant-pending-action.domain';
 
 @Injectable()
@@ -43,8 +50,8 @@ export class AssistantMessageDomain {
         return this.messages.finish(id, input);
     }
 
-    public async fail(id: string, mode: TurnMode): Promise<boolean> {
-        return this.messages.fail(id, mode);
+    public async fail(id: string, mode: TurnMode, failureReason: TurnFailureReason = null): Promise<boolean> {
+        return this.messages.fail(id, mode, failureReason);
     }
 
     public async eraseSent(): Promise<number> {

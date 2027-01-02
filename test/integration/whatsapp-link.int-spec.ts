@@ -279,7 +279,12 @@ describe('whatsapp link (hospedada, driver mock)', () => {
         expect(new Date(issued.expiresAt).getTime()).toBeLessThanOrEqual(Date.now() + 10 * 60_000);
         expect(outbox.list()).toHaveLength(0);
         const consent = await harness.call<{ granted: boolean; source: string }>(alice.token, 'GET', '/ai/consent');
-        expect(consent.body).toMatchObject({ granted: true, source: 'whatsapp_link' });
+        expect(consent.body).toMatchObject({
+            granted: true,
+            source: 'whatsapp_link',
+            acceptedNoticeVersion: 1,
+            unified: { granted: false }
+        });
         const stored = await harness.pg.query<{ codeHash: string }>('SELECT "codeHash" FROM "WhatsAppLinkCodes" WHERE "userId" = $1', [
             alice.user.id
         ]);

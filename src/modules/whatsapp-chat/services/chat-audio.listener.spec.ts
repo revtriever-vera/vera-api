@@ -31,7 +31,7 @@ const REQUEST: TranscriptionRequestedPayload = { wamid: 'wamid.a1', linkId: 'lin
 const AUDIO_BYTES: Uint8Array = new Uint8Array([1, 2, 3]);
 const AT: Date = new Date('2026-11-29T12:00:00.000Z');
 
-function build(options: { audio?: InboundAudio | null; download?: AudioDownload; transcribed?: string | Error } = {}) {
+function build(options: { granted?: boolean; audio?: InboundAudio | null; download?: AudioDownload; transcribed?: string | Error } = {}) {
     const logCalls: unknown[] = [];
     const logService = {
         info: vi.fn((entry: unknown) => logCalls.push(entry)),
@@ -60,14 +60,16 @@ function build(options: { audio?: InboundAudio | null; download?: AudioDownload;
                 : vi.fn().mockResolvedValue({ text: outcome, durationSeconds: 15, costMicros: 2300, callId: 'c1' })
     };
     const recorder = { transcribed: vi.fn().mockResolvedValue(true) };
+    const isGranted = vi.fn().mockResolvedValue(options.granted ?? true);
     const listener: ChatAudioListener = new ChatAudioListener(
         reader as unknown as WhatsAppConversationReader,
         audios as unknown as WhatsAppAudioService,
         transcription as unknown as LlmTranscriptionPort,
         recorder as unknown as WhatsAppInboundRecorder,
-        telemetry
+        telemetry,
+        { isGranted } as never
     );
-    return { listener, reader, audios, transcription, recorder, logCalls, logService, metrics };
+    return { listener, reader, audios, isGranted, transcription, recorder, logCalls, logService, metrics };
 }
 
 async function heard(options: Parameters<typeof build>[0] = {}): Promise<Heard> {
@@ -127,6 +129,22 @@ describe('ChatAudioListener', () => {
         expect(fixture.recorder.transcribed).not.toHaveBeenCalled();
     });
 
+    it('a revogação entre a entrada e o job impede até o download do áudio', async () => {
+        const fixture = build({ granted: false });
+
+        expect(await fixture.listener.hear(SENDER, REQUEST, CHANNEL)).toMatchObject({ state: 'reply', route: 'no_consent' });
+        expect(fixture.audios.download).not.toHaveBeenCalled();
+        expect(fixture.transcription.transcribe).not.toHaveBeenCalled();
+    });
+
+    it('revogar durante o download impede a transcrição', async () => {
+        const fixture = build();
+        fixture.isGranted.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        expect(await fixture.listener.hear(SENDER, REQUEST, CHANNEL)).toMatchObject({ state: 'reply', route: 'no_consent' });
+        expect(fixture.audios.download).toHaveBeenCalledOnce();
+        expect(fixture.transcription.transcribe).not.toHaveBeenCalled();
+    });
+
     it('a mensagem que sumiu (descartada ou não é áudio) encerra sem nada', async () => {
         const fixture = build({ audio: null });
 
@@ -172,6 +190,10 @@ describe('ChatAudioListener', () => {
         });
         expect(await heard({ transcribed: new LlmTranscriptionUnavailableError('gateway', 'unpriced') })).toMatchObject({
             route: 'audio_unavailable'
+        });
+        expect(await heard({ transcribed: new LlmProviderUnavailableError('no_zdr_providers_available', 1) })).toMatchObject({
+            route: 'audio_unavailable',
+            text: expect.stringContaining('regras de privacidade')
         });
         expect(await heard({ transcribed: new LlmProviderUnavailableError('timeout', 2) })).toMatchObject({
             route: 'audio_unavailable',

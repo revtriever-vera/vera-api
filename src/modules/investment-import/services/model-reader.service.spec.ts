@@ -69,6 +69,8 @@ async function png(width: number, height: number): Promise<Uint8Array> {
     );
 }
 
+const allowed = () => Promise.resolve(true);
+
 function build(): {
     readonly reader: ModelReaderService;
     readonly generate: ReturnType<typeof vi.fn>;
@@ -116,22 +118,24 @@ describe('ModelReaderService', () => {
     it('sem modelo configurado devolve model.unavailable, antes de pedir confirmação', async () => {
         kit.enabled.mockResolvedValue(false);
 
-        await expect(kit.reader.read(await png(10, 10), false)).rejects.toMatchObject({ code: 'model.unavailable' });
+        await expect(kit.reader.read(await png(10, 10), () => Promise.resolve(false))).rejects.toMatchObject({ code: 'model.unavailable' });
         expect(kit.generate).not.toHaveBeenCalled();
     });
 
     it('sem modelConsent devolve model.confirmation_required e nada sai', async () => {
-        await expect(kit.reader.read(await textPdf([NOTE_TEXT]), false)).rejects.toMatchObject({
+        await expect(kit.reader.read(await textPdf([NOTE_TEXT]), () => Promise.resolve(false))).rejects.toMatchObject({
             code: 'model.confirmation_required',
             status: 428
         });
-        await expect(kit.reader.read(await png(10, 10), false)).rejects.toMatchObject({ code: 'model.confirmation_required' });
+        await expect(kit.reader.read(await png(10, 10), () => Promise.resolve(false))).rejects.toMatchObject({
+            code: 'model.confirmation_required'
+        });
         expect(kit.generate).not.toHaveBeenCalled();
         expect(kit.assertAllowed).not.toHaveBeenCalled();
     });
 
     it('com consentimento, a nota em PDF vira extrato do modelo', async () => {
-        const statement: ParsedInvestmentStatement = await kit.reader.read(await textPdf([NOTE_TEXT]), true);
+        const statement: ParsedInvestmentStatement = await kit.reader.read(await textPdf([NOTE_TEXT]), allowed);
 
         expect(statement.source).toBe('model');
         expect(statement.documentType).toBe('note');
@@ -142,7 +146,7 @@ describe('ModelReaderService', () => {
     });
 
     it('o print vira uma chamada com a imagem reduzida', async () => {
-        await kit.reader.read(await png(3000, 1000), true);
+        await kit.reader.read(await png(3000, 1000), allowed);
 
         const request: LlmGenerationRequest = kit.generate.mock.calls[0]?.[0] as LlmGenerationRequest;
         const blocks: LlmContentBlock[] = request.messages.flatMap((message) =>
@@ -164,7 +168,7 @@ describe('ModelReaderService', () => {
             NOTE_TEXT
         ]);
 
-        await kit.reader.read(pdf, true);
+        await kit.reader.read(pdf, allowed);
 
         const request: LlmGenerationRequest = kit.generate.mock.calls[0]?.[0] as LlmGenerationRequest;
         const sent: string = `${request.system}\n${textsOf(request)}`;
@@ -178,7 +182,7 @@ describe('ModelReaderService', () => {
     it('PDF escaneado vai uma página por chamada, até 10 páginas', async () => {
         kit.generate.mockResolvedValue(response(answer()));
 
-        const statement: ParsedInvestmentStatement = await kit.reader.read(await scannedPdf(3), true);
+        const statement: ParsedInvestmentStatement = await kit.reader.read(await scannedPdf(3), allowed);
 
         expect(kit.generate).toHaveBeenCalledTimes(3);
         expect(statement.operations).toHaveLength(3);
@@ -188,8 +192,15 @@ describe('ModelReaderService', () => {
         ).toContain('file');
     });
 
+    it('revogar depois da primeira página impede que a seguinte seja enviada', async () => {
+        kit.generate.mockResolvedValue(response(answer()));
+        const check = (): Promise<boolean> => Promise.resolve(kit.generate.mock.calls.length === 0);
+        await expect(kit.reader.read(await scannedPdf(3), check)).rejects.toMatchObject({ code: 'model.confirmation_required' });
+        expect(kit.generate).toHaveBeenCalledTimes(1);
+    });
+
     it('PDF escaneado com mais de 10 páginas é recusado sem chamar o modelo', async () => {
-        await expect(kit.reader.read(await scannedPdf(11), true)).rejects.toMatchObject({
+        await expect(kit.reader.read(await scannedPdf(11), allowed)).rejects.toMatchObject({
             code: 'file.too_many_pages',
             meta: { limit: 10 }
         });
@@ -197,7 +208,7 @@ describe('ModelReaderService', () => {
     });
 
     it('PDF com mais de 50 páginas é recusado sem chamar o modelo', async () => {
-        await expect(kit.reader.read(await textPdf([NOTE_TEXT], 51), true)).rejects.toMatchObject({
+        await expect(kit.reader.read(await textPdf([NOTE_TEXT], 51), allowed)).rejects.toMatchObject({
             code: 'file.too_many_pages',
             meta: { limit: 50 }
         });
@@ -207,7 +218,7 @@ describe('ModelReaderService', () => {
     it('teto de custo por arquivo: páginas que sobram ficam sem leitura e viram aviso', async () => {
         kit.generate.mockResolvedValue(response(answer(), 61_000));
 
-        const statement: ParsedInvestmentStatement = await kit.reader.read(await scannedPdf(3), true);
+        const statement: ParsedInvestmentStatement = await kit.reader.read(await scannedPdf(3), allowed);
 
         expect(kit.generate).toHaveBeenCalledTimes(1);
         expect(statement.ignored.map((line) => line.reason)).toEqual(['page_not_read', 'page_not_read']);
@@ -217,19 +228,19 @@ describe('ModelReaderService', () => {
     it.each([['não é JSON'], ['{"operations":[]}']])('resposta fora do esquema (%s) vira model.unreadable', async (text: string) => {
         kit.generate.mockResolvedValue(response(text));
 
-        await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({ code: 'model.unreadable', status: 422 });
+        await expect(kit.reader.read(await png(20, 20), allowed)).rejects.toMatchObject({ code: 'model.unreadable', status: 422 });
     });
 
     it('resposta que o driver já recusou por não seguir o esquema também é ilegível', async () => {
         kit.generate.mockRejectedValue(new LlmInvalidResponseError('investment_extract'));
 
-        await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({ code: 'model.unreadable' });
+        await expect(kit.reader.read(await png(20, 20), allowed)).rejects.toMatchObject({ code: 'model.unreadable' });
     });
 
     it('cota de IA estourada chega como usage.cap_reached, sem virar model.unreadable, e o limite por hora continua', async () => {
         kit.generate.mockRejectedValue(new CapReachedError('ai', '2026-12-01T00:00:00.000Z', 'premium'));
 
-        await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({ code: 'usage.cap_reached', status: 429 });
+        await expect(kit.reader.read(await png(20, 20), allowed)).rejects.toMatchObject({ code: 'usage.cap_reached', status: 429 });
         expect(kit.assertAllowed).toHaveBeenCalledWith('investment-import-model:company-1', 30, 3600);
         expect(kit.logs['modelRead']).not.toHaveBeenCalled();
     });
@@ -237,7 +248,7 @@ describe('ModelReaderService', () => {
     it('arquivo sem nenhuma operação legível é ilegível', async () => {
         kit.generate.mockResolvedValue(response(answer([])));
 
-        await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({
+        await expect(kit.reader.read(await png(20, 20), allowed)).rejects.toMatchObject({
             code: 'model.unreadable',
             meta: { reason: 'no_operations' }
         });
@@ -248,7 +259,7 @@ describe('ModelReaderService', () => {
         const positions: unknown[] = [{ block: 'equities', symbol: 'PETR4', quantity: '10', price: '38.5' }];
         kit.generate.mockResolvedValue(response(answer([], { documentType: 'screenshot', notes: null, positions })));
 
-        const statement = await kit.reader.read(await png(20, 20), true);
+        const statement = await kit.reader.read(await png(20, 20), allowed);
 
         expect(statement.operations).toMatchObject([{ ticker: 'PETR4', check: 'assumed_cost' }]);
     });
@@ -257,7 +268,7 @@ describe('ModelReaderService', () => {
         const positions: unknown[] = [{ block: 'equities', symbol: 'PETR4', quantity: '10', price: null }];
         kit.generate.mockResolvedValue(response(answer([], { documentType: 'screenshot', positions })));
 
-        await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({
+        await expect(kit.reader.read(await png(20, 20), allowed)).rejects.toMatchObject({
             code: 'model.unreadable',
             meta: { reason: 'positions_without_price' }
         });
@@ -267,18 +278,18 @@ describe('ModelReaderService', () => {
     it('credencial que sumiu no meio vira model.unavailable', async () => {
         kit.generate.mockRejectedValue(new LlmProviderDisabledError());
 
-        await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({ code: 'model.unavailable' });
+        await expect(kit.reader.read(await png(20, 20), allowed)).rejects.toMatchObject({ code: 'model.unavailable' });
     });
 
     it('o freio por hora de abuso barra antes do modelo', async () => {
         kit.assertAllowed.mockRejectedValue(new TooManyAttemptsError());
 
-        await expect(kit.reader.read(await png(20, 20), true)).rejects.toMatchObject({ status: 429 });
+        await expect(kit.reader.read(await png(20, 20), allowed)).rejects.toMatchObject({ status: 429 });
         expect(kit.generate).not.toHaveBeenCalled();
     });
 
     it('o log não leva texto do arquivo nem resposta do modelo, só contagens', async () => {
-        await kit.reader.read(await textPdf([NOTE_TEXT]), true);
+        await kit.reader.read(await textPdf([NOTE_TEXT]), allowed);
 
         const logged: string = JSON.stringify(kit.logs['modelRead']?.mock.calls);
         expect(logged).not.toContain('PETR4');
