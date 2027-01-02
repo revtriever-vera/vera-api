@@ -59,6 +59,14 @@ export class TransactionImportDomain {
         return found;
     }
 
+    public async requireOpen(id: string): Promise<TransactionImport> {
+        const found: TransactionImport = await this.require(id);
+        if (found.status === IMPORT_STATUSES.undone || found.status === IMPORT_STATUSES.failed) {
+            throw new ImportNotFoundError(id);
+        }
+        return found;
+    }
+
     public async markUndone(id: string): Promise<TransactionImport> {
         const undone: TransactionImport | null = await this.imports.markUndone(id);
         if (undone === null) {

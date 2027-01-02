@@ -53,7 +53,11 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
     }
 
     public async finish(id: string, data: FinishImportData): Promise<TransactionImport | null> {
-        return this.updateRow(id, data);
+        if (data.status === IMPORT_STATUSES.failed) {
+            return this.updateRow(id, data);
+        }
+        const updated: TransactionImport[] = await this.updateManyRows({ id, status: IMPORT_STATUSES.processing }, data);
+        return updated[0] ?? this.findById(id);
     }
 
     public async markUndone(id: string): Promise<TransactionImport | null> {

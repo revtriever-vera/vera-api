@@ -254,6 +254,9 @@ export class TransactionIngestionService {
         items: readonly PreparedTransaction[]
     ): Promise<ChunkOutcome> {
         await this.accounts.lock(account.id);
+        if (batch.importId !== undefined && batch.importId !== null) {
+            await this.imports.requireOpen(batch.importId);
+        }
         const context: PlanContext = await this.loadContext(batch.source, account.id, items);
         const planned: PlannedItem[] = plan(items, context);
         let result: IngestionResult = EMPTY_RESULT;
