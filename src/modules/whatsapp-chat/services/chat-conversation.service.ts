@@ -50,7 +50,6 @@ export class ChatConversation {
         const fixed: Readonly<Record<string, string>> = {
             [CHAT_ROUTES.unsupported]: inviting.unsupported,
             [CHAT_ROUTES.help]: inviting.help,
-            [CHAT_ROUTES.noConsent]: texts.noConsent,
             [CHAT_ROUTES.pixRefusal]: pixRefusalText(sender.locale),
             [CHAT_ROUTES.audioUntranscribable]: audioTextsFor(sender.locale).untranscribable,
             [CHAT_ROUTES.audioUnavailable]: texts.unavailable
@@ -85,6 +84,9 @@ export class ChatConversation {
 
     private async interact(route: ChatRoute, exchange: Exchange): Promise<string | null> {
         const { sender, message } = exchange;
+        if (route.name === CHAT_ROUTES.noConsent) {
+            return this.replier.noConsentBody(sender.locale);
+        }
         if (route.name === CHAT_ROUTES.button) {
             return this.interactions.button(sender.linkId, message, sender.locale);
         }

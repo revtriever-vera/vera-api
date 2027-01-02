@@ -10,6 +10,10 @@ export class LlmAvailabilityService {
         private readonly credentials: LlmCredentialsPort
     ) {}
 
+    public get selfHosted(): boolean {
+        return this.config.DEPLOYMENT_MODE === 'self_hosted';
+    }
+
     public async enabled(): Promise<boolean> {
         if (this.config.LLM_DRIVER !== 'live') {
             return true;

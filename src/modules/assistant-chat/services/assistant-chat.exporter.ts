@@ -19,6 +19,7 @@ function messageExportOf(message: AssistantMessage): AssistantMessageExport {
         text: message.text,
         payload: message.payload,
         status: message.status,
+        failureReason: message.failureReason,
         mode: message.mode,
         toolsUsed: toolsOf(message),
         createdAt: message.createdAt.toISOString()

@@ -189,6 +189,7 @@ export interface AssistantMessages {
     companyId: string;
     conversationId: string;
     createdAt: Generated<Timestamp>;
+    failureReason: string | null;
     id: string;
     mode: string | null;
     payload: Json | null;

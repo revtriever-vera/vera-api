@@ -9,6 +9,7 @@ import { AiDataPurgePort } from '../../src/modules/ai-assistant/services/ai-data
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
+import { allowModel, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { CapturingPublisher } from './support/queue';
 
@@ -150,6 +151,83 @@ describe('ai consent and payload', () => {
         expect(await consent(paid)).toMatchObject({ granted: true, grantedAt: granted.body.grantedAt });
     });
 
+    it('a troca de tela preserva a versão 2 na ida e na volta, sem promover o aceite da versão 1', async () => {
+        const owner = await harness.signUp('ai-upgrade');
+        const other = await harness.signUp('ai-still-original');
+        const original = { noticeVersion: 1, source: 'summary_card' };
+        await harness.call(owner.token, 'PUT', '/ai/consent', original);
+        await setNewVera(harness, owner, true);
+
+        expect(await consent(other)).not.toHaveProperty('unified');
+        expect(await consent(owner)).toMatchObject({
+            noticeVersion: 2,
+            granted: false,
+            needsConsent: true,
+            acceptedNoticeVersion: 1,
+            unified: { noticeVersion: 2, granted: false, notice: expect.any(String) }
+        });
+        expect(await harness.call(owner.token, 'PUT', '/ai/consent', original)).toMatchObject({
+            status: 409,
+            body: { type: 'ai.notice_outdated', meta: { currentVersion: 2 } }
+        });
+        await allowModel(harness, owner);
+        const rows = await harness.pg.query('SELECT "noticeVersion" FROM "AiConsents" WHERE "companyId" = $1', [owner.company.id]);
+        expect(rows.rows).toEqual([{ noticeVersion: 2 }]);
+
+        await setNewVera(harness, owner, false);
+        const previous = await consent(owner);
+        expect(previous).toMatchObject({ noticeVersion: 1, granted: true, needsConsent: false, acceptedNoticeVersion: 2 });
+        expect(previous).not.toHaveProperty('unified');
+
+        await setNewVera(harness, owner, true);
+        expect(await consent(owner)).toMatchObject({
+            noticeVersion: 2,
+            acceptedNoticeVersion: 2,
+            grantedAt: previous.grantedAt,
+            granted: true,
+            needsConsent: false,
+            unified: { granted: true }
+        });
+    });
+
+    it('revogar a versão 2 vale nas duas telas e aceitar a 1 de novo só libera a tela antiga', async () => {
+        const owner = await harness.signUp('ai-rollback-revoked');
+        await setNewVera(harness, owner, true);
+        await allowModel(harness, owner);
+        await setNewVera(harness, owner, false);
+        expect((await harness.call(owner.token, 'DELETE', '/ai/consent')).status).toBe(204);
+
+        const revoked = { granted: false, needsConsent: true, acceptedNoticeVersion: 2 };
+        expect(await consent(owner)).toMatchObject({ ...revoked, noticeVersion: 1 });
+        await setNewVera(harness, owner, true);
+        expect(await consent(owner)).toMatchObject({ ...revoked, noticeVersion: 2, unified: { granted: false } });
+        await setNewVera(harness, owner, false);
+        expect(await consent(owner)).toMatchObject({ ...revoked, noticeVersion: 1 });
+
+        const original = { noticeVersion: 1, source: 'summary_card' };
+        expect(await harness.call(owner.token, 'PUT', '/ai/consent', original)).toMatchObject({ status: 200, body: { granted: true } });
+        await setNewVera(harness, owner, true);
+        expect(await consent(owner)).toMatchObject({
+            acceptedNoticeVersion: 1,
+            granted: false,
+            needsConsent: true,
+            unified: { granted: false }
+        });
+    });
+
+    it('na tela nova o editor concede e revoga para a conta e quem só lê não muda a permissão', async () => {
+        const owner = await harness.signUp('ai-unified-members');
+        const viewer = await asRole(harness, owner, 'viewer');
+        const editor = await asRole(harness, owner, 'editor');
+        await setNewVera(harness, owner, true);
+        const put = await harness.call(viewer.token, 'PUT', '/ai/consent', { noticeVersion: 2, source: 'privacy_settings' });
+        expect(put.status).toBe(403);
+        await allowModel(harness, editor);
+        expect(await consent(viewer)).toMatchObject({ granted: true, canChange: false, unified: { granted: true } });
+        expect((await harness.call(viewer.token, 'DELETE', '/ai/consent')).status).toBe(403);
+        expect((await harness.call(editor.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        expect(await consent(owner)).toMatchObject({ granted: false, needsConsent: true, unified: { granted: false } });
+    });
     it('DELETE desliga, chama as portas registradas, é idempotente e aceitar de novo volta a conceder', async () => {
         const owner: Account = await premium(await harness.signUp('ai-delete'));
         await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'privacy_settings' });

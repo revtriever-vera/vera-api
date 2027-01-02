@@ -1,5 +1,5 @@
 import { generateText, jsonSchema, Output } from 'ai';
-import type { LanguageModel, ToolSet } from 'ai';
+import type { ToolSet } from 'ai';
 import { LogService } from '../../observability/log.service';
 import { LlmProviderUnavailableError } from '../llm.errors';
 import { JsonObject, LlmToolUse } from '../llm.types';
@@ -11,7 +11,12 @@ import { ProviderCallError, providerCallErrorOf } from './provider-failures';
 const BASE_DELAY_MS: number = 500;
 
 export type TextResult = Awaited<ReturnType<typeof generateText>>;
-export type CallOptions = Parameters<typeof generateText>[0];
+type CallOptions = Parameters<typeof generateText>[0];
+export interface ModelSettings {
+    readonly model: Exclude<CallOptions['model'], string>;
+    readonly providerOptions?: CallOptions['providerOptions'];
+    readonly maxRetries: 0;
+}
 
 export interface AttemptMode {
     readonly textOnly: boolean;
@@ -24,9 +29,7 @@ export abstract class AiSdkLlmDriver extends LlmDriver {
         super();
     }
 
-    protected abstract languageModelOf(call: LlmDriverCall): LanguageModel;
-
-    protected abstract providerOptionsOf(call: LlmDriverCall): CallOptions['providerOptions'];
+    protected abstract modelSettingsOf(call: LlmDriverCall): ModelSettings;
 
     protected abstract hostOf(call: LlmDriverCall): string | null;
 
@@ -43,11 +46,11 @@ export abstract class AiSdkLlmDriver extends LlmDriver {
     }
 
     protected async generateIn(call: LlmDriverCall, mode: AttemptMode): Promise<LlmDriverResult> {
-        const model: LanguageModel = this.languageModelOf(call);
+        const settings: ModelSettings = this.modelSettingsOf(call);
         const attempts: number = call.spec.maxRetries + 1;
         let lastError: ProviderCallError = new ProviderCallError(null, 'no detail', false);
         for (let attempt: number = 1; attempt <= attempts; attempt += 1) {
-            const outcome: LlmDriverResult | ProviderCallError = await this.attemptOnce(model, call, mode, attempt);
+            const outcome: LlmDriverResult | ProviderCallError = await this.attemptOnce(settings, call, mode, attempt);
             if (!(outcome instanceof ProviderCallError)) {
                 return outcome;
             }
@@ -62,14 +65,14 @@ export abstract class AiSdkLlmDriver extends LlmDriver {
     }
 
     private async attemptOnce(
-        model: LanguageModel,
+        settings: ModelSettings,
         call: LlmDriverCall,
         mode: AttemptMode,
         attempt: number
     ): Promise<LlmDriverResult | ProviderCallError> {
         const startedAt: number = performance.now();
         try {
-            const result: TextResult = await this.runOnce(model, call, mode);
+            const result: TextResult = await this.runOnce(settings, call, mode);
             const answer: LlmDriverResult = this.resultOf(result, attempt, Math.round(performance.now() - startedAt));
             this.noteAnswer(call, answer);
             return answer;
@@ -78,22 +81,22 @@ export abstract class AiSdkLlmDriver extends LlmDriver {
         }
     }
 
-    protected async runOnce(model: LanguageModel, call: LlmDriverCall, mode: AttemptMode): Promise<TextResult> {
+    protected async runOnce(settings: ModelSettings, call: LlmDriverCall, mode: AttemptMode): Promise<TextResult> {
         const signal: AbortSignal = callSignalOf(call.spec.timeoutMs);
         try {
-            return await generateText(this.optionsOf(model, call, mode, signal));
+            return await generateText(this.optionsOf(settings, call, mode, signal));
         } catch (error: unknown) {
             throw providerCallErrorOf(error, signal.aborted);
         }
     }
 
-    private optionsOf(model: LanguageModel, call: LlmDriverCall, mode: AttemptMode, abortSignal: AbortSignal): CallOptions {
+    private optionsOf(settings: ModelSettings, call: LlmDriverCall, mode: AttemptMode, abortSignal: AbortSignal): CallOptions {
         const { request, spec }: LlmDriverCall = call;
         const tools: ToolSet | undefined =
             request.tools === undefined || request.tools.length === 0 ? undefined : aiSdkToolsOf(request.tools);
         const structured: boolean = request.responseSchema !== undefined && !mode.textOnly;
         return {
-            model,
+            ...settings,
             system: this.systemOf(call, mode),
             messages: aiSdkMessagesOf(request.messages),
             ...(tools === undefined ? {} : { tools }),
@@ -103,8 +106,6 @@ export abstract class AiSdkLlmDriver extends LlmDriver {
             maxOutputTokens: spec.maxOutputTokens,
             temperature: spec.temperature,
             reasoning: spec.reasoning,
-            providerOptions: this.providerOptionsOf(call),
-            maxRetries: 0,
             abortSignal
         };
     }

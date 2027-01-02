@@ -85,7 +85,6 @@ export class AskVeraService {
         if (verdict !== null) {
             return this.prefiltered(verdict, input);
         }
-        await this.access.assertAllowed(input);
         return this.context.run({ ...this.context.get(), locale: input.locale }, async (): Promise<AskVeraAnswer> =>
             this.answer(input, question)
         );
@@ -133,7 +132,10 @@ export class AskVeraService {
             acceptsLink: profile.acceptsLink,
             messageId: input.messageId,
             maxSteps: ASK_VERA_MAX_STEPS,
-            generate: (request: LlmGenerationRequest): Promise<LlmGenerationResponse> => this.llm.generate(request),
+            generate: async (request: LlmGenerationRequest): Promise<LlmGenerationResponse> => {
+                await this.access.assertAllowed(input);
+                return this.llm.generate(request);
+            },
             check: this.checkOf(input.locale, profile, question.text),
             ...this.hooks()
         };

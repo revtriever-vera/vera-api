@@ -5,6 +5,7 @@ import { GatewayTranscriptionDriver } from '../../src/core/llm/drivers/gateway-t
 import { LlmDriverResult } from '../../src/core/llm/drivers/llm-driver';
 import { LlmCallDomain } from '../../src/core/llm/domain/llm-call.domain';
 import { LlmTranscriptionPort } from '../../src/core/llm/llm-transcription.port';
+import { LlmProviderUnavailableError, NO_ZDR_PROVIDERS } from '../../src/core/llm/llm.errors';
 import { LlmPort } from '../../src/core/llm/llm.port';
 import { LlmCredentials, LlmGenerationRequest } from '../../src/core/llm/llm.types';
 import { LlmCredentialsPort } from '../../src/core/llm/ports/llm-credentials.port';
@@ -275,6 +276,44 @@ describe('LlmCalls e o core/llm', () => {
         const rows = await callsOf(account.company.id);
         expect(rows.map((row) => row['outcome'])).toEqual(['answered', 'cap_reached']);
         expect(generateSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('sem provedor compatível, o resumo e a transcrição falham uma vez e não consomem a cota', async () => {
+        const owner = await harness.signUp('privacy-refusal');
+        const unavailable = new LlmProviderUnavailableError(NO_ZDR_PROVIDERS, 1);
+        const refusal = { status: 503, code: 'ai.provider_unavailable', meta: { reason: NO_ZDR_PROVIDERS, attempts: 1 } };
+        const transcriber: GatewayTranscriptionDriver = harness.app.get(GatewayTranscriptionDriver, { strict: false });
+        const transcribe = vi.spyOn(transcriber, 'transcribe').mockRejectedValue(unavailable);
+        generateSpy.mockClear().mockRejectedValue(unavailable);
+        try {
+            await harness.inCompany(owner.company.id, async () => {
+                await expect(harness.app.get(LlmPort, { strict: false }).generate(request())).rejects.toMatchObject(refusal);
+                await expect(
+                    harness.app.get(LlmTranscriptionPort).transcribe({
+                        feature: 'whatsapp',
+                        audio: new Uint8Array([1, 2]),
+                        mediaType: 'audio/ogg',
+                        durationSeconds: 15
+                    })
+                ).rejects.toMatchObject(refusal);
+            });
+            expect(generateSpy).toHaveBeenCalledTimes(1);
+            expect(transcribe).toHaveBeenCalledTimes(1);
+        } finally {
+            transcribe.mockRestore();
+        }
+        const calls = await callsOf(owner.company.id);
+        expect(calls).toHaveLength(2);
+        for (const call of calls) {
+            expect(call).toMatchObject({ outcome: 'failed', attempts: 1, costMicros: '0' });
+        }
+        const usage = await harness.pg.query('SELECT "costMicros", outcome FROM "PaidUsageEntries" WHERE "companyId" = $1', [
+            owner.company.id
+        ]);
+        expect(usage.rows).toEqual([
+            { costMicros: '0', outcome: 'unanswered' },
+            { costMicros: '0', outcome: 'unanswered' }
+        ]);
     });
 
     it('falha do provedor grava failed com custo zero e lança zero na cota como não respondida', async () => {

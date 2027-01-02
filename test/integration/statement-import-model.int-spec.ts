@@ -5,6 +5,7 @@ import { LlmDriverCall } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { LogService } from '../../src/core/observability/log.service';
 import { ImportPreviewApplication } from '../../src/modules/statement-import/application/import-preview.application';
+import { allowModel, grantAfterCap, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
 interface Reply {
@@ -256,6 +257,34 @@ describe('statement import read by the model', () => {
         expect([reply.status, reply.body['type']]).toEqual([429, 'usage.cap_reached']);
         expect(sent).toHaveLength(before);
         expect(await rows('SELECT 1 FROM "StatementImportPreviews" WHERE "companyId" = $1', [owner.company.id])).toHaveLength(0);
+    });
+
+    it('na nova tela o PDF exige a permissão da conta até para reutilizar uma leitura', async () => {
+        const owner: Account = await harness.signUp('model_unified');
+        const file: Buffer = await statementPdf('U');
+        const before: number = sent.length;
+        await harness.call(owner.token, 'PUT', '/ai/consent', { noticeVersion: 1, source: 'summary_card' });
+        await setNewVera(harness, owner, true);
+
+        expect((await upload(owner, file, { modelConsent: 'true' })).status).toBe(428);
+        await allowModel(harness, owner);
+        expect((await upload(owner, file, { modelConsent: 'false' })).status).toBe(428);
+        expect(sent).toHaveLength(before);
+        mock.enqueue(modelAnswer(READ_TRANSACTIONS));
+        expect((await upload(owner, file)).status).toBe(200);
+        await harness.call(owner.token, 'DELETE', '/ai/consent');
+        expect((await upload(owner, file, { modelConsent: 'true' })).status).toBe(428);
+        expect(sent).toHaveLength(before + 1);
+    });
+
+    it('na tela nova o teto barra a leitura do PDF mesmo com permissão', async () => {
+        const owner: Account = await harness.signUp('model_unified_cap');
+        await grantAfterCap(harness, owner);
+        const before: number = sent.length;
+        const reply: Reply = await upload(owner, await statementPdf('V'));
+
+        expect(reply).toMatchObject({ status: 429, body: { type: 'usage.cap_reached' } });
+        expect(sent).toHaveLength(before);
     });
 
     it('leitura simulada de PDF sem escolher conta deduplica contra reenvio, preserva cafés iguais e sinaliza parecidos', async () => {

@@ -4,12 +4,13 @@ import { LlmTranscriptionPort } from '../../../core/llm/llm-transcription.port';
 import { LlmAudioMediaType, LlmTranscriptionResponse } from '../../../core/llm/llm.types';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { AppError } from '../../../shared/errors/app.error';
+import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import type { WhatsAppChannel } from '../../whatsapp/services/inbound-dispatch.port';
 import { AudioDownload, WhatsAppAudioService } from '../../whatsapp/services/whatsapp-audio.service';
 import { InboundAudio, WhatsAppConversationReader } from '../../whatsapp/services/whatsapp-conversation-reader.service';
 import { WhatsAppInboundRecorder } from '../../whatsapp/services/whatsapp-inbound-recorder.service';
 import type { ResolvedSender } from '../../whatsapp-link/services/link-resolver.service';
-import { audioTextsFor, chatTextsFor, tooLongText } from '../domain/fixed-replies';
+import { audioTextsFor, chatTextsFor, modelFailureText, noConsentText, tooLongText } from '../domain/fixed-replies';
 import { CHAT_ROUTES, ChatRouteName } from '../domain/whatsapp-chat.types';
 import { TranscriptionRequestedPayload } from '../validation/whatsapp-chat-jobs.schemas';
 import { ChatTelemetry } from './chat-telemetry.service';
@@ -37,13 +38,17 @@ export class ChatAudioListener {
         private readonly audios: WhatsAppAudioService,
         private readonly transcription: LlmTranscriptionPort,
         private readonly recorder: WhatsAppInboundRecorder,
-        private readonly telemetry: ChatTelemetry
+        private readonly telemetry: ChatTelemetry,
+        private readonly consent: AiConsentService
     ) {}
 
     public async hear(sender: ResolvedSender, request: TranscriptionRequestedPayload, channel: WhatsAppChannel): Promise<Heard> {
         const audio: InboundAudio | null = await this.reader.audio(request.wamid);
         if (audio === null) {
             return GONE;
+        }
+        if (!(await this.consent.isGranted())) {
+            return this.noConsent({ sender, audio, durationSeconds: null });
         }
         if (audio.text !== null) {
             this.observe({ sender, audio, durationSeconds: null }, 'reused', null);
@@ -54,6 +59,11 @@ export class ChatAudioListener {
             return this.refused({ sender, audio, durationSeconds: null }, download.state);
         }
         return this.transcribe({ sender, audio, durationSeconds: download.durationSeconds }, download.bytes);
+    }
+
+    private async noConsent(listening: Listening): Promise<Heard> {
+        const text: string = noConsentText(listening.sender.locale, (await this.consent.policy()).unified);
+        return this.reply(listening, CHAT_ROUTES.noConsent, text);
     }
 
     private refused(listening: Listening, state: Exclude<AudioDownload['state'], 'ready'>): Heard {
@@ -71,6 +81,9 @@ export class ChatAudioListener {
     }
 
     private async transcribe(listening: Listening, bytes: Uint8Array): Promise<Heard> {
+        if (!(await this.consent.isGranted())) {
+            return this.noConsent(listening);
+        }
         const response: LlmTranscriptionResponse | Heard = await this.transcribed(listening, bytes);
         if ('state' in response) {
             return response;
@@ -114,7 +127,7 @@ export class ChatAudioListener {
             throw error;
         }
         this.observe(listening, 'unavailable', null);
-        return this.reply(listening, CHAT_ROUTES.audioUnavailable, chatTextsFor(locale).unavailable);
+        return this.reply(listening, CHAT_ROUTES.audioUnavailable, modelFailureText(locale, error));
     }
 
     private reply(listening: Listening, route: ChatRouteName, text: string): Heard {

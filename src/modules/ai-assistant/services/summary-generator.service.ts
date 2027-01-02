@@ -15,6 +15,7 @@ import { GuardCheck, GuardResult, guardSummary } from '../domain/summary-guard';
 import { summaryOutputSchema } from '../domain/summary-output.schemas';
 import { SUMMARY_TASKS, GeneratedSummaryKind } from '../domain/summary.types';
 import { AiAssistantLogService } from './ai-assistant-log.service';
+import { AiConsentService } from './ai-consent.service';
 import { AiAssistantMetricsService } from './ai-assistant-metrics.service';
 
 const MAX_ATTEMPTS: number = 2;
@@ -72,7 +73,8 @@ export class SummaryGeneratorService {
         private readonly llm: LlmPort,
         private readonly renderer: AiTextRenderer,
         private readonly logs: AiAssistantLogService,
-        private readonly metrics: AiAssistantMetricsService
+        private readonly metrics: AiAssistantMetricsService,
+        private readonly consent: AiConsentService
     ) {}
 
     public async generate(request: GenerateRequest): Promise<GeneratedSummary> {
@@ -121,6 +123,7 @@ export class SummaryGeneratorService {
 
     private async ask(request: GenerateRequest, messages: readonly LlmMessage[], round: number): Promise<LlmGenerationResponse | null> {
         try {
+            await this.consent.assertGranted();
             return await this.llm.generate({
                 task: SUMMARY_TASKS[request.kind],
                 feature: 'ai',

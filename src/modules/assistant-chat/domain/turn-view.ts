@@ -1,8 +1,9 @@
+import { NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { UsageState } from '../../../core/usage/usage.types';
 import { APP_LOCALES, AppLocale } from '../../../shared/i18n/locale';
 import { AskVeraSent, investmentNoticeText } from '../../ai-assistant/services/ask-vera.service';
 import { NormalizedScriptMessage, normalizeStoredScriptMessage } from '../../onboarding/services/onboarding-script-message';
-import type { UsageView } from '../validation/assistant-chat.schemas';
+import type { TurnView, UsageView } from '../validation/assistant-chat.schemas';
 import { DATA_LOCKED_TOOL } from '../../ai-assistant/services/tools/data-locked.tool';
 import { ACCESS_STATES, AccessState, AssistantMessage, TURN_MODES, TurnMode } from './assistant-chat.types';
 
@@ -21,6 +22,10 @@ export function splitNotice(text: string): SplitText {
 export function toolsOf(message: Pick<AssistantMessage, 'toolsUsed'>): string[] {
     const value: unknown = message.toolsUsed;
     return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : [];
+}
+
+export function failureOf(message: Pick<AssistantMessage, 'failureReason'>): Pick<TurnView, 'error'> {
+    return message.failureReason === NO_ZDR_PROVIDERS ? { error: { code: 'ai.provider_unavailable', reason: NO_ZDR_PROVIDERS } } : {};
 }
 
 export function modeOf(message: Pick<AssistantMessage, 'mode'>): TurnMode {

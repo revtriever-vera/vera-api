@@ -14,7 +14,7 @@ export class AssistantAttachmentService {
         private readonly members: MemberDirectoryService
     ) {}
 
-    public async propose(userId: string, file: UploadedReport, modelConsent: boolean): Promise<ImportProposal> {
+    public async propose(userId: string, file: UploadedReport, modelConsent: boolean | undefined): Promise<ImportProposal> {
         if (!(await this.members.canEdit(userId))) {
             throw new AttachmentRoleError();
         }

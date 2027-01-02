@@ -16,6 +16,7 @@ import {
     ModelPrompts,
     ModelRequest
 } from '../../investment-import/services/model-document.service';
+import type { FileConsentCheck } from '../../ai-assistant/services/ai-consent.service';
 import { readingOfModelAnswers } from '../domain/model-reading';
 import {
     STATEMENT_EXTRACT_IMAGE_INTRO,
@@ -73,11 +74,11 @@ export class StatementModelReaderService {
             throw new ModelUnavailableError();
         }
         if (!consent) {
-            throw new ModelConfirmationRequiredError();
+            throw new ModelConfirmationRequiredError(this.availability.selfHosted);
         }
     }
 
-    public async read(bytes: Uint8Array): Promise<ModelReading> {
+    public async read(bytes: Uint8Array, consent: FileConsentCheck): Promise<ModelReading> {
         const kind: ModelFileKind | null = this.documents.kindOf(bytes);
         if (kind === null) {
             throw new ModelUnreadableError(MODEL_UNREADABLE_REASONS.invalidResponse);
@@ -86,7 +87,7 @@ export class StatementModelReaderService {
         await this.throttle.assertAllowed(`${THROTTLE_KEY}:${companyId}`, MODEL_READS_PER_HOUR, ONE_HOUR_SECONDS);
         const document: ModelDocument = await this.documents.documentOf(bytes, kind, STATEMENT_PROMPTS);
         const answers: ModelAnswers = await this.documents.answersOf(document.requests, capMicros(), async (request: ModelRequest) =>
-            this.generate(request)
+            this.generate(request, consent)
         );
         return this.readingOf(answers, document, bytes.byteLength);
     }
@@ -110,7 +111,10 @@ export class StatementModelReaderService {
         }
     }
 
-    private async generate(request: ModelRequest): Promise<LlmGenerationResponse> {
+    private async generate(request: ModelRequest, consent: FileConsentCheck): Promise<LlmGenerationResponse> {
+        if (!(await consent())) {
+            throw new ModelConfirmationRequiredError(this.availability.selfHosted);
+        }
         try {
             return await this.llm.generate({
                 task: LLM_TASKS.statementExtract,

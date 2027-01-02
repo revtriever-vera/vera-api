@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { AppError } from '../../../shared/errors/app.error';
 import type { ResolvedSender } from '../../whatsapp-link/services/link-resolver.service';
+import { AiConsentRequiredError } from '../../ai-assistant/services/ai-consent.service';
 import { AskVeraAnswer, AskVeraService } from '../../ai-assistant/services/ask-vera.service';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { WHATSAPP_CHANNEL_TOOLS } from '../domain/channel-tools';
-import { chatTextsFor } from '../domain/fixed-replies';
+import { modelFailureText } from '../domain/fixed-replies';
 import { ChatReplier } from './chat-replier.service';
 import { CollectedTurn } from './chat-turn.collector';
 import { ChatTelemetry } from './chat-telemetry.service';
@@ -56,6 +57,9 @@ export class ChatAnswerComposer {
     private async failed(sender: ResolvedSender, error: unknown): Promise<ComposedAnswer> {
         const code: string = error instanceof AppError ? error.code : 'unexpected';
         this.telemetry.turnFailed(code, sender.linkId);
+        if (error instanceof AiConsentRequiredError) {
+            return { text: await this.replier.noConsentBody(sender.locale), portfolio: false, proposals: [] };
+        }
         if (error instanceof CapReachedError) {
             const resetsAt: unknown = error.meta?.['resetsAt'];
             return {
@@ -64,6 +68,6 @@ export class ChatAnswerComposer {
                 proposals: []
             };
         }
-        return { text: chatTextsFor(sender.locale).unavailable, portfolio: false, proposals: [] };
+        return { text: modelFailureText(sender.locale, error), portfolio: false, proposals: [] };
     }
 }

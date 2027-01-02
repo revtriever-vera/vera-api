@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateText } from 'ai';
+import { GATEWAY_REFUSALS } from '../../../../test/support/gateway-refusals';
 import { LogService } from '../../observability/log.service';
 import { LlmProviderUnavailableError } from '../llm.errors';
-import { GatewayLlmDriver, pinnedProviderOf } from './gateway-llm.driver';
+import { GatewayLlmDriver } from './gateway-llm.driver';
 import { LlmDriverCall } from './llm-driver';
 
 vi.mock('ai', async (importOriginal: () => Promise<Record<string, unknown>>) => ({
@@ -75,7 +76,9 @@ describe('GatewayLlmDriver', () => {
         const result = await driver.generate(call());
 
         const options = generate.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
-        expect(options['providerOptions']).toEqual({ gateway: { only: ['meta'] } });
+        expect(options['providerOptions']).toEqual({
+            gateway: { only: ['meta'], zeroDataRetention: true, disallowPromptTraining: true }
+        });
         expect(options['maxRetries']).toBe(0);
         expect(options['maxOutputTokens']).toBe(100);
         expect(options['temperature']).toBe(0.2);
@@ -116,10 +119,47 @@ describe('GatewayLlmDriver', () => {
         expect(options['reasoning']).toBe('minimal');
     });
 
-    it('descobre o pino do modelo pelo prefixo', () => {
-        expect(pinnedProviderOf('openai/gpt-x')).toBe('openai');
-        expect(pinnedProviderOf('solo')).toBe('solo');
+    it('a tarefa de documentos de mercado leva as mesmas exigências dos resumos da conta', async () => {
+        generate.mockResolvedValueOnce(answer());
+        await driver.generate(call({ task: 'market_document_summary' }, { task: 'market_document_summary' }));
+        expect(generate.mock.calls[0]?.[0].providerOptions).toEqual({
+            gateway: { only: ['meta'], zeroDataRetention: true, disallowPromptTraining: true }
+        });
     });
+
+    it.each(GATEWAY_REFUSALS)('não repete a recusa de privacidade em texto nem registra o corpo (caso %#)', async (body) => {
+        generate.mockRejectedValue({ statusCode: body.statusCode, responseBody: JSON.stringify(body) });
+
+        await expect(driver.generate(call())).rejects.toMatchObject({
+            code: 'ai.provider_unavailable',
+            status: 503,
+            meta: { reason: 'no_zdr_providers_available', attempts: 1 }
+        });
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify([logService.warn.mock.calls, logService.error.mock.calls])).not.toContain('vendor/model');
+    });
+
+    it.each(GATEWAY_REFUSALS)(
+        'uma tarefa nova com imagem exige as duas garantias e não repete a recusa de privacidade (caso %#)',
+        async (body) => {
+            generate.mockRejectedValue({ statusCode: body.statusCode, cause: { data: body } });
+            const request: LlmDriverCall['request'] = {
+                task: 'new_task',
+                system: 'test',
+                messages: [{ role: 'user', content: [{ kind: 'image', mediaType: 'image/png', data: new Uint8Array([1]) }] }]
+            };
+
+            await expect(driver.generate(call({}, request))).rejects.toMatchObject({
+                code: 'ai.provider_unavailable',
+                status: 503,
+                meta: { reason: 'no_zdr_providers_available', attempts: 1 }
+            });
+            expect(generate).toHaveBeenCalledTimes(1);
+            expect(generate.mock.calls[0]?.[0].providerOptions).toEqual({
+                gateway: { only: ['meta'], zeroDataRetention: true, disallowPromptTraining: true }
+            });
+        }
+    );
 
     it('com responseSchema pede saída estruturada, e com ferramentas as repassa e devolve toolUses', async () => {
         generate.mockResolvedValueOnce(

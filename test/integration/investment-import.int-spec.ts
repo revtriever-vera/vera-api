@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { LogService } from '../../src/core/observability/log.service';
 import { asRole } from '../support/as-role';
+import { allowModel, grantAfterCap, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
 interface Reply<T = Record<string, unknown>> {
@@ -486,6 +487,27 @@ describe('investment import', () => {
             expect(generate).toHaveBeenCalledTimes(1);
             expect(await positionOf(owner, 'PETR4')).toMatchObject({ quantity: 100 });
             generate.mockRestore();
+        });
+
+        it('na tela nova o print exige a versão 2 e dispensa a confirmação por arquivo', async () => {
+            const owner: Account = await harness.signUp('modelo-unificado');
+            const file: Buffer = await printOf(411);
+            await setNewVera(harness, owner, true);
+
+            expect((await upload(owner.token, file, { modelConsent: 'true' }, 'print.png')).status).toBe(428);
+            await allowModel(harness, owner);
+            expect((await upload(owner.token, file, { modelConsent: 'false' }, 'print.png')).status).toBe(428);
+            mock.enqueue(modelAnswer([modelRow('PETR4', '100', '10', 100000)]));
+            const reply: Reply = await upload(owner.token, file, {}, 'print.png');
+            expect(reply).toMatchObject({ status: 200, body: { source: 'model' } });
+        });
+
+        it('na tela nova o teto barra a leitura do print mesmo com permissão', async () => {
+            const owner: Account = await harness.signUp('modelo-unificado-cota');
+            await grantAfterCap(harness, owner);
+            const reply: Reply = await upload(owner.token, await printOf(412), {}, 'print.png');
+
+            expect(reply).toMatchObject({ status: 429, body: { type: 'usage.cap_reached' } });
         });
 
         it('a leitura entra na cota de IA da conta e, com a cota estourada, responde usage.cap_reached sem chamar o modelo', async () => {

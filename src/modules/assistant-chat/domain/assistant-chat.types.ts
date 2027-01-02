@@ -1,5 +1,6 @@
 import { Insertable, Selectable } from 'kysely';
 import { AssistantConversations, AssistantMessages, AssistantPendingActions } from '../../../core/database/generated/database.types';
+import type { NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { JsonObject } from '../../../core/llm/llm.types';
 import type { AskVeraSent } from '../../ai-assistant/services/ask-vera.service';
 
@@ -13,6 +14,7 @@ export const CONVERSATION_KINDS = { chat: 'chat', onboarding: 'onboarding' } as 
 export type ConversationKind = (typeof CONVERSATION_KINDS)[keyof typeof CONVERSATION_KINDS];
 
 export const MESSAGE_STATUSES = { pending: 'pending', done: 'done', failed: 'failed' } as const;
+export type TurnFailureReason = typeof NO_ZDR_PROVIDERS | null;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[keyof typeof MESSAGE_STATUSES];
 
 export const TURN_MODES = { help: 'help', ai: 'ai' } as const;
@@ -76,6 +78,7 @@ export interface AssistantMessageExport {
     readonly text: string;
     readonly payload: unknown;
     readonly status: string;
+    readonly failureReason: string | null;
     readonly mode: string | null;
     readonly toolsUsed: readonly string[];
     readonly createdAt: string;

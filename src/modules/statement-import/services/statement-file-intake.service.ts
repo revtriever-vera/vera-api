@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { isGatewayPrivacyRefusal } from '../../../core/llm/llm.errors';
+import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { AppError } from '../../../shared/errors/app.error';
 import { IMPORT_CHANNELS, ImportChannel, TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { detectFormat } from '../domain/format-detector';
@@ -24,6 +26,7 @@ import { ReviewPreview, StatementPreviewService } from './statement-preview.serv
 export type { AccountHint } from '../domain/statement-import.types';
 export type { AccountSuggestionRequest, ImportChannel, UploadedStatement };
 export { IMPORT_CHANNELS };
+export { ModelConfirmationRequiredError } from '../domain/statement-import.errors';
 
 export type StatementFileFormat = 'ofx' | 'bank_csv';
 
@@ -174,7 +177,8 @@ export class StatementFileIntakeService {
         private readonly models: StatementModelPreviewService,
         private readonly commits: StatementCommitService,
         private readonly previewDomain: StatementImportPreviewDomain,
-        private readonly imports: TransactionImportService
+        private readonly imports: TransactionImportService,
+        private readonly consent: AiConsentService
     ) {}
 
     public formatOf(bytes: Buffer): StatementFileFormat | null {
@@ -185,7 +189,11 @@ export class StatementFileIntakeService {
         return format === IMPORT_FORMATS.ofx ? 'ofx' : 'bank_csv';
     }
 
-    public async read(upload: UploadedStatement, modelConsent: boolean, accountName: string | null): Promise<StatementFileOutcome> {
+    public async read(
+        upload: UploadedStatement,
+        modelConsent: boolean | undefined,
+        accountName: string | null
+    ): Promise<StatementFileOutcome> {
         try {
             return await this.readOrImport(upload, modelConsent, accountName);
         } catch (error: unknown) {
@@ -218,9 +226,12 @@ export class StatementFileIntakeService {
 
     public async readWithModel(upload: UploadedStatement, keepUntil: Date): Promise<StatementModelOutcome> {
         try {
-            const preview: ImportPreview = await this.models.preview(upload, true, keepUntil);
+            const preview: ImportPreview = await this.models.preview(upload, () => this.consent.isGranted(), keepUntil);
             return { kind: 'read', reading: await this.withUncategorized(this.modelReadingOf(preview)) };
         } catch (error: unknown) {
+            if (isGatewayPrivacyRefusal(error)) {
+                return { kind: 'unavailable' };
+            }
             if (error instanceof AppError && error.code === MODEL_UNAVAILABLE_CODE) {
                 return { kind: 'unavailable' };
             }
@@ -259,7 +270,7 @@ export class StatementFileIntakeService {
 
     private async readOrImport(
         upload: UploadedStatement,
-        modelConsent: boolean,
+        modelConsent: boolean | undefined,
         accountName: string | null
     ): Promise<StatementFileOutcome> {
         const preview: ImportPreview = await this.previews.preview(upload, { modelConsent });

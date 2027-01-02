@@ -11,6 +11,7 @@ import {
 import { DateUtil } from '../../../src/shared/utils/date.util';
 import { monthEndOf, monthOfDate, shiftMonth } from '../../../src/shared/utils/month.util';
 import { ofxInClosedMonth } from '../../support/statement-fixtures';
+import { allowModel, setNewVera } from '../support/ai-consent';
 import { Account, AllocationHarness } from '../support/allocation-harness';
 
 interface Chip {
@@ -230,6 +231,24 @@ describe('conversa do onboarding: etapas de gastos', () => {
         expect(again.step).toBe('goal');
         expect(await accountNames(owner)).toEqual(['Minha conta Itaú']);
         expect(await count('Transactions', owner)).toBe(OFX_TRANSACTIONS);
+    });
+
+    it('na tela nova o PDF usa o aceite da conta, respeita uma recusa e espera a confirmação para salvar', async () => {
+        const owner: Account = await harness.signUp('spending_pdf_unified');
+        await setNewVera(harness, owner, true);
+        await toStatement(owner, 'nubank');
+        const file: Buffer = await statementPdf('UNIFIED');
+
+        expect((await upload(owner, file, 'extrato.pdf', { modelConsent: 'true' })).status).toBe(428);
+        await allowModel(harness, owner);
+        expect((await upload(owner, file, 'extrato.pdf', { modelConsent: 'false' })).status).toBe(428);
+        expect(generate).not.toHaveBeenCalled();
+        llm.enqueue(modelAnswer(READ_TRANSACTIONS));
+        const review: Conversation = await send(owner, file, 'extrato.pdf');
+
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(last(review)?.payload?.card).toMatchObject({ type: 'review', module: 'spending', transactions: 3 });
+        expect(await count('Transactions', owner)).toBe(0);
     });
 
     it('o PDF do extrato pede a permissão, é lido pelo MockLlmDriver e nada é gravado antes de CONFIRM_STATEMENT', async () => {

@@ -9,11 +9,11 @@ function whatsappOf(catalog: readonly HelpEntry[]): HelpEntry | undefined {
 
 describe('helpCatalogFor', () => {
     it('com o áudio desligado devolve o catálogo de hoje, sem mudança', () => {
-        expect(helpCatalogFor(HELP_CATALOG, false)).toBe(HELP_CATALOG);
+        expect(helpCatalogFor(false, false)).toBe(HELP_CATALOG);
     });
 
     it('com o áudio ligado, só a entrada do WhatsApp diz que dá para mandar áudio, com um exemplo falado', () => {
-        const catalog: readonly HelpEntry[] = helpCatalogFor(HELP_CATALOG, true);
+        const catalog: readonly HelpEntry[] = helpCatalogFor(false, true);
         const entry: HelpEntry | undefined = whatsappOf(catalog);
 
         expect(entry?.texts['pt-BR'].body).toContain('Pode mandar áudio também, como "gastei 80 no mercado"');

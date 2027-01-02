@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { MockLlmDriver } from '../../../src/core/llm/drivers/mock-llm.driver';
 import { asRole } from '../../support/as-role';
+import { allowModel, setNewVera } from '../support/ai-consent';
 import { Account, AllocationHarness } from '../support/allocation-harness';
 
 interface Chip {
@@ -224,6 +225,27 @@ describe('conversa do onboarding: arquivos de investimentos', () => {
         expect(await count('InvestmentImportPreviews', owner)).toBe(previewsBefore);
         const calls = await harness.pg.query('SELECT 1 FROM "LlmCalls" WHERE "companyId" = $1', [owner.company.id]);
         expect(calls.rowCount).toBe(0);
+    });
+
+    it('na tela nova o print passa direto à conferência com a versão 2, sem um segundo envio', async () => {
+        const owner: Account = await harness.signUp('files_unified');
+        await setNewVera(harness, owner, true);
+        await act(owner, { type: 'CHOOSE_MODULES', portfolio: true, spending: false });
+        await act(owner, { type: 'PICK_SOURCES', sources: ['crypto'] });
+        await act(owner, { type: 'PICK_EXCHANGE', exchange: 'selfcustody' });
+        const print: Buffer = await sharp({ create: { width: 414, height: 300, channels: 3, background: '#ffffff' } })
+            .png()
+            .toBuffer();
+
+        expect((await upload(owner, print, 'print.png', { modelConsent: 'true' })).status).toBe(428);
+        expect(generate).not.toHaveBeenCalled();
+        await allowModel(harness, owner);
+        llm.enqueue(snapshotAnswer([{ block: 'equities', symbol: 'PETR4', quantity: '227', price: '38.52' }]));
+        const review: Conversation = await send(owner, print, 'print.png');
+
+        expect(generate).toHaveBeenCalledTimes(1);
+        expect(last(review)?.payload?.card).toMatchObject({ type: 'review', source: 'model' });
+        expect(await quantityOf(owner, 'PETR4')).toBeNull();
     });
 
     it('Cripto na carteira própria: o print só vai ao modelo com a permissão daquele arquivo, e a conferência avisa do preço', async () => {

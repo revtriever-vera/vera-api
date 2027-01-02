@@ -20,6 +20,9 @@ export class LlmTester {
     ) {}
 
     public async test(credentials: IntegrationCredentialsByKind['llm']): Promise<void> {
+        if (credentials.provider !== 'openai_compatible') {
+            throw new IntegrationTestFailedError(TEST_FAILURE_REASONS.unreachable);
+        }
         const response: Response = await probe(
             `${credentials.baseUrl}${MODELS_PATH}`,
             { method: 'GET', headers: this.headers(credentials.apiKey) },

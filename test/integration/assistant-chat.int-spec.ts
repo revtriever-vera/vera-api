@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppContext } from '../../src/core/context/app-context.port';
+import { LlmProviderUnavailableError, NO_ZDR_PROVIDERS } from '../../src/core/llm/llm.errors';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { UsageSnapshotService } from '../../src/core/usage/services/usage-snapshot.service';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
@@ -13,6 +14,7 @@ import { User } from '../../src/modules/identity/domain/identity.types';
 import { UserDomain } from '../../src/modules/identity/domain/user.domain';
 import { AuthTokens, SessionIssuerPort } from '../../src/modules/identity/ports/session-issuer.port';
 import { PlanContractService } from '../../src/modules/plans/services/plan-contract.service';
+import { allowModel, grantAfterCap, setNewVera } from './support/ai-consent';
 import { Account, AllocationHarness } from './support/allocation-harness';
 import { seedUsdRate } from './support/portfolio-seed';
 import { CapturingPublisher, PublishedMessage } from './support/queue';
@@ -305,6 +307,17 @@ describe('assistant chat', () => {
         expect(after).toBe(0);
     });
 
+    it('na tela nova o teto impede a pergunta mesmo com permissão', async () => {
+        const owner: Account = await harness.signUp('chat-unified-cap');
+        await grantAfterCap(harness, owner);
+        const blocked = await harness.call<ProblemBody>(owner.token, 'POST', '/assistant/turns', { text: 'quanto gastei?' });
+        expect(blocked).toMatchObject({ status: 429, body: { type: 'usage.cap_reached' } });
+
+        await harness.call(owner.token, 'DELETE', '/ai/consent');
+        const revoked = await harness.call<ProblemBody>(owner.token, 'POST', '/assistant/turns', { text: 'como exporto?' });
+        expect(revoked).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+    });
+
     it('teto da ajuda de R$ 0,50 estourado no Free: usage.cap_reached com resetsAt e nada gravado', async () => {
         const free: Account = await harness.signUp('chat-cap');
         await harness.pg.query(
@@ -394,6 +407,64 @@ describe('assistant chat', () => {
             { role: 'person', status: 'done' },
             { role: 'vera', status: 'failed' }
         ]);
+    });
+
+    it('na tela nova não enfileira perguntas de ajuda sem o aceite da versão 2', async () => {
+        const free = await harness.signUp('chat-unified-free');
+        const legacy = await premium('chat-unified-legacy', true);
+        const before = publisher.published.length;
+        for (const account of [free, legacy]) {
+            await setNewVera(harness, account, true);
+            const reply = await harness.call(account.token, 'POST', '/assistant/turns', { text: 'como exporto meus dados?' });
+            expect(reply).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+            expect(
+                await count('SELECT count(*)::int AS total FROM "AssistantConversations" WHERE "companyId" = $1', [account.company.id])
+            ).toBe(0);
+            expect(await count('SELECT count(*)::int AS total FROM "LlmCalls" WHERE "companyId" = $1', [account.company.id])).toBe(0);
+        }
+        expect(publisher.published).toHaveLength(before);
+        await allowModel(harness, free);
+        const started = await ask(free, 'como exporto meus dados?');
+        expect((await turn(free, started.turnId)).body).toMatchObject({ status: 'done', answer: { source: 'ai' } });
+    });
+
+    it('ao voltar à tela antiga, a versão 2 libera perguntas sobre a conta até a revogação', async () => {
+        const owner = await harness.signUp('chat-unified-return');
+        await setNewVera(harness, owner, true);
+        await allowModel(harness, owner);
+        await setNewVera(harness, owner, false);
+
+        const question = await ask(owner, 'quanto gastei este mês?', 'Você ainda não tem gastos este mês.');
+        expect((await turn(owner, question.turnId)).body.answer).toMatchObject({ source: 'ai', access: 'ok' });
+
+        expect((await harness.call(owner.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        const help = await ask(owner, 'onde vejo meus gastos?');
+        expect((await turn(owner, help.turnId)).body.answer?.source).toBe('help');
+    });
+
+    it('na tela nova revogar entre a fila e a resposta impede até a chamada de ajuda', async () => {
+        const owner = await harness.signUp('chat-queued');
+        await setNewVera(harness, owner, true);
+        await allowModel(harness, owner);
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'como exporto meus dados?' });
+        expect(started.status).toBe(202);
+        expect((await harness.call(owner.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        await drain(owner);
+        expect((await turn(owner, started.body.turnId)).body.status).toBe('failed');
+        expect(await count('SELECT count(*)::int AS total FROM "LlmCalls" WHERE "companyId" = $1', [owner.company.id])).toBe(0);
+    });
+
+    it('a recusa por privacidade chega à consulta do turno e ao histórico sem o erro bruto', async () => {
+        const owner = await consented('chat-privacy-failure');
+        llm.enqueueFailure(new LlmProviderUnavailableError(NO_ZDR_PROVIDERS, 1, new Error('private diagnostic')));
+        const started = await harness.call<StartedBody>(owner.token, 'POST', '/assistant/turns', { text: 'quanto gastei?' });
+        await drain(owner);
+        const failure = { status: 'failed', error: { code: 'ai.provider_unavailable', reason: NO_ZDR_PROVIDERS } };
+        const response = await turn(owner, started.body.turnId);
+        const history = await harness.call<ConversationBody>(owner.token, 'GET', '/assistant/conversations/current');
+        expect(response.body).toMatchObject(failure);
+        expect(history.body.messages.at(-1)).toMatchObject(failure);
+        expect(JSON.stringify([response.body, history.body])).not.toContain('private diagnostic');
     });
 
     it('turno pendente além do prazo vira failed na leitura, e a resposta tardia não o reabre', async () => {

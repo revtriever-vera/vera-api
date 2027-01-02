@@ -48,7 +48,7 @@ export class SpendingScriptService {
         return this.statements.formatOf(bytes);
     }
 
-    public async read(upload: UploadedStatement, consent: boolean, state: ScriptState): Promise<StatementFileOutcome> {
+    public async read(upload: UploadedStatement, consent: boolean | undefined, state: ScriptState): Promise<StatementFileOutcome> {
         return this.statements.read(upload, consent, bankLabelOf(state.spending.bank));
     }
 

@@ -653,7 +653,10 @@ export function helpToolsOf(locale: AppLocale, role: HelpRole): readonly AskVera
     const context: EvalContext = new EvalContext(locale);
     const users: CurrentUserService = usersOf(role);
     const audio: WhatsAppAudioService = { invited: (): Promise<boolean> => Promise.resolve(false) } as unknown as WhatsAppAudioService;
-    return [new HelpSearchTool(context, users, audio), new WhereIsTool(context, users, audio)];
+    const consent: AiConsentService = {
+        policy: (): Promise<{ unified: boolean }> => Promise.resolve({ unified: false })
+    } as unknown as AiConsentService;
+    return [new HelpSearchTool(context, users, audio, consent), new WhereIsTool(context, users, audio, consent)];
 }
 
 export function freeToolsOf(locale: AppLocale, role: HelpRole): readonly AskVeraTool[] {

@@ -38,6 +38,13 @@ describe('LlmTester', () => {
     afterEach(() => vi.unstubAllGlobals());
     const tester: LlmTester = new LlmTester(config);
 
+    it('o teste HTTP do modelo próprio não aceita credenciais do gateway', async () => {
+        const fetcher = vi.fn();
+        vi.stubGlobal('fetch', fetcher);
+        expect(await reasonOf(tester.test({ ...LLM, provider: 'gateway' }))).toBe('unreachable');
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
     it('passa quando o modelo está na listagem e recusa quando não está', async () => {
         vi.stubGlobal(
             'fetch',
