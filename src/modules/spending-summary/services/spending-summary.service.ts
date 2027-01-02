@@ -3,6 +3,7 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { CategoryReaderService, SpendingCategory } from '../../spending-categories/services/category-reader.service';
 import { MonthlyCategoryNet, TransactionAggregatesService } from '../../transactions/services/transaction-aggregates.service';
 import { addMonths, isPartialMonth, monthOfDate, nextMonthOf, previousMonthOf, resolveMonth } from '../domain/month';
+import { ConfirmationChange, ConfirmationResult } from '../domain/month-coverage.types';
 import { calculateSummary } from '../domain/summary-calculator';
 import {
     AVERAGE_WINDOW_MONTHS,
@@ -12,6 +13,7 @@ import {
     SpendingSettingsView,
     SummaryInput
 } from '../domain/spending-summary.types';
+import { MonthlySurplusService } from './monthly-surplus.service';
 import { SpendingSettingsReaderService } from './spending-settings-reader.service';
 import { SpendingSummaryLogService } from './spending-summary-log.service';
 import { SpendingSummaryMetricsService } from './spending-summary-metrics.service';
@@ -41,14 +43,26 @@ export class SpendingSummaryService {
         private readonly categories: CategoryReaderService,
         private readonly settings: SpendingSettingsReaderService,
         private readonly logs: SpendingSummaryLogService,
-        private readonly metrics: SpendingSummaryMetricsService
+        private readonly metrics: SpendingSummaryMetricsService,
+        private readonly surplus: MonthlySurplusService
     ) {}
 
-    public async build(requestedMonth: string | null): Promise<MonthlySummary> {
+    public async confirm(input: ConfirmationChange): Promise<ConfirmationResult> {
+        resolveMonth(input.month, await this.timezones.todayInCompany());
+        const result: ConfirmationResult = await this.surplus.confirm(input);
+        this.logs.monthConfirmation(result.month, result.outcome);
+        return result;
+    }
+
+    public async build(requestedMonth: string | null, includeSurplus: boolean = false): Promise<MonthlySummary> {
         const startedAt: number = Date.now();
         const today: string = await this.timezones.todayInCompany();
         const month: string = resolveMonth(requestedMonth, today);
-        const summary: MonthlySummary = calculateSummary(await this.inputFor(month, today));
+        const input: SummaryInput = await this.inputFor(month, today);
+        const base: MonthlySummary = calculateSummary(input);
+        const summary: MonthlySummary = includeSurplus
+            ? { ...base, surplus: await this.surplus.build(month, input.categories, input.isPartial) }
+            : base;
         const durationMs: number = Date.now() - startedAt;
         this.logs.summaryBuilt(month, summary.isPartial, summary.categories.length, durationMs);
         this.metrics.summaryDuration(durationMs);

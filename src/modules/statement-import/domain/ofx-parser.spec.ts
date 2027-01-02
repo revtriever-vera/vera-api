@@ -16,6 +16,12 @@ describe('parseOfx', () => {
         expect(statement.currency).toBe('BRL');
         expect(statement.accountHint).toEqual({ institution: 'Itaú', numberLast4: '5678' });
         expect(statement.accountKind).toBe('checking');
+        expect(statement.declaration).toEqual({
+            declaredPeriodStart: '2026-09-01',
+            declaredPeriodEnd: '2026-09-30',
+            ledgerBalanceMinor: 500_000,
+            ledgerBalanceDate: '2026-09-30'
+        });
         expect(statement.rejections).toEqual([]);
         expect(statement.rows.map((row) => [row.date, row.amountMinor, row.description, row.externalId])).toEqual([
             ['2026-09-05', 1_250_000, 'SALÁRIO EMPRESA X CRÉDITO DE SALÁRIO', 'ofx:2026090501'],
@@ -115,6 +121,32 @@ describe('parseOfx', () => {
         expect(() => parseOfx('OFXHEADER:100\nnada de tags', null)).toThrow(InvalidFileError);
         const many: string = `<OFX>${'<STMTTRN><DTPOSTED>20260901<TRNAMT>-1.00<NAME>x</STMTTRN>'.repeat(50_001)}</OFX>`;
         expect(() => parseOfx(many, null)).toThrow(TooManyRowsError);
+    });
+
+    it('reads the ledger rather than available balance, even after an unclosed transaction', () => {
+        const text =
+            '<OFX><AVAILBAL><BALAMT>300.00<DTASOF>20261001</AVAILBAL>' +
+            '<BANKTRANLIST><DTSTART>20260901</DTSTART><DTEND>20260930</DTEND><STMTTRN><DTPOSTED>20260907<TRNAMT>-10.00<NAME>shop</BANKTRANLIST>' +
+            '<LEDGERBAL><BALAMT>-12,34</BALAMT><DTASOF>20260930</DTASOF></LEDGERBAL></OFX>';
+        expect(parseOfx(text, null).declaration).toEqual({
+            declaredPeriodStart: '2026-09-01',
+            declaredPeriodEnd: '2026-09-30',
+            ledgerBalanceMinor: -1234,
+            ledgerBalanceDate: '2026-09-30'
+        });
+    });
+
+    it('rejects inverted and invalid declarations, preserves zero and respects currency exponents', () => {
+        const text =
+            '<OFX><CURDEF>JPY<BANKTRANLIST><DTSTART>20261001<DTEND>20260930</BANKTRANLIST><LEDGERBAL><BALAMT>2300<DTASOF>20260932</LEDGERBAL></OFX>';
+        expect(parseOfx(text, null).declaration).toEqual({
+            declaredPeriodStart: null,
+            declaredPeriodEnd: null,
+            ledgerBalanceMinor: 2300,
+            ledgerBalanceDate: null
+        });
+        expect(parseOfx(text.replace('2300', '0'), null).declaration?.ledgerBalanceMinor).toBe(0);
+        expect(parseOfx('<OFX><AVAILBAL><BALAMT>50.00</AVAILBAL></OFX>', null).declaration?.ledgerBalanceMinor).toBeNull();
     });
 
     it('aceita STMTTRN sem fechamento', () => {

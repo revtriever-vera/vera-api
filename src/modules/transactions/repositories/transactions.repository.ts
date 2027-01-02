@@ -8,6 +8,7 @@ import { IdUtil } from '../../../shared/utils/id.util';
 import { likePattern } from '../../../shared/utils/like.util';
 import { firstDayOf, lastDayOf } from '../domain/calendar';
 import {
+    AccountDateRange,
     AccountStats,
     BANK_CONNECTION_SOURCES,
     BASE_CURRENCY,
@@ -16,6 +17,8 @@ import {
     DateRange,
     DIRECTIONS,
     FILE_SOURCES,
+    LedgerRange,
+    LedgerRow,
     MonthlyCategoryNet,
     MonthRange,
     NewTransaction,
@@ -43,6 +46,12 @@ export type RowSelection =
 export interface ExportCursor {
     readonly date: string;
     readonly id: string;
+}
+
+interface ActivitySpan {
+    readonly accountId: string;
+    readonly first: Date;
+    readonly last: Date;
 }
 
 interface MonthlyCategoryRow {
@@ -334,6 +343,54 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
             transactionCount: numeric(row.total),
             lastTransactionDate: row.lastDate === null ? null : toDateString(row.lastDate)
         }));
+    }
+
+    public async ledgerRows(range: LedgerRange, realOnly: boolean): Promise<LedgerRow[]> {
+        return this.inDateRange(this.ledgerQuery(realOnly), range.fromDate, range.toDate)
+            .where((eb) => this.ledgerCondition(eb, range))
+            .select(['id', 'accountId', 'date', 'amountMinor', 'description', 'normalizedDescription', 'counterpartyKey', 'categoryId'])
+            .orderBy('date')
+            .orderBy('id')
+            .execute();
+    }
+
+    public async activitySpans(month: string, realOnly: boolean): Promise<AccountDateRange[]> {
+        const rows: ActivitySpan[] = await this.ledgerQuery(realOnly)
+            .select((eb) => ['accountId', eb.fn.min('date').as('first'), eb.fn.max('date').as('last')])
+            .groupBy('accountId')
+            .having((eb) => eb(eb.fn.min('date'), '<=', this.day(eb, lastDayOf(month))))
+            .execute();
+        return rows.map(({ accountId, first, last }: ActivitySpan): AccountDateRange => ({
+            accountId,
+            fromDate: toDateString(first),
+            toDate: toDateString(last)
+        }));
+    }
+
+    private ledgerCondition(eb: TransactionsBuilder, range: LedgerRange): Expression<SqlBool> {
+        const debits: Expression<SqlBool>[] = [eb('categoryId', 'is', null)];
+        if (range.paymentCategoryId !== null) {
+            debits.push(eb('categoryId', '=', range.paymentCategoryId));
+        }
+        const include: Expression<SqlBool>[] = [
+            eb.and([eb('date', '>=', this.day(eb, range.local.fromDate)), eb('date', '<=', this.day(eb, range.local.toDate))]),
+            eb.and([eb('amountMinor', '<', '0'), eb.or(debits)])
+        ];
+        if (range.cardIds.length > 0) {
+            include.push(eb('accountId', 'in', range.cardIds));
+        }
+        if (range.firstBankDate !== null) {
+            include.push(eb('date', '=', this.day(eb, range.firstBankDate)));
+        }
+        return eb.or(include);
+    }
+
+    private ledgerQuery(realOnly: boolean): TransactionsQuery<object> {
+        const query: TransactionsQuery<object> = this.scopedSelect().where('currency', '=', BASE_CURRENCY);
+        if (realOnly) {
+            return query.where('isSample', '=', false).where('source', '<>', TRANSACTION_SOURCES.sample);
+        }
+        return query.where((eb) => eb.or([eb('isSample', '=', true), eb('source', '=', TRANSACTION_SOURCES.sample)]));
     }
 
     public async monthlyNetByCategory(range: MonthRange): Promise<MonthlyCategoryNet[]> {

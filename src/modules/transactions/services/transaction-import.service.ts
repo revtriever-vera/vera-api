@@ -5,6 +5,7 @@ import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
 import { toImportView } from '../domain/transaction.mapper';
 import {
+    AccountDateRange,
     FinishImportInput,
     IMPORT_LIST_PAGE_SIZE,
     ImportView,
@@ -52,6 +53,10 @@ export class TransactionImportService {
     public async list(page: number, pageSize: number = IMPORT_LIST_PAGE_SIZE): Promise<Page<ImportView>> {
         const result: Page<TransactionImport> = await this.imports.page(page, pageSize);
         return { data: result.data.map((row: TransactionImport): ImportView => toImportView(row)), pagination: result.pagination };
+    }
+
+    public async declaredPeriods(month: string): Promise<AccountDateRange[]> {
+        return this.imports.declaredPeriods(month);
     }
 
     public async countCompleted(): Promise<number> {

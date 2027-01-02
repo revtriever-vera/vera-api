@@ -6,6 +6,7 @@ import { isInactiveImport } from './import-undo';
 import { TransactionImportChangeDomain } from './transaction-import-change.domain';
 import { ImportNotFoundError } from './transactions.errors';
 import {
+    AccountDateRange,
     DateRange,
     FinishImportInput,
     IMPORT_STATUSES,
@@ -33,6 +34,10 @@ export class TransactionImportDomain {
             rows: input.rows,
             periodStart: input.periodStart ?? null,
             periodEnd: input.periodEnd ?? null,
+            declaredPeriodStart: input.declaredPeriodStart ?? null,
+            declaredPeriodEnd: input.declaredPeriodEnd ?? null,
+            ledgerBalanceMinor: input.ledgerBalanceMinor ?? null,
+            ledgerBalanceDate: input.ledgerBalanceDate ?? null,
             isSample: input.isSample ?? false,
             status: IMPORT_STATUSES.processing,
             createdAccount: input.createdAccount ?? false,
@@ -84,6 +89,10 @@ export class TransactionImportDomain {
 
     public async findCompletedByHash(fileSha256: string): Promise<TransactionImport | null> {
         return this.imports.findCompletedByHash(fileSha256);
+    }
+
+    public async declaredPeriods(month: string): Promise<AccountDateRange[]> {
+        return this.imports.declaredPeriods(month);
     }
 
     public async periodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {

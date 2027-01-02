@@ -45,6 +45,11 @@ export interface TransactionExport {
 }
 
 export interface TransactionImportExport {
+    readonly declaredPeriodStart: string | null;
+    readonly declaredPeriodEnd: string | null;
+    readonly ledgerBalanceMinor: number | null;
+    readonly ledgerBalanceDate: string | null;
+    readonly currency: string | null;
     readonly format: string;
     readonly fileName: string;
     readonly rows: number;
@@ -98,19 +103,18 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
         const accounts: FinancialAccount[] = (await this.accounts.listAll()).filter(
             (account: FinancialAccount): boolean => !account.isSample
         );
-        const names: ReadonlyMap<string, string> = new Map<string, string>(
-            accounts.map((account: FinancialAccount): [string, string] => [account.id, account.name])
+        const byId: ReadonlyMap<string, FinancialAccount> = new Map(
+            accounts.map((account: FinancialAccount): [string, FinancialAccount] => [account.id, account])
         );
         const keys: ReadonlyMap<string, string> = await this.categoryKeys();
         const realImports: TransactionImport[] = await this.allRealImports();
-        const importFiles: ReadonlyMap<string, string> = new Map<string, string>(
-            realImports.map((item: TransactionImport): [string, string] => [item.id, item.fileName])
-        );
         return {
             accounts: accounts.map((account: FinancialAccount): FinancialAccountExport => this.accountOf(account)),
-            transactions: await this.allTransactions(names, keys),
-            imports: realImports.map((item: TransactionImport): TransactionImportExport => this.importOf(item)),
-            importChanges: await this.allImportChanges(importFiles, keys)
+            transactions: await this.allTransactions(byId, keys),
+            imports: realImports.map((item: TransactionImport): TransactionImportExport =>
+                this.importOf(item, byId.get(item.accountId)?.currency ?? null)
+            ),
+            importChanges: await this.allImportChanges(realImports, keys)
         };
     }
 
@@ -124,13 +128,18 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
         );
     }
 
-    private async allTransactions(names: ReadonlyMap<string, string>, keys: ReadonlyMap<string, string>): Promise<TransactionExport[]> {
+    private async allTransactions(
+        accounts: ReadonlyMap<string, FinancialAccount>,
+        keys: ReadonlyMap<string, string>
+    ): Promise<TransactionExport[]> {
         const filter: TransactionFilter = { fromDate: FIRST_DAY, toDate: LAST_DAY, excludeSamples: true };
         const exported: TransactionExport[] = [];
         let cursor: ExportCursor | null = null;
         let page: Transaction[] = await this.transactions.listAfter(filter, cursor, EXPORT_PAGE_SIZE);
         while (page.length > 0) {
-            exported.push(...page.map((row: Transaction): TransactionExport => this.transactionOf(row, names, keys)));
+            exported.push(
+                ...page.map((row: Transaction): TransactionExport => this.transactionOf(row, accounts.get(row.accountId)?.name ?? '', keys))
+            );
             const last: Transaction | undefined = page.at(-1);
             cursor = last === undefined ? null : { date: toDateString(last.date), id: last.id };
             page = page.length < EXPORT_PAGE_SIZE ? [] : await this.transactions.listAfter(filter, cursor, EXPORT_PAGE_SIZE);
@@ -149,9 +158,12 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
     }
 
     private async allImportChanges(
-        importFiles: ReadonlyMap<string, string>,
+        realImports: readonly TransactionImport[],
         keys: ReadonlyMap<string, string>
     ): Promise<TransactionImportChangeExport[]> {
+        const importFiles: ReadonlyMap<string, string> = new Map(
+            realImports.map((item: TransactionImport): [string, string] => [item.id, item.fileName])
+        );
         const exported: TransactionImportChangeExport[] = [];
         let offset: number = 0;
         let page: TransactionImportChange[] = await this.imports.listChangesPage(offset, EXPORT_PAGE_SIZE);
@@ -185,7 +197,7 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
         };
     }
 
-    private transactionOf(row: Transaction, names: ReadonlyMap<string, string>, keys: ReadonlyMap<string, string>): TransactionExport {
+    private transactionOf(row: Transaction, account: string, keys: ReadonlyMap<string, string>): TransactionExport {
         const hasInstallment: boolean = row.installmentNumber !== null && row.installmentTotal !== null;
         return {
             date: toDateString(row.date),
@@ -195,15 +207,20 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
             counterpartyName: row.counterpartyName,
             category: row.categoryId === null ? null : (keys.get(row.categoryId) ?? null),
             categorySource: row.categorySource,
-            account: names.get(row.accountId) ?? '',
+            account,
             source: toSource(row.source),
             installment: hasInstallment ? { number: row.installmentNumber ?? 0, total: row.installmentTotal ?? 0 } : null
         };
     }
 
-    private importOf(item: TransactionImport): TransactionImportExport {
+    private importOf(item: TransactionImport, currency: string | null): TransactionImportExport {
         return {
             format: item.format,
+            currency,
+            declaredPeriodStart: item.declaredPeriodStart === null ? null : toDateString(item.declaredPeriodStart),
+            declaredPeriodEnd: item.declaredPeriodEnd === null ? null : toDateString(item.declaredPeriodEnd),
+            ledgerBalanceMinor: item.ledgerBalanceMinor === null ? null : Number(item.ledgerBalanceMinor),
+            ledgerBalanceDate: item.ledgerBalanceDate === null ? null : toDateString(item.ledgerBalanceDate),
             fileName: item.fileName,
             rows: item.rows,
             inserted: item.inserted,
