@@ -86,6 +86,7 @@ describe('papéis Dono, Editor e Leitura', () => {
 
     it('a sugestão de aporte, que só calcula, não exige Editor', async () => {
         expect((await harness.call(viewer.token, 'POST', '/portfolio/contributions/suggest', {})).status).not.toBe(403);
+        expect((await harness.call(viewer.token, 'POST', '/portfolio/contributions/groups', {})).status).not.toBe(403);
     });
 
     it('rebaixar o Editor no banco vale na próxima chamada, sem esperar o token expirar', async () => {

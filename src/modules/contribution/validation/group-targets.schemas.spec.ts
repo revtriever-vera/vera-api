@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    groupContributionQuerySchema,
+    groupContributionRequestSchema,
     groupContributionResponseSchema,
     groupTargetsInverseSchema,
     saveGroupTargetsBodySchema,
@@ -38,16 +38,24 @@ describe('saveGroupTargetsBodySchema', () => {
     });
 });
 
-describe('groupContributionQuerySchema', () => {
-    it('aceita ausência de valor ou inteiro positivo até o limite', () => {
-        expect(groupContributionQuerySchema.parse({})).toEqual({ amountMinor: undefined });
-        expect(groupContributionQuerySchema.parse({ amountMinor: '120000' })).toEqual({ amountMinor: 120_000 });
-        expect(groupContributionQuerySchema.parse({ amountMinor: '1' })).toEqual({ amountMinor: 1 });
-        expect(groupContributionQuerySchema.parse({ amountMinor: '100000000000' })).toEqual({ amountMinor: 100_000_000_000 });
+describe('groupContributionRequestSchema', () => {
+    it('aceita corpo vazio ou inteiro positivo até o limite', () => {
+        expect(groupContributionRequestSchema.parse({})).toEqual({ amountMinor: undefined });
+        expect(groupContributionRequestSchema.parse({ amountMinor: 120_000 })).toEqual({ amountMinor: 120_000 });
+        expect(groupContributionRequestSchema.parse({ amountMinor: 1 })).toEqual({ amountMinor: 1 });
+        expect(groupContributionRequestSchema.parse({ amountMinor: 100_000_000_000 })).toEqual({ amountMinor: 100_000_000_000 });
     });
 
-    it.each(['', '0', '-5', '1.5', 'abc', '100000000001'])('recusa amountMinor=%s', (amountMinor) => {
-        expect(groupContributionQuerySchema.safeParse({ amountMinor }).success).toBe(false);
+    it.each([
+        { amountMinor: 0 },
+        { amountMinor: -5 },
+        { amountMinor: 1.5 },
+        { amountMinor: '120000' },
+        { amountMinor: null },
+        { amountMinor: 100_000_000_001 },
+        { amountMinor: 1000, companyId: '0199c3a0-0000-7000-8000-000000000001' }
+    ])('recusa entrada inválida %j', (payload) => {
+        expect(groupContributionRequestSchema.safeParse(payload).success).toBe(false);
     });
 });
 
@@ -66,28 +74,29 @@ describe('undoGroupTargetsBodySchema, groupTargetsInverseSchema and groupContrib
         ).toMatchObject({ kind: 'targets' });
         expect(
             groupContributionResponseSchema.parse({
+                status: 'group_only',
+                priorityGroup: 'stocks'
+            })
+        ).toEqual({ status: 'group_only', priorityGroup: 'stocks' });
+        expect(
+            groupContributionResponseSchema.parse({
                 status: 'missing_split',
-                currency: 'BRL',
-                amountMinor: null,
                 suggestedTargets: null
             })
-        ).toMatchObject({ status: 'missing_split' });
+        ).toEqual({ status: 'missing_split', suggestedTargets: null });
         expect(
             groupContributionResponseSchema.parse({
                 status: 'uncertain_balances',
-                currency: 'BRL',
-                amountMinor: 120_000,
-                totalBeforeMinor: 1_000_000,
                 blockedItems: [
                     {
-                        kind: 'balance',
+                        kind: 'fixed_income',
                         id,
                         group: 'fixed_income',
-                        name: 'CDB',
+                        name: 'CDB antigo',
                         symbol: null,
                         bank: null,
-                        product: null,
-                        reason: 'uncertain_balance'
+                        product: 'cdb',
+                        reason: 'missing_index'
                     }
                 ]
             })

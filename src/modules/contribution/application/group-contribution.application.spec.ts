@@ -56,8 +56,6 @@ describe('GroupContributionApplication', () => {
 
         expect(result).toEqual({
             status: 'missing_split',
-            currency: 'BRL',
-            amountMinor: 120_000,
             suggestedTargets
         });
         expect(readPortfolio).not.toHaveBeenCalled();
@@ -70,7 +68,7 @@ describe('GroupContributionApplication', () => {
         });
     });
 
-    it('calcula sobre a carteira unificada e registra log e métrica sem valores em dinheiro', async () => {
+    it('calcula sobre a carteira unificada com valor e sem valor, registrando log e métrica sem valores em dinheiro', async () => {
         const groupContribution = vi.fn();
         const groupContributionComputed = vi.fn();
         const app = new GroupContributionApplication(
@@ -85,22 +83,31 @@ describe('GroupContributionApplication', () => {
             { groupContribution } as unknown as ContributionMetricsService
         );
 
-        const result = await app.plan(900_000);
+        const withAmount = await app.plan(900_000);
+        const withoutAmount = await app.plan(null);
 
-        expect(result.status).toBe('ready');
-        if (result.status !== 'ready') {
+        expect(withAmount.status).toBe('ready');
+        if (withAmount.status !== 'ready') {
             throw new Error('expected ready');
         }
-        expect(result.groups.filter((item) => item.amountMinor > 0).map((item) => [item.group, item.amountMinor])).toEqual([
+        expect(withAmount.groups.filter((item) => item.amountMinor > 0).map((item) => [item.group, item.amountMinor])).toEqual([
             ['fixed_income', 42_626],
             ['stocks', 857_374]
         ]);
-        expect(groupContribution).toHaveBeenCalledWith('ready');
-        expect(groupContributionComputed).toHaveBeenCalledWith({
+        expect(withoutAmount).toEqual({ status: 'group_only', priorityGroup: 'stocks' });
+        expect(groupContribution).toHaveBeenNthCalledWith(1, 'ready');
+        expect(groupContribution).toHaveBeenNthCalledWith(2, 'group_only');
+        expect(groupContributionComputed).toHaveBeenNthCalledWith(1, {
             status: 'ready',
             groupsFunded: 2,
             blockedCount: 0,
             hasAmount: true
+        });
+        expect(groupContributionComputed).toHaveBeenNthCalledWith(2, {
+            status: 'group_only',
+            groupsFunded: 0,
+            blockedCount: 0,
+            hasAmount: false
         });
     });
 });

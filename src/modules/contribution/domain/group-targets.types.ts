@@ -8,7 +8,7 @@ export type NewGroupTargetsRow = Insertable<PortfolioGroupTargets>;
 
 export const GROUP_TARGET_TOTAL_BPS = 10_000;
 
-export const BLOCKED_ITEM_REASONS = ['uncertain_balance', 'missing_quote', 'missing_rate'] as const;
+export const BLOCKED_ITEM_REASONS = ['uncertain_balance', 'missing_quote', 'missing_rate', 'missing_index'] as const;
 export type BlockedItemReason = (typeof BLOCKED_ITEM_REASONS)[number];
 
 export type GroupTargetMap = Readonly<Record<InvestmentGroup, number>>;
@@ -33,6 +33,12 @@ export type PendingGroupTargetsChange = { readonly changeId: string } & GroupTar
 export interface GroupTargetsState {
     readonly targets: GroupTargetItem[];
     readonly updatedAt: string;
+}
+
+export interface GroupTargetsExport {
+    readonly targets: GroupTargetItem[] | null;
+    readonly updatedAt: string | null;
+    readonly pendingChange: PendingGroupTargetsChange | null;
 }
 
 export interface GroupTargetsUndoRef {
@@ -82,28 +88,29 @@ export interface GroupContributionState {
 export interface ReadyGroupContributionPlan {
     readonly status: 'ready';
     readonly currency: 'BRL';
-    readonly amountMinor: number | null;
+    readonly amountMinor: number;
     readonly totalBeforeMinor: number;
     readonly totalAfterMinor: number;
     readonly priorityGroup: InvestmentGroup;
     readonly groups: GroupContributionState[];
 }
 
+export interface GroupOnlyContributionPlan {
+    readonly status: 'group_only';
+    readonly priorityGroup: InvestmentGroup;
+}
+
 export interface MissingSplitContributionPlan {
     readonly status: 'missing_split';
-    readonly currency: 'BRL';
-    readonly amountMinor: number | null;
     readonly suggestedTargets: GroupTargetItem[] | null;
 }
 
 export interface UncertainBalancesContributionPlan {
     readonly status: 'uncertain_balances';
-    readonly currency: 'BRL';
-    readonly amountMinor: number | null;
-    readonly totalBeforeMinor: number;
     readonly blockedItems: BlockedPortfolioItem[];
 }
 
-export type GroupContributionPlan = ReadyGroupContributionPlan | MissingSplitContributionPlan | UncertainBalancesContributionPlan;
+export type GroupContributionPlan =
+    ReadyGroupContributionPlan | GroupOnlyContributionPlan | MissingSplitContributionPlan | UncertainBalancesContributionPlan;
 
 export type GroupContributionStatus = GroupContributionPlan['status'];

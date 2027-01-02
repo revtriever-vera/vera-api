@@ -33,6 +33,15 @@ interface GroupCandidate {
     readonly index: number;
 }
 
+interface ReadyPlanInput {
+    readonly portfolio: UnifiedPortfolio;
+    readonly byGroup: ReadonlyMap<InvestmentGroup, UnifiedGroupSummary>;
+    readonly values: readonly number[];
+    readonly targets: GroupTargetMap;
+    readonly amountMinor: number;
+    readonly priorityGroup: InvestmentGroup;
+}
+
 function blockedReasonOf(item: UnifiedPortfolioItem): BlockedItemReason | null {
     if (item.uncertain) {
         return 'uncertain_balance';
@@ -40,7 +49,10 @@ function blockedReasonOf(item: UnifiedPortfolioItem): BlockedItemReason | null {
     if (item.missingQuote) {
         return 'missing_quote';
     }
-    return item.missingRate ? 'missing_rate' : null;
+    if (item.missingRate) {
+        return 'missing_rate';
+    }
+    return item.indexDataMissing ? 'missing_index' : null;
 }
 
 function toBlockedItem(item: UnifiedPortfolioItem, reason: BlockedItemReason): BlockedPortfolioItem {
@@ -98,10 +110,7 @@ function farthestGroupOf(values: readonly number[], targets: GroupTargetMap, tot
     ).group;
 }
 
-function amountsFor(values: readonly number[], targets: GroupTargetMap, amountMinor: number | null): readonly number[] {
-    if (amountMinor === null) {
-        return INVESTMENT_GROUPS.map((): number => 0);
-    }
+function amountsFor(values: readonly number[], targets: GroupTargetMap, amountMinor: number): readonly number[] {
     const items: AllocationItem[] = INVESTMENT_GROUPS.map((group: InvestmentGroup, index: number): AllocationItem => ({
         key: group,
         currentMinor: values[index] ?? 0,
@@ -130,42 +139,32 @@ function buildStates(
     }));
 }
 
-function blockedPlan(
-    portfolio: UnifiedPortfolio,
-    amountMinor: number | null,
-    blockedItems: BlockedPortfolioItem[]
-): UncertainBalancesContributionPlan {
+function blockedPlan(blockedItems: BlockedPortfolioItem[]): UncertainBalancesContributionPlan {
     return {
         status: 'uncertain_balances',
-        currency: BRL_CURRENCY,
-        amountMinor,
-        totalBeforeMinor: portfolio.totalMinor,
         blockedItems
     };
 }
 
-function readyPlan(
-    input: GroupContributionInput,
-    values: readonly number[],
-    groups: GroupContributionState[],
-    totalAfterMinor: number
-): ReadyGroupContributionPlan {
+function readyPlan(input: ReadyPlanInput): ReadyGroupContributionPlan {
+    const beforeShares: number[] = INVESTMENT_GROUPS.map((group: InvestmentGroup): number => input.byGroup.get(group)?.shareBps ?? 0);
+    const amounts: readonly number[] = amountsFor(input.values, input.targets, input.amountMinor);
+    const totalAfterMinor: number = input.portfolio.totalMinor + input.amountMinor;
+    const groups: GroupContributionState[] = buildStates(input.values, beforeShares, amounts, input.targets, totalAfterMinor);
     return {
         status: 'ready',
         currency: BRL_CURRENCY,
         amountMinor: input.amountMinor,
         totalBeforeMinor: input.portfolio.totalMinor,
         totalAfterMinor,
-        priorityGroup: farthestGroupOf(values, input.targets, input.portfolio.totalMinor),
+        priorityGroup: input.priorityGroup,
         groups
     };
 }
 
-export function missingSplitPlan(amountMinor: number | null, suggestedTargets: GroupTargetItem[] | null): MissingSplitContributionPlan {
+export function missingSplitPlan(suggestedTargets: GroupTargetItem[] | null): MissingSplitContributionPlan {
     return {
         status: 'missing_split',
-        currency: BRL_CURRENCY,
-        amountMinor,
         suggestedTargets
     };
 }
@@ -173,15 +172,22 @@ export function missingSplitPlan(amountMinor: number | null, suggestedTargets: G
 export function buildGroupContribution(input: GroupContributionInput): GroupContributionPlan {
     const blockedItems: BlockedPortfolioItem[] = blockedItemsOf(input.portfolio);
     if (blockedItems.length > 0) {
-        return blockedPlan(input.portfolio, input.amountMinor, blockedItems);
+        return blockedPlan(blockedItems);
     }
     const byGroup: ReadonlyMap<InvestmentGroup, UnifiedGroupSummary> = new Map<InvestmentGroup, UnifiedGroupSummary>(
         input.portfolio.groups.map((group: UnifiedGroupSummary): [InvestmentGroup, UnifiedGroupSummary] => [group.group, group])
     );
     const values: number[] = INVESTMENT_GROUPS.map((group: InvestmentGroup): number => byGroup.get(group)?.valueMinor ?? 0);
-    const beforeShares: number[] = INVESTMENT_GROUPS.map((group: InvestmentGroup): number => byGroup.get(group)?.shareBps ?? 0);
-    const amounts: readonly number[] = amountsFor(values, input.targets, input.amountMinor);
-    const totalAfterMinor: number = input.portfolio.totalMinor + (input.amountMinor ?? 0);
-    const states: GroupContributionState[] = buildStates(values, beforeShares, amounts, input.targets, totalAfterMinor);
-    return readyPlan(input, values, states, totalAfterMinor);
+    const priorityGroup: InvestmentGroup = farthestGroupOf(values, input.targets, input.portfolio.totalMinor);
+    if (input.amountMinor === null) {
+        return { status: 'group_only', priorityGroup };
+    }
+    return readyPlan({
+        portfolio: input.portfolio,
+        byGroup,
+        values,
+        targets: input.targets,
+        amountMinor: input.amountMinor,
+        priorityGroup
+    });
 }

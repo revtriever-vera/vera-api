@@ -14,7 +14,6 @@ const targetBpsSchema = z
     .describe('Target share of the group in basis points (10000 = 100%)');
 const minorSchema = (description: string): z.ZodNumber => z.number().int().describe(description);
 const bpsSchema = (description: string): z.ZodNumber => z.number().int().describe(description);
-const contributionAmountSchema = z.number().int().min(1).max(MAX_CONTRIBUTION_MINOR);
 
 export const groupTargetItemSchema = z
     .object({
@@ -95,15 +94,17 @@ export const groupTargetsInverseSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('targets'), targets: groupTargetMapSchema }).strict()
 ]);
 
-export const groupContributionQuerySchema = z.object({
-    amountMinor: z.coerce
-        .number()
-        .pipe(contributionAmountSchema)
-        .optional()
-        .describe(
-            'Contribution amount in BRL cents, from 1 to 100,000,000,000. Omit to receive only the priority group without split amounts'
-        )
-});
+export const groupContributionRequestSchema = z
+    .object({
+        amountMinor: z
+            .number()
+            .int()
+            .min(1)
+            .max(MAX_CONTRIBUTION_MINOR)
+            .optional()
+            .describe('Contribution amount in BRL cents, from 1 to 100,000,000,000. Omit to receive only the priority group')
+    })
+    .strict();
 
 export const blockedPortfolioItemSchema = z.object({
     kind: z.enum(UNIFIED_ITEM_KINDS).describe('Kind of blocking item: position, fixed_income or balance'),
@@ -115,7 +116,7 @@ export const blockedPortfolioItemSchema = z.object({
     product: z.string().nullable().describe('Product or fixed income title kind when known'),
     reason: z
         .enum(BLOCKED_ITEM_REASONS)
-        .describe('Why the item blocks the contribution calculation: uncertain_balance, missing_quote or missing_rate')
+        .describe('Why the item blocks the contribution calculation: uncertain_balance, missing_quote, missing_rate or missing_index')
 });
 
 export const groupContributionStateSchema = z.object({
@@ -125,25 +126,28 @@ export const groupContributionStateSchema = z.object({
     valueAfterMinor: minorSchema('Group value after the contribution, in BRL cents'),
     shareBeforeBps: bpsSchema('Group share before the contribution, in basis points'),
     shareAfterBps: bpsSchema('Group share after the contribution, in basis points'),
-    amountMinor: minorSchema('Contribution amount allocated to this group, in BRL cents (0 when no amount or above target)')
+    amountMinor: minorSchema('Contribution amount allocated to this group, in BRL cents (0 when above target)')
 });
 
 export const readyGroupContributionResponseSchema = z.object({
     status: z.literal('ready').describe('Answer computed from the unified portfolio and the user chosen group split'),
     currency: z.literal('BRL').describe('Every monetary amount in the response is expressed in BRL cents'),
-    amountMinor: minorSchema('Requested contribution in BRL cents, or null when omitted').nullable(),
+    amountMinor: minorSchema('Requested contribution in BRL cents'),
     totalBeforeMinor: minorSchema('Total unified portfolio value before the contribution, in BRL cents'),
     totalAfterMinor: minorSchema('Total unified portfolio value after the contribution, in BRL cents'),
-    priorityGroup: groupSchema.describe('Group farthest below its target; returned even when amountMinor is omitted'),
+    priorityGroup: groupSchema.describe('Group farthest below its target'),
     groups: z
         .array(groupContributionStateSchema)
         .describe('All five groups in canonical order with amountMinor, target and before/after values and shares')
 });
 
+export const groupOnlyContributionResponseSchema = z.object({
+    status: z.literal('group_only').describe('No amount was informed: returns only the group farthest below target'),
+    priorityGroup: groupSchema.describe('Group farthest below its target')
+});
+
 export const missingSplitContributionResponseSchema = z.object({
     status: z.literal('missing_split').describe('The user has not chosen a group split yet'),
-    currency: z.literal('BRL').describe('Every monetary amount in the response is expressed in BRL cents'),
-    amountMinor: minorSchema('Requested contribution in BRL cents, or null when omitted').nullable(),
     suggestedTargets: z
         .array(groupTargetItemSchema)
         .nullable()
@@ -151,24 +155,24 @@ export const missingSplitContributionResponseSchema = z.object({
 });
 
 export const uncertainBalancesContributionResponseSchema = z.object({
-    status: z.literal('uncertain_balances').describe('Blocked because at least one counted item is uncertain or lacks a price or rate'),
-    currency: z.literal('BRL').describe('Every monetary amount in the response is expressed in BRL cents'),
-    amountMinor: minorSchema('Requested contribution in BRL cents, or null when omitted').nullable(),
-    totalBeforeMinor: minorSchema('Known unified portfolio subtotal in BRL cents before confirming the blocking items'),
+    status: z
+        .literal('uncertain_balances')
+        .describe('Blocked because at least one counted item is uncertain or lacks a quote, exchange rate or index'),
     blockedItems: z
         .array(blockedPortfolioItemSchema)
-        .describe('Items with uncertain balance, missing quote or missing exchange rate that block the answer')
+        .describe('Items with uncertain balance, missing quote, missing exchange rate or missing index that block the answer')
 });
 
 export const groupContributionResponseSchema = z.union([
     readyGroupContributionResponseSchema,
+    groupOnlyContributionResponseSchema,
     missingSplitContributionResponseSchema,
     uncertainBalancesContributionResponseSchema
 ]);
 
 export class SaveGroupTargetsBodyDto extends createZodDto(saveGroupTargetsBodySchema) {}
 export class UndoGroupTargetsBodyDto extends createZodDto(undoGroupTargetsBodySchema) {}
-export class GroupContributionQueryDto extends createZodDto(groupContributionQuerySchema) {}
+export class GroupContributionRequestDto extends createZodDto(groupContributionRequestSchema) {}
 
 export type GroupTargetsReadResponse = z.infer<typeof groupTargetsReadResponseSchema>;
 export type GroupTargetsWriteResponse = z.infer<typeof groupTargetsWriteResponseSchema>;

@@ -16,6 +16,7 @@ export interface RouteRole {
 
 export const VIEWER_WRITE_ALLOWLIST: readonly string[] = [
     'POST /portfolio/contributions/suggest',
+    'POST /portfolio/contributions/groups',
     'POST /portfolio/fgc/simulate',
     'PATCH /auth/me/preferences',
     'PATCH /notifications/preferences',

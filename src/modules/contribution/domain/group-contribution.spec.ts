@@ -213,22 +213,17 @@ describe('buildGroupContribution — dados do protótipo', () => {
         expect(plan.groups.reduce((sum, item) => sum + item.shareAfterBps, 0)).toBe(10_000);
     });
 
-    it('sem valor responde apenas o grupo mais abaixo da meta, com todos os aportes zerados', () => {
-        const plan = expectStatus(
-            buildGroupContribution({
-                portfolio: prototypePortfolio(),
-                targets: PROTOTYPE_TARGETS,
-                amountMinor: null
-            }),
-            'ready'
-        );
+    it('sem valor responde apenas group_only e priorityGroup, sem saldos, percentuais nem aportes zerados', () => {
+        const plan = buildGroupContribution({
+            portfolio: prototypePortfolio(),
+            targets: PROTOTYPE_TARGETS,
+            amountMinor: null
+        });
 
-        expect(plan.amountMinor).toBeNull();
-        expect(plan.totalBeforeMinor).toBe(6_240_000);
-        expect(plan.totalAfterMinor).toBe(6_240_000);
-        expect(plan.priorityGroup).toBe('stocks');
-        expect(fundedOf(plan.groups)).toEqual([]);
-        expect(plan.groups.every((group) => group.amountMinor === 0 && group.shareAfterBps === group.shareBeforeBps)).toBe(true);
+        expect(plan).toEqual({
+            status: 'group_only',
+            priorityGroup: 'stocks'
+        });
     });
 });
 
@@ -262,13 +257,26 @@ describe('buildGroupContribution — bordas, centavos e bloqueios', () => {
         expect(plan.priorityGroup).toBe('fixed_income');
     });
 
-    it('bloqueia quando há saldo em dúvida, posição sem cotação ou item em dólar sem câmbio e identifica cada item', () => {
+    it('bloqueia saldo em dúvida, sem cotação, sem câmbio e título sem índice, identificando cada item', () => {
         const uncertain = makeItem({
             id: '0199c3a0-0000-7000-8000-000000000031',
             group: 'fixed_income',
             name: 'CDB em dúvida',
             bank: 'Banco A',
             uncertain: true
+        });
+        const noIndex = makeItem({
+            id: '0199c3a0-0000-7000-8000-000000000034',
+            kind: 'fixed_income',
+            group: 'fixed_income',
+            name: 'CDB antigo',
+            bank: 'Banco B',
+            product: 'cdb',
+            valueMinor: 1_000_000,
+            nativeValueMinor: 1_000_000,
+            valueSource: 'curve',
+            balanceSource: null,
+            indexDataMissing: true
         });
         const noQuote = makeItem({
             id: '0199c3a0-0000-7000-8000-000000000032',
@@ -300,20 +308,14 @@ describe('buildGroupContribution — bordas, centavos e bloqueios', () => {
             missingRate: true
         });
 
-        const plan = expectStatus(
-            buildGroupContribution({
-                portfolio: portfolioFromItems([uncertain, noQuote, noRate]),
-                targets: PROTOTYPE_TARGETS,
-                amountMinor: 120_000
-            }),
-            'uncertain_balances'
-        );
+        const plan = buildGroupContribution({
+            portfolio: portfolioFromItems([uncertain, noIndex, noQuote, noRate]),
+            targets: PROTOTYPE_TARGETS,
+            amountMinor: 120_000
+        });
 
         expect(plan).toEqual({
             status: 'uncertain_balances',
-            currency: 'BRL',
-            amountMinor: 120_000,
-            totalBeforeMinor: 2_800_000,
             blockedItems: [
                 {
                     kind: 'balance',
@@ -324,6 +326,16 @@ describe('buildGroupContribution — bordas, centavos e bloqueios', () => {
                     bank: 'Banco A',
                     product: 'CDB',
                     reason: 'uncertain_balance'
+                },
+                {
+                    kind: 'fixed_income',
+                    id: noIndex.id,
+                    group: 'fixed_income',
+                    name: 'CDB antigo',
+                    symbol: null,
+                    bank: 'Banco B',
+                    product: 'cdb',
+                    reason: 'missing_index'
                 },
                 {
                     kind: 'position',
@@ -347,6 +359,42 @@ describe('buildGroupContribution — bordas, centavos e bloqueios', () => {
                 }
             ]
         });
+    });
+
+    it('não bloqueia itens apenas com stale, estimated ou matured', () => {
+        const portfolio = portfolioFromItems([
+            makeItem({
+                id: '0199c3a0-0000-7000-8000-000000000051',
+                kind: 'fixed_income',
+                group: 'fixed_income',
+                valueMinor: 4_240_000,
+                nativeValueMinor: 4_240_000,
+                valueSource: 'curve',
+                balanceSource: null,
+                estimated: true,
+                matured: true
+            }),
+            makeItem({
+                id: '0199c3a0-0000-7000-8000-000000000052',
+                kind: 'position',
+                group: 'stocks',
+                symbol: 'BOVA11',
+                valueMinor: 900_000,
+                nativeValueMinor: 900_000,
+                valueSource: 'quote',
+                balanceSource: null,
+                stale: true
+            })
+        ]);
+
+        const withAmount = expectStatus(buildGroupContribution({ portfolio, targets: PROTOTYPE_TARGETS, amountMinor: 100_000 }), 'ready');
+        const withoutAmount = expectStatus(
+            buildGroupContribution({ portfolio, targets: PROTOTYPE_TARGETS, amountMinor: null }),
+            'group_only'
+        );
+
+        expect(withAmount.groups.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(100_000);
+        expect(withoutAmount.priorityGroup).toBe('real_estate_funds');
     });
 
     it('ignora itens substituídos sem cotação porque já foram cobertos por saldo confirmado', () => {
@@ -389,12 +437,8 @@ describe('buildGroupContribution — bordas, centavos e bloqueios', () => {
             { group: 'crypto' as const, targetBps: 0 }
         ];
 
-        const plan = missingSplitPlan(120_000, suggestion);
-
-        expect(plan).toEqual({
+        expect(missingSplitPlan(suggestion)).toEqual({
             status: 'missing_split',
-            currency: 'BRL',
-            amountMinor: 120_000,
             suggestedTargets: suggestion
         });
     });

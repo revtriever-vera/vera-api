@@ -24,21 +24,22 @@ export class GroupContributionApplication {
     ) {}
 
     public async plan(amountMinor: number | null): Promise<GroupContributionResponse> {
+        const hasAmount: boolean = amountMinor !== null;
         const lookup: ContributionTargetLookup = await this.targets.readForContribution();
         if (lookup.targets === null) {
-            return this.report(missingSplitPlan(amountMinor, lookup.suggestedTargets));
+            return this.report(missingSplitPlan(lookup.suggestedTargets), hasAmount);
         }
         const portfolio: UnifiedPortfolio = await this.portfolio.read();
-        return this.report(buildGroupContribution({ portfolio, targets: lookup.targets, amountMinor }));
+        return this.report(buildGroupContribution({ portfolio, targets: lookup.targets, amountMinor }), hasAmount);
     }
 
-    private report(plan: GroupContributionPlan): GroupContributionPlan {
+    private report(plan: GroupContributionPlan, hasAmount: boolean): GroupContributionPlan {
         this.metrics.groupContribution(plan.status);
         this.logs.groupContributionComputed({
             status: plan.status,
             groupsFunded: groupsFundedOf(plan),
             blockedCount: plan.status === 'uncertain_balances' ? plan.blockedItems.length : 0,
-            hasAmount: plan.amountMinor !== null
+            hasAmount
         });
         return plan;
     }
