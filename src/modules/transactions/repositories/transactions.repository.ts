@@ -13,6 +13,7 @@ import {
     BASE_CURRENCY,
     CategorizationOutcome,
     CategoryNet,
+    COMPANY_LOCK_PREFIX,
     DateRange,
     DIRECTIONS,
     FILE_SOURCES,
@@ -288,6 +289,11 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
             return [];
         }
         return this.scopedSelect().selectAll().where('id', 'in', ids).execute();
+    }
+
+    public async lockCompany(): Promise<void> {
+        // eslint-disable-next-line local/repository-escape -- o advisory lock não tem linha nem tabela: serializa correções, reversões e desfazer de extratos da company
+        await this.rawSql`SELECT pg_advisory_xact_lock(hashtext(${COMPANY_LOCK_PREFIX + this.companyId}))`.execute(this.db);
     }
 
     public async lockByIds(ids: readonly string[]): Promise<Transaction[]> {

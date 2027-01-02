@@ -133,6 +133,26 @@ export const RULE_SCOPES = {
 
 export type RuleScope = (typeof RULE_SCOPES)[keyof typeof RULE_SCOPES];
 
+export const RULE_REVERT_ACTIONS = {
+    none: 'none',
+    removed: 'removed',
+    restored: 'restored'
+} as const;
+
+export type RuleRevertAction = (typeof RULE_REVERT_ACTIONS)[keyof typeof RULE_REVERT_ACTIONS];
+
+export const REVERT_CONFLICT_REASONS = {
+    correctionSuperseded: 'correction_superseded',
+    transactionChanged: 'transaction_changed',
+    ruleChanged: 'rule_changed',
+    previousCategoryMissing: 'previous_category_missing',
+    previousRuleChanged: 'previous_rule_changed'
+} as const;
+
+export type RevertConflictReason = (typeof REVERT_CONFLICT_REASONS)[keyof typeof REVERT_CONFLICT_REASONS];
+
+export const COMPANY_LOCK_PREFIX: string = 'financial-accounts:';
+
 export const MAX_TRANSACTIONS_PER_COMPANY: number = 200_000;
 export const MAX_ACCOUNTS_PER_COMPANY: number = 30;
 export const INGESTION_CHUNK_SIZE: number = 500;

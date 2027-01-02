@@ -108,6 +108,10 @@ export class TransactionDomain {
         return rows;
     }
 
+    public async lockCompany(): Promise<void> {
+        await this.transactions.lockCompany();
+    }
+
     public async lockByIds(ids: readonly string[]): Promise<Transaction[]> {
         const unique: string[] = [...new Set<string>(ids)].toSorted((left: string, right: string): number => left.localeCompare(right));
         if (unique.length === 0) {
