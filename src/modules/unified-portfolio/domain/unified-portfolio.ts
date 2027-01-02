@@ -157,13 +157,16 @@ function balanceToItem(balance: InvestmentBalance, replaced: GroupedHolding | nu
 }
 
 function toReplacedItem(holding: GroupedHolding, replacedBy: ReplacedByReason, balanceId: string): UnifiedReplacedItem {
+    const missing: boolean = holding.missingQuote || holding.missingRate;
     return {
         kind: holding.kind,
         id: holding.id,
         name: holding.name,
         symbol: holding.symbol,
-        valueMinor: holding.valueMinor,
+        valueMinor: missing ? null : holding.valueMinor,
         valueDate: holding.valueDate,
+        missingQuote: holding.missingQuote,
+        missingRate: holding.missingRate,
         replacedBy,
         replacedByBalanceId: balanceId
     };
@@ -207,8 +210,10 @@ function placeBalances(
     }
 }
 
-function sortByValue<T extends { readonly valueMinor: number; readonly id: string }>(entries: readonly T[]): T[] {
-    return [...entries].sort((left: T, right: T): number => right.valueMinor - left.valueMinor || left.id.localeCompare(right.id));
+function sortByValue<T extends { readonly valueMinor: number | null; readonly id: string }>(entries: readonly T[]): T[] {
+    return [...entries].sort(
+        (left: T, right: T): number => (right.valueMinor ?? -1) - (left.valueMinor ?? -1) || left.id.localeCompare(right.id)
+    );
 }
 
 function sumValues(entries: readonly { readonly valueMinor: number }[]): number {

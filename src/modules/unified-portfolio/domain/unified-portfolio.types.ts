@@ -57,8 +57,10 @@ export interface UnifiedReplacedItem {
     readonly id: string;
     readonly name: string;
     readonly symbol: string | null;
-    readonly valueMinor: number;
+    readonly valueMinor: number | null;
     readonly valueDate: string | null;
+    readonly missingQuote: boolean;
+    readonly missingRate: boolean;
     readonly replacedBy: ReplacedByReason;
     readonly replacedByBalanceId: string;
 }

@@ -52,8 +52,12 @@ export const unifiedReplacedItemSchema = z.object({
     id: z.string().uuid().describe('Identifier of the superseded position or fixed income title'),
     name: z.string().describe('Name of the superseded position or fixed income title'),
     symbol: z.string().nullable().describe('Ticker symbol when the superseded item is a position'),
-    valueMinor: minorSchema('Value in BRL cents that the superseded holding would contribute if active'),
+    valueMinor: minorSchema(
+        'Value in BRL cents that the superseded holding would contribute if active, or null when a quote or exchange rate is missing'
+    ).nullable(),
     valueDate: z.string().nullable().describe('Valuation date of the superseded holding (YYYY-MM-DD)'),
+    missingQuote: z.boolean().describe('True when the superseded position has no quote or manual price'),
+    missingRate: z.boolean().describe('True when the superseded non-BRL holding cannot be converted for lack of USD exchange rate'),
     replacedBy: z
         .enum(REPLACED_BY_REASONS)
         .describe('Whether the holding was replaced by a per-item override balance (item_balance) or by a group total (group_total)'),

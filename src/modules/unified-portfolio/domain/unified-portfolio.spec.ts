@@ -103,6 +103,8 @@ describe('buildUnifiedPortfolio', () => {
                 symbol: 'ITUB4',
                 valueMinor: 2_800_000,
                 valueDate: '2027-01-02',
+                missingQuote: false,
+                missingRate: false,
                 replacedBy: 'item_balance',
                 replacedByBalanceId: override.balance.id
             }
@@ -268,6 +270,52 @@ describe('buildUnifiedPortfolio', () => {
             indexDataMissing: 0,
             uncertainBalances: 1
         });
+        expect(overridden.groups.find((group) => group.group === 'stocks')?.replacedItems).toEqual([
+            {
+                kind: 'position',
+                id: missing.id,
+                name: 'Itau Unibanco',
+                symbol: 'ITUB4',
+                valueMinor: null,
+                valueDate: null,
+                missingQuote: true,
+                missingRate: false,
+                replacedBy: 'item_balance',
+                replacedByBalanceId: override.balance.id
+            }
+        ]);
+
+        const missingUsd = makeHolding({
+            group: 'international',
+            symbol: 'VOO',
+            name: 'Vanguard S&P 500',
+            market: 'US',
+            nativeCurrency: 'USD',
+            nativeValueMinor: 200_000,
+            valueMinor: 0,
+            missingRate: true
+        });
+        const intlTotal = makeRecord({ group: 'international', valueMinor: 1_200_000, isGroupTotal: true });
+        const withMissingRate = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [missingUsd],
+            balances: [intlTotal]
+        });
+        expect(withMissingRate.groups.find((group) => group.group === 'international')?.replacedItems).toEqual([
+            {
+                kind: 'position',
+                id: missingUsd.id,
+                name: 'Vanguard S&P 500',
+                symbol: 'VOO',
+                valueMinor: null,
+                valueDate: '2027-01-02',
+                missingQuote: false,
+                missingRate: true,
+                replacedBy: 'group_total',
+                replacedByBalanceId: intlTotal.balance.id
+            }
+        ]);
 
         const empty = buildUnifiedPortfolio({ asOf: '2027-01-02', usdRate: null, holdings: [], balances: [] });
         expect(empty.empty).toBe(true);
