@@ -31,17 +31,25 @@ describe('suggestAccount', () => {
 
     it('respeita o tipo do extrato quando informado: fatura, corrente e poupança não se misturam', () => {
         const itauCardSameLast4: SuggestionCandidate = { id: 'a8', kind: 'credit_card', institutionName: 'Itaú', numberLast4: '5678' };
-        const itauOther: SuggestionCandidate = { id: 'a9', kind: 'other', institutionName: 'Itaú', numberLast4: '5678' };
         const itauSavings: SuggestionCandidate = { id: 'a10', kind: 'savings', institutionName: 'Itaú', numberLast4: '5678' };
 
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU], 'credit_card')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauCardSameLast4], 'checking')).toBeNull();
-        expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauOther], 'credit_card')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU], 'savings')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauSavings], 'checking')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU, itauSavings], 'savings')).toBe('a10');
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, ITAU_CARD], 'credit_card')).toBe('a4');
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, ITAU_CARD], 'checking')).toBe('a1');
+    });
+
+    it('sugere conta antiga gravada como other quando ela é a única do banco que combina com o extrato', () => {
+        const itauOther: SuggestionCandidate = { id: 'a9', kind: 'other', institutionName: 'Itaú', numberLast4: '5678' };
+
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [itauOther], 'credit_card')).toBe('a9');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [itauOther], 'credit_card')).toBe('a9');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, itauOther], 'credit_card')).toBe('a9');
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, itauOther], 'checking')).toBeNull();
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD, itauOther], 'credit_card')).toBeNull();
     });
 
     it('dá nulo quando não há casamento', () => {
@@ -56,15 +64,17 @@ describe('suggestAccount', () => {
         expect(suggestAccount({ institution: 'Itaú', numberLast4: '5678' }, [ITAU, twin])).toBeNull();
     });
 
-    it('sem os últimos dígitos e sem tipo, casa só quando o banco tem uma única conta', () => {
+    it('sem os últimos dígitos e sem tipo, casa só quando o banco tem uma única conta que não é cartão', () => {
         expect(suggestAccount({ institution: 'Itaú Unibanco', numberLast4: null }, [NUBANK, ITAU])).toBe('a1');
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [{ ...ITAU, numberLast4: null }])).toBe('a1');
-        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD])).toBe('a4');
     });
 
-    it('sem os últimos dígitos e sem tipo, fica sem sugestão quando o banco tem mais de um tipo de conta', () => {
+    it('tipo desconhecido nunca escolhe cartão sozinho e fica sem sugestão com mais de um tipo de conta no banco', () => {
         const savings: SuggestionCandidate = { ...ITAU, id: 'a5', kind: 'savings', numberLast4: '9999' };
 
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD])).toBeNull();
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: '1111' }, [ITAU_CARD])).toBeNull();
+        expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU_CARD], 'other')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [NUBANK, ITAU, ITAU_CARD])).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, ITAU_CARD], 'other')).toBeNull();
         expect(suggestAccount({ institution: 'Itaú', numberLast4: null }, [ITAU, savings])).toBeNull();

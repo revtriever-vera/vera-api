@@ -31,7 +31,10 @@ function ofInstitution(institution: string, candidate: AccountCandidate): boolea
 }
 
 function kindRelation(candidateKind: string, statementKind: NewAccountKind | null): KindRelation {
-    if (statementKind === null || statementKind === OTHER_KIND || candidateKind === statementKind) {
+    if (statementKind === null || statementKind === OTHER_KIND) {
+        return candidateKind === CREDIT_CARD_KIND ? 'uncertain' : 'exact';
+    }
+    if (candidateKind === statementKind) {
         return 'exact';
     }
     if (candidateKind === OTHER_KIND) {

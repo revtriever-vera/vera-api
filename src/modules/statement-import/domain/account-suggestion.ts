@@ -8,6 +8,9 @@ export interface SuggestionCandidate {
     readonly numberLast4: string | null;
 }
 
+const CREDIT_CARD_KIND: string = 'credit_card';
+const OTHER_KIND: string = 'other';
+
 const COMBINING_MARKS: RegExp = /\p{M}/gu;
 const NON_ALPHANUMERIC: RegExp = /[^a-z0-9]/g;
 const MIN_PARTIAL_LENGTH: number = 3;
@@ -34,11 +37,15 @@ function ofInstitution(institution: string, candidate: SuggestionCandidate): boo
     return candidate.institutionName !== null && sameInstitution(candidate.institutionName, institution);
 }
 
+function isUnknownKind(statementKind: NewAccountKind | null): boolean {
+    return statementKind === null || statementKind === OTHER_KIND;
+}
+
 function matchesKind(candidate: SuggestionCandidate, statementKind: NewAccountKind | null): boolean {
-    if (statementKind === null || statementKind === 'other') {
+    if (isUnknownKind(statementKind)) {
         return true;
     }
-    return candidate.kind === statementKind;
+    return candidate.kind === statementKind || candidate.kind === OTHER_KIND;
 }
 
 function matchesHint(
@@ -65,5 +72,9 @@ export function suggestAccount(
     const found: SuggestionCandidate[] = candidates.filter((candidate: SuggestionCandidate): boolean =>
         matchesHint(hint, institution, statementKind, candidate)
     );
-    return found.length === 1 ? (found[0]?.id ?? null) : null;
+    const only: SuggestionCandidate | undefined = found.length === 1 ? found[0] : undefined;
+    if (only === undefined || (isUnknownKind(statementKind) && only.kind === CREDIT_CARD_KIND)) {
+        return null;
+    }
+    return only.id;
 }
