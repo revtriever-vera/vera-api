@@ -74,18 +74,10 @@ interface Batch {
     readonly sizeBytes: number | undefined;
 }
 
-type AccountChoiceMode = 'existing' | 'create' | 'auto';
-
 const DEFAULT_ACCOUNT_NAME: string = 'Conta do extrato';
 
-function choiceModeOf(input: AccountChoice): AccountChoiceMode {
-    if (input.accountId !== undefined) {
-        return 'existing';
-    }
-    if (input.newAccountName !== undefined || input.newAccountKind !== undefined) {
-        return 'create';
-    }
-    return 'auto';
+function isCreateChoice(input: AccountChoice): boolean {
+    return input.newAccountName !== undefined || input.newAccountKind !== undefined;
 }
 
 function newAccountNameOf(input: AccountChoice, hint: AccountHint | null): string {
@@ -113,13 +105,16 @@ export class StatementCommitService {
 
     public async commit(upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
-        const prepared: PreparedCommit = await this.prepareUpload(upload, input, channel);
+        const initial: ParsedFile = this.parseUpload(upload, input, null);
+        this.assertReady(initial.statement, null);
+        const prepared: PreparedCommit = await this.accounts.withAccountLock((): Promise<PreparedCommit> =>
+            this.prepareLockedUpload(upload, input, channel, initial)
+        );
         return this.execute(prepared, startedAt);
     }
 
     public async commitPreview(input: ModelCommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
-        const explicit: FinancialAccount | null = await this.explicitExistingOf(input);
         const open: OpenModelPreview = await this.previews.requireOpen(input.previewId);
         const batch: Batch = {
             statement: statementOfReading(open.reading),
@@ -129,12 +124,11 @@ export class StatementCommitService {
             sha256: open.preview.fileSha256,
             sizeBytes: undefined
         };
-        const prepared: PreparedCommit = await this.preparePreview(explicit, batch, input);
+        this.assertReady(batch.statement, null);
+        const prepared: PreparedCommit = await this.accounts.withAccountLock((): Promise<PreparedCommit> =>
+            this.prepareLockedPreview(batch, input)
+        );
         return this.execute(prepared, startedAt);
-    }
-
-    private async explicitExistingOf(input: AccountChoice): Promise<FinancialAccount | null> {
-        return input.accountId === undefined ? null : this.accounts.requireById(input.accountId);
     }
 
     private parseUpload(upload: UploadedStatement, input: CommitInput, currency: string | null): ParsedFile {
@@ -150,18 +144,6 @@ export class StatementCommitService {
             sha256: file.sha256,
             sizeBytes: file.sizeBytes
         };
-    }
-
-    private async prepareUpload(upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Promise<PreparedCommit> {
-        const explicit: FinancialAccount | null = await this.explicitExistingOf(input);
-        const initial: ParsedFile = this.parseUpload(upload, input, explicit?.currency ?? null);
-        if (explicit !== null) {
-            this.assertReady(initial.statement, explicit);
-            const batch: Batch = this.batchOf(initial, upload, input, channel);
-            return this.recordTarget(batch, { account: explicit, created: false, reservation: null });
-        }
-        this.assertReady(initial.statement, null);
-        return this.accounts.withAccountLock((): Promise<PreparedCommit> => this.prepareLockedUpload(upload, input, channel, initial));
     }
 
     private async prepareLockedUpload(
@@ -182,29 +164,28 @@ export class StatementCommitService {
         return this.parseUpload(upload, input, account.currency);
     }
 
-    private async preparePreview(explicit: FinancialAccount | null, batch: Batch, input: ModelCommitInput): Promise<PreparedCommit> {
-        if (explicit !== null) {
-            this.assertReady(batch.statement, explicit);
-            await this.previews.consume(input.previewId);
-            return this.recordTarget(batch, { account: explicit, created: false, reservation: null });
-        }
-        this.assertReady(batch.statement, null);
-        return this.accounts.withAccountLock((): Promise<PreparedCommit> => this.prepareLockedPreview(batch, input));
-    }
-
     private async prepareLockedPreview(batch: Batch, input: ModelCommitInput): Promise<PreparedCommit> {
         const target: Target = await this.resolveLockedTarget(batch.statement, input, input.previewId);
         return this.recordTarget(batch, target);
     }
 
     private async resolveLockedTarget(statement: ParsedStatement, input: AccountChoice, previewId: string | null): Promise<Target> {
-        const resolution: ResolvedAccount =
-            choiceModeOf(input) === 'auto' ? this.resolveOrThrow(statement, await this.accounts.list()) : { kind: 'create' };
+        if (input.accountId !== undefined) {
+            return this.prepareExplicitTarget(input.accountId, statement, previewId);
+        }
+        const resolution: ResolvedAccount = isCreateChoice(input)
+            ? { kind: 'create' }
+            : this.resolveOrThrow(statement, await this.accounts.list());
         if (resolution.kind === 'create') {
             await this.consumePreview(previewId);
             return this.createTarget(input, statement);
         }
         return this.prepareExistingTarget(resolution, statement, previewId);
+    }
+
+    private async prepareExplicitTarget(accountId: string, statement: ParsedStatement, previewId: string | null): Promise<Target> {
+        const account: FinancialAccount = await this.accounts.requireById(accountId);
+        return this.prepareExistingTarget({ kind: 'existing', account, fillLast4: null }, statement, previewId);
     }
 
     private resolveOrThrow(statement: ParsedStatement, accounts: readonly FinancialAccount[]): ResolvedAccount {

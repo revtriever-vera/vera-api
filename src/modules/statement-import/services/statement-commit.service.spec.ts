@@ -122,6 +122,34 @@ describe('StatementCommitService', () => {
         });
     });
 
+    it('caminho com accountId explícito valida a conta e registra o lote dentro da trava de conta', async () => {
+        const { application, accounts, imports, ingestion } = build();
+        const order: string[] = [];
+        accounts.withAccountLock.mockImplementation(async <T>(operation: () => Promise<T>): Promise<T> => {
+            order.push('lock-enter');
+            const out: T = await operation();
+            order.push('lock-exit');
+            return out;
+        });
+        accounts.requireById.mockImplementation(() => {
+            order.push('require');
+            return Promise.resolve(ACCOUNT);
+        });
+        imports.record.mockImplementation(() => {
+            order.push('record');
+            return Promise.resolve(view());
+        });
+        ingestion.ingest.mockImplementation(() => {
+            order.push('ingest');
+            return Promise.resolve({ inserted: 3, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        });
+
+        await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload');
+
+        expect(order).toEqual(['lock-enter', 'require', 'record', 'lock-exit', 'ingest']);
+        expect(accounts.requireById).toHaveBeenCalledWith('acc-1');
+    });
+
     it('CSV entra com a fonte csv e linhas rejeitadas voltam com a razão e a linha', async () => {
         const { application, ingestion } = build();
         const bytes = Buffer.from('date,title,amount\n2026-09-01,ok,1.00\n2026-09-02,ruim,abc');
@@ -453,6 +481,38 @@ describe('StatementCommitService.commitPreview', () => {
         expect(batch.items.map((item) => item.description)).toEqual(['Salário', 'Uber']);
         expect(batch.items.every((item) => item.externalId.startsWith('csv:'))).toBe(true);
         expect(result).toMatchObject({ inserted: 2, rejected: 1, rejections: [{ line: 3, reason: 'invalid_date' }] });
+    });
+
+    it('commitPreview com accountId explícito valida a conta, consome a prévia e registra o lote dentro da trava', async () => {
+        const { application, accounts, previews, imports, ingestion } = build();
+        const order: string[] = [];
+        accounts.withAccountLock.mockImplementation(async <T>(operation: () => Promise<T>): Promise<T> => {
+            order.push('lock-enter');
+            const out: T = await operation();
+            order.push('lock-exit');
+            return out;
+        });
+        accounts.requireById.mockImplementation(() => {
+            order.push('require');
+            return Promise.resolve(ACCOUNT);
+        });
+        previews.consume.mockImplementation(() => {
+            order.push('consume');
+            return Promise.resolve(undefined);
+        });
+        imports.record.mockImplementation(() => {
+            order.push('record');
+            return Promise.resolve(view({ format: 'model', fileName: 'extrato-outubro.pdf' }));
+        });
+        ingestion.ingest.mockImplementation(() => {
+            order.push('ingest');
+            return Promise.resolve({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        });
+
+        await application.commitPreview({ previewId: 'p-1', accountId: 'acc-1' }, 'upload');
+
+        expect(order).toEqual(['lock-enter', 'require', 'consume', 'record', 'lock-exit', 'ingest']);
+        expect(accounts.requireById).toHaveBeenCalledWith('acc-1');
     });
 
     it('conta nova herda instituição e final do número que o modelo leu', async () => {
