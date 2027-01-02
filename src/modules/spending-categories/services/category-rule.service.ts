@@ -14,6 +14,8 @@ import { normalizeDescription } from './description-normalizer.service';
 import { SpendingCategoriesLogService } from './spending-categories-log.service';
 import { SpendingCategoriesMetricsService } from './spending-categories-metrics.service';
 
+export type { CategoryRule };
+
 @Injectable()
 export class CategoryRuleService {
     public constructor(

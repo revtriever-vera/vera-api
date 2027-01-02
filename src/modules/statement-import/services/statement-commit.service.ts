@@ -280,7 +280,9 @@ export class StatementCommitService {
             rows: rows.length,
             periodStart: period.start,
             periodEnd: period.end,
-            ...batch.statement.declaration
+            ...batch.statement.declaration,
+            createdAccount: target.created,
+            filledNumberLast4: target.reservation?.numberLast4 ?? null
         });
         return { batch, target, recorded };
     }

@@ -52,6 +52,7 @@ import { FinancialAccountService } from '../../src/modules/transactions/services
 import { InstitutionLogoService } from '../../src/modules/transactions/services/institution-logo.service';
 import { SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
 import { QueueName } from '../../src/shared/constants/queues.constants';
+import { makeIssuerDirectory } from './issuer-directory';
 
 export const COMPANY_ID: string = '00000000-0000-4000-8000-0000000000c1';
 export const CLIENT_ID: string = '3f9a1b2c-4d5e-4f60-8a9b-c2e1d3f4a5b6';
@@ -956,7 +957,7 @@ function newStores(): Stores {
 }
 
 function logosOf(): InstitutionLogoService {
-    return new InstitutionLogoService({ sha256Hex: (value: string): string => `sig-${value}` });
+    return new InstitutionLogoService({ sha256Hex: (value: string): string => `sig-${value}` }, makeIssuerDirectory());
 }
 
 function viewsOf(

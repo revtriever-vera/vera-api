@@ -266,13 +266,13 @@ describe('GET e DELETE /spending/imports', () => {
     });
 
     it('desfaz pelo id e recusa id que não é uuid', async () => {
-        lists.undo.mockResolvedValue({ removed: 4 });
+        lists.undo.mockResolvedValue({ removed: 4, restored: 1, skipped: [] });
         const id: string = crypto.randomUUID();
 
         const response = await fetch(`${origin}/spending/imports/${id}`, { method: 'DELETE' });
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ removed: 4 });
+        expect(await response.json()).toEqual({ removed: 4, restored: 1, skipped: [] });
         expect(lists.undo).toHaveBeenCalledWith(id);
         expect((await fetch(`${origin}/spending/imports/abc`, { method: 'DELETE' })).status).toBe(400);
     });

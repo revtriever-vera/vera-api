@@ -21,6 +21,11 @@ function build(): {
         fillNumberLast4IfEmpty: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'f', numberLast4: '4321' })),
         clearNumberLast4If: vi.fn().mockResolvedValue(true),
         lockCompany: vi.fn().mockResolvedValue(undefined),
+        find: vi
+            .fn()
+            .mockImplementation((id: string) =>
+                Promise.resolve(makeFinancialAccount({ id, provider: id === 'p' ? 'pluggy' : null, externalId: id === 'p' ? 'x' : null }))
+            ),
         require: vi
             .fn()
             .mockImplementation((id: string) =>
@@ -127,6 +132,12 @@ describe('FinancialAccountService', () => {
             code: 'transactions.account_managed_by_connection'
         });
         expect(provider.accounts['removeMany']).not.toHaveBeenCalled();
+
+        const missing = build();
+        missing.accounts['find']?.mockResolvedValueOnce(null);
+        await expect(missing.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(false);
+        expect(missing.imports['removeByAccounts']).toHaveBeenCalledWith(['f']);
+        expect(missing.accounts['removeMany']).not.toHaveBeenCalled();
     });
 
     it('lista as contas da empresa pelo domínio', async () => {

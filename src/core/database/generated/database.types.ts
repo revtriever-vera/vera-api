@@ -1463,10 +1463,25 @@ export interface Throttles {
     windowStartedAt: Timestamp;
 }
 
+export interface TransactionImportChanges {
+    afterState: Json;
+    beforeState: Json;
+    categoryUpdated: Generated<boolean>;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    importId: string;
+    kind: string;
+    transactionId: string;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface TransactionImports {
     accountId: string;
     channel: Generated<string>;
     companyId: string;
+    createdAccount: Generated<boolean>;
     createdAt: Generated<Timestamp>;
     declaredPeriodEnd: Timestamp | null;
     declaredPeriodStart: Timestamp | null;
@@ -1474,6 +1489,7 @@ export interface TransactionImports {
     duplicates: Generated<number>;
     fileName: string;
     fileSha256: string;
+    filledNumberLast4: string | null;
     format: string;
     id: string;
     inserted: Generated<number>;
@@ -1765,6 +1781,7 @@ export interface DB {
     StatementImportPreviews: StatementImportPreviews;
     SustainCoverageMonths: SustainCoverageMonths;
     Throttles: Throttles;
+    TransactionImportChanges: TransactionImportChanges;
     TransactionImports: TransactionImports;
     Transactions: Transactions;
     UserRecoveryCodes: UserRecoveryCodes;

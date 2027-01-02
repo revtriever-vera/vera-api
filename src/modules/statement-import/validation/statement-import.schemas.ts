@@ -275,7 +275,14 @@ export const importListSchema = z.object({
 });
 
 export const importRemovedSchema = z.object({
-    removed: z.number().int().describe('Transactions removed from the account; rows absorbed by the bank connection stay')
+    removed: z.number().int().describe('Transactions removed from the account; rows absorbed by the bank connection stay'),
+    restored: z
+        .number()
+        .int()
+        .describe('Existing transactions restored to their values before this import, or handed over with another active import data'),
+    skipped: z
+        .array(z.string().uuid())
+        .describe('Ids of transactions altered by this import that stayed as they are because another action changed them afterwards')
 });
 
 export function multipartBodyOf(schema: ZodTypeAny): Record<string, unknown> {

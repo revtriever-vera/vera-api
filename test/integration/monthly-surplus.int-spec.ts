@@ -140,6 +140,44 @@ describe('monthly surplus', () => {
         expect(await surplus(owner)).toMatchObject({ coverage: { complete: false }, expensesMinor: 0, status: 'no_income' });
     });
 
+    it('exporta o saldo e a alteração do OFX e restaura o valor e a cobertura ao desfazer a correção', async () => {
+        const owner = await harness.signUp('corrected-ofx');
+        await commit(owner, BANK.replace('20251201000000', '20251203000000'));
+        const before = await surplus(owner);
+        expect(before).toMatchObject({ expensesMinor: 625_000, coverage: { complete: false } });
+
+        const correction = await commit(owner, BANK.replace('-3750.00', '-3850.00').replace('-1250.00', '-1350.00'));
+        expect(await surplus(owner)).toMatchObject({ expensesMinor: 635_000, coverage: { complete: true } });
+        const exported = await harness.call<{ sections: { transactions: { imports: unknown[]; importChanges: unknown[] } } }>(
+            owner.token,
+            'GET',
+            '/account/export'
+        );
+        expect(exported.status).toBe(200);
+        const { imports, importChanges } = exported.body.sections.transactions;
+        expect(imports).toContainEqual(
+            expect.objectContaining({
+                fileName: 'statement.ofx',
+                currency: 'BRL',
+                declaredPeriodStart: '2025-12-01',
+                declaredPeriodEnd: '2025-12-31',
+                ledgerBalanceMinor: -135_000,
+                ledgerBalanceDate: '2025-12-31'
+            })
+        );
+        expect(importChanges).toContainEqual(
+            expect.objectContaining({
+                importFileName: 'statement.ofx',
+                kind: 'updated',
+                beforeState: expect.objectContaining({ amountMinor: -375_000 }),
+                afterState: expect.objectContaining({ amountMinor: -385_000 })
+            })
+        );
+
+        await undo(owner, correction.id);
+        expect(await surplus(owner)).toEqual(before);
+    });
+
     it('aceita os extremos do mês mesmo quando o arquivo declara um período parcial', async () => {
         const owner = await harness.signUp('declared');
         const partial = BANK.replace('20251201000000', '20251203000000').replace('20251206', '20251203').replace('20251220', '20251229');
