@@ -1,6 +1,7 @@
 import { AddressInfo, Server } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
+import { TransactionImportService } from '../../src/modules/transactions/services/transaction-import.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { Account, AllocationHarness } from './support/allocation-harness';
 
@@ -431,11 +432,9 @@ describe('statement import undo', () => {
             ]),
             { accountId: bankAcc.id }
         );
-        const impB: Reply = await upload(
-            owner.token,
-            cardOfx([{ date: '20260913', amount: '-40.00', id: 'B1', memo: 'SO DE B' }]),
-            { accountId: bankAcc.id }
-        );
+        const impB: Reply = await upload(owner.token, cardOfx([{ date: '20260913', amount: '-40.00', id: 'B1', memo: 'SO DE B' }]), {
+            accountId: bankAcc.id
+        });
 
         const result = await undo(owner.token, String(impA.body['id']));
 
@@ -533,5 +532,54 @@ describe('statement import undo', () => {
         await undo(last4Owner.token, String(ofxC.body['id']));
         expect(await readLast4()).toBeNull();
         expect(await activeAccountCount(last4Owner)).toBe(1);
+    });
+
+    it('finish com sucesso não tira lote de undone, rollback pode marcar failed e ingestão em lote desfeito é recusada', async () => {
+        const owner: Account = await harness.signUp('undo_during_ingest');
+        const accounts = harness.app.get(FinancialAccountService, { strict: false });
+        const imports = harness.app.get(TransactionImportService, { strict: false });
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        const account = await harness.inCompany(owner.company.id, async () =>
+            accounts.createFileAccount({ kind: 'credit_card', name: 'Nubank', institutionName: 'Nubank', currency: 'BRL' })
+        );
+        const record = await harness.inCompany(owner.company.id, async () =>
+            imports.record({
+                accountId: account.id,
+                format: 'ofx',
+                channel: 'upload',
+                fileName: 'a.ofx',
+                fileSha256: 'a'.repeat(64),
+                rows: 1
+            })
+        );
+
+        await harness.inCompany(owner.company.id, async () => imports.undo(record.id));
+
+        await expect(
+            harness.inCompany(owner.company.id, async () =>
+                ingestion.ingest({
+                    accountId: account.id,
+                    source: 'ofx',
+                    importId: record.id,
+                    items: [{ externalId: 'ofx:late', date: '2026-09-10', amountMinor: -5000, currency: 'BRL', description: 'ATRASADA' }]
+                })
+            )
+        ).rejects.toMatchObject({ code: 'imports.import_not_found' });
+        expect(await activeTransactions(owner)).toEqual([]);
+
+        const completedAttempt = await harness.inCompany(owner.company.id, async () =>
+            imports.finish(record.id, { inserted: 1, duplicates: 0, rejected: 0 })
+        );
+        expect(completedAttempt).toMatchObject({ id: record.id, status: 'undone', inserted: 0 });
+        const afterSuccess = await harness.pg.query<{ status: string; inserted: number }>(
+            'SELECT "status", "inserted" FROM "TransactionImports" WHERE "id" = $1',
+            [record.id]
+        );
+        expect(afterSuccess.rows[0]).toEqual({ status: 'undone', inserted: 0 });
+
+        const failedAttempt = await harness.inCompany(owner.company.id, async () =>
+            imports.finish(record.id, { inserted: 0, duplicates: 0, rejected: 0, status: 'failed' })
+        );
+        expect(failedAttempt).toMatchObject({ id: record.id, status: 'failed' });
     });
 });

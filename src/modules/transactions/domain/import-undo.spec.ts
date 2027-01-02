@@ -2,12 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { makeTransaction, makeTransactionImportChange, makeTransactionSnapshot } from '../../../../test/support/spending-factories';
 import {
     categoryMatches,
+    collectHandoverExternalIds,
+    collectRestoreExternalIds,
     contentMatches,
+    externalIdOwnerMap,
+    followersToRepoint,
+    groupChangesByTransaction,
+    isExternalIdTaken,
+    isInactiveImport,
     matchedSnapshotOf,
+    nextChangeMapOf,
     planHandover,
     planRestore,
     snapshotOfRow,
     snapshotsEqual,
+    splitOwnedRows,
+    updateTakenOwners,
     updatedSnapshotOf
 } from './import-undo';
 import { PreparedTransaction, Transaction } from './transactions.types';
@@ -273,5 +283,52 @@ describe('planHandover', () => {
             changedContent: false,
             skipped: true
         });
+    });
+});
+
+describe('import-undo auxiliares de cadeia', () => {
+    it('classifica lotes inativos, agrupa e separa linhas próprias entre remoção e transferência', () => {
+        expect(isInactiveImport('undone')).toBe(true);
+        expect(isInactiveImport('failed')).toBe(true);
+        expect(isInactiveImport('processing')).toBe(false);
+        expect(isInactiveImport('completed')).toBe(false);
+
+        const r1 = makeTransaction({ id: 't1', externalId: 'ofx:1' });
+        const r2 = makeTransaction({ id: 't2', externalId: 'ofx:2' });
+        const cOwn = makeTransactionImportChange({ id: 'c0', importId: 'imp-a', transactionId: 't1' });
+        const cB = makeTransactionImportChange({
+            id: 'c1',
+            importId: 'imp-b',
+            transactionId: 't2',
+            kind: 'matched',
+            afterState: makeTransactionSnapshot({ externalId: 'csv:2' })
+        });
+        const cC = makeTransactionImportChange({ id: 'c2', importId: 'imp-c', transactionId: 't2', kind: 'updated' });
+        const cD = makeTransactionImportChange({ id: 'c3', importId: 'imp-d', transactionId: 't2', kind: 'updated' });
+
+        const grouped = groupChangesByTransaction([cOwn, cB, cC, cD], 'imp-a');
+        const split = splitOwnedRows([r1, r2], grouped);
+
+        expect(split.toDeleteIds).toEqual(['t1']);
+        expect(split.toHandOver).toEqual([{ row: r2, nextOwner: cB, later: [cC, cD] }]);
+        expect(followersToRepoint([cB, cC, cD]).map((entry) => entry.id)).toEqual(['c1', 'c2']);
+        expect(nextChangeMapOf(grouped).get('c1')?.id).toBe('c2');
+        expect(nextChangeMapOf(grouped).get('c3')).toBeUndefined();
+        expect(collectHandoverExternalIds(split.toHandOver)).toEqual(['csv:2']);
+        expect(
+            collectRestoreExternalIds([
+                makeTransactionImportChange({
+                    beforeState: makeTransactionSnapshot({ externalId: 'csv:old' }),
+                    afterState: makeTransactionSnapshot({ externalId: 'ofx:new' })
+                })
+            ])
+        ).toEqual(['csv:old']);
+
+        const owners = externalIdOwnerMap([r1, r2]);
+        expect(isExternalIdTaken(owners, 'ofx:2', 't1')).toBe(true);
+        expect(isExternalIdTaken(owners, 'ofx:1', 't1')).toBe(false);
+        updateTakenOwners(owners, r1, { externalId: 'csv:1' });
+        expect(owners.get('ofx:1')).toBeUndefined();
+        expect(owners.get('csv:1')).toBe('t1');
     });
 });

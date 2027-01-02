@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeFinancialAccount, makeTransaction } from '../../../../test/support/spending-factories';
+import { makeFinancialAccount, makeTransaction, makeTransactionImport } from '../../../../test/support/spending-factories';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
+import { ImportNotFoundError } from '../domain/transactions.errors';
 import { DateRange, FinancialAccount, IncomingTransaction, NewTransaction, Transaction } from '../domain/transactions.types';
 import { TransactionIngestionService } from './transaction-ingestion.service';
 import { TransactionPreparerService } from './transaction-preparer.service';
@@ -60,6 +61,7 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
         newId: vi.fn().mockImplementation(() => `new-${String(Math.random())}`)
     };
     const imports: Record<string, ReturnType<typeof vi.fn>> = {
+        requireOpen: vi.fn().mockResolvedValue(makeTransactionImport({ id: 'imp-1', status: 'processing' })),
         periodsByIds: vi.fn().mockResolvedValue(overrides.importPeriods ?? new Map<string, DateRange>()),
         recordChanges: vi.fn().mockResolvedValue(undefined)
     };
@@ -813,5 +815,27 @@ describe('TransactionIngestionService', () => {
                 afterState: expect.objectContaining({ externalId: 'ofx:cross', description: 'Uber' })
             })
         ]);
+    });
+
+    it('recusa gravar dentro da trava quando o lote já foi desfeito ou não existe', async () => {
+        const built: Built = build(account);
+        const order: string[] = [];
+        built.lock.mockImplementation(() => {
+            order.push('lock');
+            return Promise.resolve(account);
+        });
+        built.imports['requireOpen']?.mockImplementation((id: string) => {
+            order.push('requireOpen');
+            return Promise.reject(new ImportNotFoundError(id));
+        });
+
+        await expect(
+            built.service.ingest({ accountId: 'acc', source: 'ofx', importId: 'imp-undone', items: [incoming('ofx:1')] })
+        ).rejects.toMatchObject({ code: 'imports.import_not_found' });
+
+        expect(order).toEqual(['lock', 'requireOpen']);
+        expect(built.domain['insertMany']).not.toHaveBeenCalled();
+        expect(built.imports['recordChanges']).not.toHaveBeenCalled();
+        expect(built.notify).not.toHaveBeenCalled();
     });
 });

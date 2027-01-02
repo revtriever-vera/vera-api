@@ -76,14 +76,26 @@ describe('TransactionImportDomain', () => {
         expect(repo['finish']).toHaveBeenNthCalledWith(2, 'i1', expect.objectContaining({ status: 'failed' }));
     });
 
-    it('require, finish e markUndone levantam 404 quando o lote não existe', async () => {
-        const { domain } = build(null);
+    it('require, requireOpen, finish e markUndone levantam 404 quando o lote não existe ou está inativo', async () => {
+        const missing = build(null);
 
-        await expect(domain.require('x')).rejects.toMatchObject({ code: 'imports.import_not_found' });
-        await expect(domain.finish('x', { inserted: 0, duplicates: 0, rejected: 0 })).rejects.toMatchObject({
+        await expect(missing.domain.require('x')).rejects.toMatchObject({ code: 'imports.import_not_found' });
+        await expect(missing.domain.requireOpen('x')).rejects.toMatchObject({ code: 'imports.import_not_found' });
+        await expect(missing.domain.finish('x', { inserted: 0, duplicates: 0, rejected: 0 })).rejects.toMatchObject({
             code: 'imports.import_not_found'
         });
-        await expect(domain.markUndone('x')).rejects.toMatchObject({ code: 'imports.import_not_found' });
+        await expect(missing.domain.markUndone('x')).rejects.toMatchObject({ code: 'imports.import_not_found' });
+
+        await expect(build(makeTransactionImport({ id: 'u1', status: 'undone' })).domain.requireOpen('u1')).rejects.toMatchObject({
+            code: 'imports.import_not_found'
+        });
+        await expect(build(makeTransactionImport({ id: 'f1', status: 'failed' })).domain.requireOpen('f1')).rejects.toMatchObject({
+            code: 'imports.import_not_found'
+        });
+        await expect(build(makeTransactionImport({ id: 'p1', status: 'processing' })).domain.requireOpen('p1')).resolves.toMatchObject({
+            id: 'p1',
+            status: 'processing'
+        });
     });
 
     it('lê o lote, pagina, conta, delega alterações e limpa vínculos ao apagar contas ou exemplos', async () => {
