@@ -188,16 +188,14 @@ describe('InvestmentBalancesService', () => {
                     .mockResolvedValue([
                         { kind: 'position', id: positionId, group: 'fixed_income', name: 'ITUB4', symbol: 'ITUB4', snapshot }
                     ]),
-                findTarget: vi
-                    .fn()
-                    .mockResolvedValue({
-                        kind: 'position',
-                        id: positionId,
-                        group: 'fixed_income',
-                        name: 'ITUB4',
-                        symbol: 'ITUB4',
-                        snapshot
-                    })
+                findTarget: vi.fn().mockResolvedValue({
+                    kind: 'position',
+                    id: positionId,
+                    group: 'fixed_income',
+                    name: 'ITUB4',
+                    symbol: 'ITUB4',
+                    snapshot
+                })
             } as unknown as HoldingGroupsService
         );
 
