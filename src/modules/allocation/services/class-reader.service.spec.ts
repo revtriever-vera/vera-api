@@ -6,7 +6,10 @@ import { AllocationLogService } from './allocation-log.service';
 import { AllocationMetricsService } from './allocation-metrics.service';
 import { ClassReaderService } from './class-reader.service';
 
-function build(seeded: number, active: AssetClass[] = [makeClass()]): {
+function build(
+    seeded: number,
+    active: AssetClass[] = [makeClass()]
+): {
     service: ClassReaderService;
     ensureDefaults: ReturnType<typeof vi.fn>;
     defaultsSeeded: ReturnType<typeof vi.fn>;
@@ -60,10 +63,7 @@ describe('ClassReaderService', () => {
     });
 
     it('listEditedForCompany devolve as classes quando alguma meta saiu do padrão de fábrica', async () => {
-        const edited = [
-            makeClass({ systemKey: 'rf_pos', targetBps: 6000 }),
-            makeClass({ systemKey: 'acoes_br', targetBps: 4000 })
-        ];
+        const edited = [makeClass({ systemKey: 'rf_pos', targetBps: 6000 }), makeClass({ systemKey: 'acoes_br', targetBps: 4000 })];
         const { service, ensureDefaults } = build(0, edited);
 
         await expect(service.listEditedForCompany()).resolves.toEqual(edited);

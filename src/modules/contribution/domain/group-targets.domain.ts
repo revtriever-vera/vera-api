@@ -26,6 +26,13 @@ function writeResultOf(row: GroupTargetsRow, targets: GroupTargetMap): GroupTarg
     };
 }
 
+function isPendingRepeat(existing: GroupTargetsRow | null, targets: GroupTargetMap): existing is GroupTargetsRow {
+    if (existing?.previousTargets === undefined || existing.previousTargets === null) {
+        return false;
+    }
+    return sameGroupTargets(targetsFromRow(existing), targets);
+}
+
 @Injectable()
 export class GroupTargetsDomain {
     public constructor(private readonly repository: PortfolioGroupTargetsRepository) {}
@@ -49,7 +56,7 @@ export class GroupTargetsDomain {
 
     public async pendingChange(): Promise<PendingGroupTargetsChange | null> {
         const row: GroupTargetsRow | null = await this.repository.findCurrent();
-        if (row === null || row.previousTargets === null) {
+        if (row?.previousTargets === undefined || row.previousTargets === null) {
             return null;
         }
         return { changeId: row.changeId, ...groupTargetsInverseSchema.parse(row.previousTargets) };
@@ -58,11 +65,10 @@ export class GroupTargetsDomain {
     public async save(inputs: readonly GroupTargetItem[]): Promise<GroupTargetsWriteResult> {
         const targets: GroupTargetMap = resolveGroupTargets(inputs);
         const existing: GroupTargetsRow | null = await this.repository.lockCompany();
-        if (existing !== null && existing.previousTargets !== null && sameGroupTargets(targetsFromRow(existing), targets)) {
+        if (isPendingRepeat(existing, targets)) {
             return writeResultOf(existing, targets);
         }
-        const inverse: GroupTargetsInverse =
-            existing === null ? { kind: 'empty' } : { kind: 'targets', targets: targetsFromRow(existing) };
+        const inverse: GroupTargetsInverse = existing === null ? { kind: 'empty' } : { kind: 'targets', targets: targetsFromRow(existing) };
         const saved: GroupTargetsRow = await this.repository.saveCurrent({
             ...columnsFromTargets(targets),
             changeId: IdUtil.newId(),
