@@ -6,10 +6,7 @@ import { AllocationLogService } from './allocation-log.service';
 import { AllocationMetricsService } from './allocation-metrics.service';
 import { ClassReaderService } from './class-reader.service';
 
-function build(
-    seeded: number,
-    active: AssetClass[] = [makeClass()]
-): {
+function build(seeded: number, active: AssetClass[] = [makeClass()]): {
     service: ClassReaderService;
     ensureDefaults: ReturnType<typeof vi.fn>;
     defaultsSeeded: ReturnType<typeof vi.fn>;
