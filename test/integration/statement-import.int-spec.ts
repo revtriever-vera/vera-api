@@ -1,5 +1,5 @@
 import { AddressInfo, Server } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildQaStatementFiles } from '../../scripts/qa-statement-fixture-core';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { SpendingDatasetService } from '../../src/modules/transactions/services/spending-dataset.service';
@@ -45,7 +45,7 @@ function cardOfx(entries: readonly OfxEntry[], last4: string = '4321'): Buffer {
         )
         .join('\n');
     return Buffer.from(
-        `<OFX><SIGNONMSGSRSV1><SONRS><FI><ORG>Nubank<FID>260</FI></SONRS></SIGNONMSGSRSV1>` +
+        `<OFX><SIGNONMSGSRSV1><SONRS><FI><ORG>NU PAGAMENTOS S.A.<FID>260</FI></SONRS></SIGNONMSGSRSV1>` +
             `<CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>CARD-${last4}</CCACCTFROM>` +
             `<BANKTRANLIST>${transactions}</BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`,
         'utf-8'
@@ -57,7 +57,7 @@ function cardCsv(entries: readonly CardCsvEntry[]): Buffer {
     return Buffer.from(['date,title,amount', ...lines].join('\n'), 'utf-8');
 }
 
-function checkingOfx(entries: readonly OfxEntry[], last4: string = '4321', bankId: string = '260'): Buffer {
+function bankOfx(entries: readonly OfxEntry[], acctType: 'CHECKING' | 'SAVINGS', last4: string = '4321', bankId: string = '260'): Buffer {
     const transactions: string = entries
         .map(
             (entry: OfxEntry): string =>
@@ -65,10 +65,18 @@ function checkingOfx(entries: readonly OfxEntry[], last4: string = '4321', bankI
         )
         .join('\n');
     return Buffer.from(
-        `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>${bankId}<ACCTID>0001-${last4}<ACCTTYPE>CHECKING</BANKACCTFROM>` +
+        `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>${bankId}<ACCTID>0001-${last4}<ACCTTYPE>${acctType}</BANKACCTFROM>` +
             `<BANKTRANLIST>${transactions}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`,
         'utf-8'
     );
+}
+
+function checkingOfx(entries: readonly OfxEntry[], last4: string = '4321', bankId: string = '260'): Buffer {
+    return bankOfx(entries, 'CHECKING', last4, bankId);
+}
+
+function savingsOfx(entries: readonly OfxEntry[], last4: string = '4321', bankId: string = '260'): Buffer {
+    return bankOfx(entries, 'SAVINGS', last4, bankId);
 }
 
 describe('statement import', () => {
@@ -649,5 +657,106 @@ describe('statement import', () => {
             duplicates: 2,
             similar: []
         });
+    });
+
+    it('corrente e poupança são tipos diferentes: não casa em silêncio nem completa o final, pede escolha', async () => {
+        const noLast4Owner: Account = await harness.signUp('checking_vs_savings_null');
+        const createdChecking: Reply = await send(noLast4Owner.token, '/spending/imports', fixture('nubank-conta.csv'), {}, 'conta.csv');
+        expect(createdChecking.status).toBe(201);
+
+        const savingsAfterCsv: Reply = await send(
+            noLast4Owner.token,
+            '/spending/imports',
+            savingsOfx([{ date: '20260909', amount: '-50.00', id: 'S1', memo: 'Resgate' }], '4321', '260')
+        );
+        expect(savingsAfterCsv.status).toBe(422);
+        expect(savingsAfterCsv.body['type']).toBe('imports.account_selection_required');
+        const saved = await harness.pg.query<{ numberLast4: string | null }>(
+            'SELECT "numberLast4" FROM "FinancialAccounts" WHERE "id" = $1',
+            [createdChecking.body['accountId']]
+        );
+        expect(saved.rows[0]?.numberLast4).toBeNull();
+        expect(await count(noLast4Owner, 'FinancialAccounts')).toBe(1);
+
+        const sameLast4Owner: Account = await harness.signUp('checking_vs_savings_same');
+        const cc: Reply = await send(
+            sameLast4Owner.token,
+            '/spending/imports',
+            checkingOfx([{ date: '20260909', amount: '-50.00', id: 'C1', memo: 'Padaria' }], '4321', '260')
+        );
+        expect(cc.status).toBe(201);
+        const poup: Reply = await send(
+            sameLast4Owner.token,
+            '/spending/imports',
+            savingsOfx([{ date: '20260910', amount: '-50.00', id: 'S2', memo: 'Padaria' }], '4321', '260')
+        );
+        expect(poup.status).toBe(422);
+        expect(poup.body['type']).toBe('imports.account_selection_required');
+    });
+
+    it('final do número só é gravado na conta quando a importação termina bem', async () => {
+        const owner: Account = await harness.signUp('last4_after_success');
+        const first: Reply = await send(
+            owner.token,
+            '/spending/imports',
+            cardCsv([{ date: '2026-12-09', title: 'Uber', amount: '32.50' }]),
+            {},
+            'fatura.csv'
+        );
+        expect(first.status).toBe(201);
+        const accountId: string = String(first.body['accountId']);
+        const ofx: Buffer = cardOfx([{ date: '20261209', amount: '-32.50', id: 'F1', memo: 'Uber' }], '4321');
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        const spy = vi.spyOn(ingestion, 'ingest').mockRejectedValueOnce(new Error('falha_simulada'));
+        try {
+            const failed: Reply = await send(owner.token, '/spending/imports', ofx);
+            expect(failed.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+        const afterFailure = await harness.pg.query<{ numberLast4: string | null }>(
+            'SELECT "numberLast4" FROM "FinancialAccounts" WHERE "id" = $1',
+            [accountId]
+        );
+        expect(afterFailure.rows[0]?.numberLast4).toBeNull();
+
+        const succeeded: Reply = await send(owner.token, '/spending/imports', ofx);
+        expect(succeeded.status).toBe(201);
+        expect(succeeded.body).toMatchObject({ accountId, inserted: 0, duplicates: 1, similar: [] });
+        const afterSuccess = await harness.pg.query<{ numberLast4: string | null }>(
+            'SELECT "numberLast4" FROM "FinancialAccounts" WHERE "id" = $1',
+            [accountId]
+        );
+        expect(afterSuccess.rows[0]?.numberLast4).toBe('4321');
+    });
+
+    it('OFX real do Nubank (NU PAGAMENTOS S.A. + FID 260) e CSV da mesma fatura ficam em uma conta só nas duas ordens e casam conta legada', async () => {
+        const ofx: Buffer = cardOfx([{ date: '20261209', amount: '-32.50', id: 'F1', memo: 'Uber' }], '4321');
+        const csv: Buffer = cardCsv([{ date: '2026-12-09', title: 'Uber', amount: '32.50' }]);
+        for (const [nome, primeiro, segundo] of [
+            ['ida', ofx, csv],
+            ['volta', csv, ofx]
+        ] as const) {
+            const owner: Account = await harness.signUp(`nu_${nome}`);
+            const r1: Reply = await send(owner.token, '/spending/imports', primeiro, {}, 'a');
+            const r2: Reply = await send(owner.token, '/spending/imports', segundo, {}, 'b');
+            expect([nome, r1.status, r2.status, r2.body['accountId'] === r1.body['accountId']]).toEqual([nome, 201, 201, true]);
+            expect([nome, await count(owner, 'FinancialAccounts'), await count(owner, 'Transactions')]).toEqual([nome, 1, 1]);
+        }
+
+        const legacyOwner: Account = await harness.signUp('nu_legacy_org');
+        const createdLegacy: Reply = await send(
+            legacyOwner.token,
+            '/spending/imports',
+            ofx,
+            { newAccountName: 'Cartão Nu', newAccountKind: 'credit_card', newAccountInstitution: 'NU PAGAMENTOS S.A.' },
+            'legado.ofx'
+        );
+        expect(createdLegacy.status).toBe(201);
+        const csvOnLegacy: Reply = await send(legacyOwner.token, '/spending/imports', csv, {}, 'fatura.csv');
+        expect(csvOnLegacy.status).toBe(201);
+        expect(csvOnLegacy.body).toMatchObject({ accountId: createdLegacy.body['accountId'], inserted: 0, duplicates: 1, similar: [] });
+        expect(await count(legacyOwner, 'FinancialAccounts')).toBe(1);
+        expect(await count(legacyOwner, 'Transactions')).toBe(1);
     });
 });

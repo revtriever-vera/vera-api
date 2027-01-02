@@ -707,4 +707,43 @@ describe('transactions ingestion', () => {
         });
         expect(await rows(owner, accountId)).toHaveLength(4);
     });
+
+    it('planeja o arquivo inteiro antes de gravar: linha 500 (táxi 31/12) não absorve café de banco de 01/01 que casa na linha 501', async () => {
+        const owner: Account = await harness.signUp('whole-file-bank');
+        const accountId: string = await providerAccount(owner, 'acc-whole-file-bank');
+
+        await ingest(owner, accountId, 'bank_connection', [item('malvo:jan1', '2027-01-01', -1500, 'CAFE')]);
+        const earlier: IncomingTransaction[] = Array.from({ length: 499 }, (_, index: number) =>
+            item(`ofx:e${String(index).padStart(4, '0')}`, '2026-12-15', -(10000 + index), `ITEM ${String(index)}`)
+        );
+        const result: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            ...earlier,
+            item('ofx:d31-taxi', '2026-12-31', -1500, 'TAXI'),
+            item('ofx:jan1-cafe', '2027-01-01', -1500, 'CAFE')
+        ]);
+
+        expect(result).toEqual({ inserted: 500, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        const stored = await rows(owner, accountId);
+        expect(stored).toHaveLength(501);
+        expect(stored.some((row) => row.externalId === 'ofx:d31-taxi')).toBe(true);
+        const absorbed = await harness.pg.query<{ absorbedExternalId: string | null }>(
+            `SELECT "absorbedExternalId" FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = 'malvo:jan1'`,
+            [owner.company.id]
+        );
+        expect(absorbed.rows[0]?.absorbedExternalId).toBe('ofx:jan1-cafe');
+    });
+
+    it('OFX com PIX ANA e CSV com PIX e PIX ANA no mesmo dia e valor resultam em dois lançamentos', async () => {
+        const owner: Account = await harness.signUp('pix-generic');
+        const accountId: string = await providerAccount(owner, 'acc-pix-generic');
+
+        await ingest(owner, accountId, 'ofx', [item('ofx:ana', '2026-09-10', -10000, 'PIX ANA')]);
+        const csvResult: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:1', '2026-09-10', -10000, 'PIX'),
+            item('csv:2', '2026-09-10', -10000, 'PIX ANA')
+        ]);
+
+        expect(csvResult).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(await rows(owner, accountId)).toHaveLength(2);
+    });
 });
