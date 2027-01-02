@@ -524,18 +524,20 @@ describe('transactions ingestion', () => {
         const accountId: string = await providerAccount(owner, 'acc-file-cross');
 
         const first: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            item('ofx:0', '2026-09-08', -3490, 'Spotify'),
             item('ofx:1', '2026-09-09', -3250, 'Uber *Trip'),
             item('ofx:2', '2026-09-10', -1500, 'Cafe Central'),
             item('ofx:3', '2026-09-10', -1500, 'Cafe Central')
         ]);
-        expect(first).toEqual({ inserted: 3, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(first).toEqual({ inserted: 4, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
 
         const csvSame: IngestionResult = await ingest(owner, accountId, 'csv', [
-            item('csv:1', '2026-09-10', -3250, 'Uber do Brasil'),
+            item('csv:0', '2026-09-08', -3490, 'Spotify Brasil'),
+            item('csv:1', '2026-09-10', -3250, 'Uber'),
             item('csv:2', '2026-09-10', -1500, 'Cafe Central'),
             item('csv:3', '2026-09-10', -1500, 'Cafe Central')
         ]);
-        expect(csvSame).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 3, superseded: 0, rejected: 0, similar: [] });
+        expect(csvSame).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 4, superseded: 0, rejected: 0, similar: [] });
 
         const modelSame: IngestionResult = await ingest(owner, accountId, 'model', [
             item('model:1', '2026-09-09', -3250, 'UBER *TRIP'),
@@ -554,17 +556,14 @@ describe('transactions ingestion', () => {
             description: 'Farmacia Sao Paulo',
             existingDescription: 'Uber *Trip'
         });
-        expect(await rows(owner, accountId)).toHaveLength(4);
+        expect(await rows(owner, accountId)).toHaveLength(5);
     });
 
     it('sobreposição parcial dos dois lados e cafés iguais preservam todas as compras legítimas', async () => {
         const owner: Account = await harness.signUp('file-overlap');
         const accountId: string = await providerAccount(owner, 'acc-file-overlap');
 
-        await ingest(owner, accountId, 'csv', [
-            item('csv:d11', '2026-09-11', -500, 'CAFE'),
-            item('csv:d12', '2026-09-12', -500, 'CAFE')
-        ]);
+        await ingest(owner, accountId, 'csv', [item('csv:d11', '2026-09-11', -500, 'CAFE'), item('csv:d12', '2026-09-12', -500, 'CAFE')]);
 
         const earlier: IngestionResult = await ingest(owner, accountId, 'ofx', [
             item('ofx:d10', '2026-09-10', -500, 'CAFE'),
@@ -586,7 +585,7 @@ describe('transactions ingestion', () => {
 
         await ingest(owner, accountId, 'bank_connection', [item('malvo:1', '2026-09-10', -5000, 'UBER *TRIP')]);
         const ofxResult: IngestionResult = await ingest(owner, accountId, 'ofx', [item('ofx:1', '2026-09-10', -5000, 'Uber *Trip')]);
-        const csvResult: IngestionResult = await ingest(owner, accountId, 'csv', [item('csv:1', '2026-09-11', -5000, 'Uber do Brasil')]);
+        const csvResult: IngestionResult = await ingest(owner, accountId, 'csv', [item('csv:1', '2026-09-10', -5000, 'Uber')]);
 
         expect(ofxResult).toMatchObject({ inserted: 0, duplicates: 1, similar: [] });
         expect(csvResult).toMatchObject({ inserted: 0, duplicates: 1, similar: [] });
@@ -596,5 +595,30 @@ describe('transactions ingestion', () => {
             [owner.company.id, accountId]
         );
         expect(stored.rows).toEqual([{ source: 'bank_connection', absorbedExternalId: 'ofx:1' }]);
+    });
+
+    it('meses seguidos com compra igual em 31/12 e 01/01 não descarta o café de janeiro e devolve em similar', async () => {
+        const owner: Account = await harness.signUp('month-turn');
+        const accountId: string = await providerAccount(owner, 'acc-month-turn');
+
+        await ingest(owner, accountId, 'ofx', [
+            item('ofx:dec10', '2026-12-10', -4500, 'MERCADO'),
+            item('ofx:dec31', '2026-12-31', -1500, 'PADARIA CENTRAL')
+        ]);
+        const january: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            item('ofx:jan01', '2027-01-01', -1500, 'PADARIA CENTRAL'),
+            item('ofx:jan15', '2027-01-15', -8000, 'FARMACIA')
+        ]);
+
+        expect(january).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(january.similar).toHaveLength(1);
+        expect(january.similar[0]).toMatchObject({
+            date: '2027-01-01',
+            existingDate: '2026-12-31',
+            amountMinor: -1500,
+            description: 'PADARIA CENTRAL',
+            existingDescription: 'PADARIA CENTRAL'
+        });
+        expect(await rows(owner, accountId)).toHaveLength(4);
     });
 });

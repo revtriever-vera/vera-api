@@ -297,7 +297,7 @@ describe('statement import', () => {
             { date: '20260915', amount: '-18.00', id: 'F3', memo: 'Padaria Estrela' }
         ]);
         const csv: Buffer = cardCsv([
-            { date: '2026-09-09', title: 'Uber do Brasil', amount: '32.50' },
+            { date: '2026-09-09', title: 'Uber', amount: '32.50' },
             { date: '2026-09-11', title: 'Spotify', amount: '34.90' },
             { date: '2026-09-15', title: 'Padaria Estrela', amount: '18.00' }
         ]);
@@ -413,5 +413,66 @@ describe('statement import', () => {
         );
         expect(chosen.status).toBe(201);
         expect(chosen.body).toMatchObject({ accountId: nubank.body['accountId'], inserted: 3, duplicates: 1 });
+    });
+
+    it('dois extratos de meses seguidos (dezembro e janeiro) em OFX e em CSV preservam o café de 31/12 e o de 01/01 e sinalizam em similar', async () => {
+        const ofxOwner: Account = await harness.signUp('months_ofx');
+        const decOfx: Buffer = cardOfx([
+            { date: '20261210', amount: '-45.00', id: 'D1', memo: 'MERCADO' },
+            { date: '20261231', amount: '-15.00', id: 'D2', memo: 'PADARIA CENTRAL' }
+        ]);
+        const janOfx: Buffer = cardOfx([
+            { date: '20270101', amount: '-15.00', id: 'J1', memo: 'PADARIA CENTRAL' },
+            { date: '20270120', amount: '-80.00', id: 'J2', memo: 'FARMACIA' }
+        ]);
+
+        expect((await send(ofxOwner.token, '/spending/imports', decOfx)).body).toMatchObject({ inserted: 2, duplicates: 0, similar: [] });
+        const janOfxReply: Reply = await send(ofxOwner.token, '/spending/imports', janOfx);
+        expect(janOfxReply.status).toBe(201);
+        expect(janOfxReply.body).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(janOfxReply.body['similar']).toEqual([
+            expect.objectContaining({
+                date: '2027-01-01',
+                existingDate: '2026-12-31',
+                amountMinor: -1500,
+                description: 'PADARIA CENTRAL',
+                existingDescription: 'PADARIA CENTRAL'
+            })
+        ]);
+        expect(await count(ofxOwner, 'Transactions')).toBe(4);
+
+        const csvOwner: Account = await harness.signUp('months_csv');
+        const decCsv: Buffer = cardCsv([
+            { date: '2026-12-10', title: 'MERCADO', amount: '45.00' },
+            { date: '2026-12-31', title: 'PADARIA CENTRAL', amount: '15.00' }
+        ]);
+        const janCsv: Buffer = cardCsv([
+            { date: '2027-01-01', title: 'PADARIA CENTRAL', amount: '15.00' },
+            { date: '2027-01-20', title: 'FARMACIA', amount: '80.00' }
+        ]);
+
+        expect((await send(csvOwner.token, '/spending/imports', decCsv, {}, 'dez.csv')).body).toMatchObject({
+            inserted: 2,
+            duplicates: 0,
+            similar: []
+        });
+        const janCsvReply: Reply = await send(csvOwner.token, '/spending/imports', janCsv, {}, 'jan.csv');
+        expect(janCsvReply.status).toBe(201);
+        expect(janCsvReply.body).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(janCsvReply.body['similar']).toEqual([
+            expect.objectContaining({
+                date: '2027-01-01',
+                existingDate: '2026-12-31',
+                amountMinor: -1500,
+                description: 'PADARIA CENTRAL',
+                existingDescription: 'PADARIA CENTRAL'
+            })
+        ]);
+        expect(await count(csvOwner, 'Transactions')).toBe(4);
+        expect((await send(csvOwner.token, '/spending/imports', janCsv, {}, 'jan.csv')).body).toMatchObject({
+            inserted: 0,
+            duplicates: 2,
+            similar: []
+        });
     });
 });

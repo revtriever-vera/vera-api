@@ -261,7 +261,7 @@ describe('statement import read by the model', () => {
     it('leitura simulada de PDF sem escolher conta deduplica contra reenvio, preserva cafés iguais e sinaliza parecidos', async () => {
         const owner: Account = await harness.signUp('model_auto_dedup');
         const items: unknown[] = [
-            { date: '2026-10-01', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
+            { date: '2026-10-02', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
             { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 },
             { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 }
         ];
@@ -276,7 +276,7 @@ describe('statement import read by the model', () => {
         expect(firstCommit.body).toMatchObject({ inserted: 3, duplicates: 0, accountName: 'Banco Exemplo', similar: [] });
 
         const secondItems: unknown[] = [
-            { date: '2026-10-02', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
+            { date: '2026-10-01', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
             { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 },
             { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 },
             { date: '2026-10-03', description: 'FARMACIA EXEMPLO', amountMinor: -1500 }
@@ -293,7 +293,7 @@ describe('statement import read by the model', () => {
         expect(await rows('SELECT 1 FROM "Transactions" WHERE "companyId" = $1', [owner.company.id])).toHaveLength(4);
         expect(await rows('SELECT 1 FROM "FinancialAccounts" WHERE "companyId" = $1', [owner.company.id])).toHaveLength(1);
 
-        const thirdItems: unknown[] = [{ date: '2026-10-01', description: 'BONUS EXTRA', amountMinor: 500000 }];
+        const thirdItems: unknown[] = [{ date: '2026-10-02', description: 'BONUS EXTRA', amountMinor: 500000 }];
         mock.enqueue(modelAnswer(thirdItems, 'Banco Exemplo', '4321'));
         const thirdPreview: Reply = await upload(owner, await statementPdf('M2B'), { modelConsent: 'true' }, 'print-parecido.pdf');
         const thirdId: string = (thirdPreview.body['model'] as ModelBody).previewId;
@@ -306,7 +306,7 @@ describe('statement import read by the model', () => {
         const similar = thirdCommit.body['similar'] as Record<string, unknown>[];
         expect(similar).toHaveLength(1);
         expect(similar[0]).toMatchObject({
-            date: '2026-10-01',
+            date: '2026-10-02',
             amountMinor: 500000,
             description: 'BONUS EXTRA',
             existingDescription: 'SALARIO EMPRESA EXEMPLO'
