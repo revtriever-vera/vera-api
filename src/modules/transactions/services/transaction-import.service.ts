@@ -59,6 +59,10 @@ export class TransactionImportService {
         return this.imports.declaredPeriods(month);
     }
 
+    public async latestUndos(months: readonly string[]): Promise<Record<string, Date | null>> {
+        return this.imports.latestUndos(months);
+    }
+
     public async countCompleted(): Promise<number> {
         return this.imports.countCompleted();
     }

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Expression, SqlBool } from 'kysely';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
@@ -123,6 +124,28 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
             }
             return [{ accountId, fromDate: toDateString(declaredPeriodStart), toDate: toDateString(declaredPeriodEnd) }];
         });
+    }
+
+    public async latestUndos(months: readonly string[]): Promise<Record<string, Date | null>> {
+        return this.selectScoped()
+            .where('isSample', '=', false)
+            .where('status', '=', IMPORT_STATUSES.undone)
+            .select((eb) =>
+                months.map((month: string) => {
+                    const first: Expression<Date> = eb.cast<Date>(eb.val(firstDayOf(month)), 'date');
+                    const last: Expression<Date> = eb.cast<Date>(eb.val(lastDayOf(month)), 'date');
+                    const observed: Expression<SqlBool> = eb.and([eb('periodStart', '<=', last), eb('periodEnd', '>=', first)]);
+                    const declared: Expression<SqlBool> = eb.and([
+                        eb('declaredPeriodStart', '<=', last),
+                        eb('declaredPeriodEnd', '>=', first)
+                    ]);
+                    return eb.fn
+                        .max<Date | null>('updatedAt')
+                        .filterWhere(eb.or([observed, declared]))
+                        .as(month);
+                })
+            )
+            .executeTakeFirstOrThrow();
     }
 
     public async findPeriodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {

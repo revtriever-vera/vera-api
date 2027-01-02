@@ -3,7 +3,7 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { ConfirmationRow, MonthConfirmation } from '../domain/month-coverage.types';
+import { ConfirmationRow, MonthConfirmation, StoredConfirmation } from '../domain/month-coverage.types';
 
 @Injectable()
 export class MonthConfirmationsRepository extends TenantRepository<'SpendingMonthConfirmations'> {
@@ -25,12 +25,11 @@ export class MonthConfirmationsRepository extends TenantRepository<'SpendingMont
         return { confirmed, revision };
     }
 
-    public async confirmedMonths(): Promise<string[]> {
-        const rows: { month: string }[] = await this.selectScoped()
-            .select('month')
+    public async confirmedMonths(): Promise<StoredConfirmation[]> {
+        return this.selectScoped()
+            .select(['month', 'confirmed', 'revision', 'updatedAt'])
             .where('confirmed', '=', true)
             .orderBy('month')
             .execute();
-        return rows.map((row: { month: string }): string => row.month);
     }
 }

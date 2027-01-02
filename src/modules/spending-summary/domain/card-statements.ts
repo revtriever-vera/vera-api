@@ -265,6 +265,7 @@ function countedOf(ledger: Ledger, due: Due, settlement: Settlement | null, card
     if (settlement !== null && settlement.card.mayHavePriorDebt && unknown < 0) {
         ledger.debt += unknown;
     }
+    ledger.debt += Math.max(0, unknown - due.amount);
     for (const card of due.pool) {
         card.mayHavePriorDebt = false;
     }

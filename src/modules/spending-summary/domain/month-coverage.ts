@@ -2,7 +2,7 @@ import { compareCodeUnits } from '../../../shared/utils/compare-code-units';
 import { DateUtil } from '../../../shared/utils/date.util';
 import type { AccountDateRange, MonthlyLedger } from '../../transactions/services/transaction-reader.service';
 import { addMonths } from './month';
-import { MonthConfirmation, MonthCoverage } from './month-coverage.types';
+import { ConfirmationState, MonthCoverage, StoredConfirmation } from './month-coverage.types';
 
 interface Boundaries {
     readonly since: string;
@@ -50,11 +50,19 @@ function observedCoverage(ledger: MonthlyLedger, days: Boundaries): Map<string, 
     );
 }
 
+export function confirmationState(row: StoredConfirmation | null, latestUndo: Date | null): ConfirmationState {
+    if (row === null) {
+        return { confirmed: false, revision: null, invalidated: false };
+    }
+    const invalidated: boolean = row.confirmed && latestUndo !== null && latestUndo > row.updatedAt;
+    return { confirmed: row.confirmed && !invalidated, revision: row.revision, invalidated };
+}
+
 export function monthCoverage(
     month: string,
     ledger: MonthlyLedger,
     periods: readonly AccountDateRange[],
-    confirmation: MonthConfirmation,
+    confirmation: ConfirmationState,
     isPartial: boolean = false
 ): MonthCoverage {
     const days: Boundaries = boundaries(month);
@@ -64,6 +72,7 @@ export function monthCoverage(
         ledger.statementAccountIds.has(id)
     );
     const incompleteAccountIds: string[] = accounts.filter((id: string): boolean => !declared.get(id) && !observed.get(id));
-    const complete: boolean = !isPartial && (confirmation.confirmed || (accounts.length > 0 && incompleteAccountIds.length === 0));
-    return { ...confirmation, complete, incompleteAccountIds: complete ? [] : incompleteAccountIds.toSorted(compareCodeUnits) };
+    const { confirmed, revision, invalidated }: ConfirmationState = confirmation;
+    const complete: boolean = !isPartial && !invalidated && (confirmed || (accounts.length > 0 && incompleteAccountIds.length === 0));
+    return { confirmed, revision, complete, incompleteAccountIds: complete ? [] : incompleteAccountIds.toSorted(compareCodeUnits) };
 }

@@ -59,9 +59,14 @@ describe('monthly surplus', () => {
         return response.body.surplus;
     }
 
-    async function confirm(owner: Account, confirmed: boolean, expectedRevision: string | null): Promise<ConfirmationResult> {
+    async function confirm(
+        owner: Account,
+        confirmed: boolean,
+        expectedRevision: string | null,
+        month: string = MONTH
+    ): Promise<ConfirmationResult> {
         const response = await harness.call<ConfirmationResult>(owner.token, 'PUT', COVERAGE, {
-            month: MONTH,
+            month,
             confirmed,
             expectedRevision
         });
@@ -251,6 +256,39 @@ describe('monthly surplus', () => {
         expect((await surplus(owner)).status).toBe('certain');
     });
 
+    it('invalida a confirmação ao desfazer lançamentos do mês e permite confirmar novamente com a revisão lida', async () => {
+        const owner = await harness.signUp('undo-confirmed');
+        await commit(owner, CSV);
+        const extra = await commit(owner, 'date,title,amount\n2025-12-18,Loja A,1700.00');
+        const first = await confirm(owner, true, null);
+        await confirm(owner, true, null, '2025-11');
+        expect(await surplus(owner)).toMatchObject({ status: 'certain', expensesMinor: 200_000, coverage: { confirmed: true } });
+
+        await undo(owner, extra.id);
+        const after = await surplus(owner);
+        expect(after).toMatchObject({
+            status: 'partial',
+            expensesMinor: 30_000,
+            reasons: ['incomplete_month'],
+            coverage: { confirmed: false, complete: false, revision: first.revision }
+        });
+        const exported = await harness.call<{ sections: { spending_month_confirmations: string[] } }>(
+            owner.token,
+            'GET',
+            '/account/export'
+        );
+        expect(exported.body.sections.spending_month_confirmations).toEqual(['2025-11']);
+        expect(await confirm(owner, true, null)).toMatchObject({ outcome: 'conflict', confirmed: false, revision: first.revision });
+        const renewed = await confirm(owner, true, after.coverage.revision);
+        expect(renewed).toMatchObject({ outcome: 'changed', confirmed: true, previousConfirmed: false });
+        expect(renewed.revision).not.toBe(first.revision);
+        expect(await surplus(owner)).toMatchObject({
+            status: 'certain',
+            expensesMinor: 30_000,
+            coverage: { confirmed: true, complete: true, revision: renewed.revision }
+        });
+    });
+
     it('keeps only the real BRL rows as soon as real data exists, even outside the requested month', async () => {
         const owner = await harness.signUp('samples');
         const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
@@ -348,6 +386,72 @@ describe('monthly surplus', () => {
         const B = '2025-12-02,Loja B,700.00';
         const INTER =
             '<OFX><FI><ORG>Banco Inter</FI><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>7777</CCACCTFROM><BANKTRANLIST>\n<STMTTRN><DTPOSTED>20251120<TRNAMT>-3000.00<FITID>i1<MEMO>Loja C</STMTTRN>\n</BANKTRANLIST></CCSTMTRS></OFX>';
+
+        it('derruba a confirmação quando só o período declarado do extrato desfeito alcança o mês', async () => {
+            const owner = await harness.signUp('undo-declared');
+            await commit(owner, december());
+            const previous = await commit(owner, statement('77', '20251101', '20251201', ['20251130', '-500.00', 'ESCOLA']));
+            await confirm(owner, true, null);
+            expect((await surplus(owner)).status).toBe('certain');
+            await undo(owner, previous.id);
+            expect(await surplus(owner)).toMatchObject({
+                status: 'partial',
+                reasons: ['incomplete_month'],
+                coverage: { confirmed: false, complete: false }
+            });
+        });
+
+        it('mantém a confirmação ao enviar outro extrato ou desfazer um extrato de outro mês ou de outra empresa', async () => {
+            const owner = await harness.signUp('keep-confirmed');
+            const other = await harness.signUp('foreign-undo');
+            await commit(owner, CSV);
+            const previous = await commit(owner, statement('77', '20251101', '20251130', ['20251130', '-500.00', 'ESCOLA']));
+            const foreign = await commit(other, CSV);
+            const first = await confirm(owner, true, null);
+            await commit(owner, invoice('2025-12-18,Loja A,1700.00'));
+            await undo(owner, previous.id);
+            await undo(other, foreign.id);
+            expect(await surplus(owner)).toMatchObject({
+                status: 'certain',
+                expensesMinor: 200_000,
+                coverage: { confirmed: true, complete: true, revision: first.revision }
+            });
+        });
+
+        it('conta só a compra de abril quando a fatura anterior foi paga em duas partes antes do início do banco', async () => {
+            const owner = await harness.signUp('split-before-bank');
+            await commit(
+                owner,
+                invoice(
+                    '2026-02-10,Loja A,1500.00',
+                    '2026-02-20,Loja B,1900.00',
+                    '2026-03-08,Loja C,900.00',
+                    '2026-03-13,Pagamento recebido,-2700.00',
+                    '2026-03-16,Pagamento recebido,-700.00',
+                    '2026-03-25,Loja D,300.00',
+                    '2026-04-10,Loja E,400.00'
+                )
+            );
+            await commit(
+                owner,
+                statement(
+                    '341',
+                    '20260401',
+                    '20260531',
+                    ['20260401', '5000.00', 'SALARIO'],
+                    ['20260415', '-1200.00', NUBANK],
+                    ['20260515', '-400.00', NUBANK]
+                )
+            );
+            await confirm(owner, true, null, '2026-04');
+            expect(await surplus(owner, '2026-04')).toMatchObject({
+                expensesMinor: 40_000,
+                savedMinor: 460_000,
+                undetailedCardMinor: 0,
+                status: 'certain',
+                reasons: []
+            });
+        });
 
         it('retira o aviso de dezembro quando fevereiro quita o saldo após o mínimo de janeiro', async () => {
             const owner = await harness.signUp('minimum');

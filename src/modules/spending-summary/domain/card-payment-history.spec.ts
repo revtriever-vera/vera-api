@@ -134,6 +134,30 @@ describe('cortes que explicam mais de um pagamento do cartão', () => {
 });
 
 describe('saldo comum quando o banco começa depois das faturas', () => {
+    it.each([false, true])('não cobra de novo a fatura paga em duas partes, com histórico bancário completo = %s', (fullHistory) => {
+        const rows = [
+            ...(fullHistory
+                ? [income('2026-02'), payment(270_000, '2026-03-13', 'parte-1'), payment(70_000, '2026-03-16', 'parte-2')]
+                : []),
+            income('2026-04'),
+            card('antiga', '2026-02-10', -150_000),
+            card('fatura', '2026-02-20', -190_000),
+            card('aberta', '2026-03-08', -90_000),
+            credit('2026-03-13', 270_000),
+            credit('2026-03-16', 70_000),
+            card('seguinte', '2026-03-25', -30_000),
+            card('nova', '2026-04-10', -40_000),
+            payment(120_000, '2026-04-15', 'abril'),
+            payment(40_000, '2026-05-15', 'maio')
+        ];
+        expect(calculateSurplus('2026-04', rows, COMPLETE)).toMatchObject({
+            expensesMinor: 40_000,
+            undetailedCardMinor: 0,
+            status: 'certain',
+            reasons: []
+        });
+    });
+
     const inter = [
         income('2026-03'),
         income('2026-04'),

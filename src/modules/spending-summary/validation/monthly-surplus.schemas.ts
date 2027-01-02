@@ -2,7 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { CARD_ISSUES, ENTRY_KINDS, SURPLUS_REASONS } from '../domain/monthly-surplus.types';
 
-const confirmed = z.boolean().describe('Whether the user confirmed this month as complete');
+const confirmed = z.boolean().describe('Manual confirmation of full coverage. Undoing a statement covering this month invalidates it');
 const month = z.string().describe('Calendar month, YYYY-MM, from 2000-01 to the current month');
 const revision = z.string().uuid().nullable().describe('Revision of the manual confirmation, null before the first change');
 
@@ -29,7 +29,9 @@ export const confirmationResultSchema = z.object({
 const coverageSchema = z.object({
     confirmed,
     revision,
-    complete: z.boolean().describe('The month has ended and all bank and card statements cover it or the user confirmed coverage'),
+    complete: z
+        .boolean()
+        .describe('A closed month covered by statements or manual confirmation. An invalidated confirmation requires reconfirmation'),
     incompleteAccountIds: z.array(z.string().uuid()).describe('Bank and card accounts without evidence of full coverage')
 });
 

@@ -95,6 +95,10 @@ export class TransactionImportDomain {
         return this.imports.declaredPeriods(month);
     }
 
+    public async latestUndos(months: readonly string[]): Promise<Record<string, Date | null>> {
+        return months.length === 0 ? {} : this.imports.latestUndos(months);
+    }
+
     public async periodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {
         return ids.length === 0 ? new Map<string, DateRange>() : this.imports.findPeriodsByIds(ids);
     }

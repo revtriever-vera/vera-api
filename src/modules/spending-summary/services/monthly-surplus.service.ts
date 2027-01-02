@@ -9,8 +9,14 @@ import {
 } from '../../transactions/services/transaction-reader.service';
 import { CARD_HISTORY_DAYS } from '../domain/card-statements';
 import { MonthConfirmationDomain } from '../domain/month-confirmation.domain';
-import { monthCoverage } from '../domain/month-coverage';
-import { ConfirmationChange, ConfirmationResult, MonthConfirmation, MonthCoverage } from '../domain/month-coverage.types';
+import { confirmationState, monthCoverage } from '../domain/month-coverage';
+import {
+    ConfirmationChange,
+    ConfirmationResult,
+    ConfirmationState,
+    MonthCoverage,
+    StoredConfirmation
+} from '../domain/month-coverage.types';
 import { calculateSurplus } from '../domain/monthly-surplus';
 import { MonthlySurplus, SurplusTransaction } from '../domain/monthly-surplus.types';
 import { CategoryInfo } from '../domain/spending-summary.types';
@@ -34,7 +40,7 @@ export class MonthlySurplusService {
     ) {}
 
     public async build(month: string, categories: readonly CategoryInfo[], isPartial: boolean): Promise<MonthlySurplus> {
-        const [ledger, periods, confirmation]: [MonthlyLedger, AccountDateRange[], MonthConfirmation] = await Promise.all([
+        const [ledger, periods, current]: [MonthlyLedger, AccountDateRange[], StoredConfirmation | null] = await Promise.all([
             this.transactions.monthlyLedger(month, {
                 pairingDays: PAIR_WINDOW_DAYS,
                 cardHistoryDays: CARD_HISTORY_DAYS,
@@ -44,11 +50,18 @@ export class MonthlySurplusService {
             this.imports.declaredPeriods(month),
             this.confirmations.current(month)
         ]);
+        const latestUndo: Date | null = current?.confirmed === true ? await this.latestUndo(month) : null;
+        const confirmation: ConfirmationState = confirmationState(current, latestUndo);
         const coverage: MonthCoverage = monthCoverage(month, ledger, periods, confirmation, isPartial);
         return calculateSurplus(month, categorize(ledger.transactions, categories), coverage);
     }
 
     public async confirm(input: ConfirmationChange): Promise<ConfirmationResult> {
-        return this.confirmations.change(input);
+        return this.confirmations.change(input, await this.latestUndo(input.month));
+    }
+
+    private async latestUndo(month: string): Promise<Date | null> {
+        const undos: Record<string, Date | null> = await this.imports.latestUndos([month]);
+        return undos[month] ?? null;
     }
 }

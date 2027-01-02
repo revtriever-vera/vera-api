@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountDateRange, LedgerTransaction, MonthlyLedger } from '../../transactions/services/transaction-reader.service';
-import { monthCoverage } from './month-coverage';
-import type { MonthConfirmation } from './month-coverage.types';
+import { confirmationState, monthCoverage } from './month-coverage';
+import type { ConfirmationState } from './month-coverage.types';
 
-const UNCONFIRMED: MonthConfirmation = { confirmed: false, revision: null };
+const UNCONFIRMED: ConfirmationState = confirmationState(null, null);
 const MONTH: string = '2026-12';
+const CONFIRMED = { month: MONTH, confirmed: true, revision: 'new', updatedAt: new Date('2027-01-01T12:00:00Z') };
 
 function range(fromDate: string, toDate: string, accountId: string = 'bank'): AccountDateRange {
     return { accountId, fromDate, toDate };
@@ -71,7 +72,7 @@ describe('month coverage', () => {
             complete: false,
             incompleteAccountIds: ['other']
         });
-        expect(monthCoverage(MONTH, withActivity, [], { confirmed: true, revision: 'new' })).toMatchObject({
+        expect(monthCoverage(MONTH, withActivity, [], confirmationState(CONFIRMED, null))).toMatchObject({
             complete: true,
             incompleteAccountIds: [],
             revision: 'new'
@@ -92,9 +93,36 @@ describe('month coverage', () => {
 
     it('mantém o mês corrente incompleto mesmo com período declarado e confirmação', () => {
         const full = range('2026-12-01', '2026-12-31');
-        const confirmed = { confirmed: true, revision: 'revision' };
+        const confirmed = confirmationState(CONFIRMED, null);
         expect(monthCoverage(MONTH, ledger(full), [full], confirmed, true).complete).toBe(false);
         expect(monthCoverage(MONTH, ledger(full), [full], confirmed, false).complete).toBe(true);
+    });
+
+    it('derruba a confirmação se o extrato foi desfeito depois, mesmo com cobertura automática nas contas restantes', () => {
+        const full = range('2026-12-01', '2026-12-31');
+        const undoneAt = new Date('2027-01-01T12:00:01Z');
+        const state = confirmationState(CONFIRMED, undoneAt);
+        expect(monthCoverage(MONTH, ledger(full), [full], state)).toEqual({
+            confirmed: false,
+            revision: CONFIRMED.revision,
+            complete: false,
+            incompleteAccountIds: []
+        });
+        const partial = ledger(range('2026-12-10', '2026-12-15'));
+        expect(monthCoverage(MONTH, partial, [], state).incompleteAccountIds).toEqual(['bank']);
+        const renewed = { ...CONFIRMED, updatedAt: new Date('2027-01-01T12:00:02Z'), revision: 'renewed' };
+        expect(monthCoverage(MONTH, partial, [], confirmationState(renewed, undoneAt))).toMatchObject({
+            confirmed: true,
+            complete: true,
+            revision: 'renewed',
+            incompleteAccountIds: []
+        });
+    });
+
+    it('preserva a cobertura automática se não havia confirmação ao desfazer', () => {
+        const full = range('2026-12-01', '2026-12-31');
+        const state = confirmationState({ ...CONFIRMED, confirmed: false }, new Date('2027-01-01T12:00:01Z'));
+        expect(monthCoverage(MONTH, ledger(full), [], state)).toMatchObject({ confirmed: false, complete: true });
     });
 
     it('cobra o extrato de quem teve movimento em outubro ou novembro, sem exigir o de uma conta parada desde setembro', () => {
