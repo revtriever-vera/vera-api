@@ -32,6 +32,7 @@ function readingOf(review: StatementFileReview): AttachmentReading {
         pagesNotRead: 0,
         institution: review.institution,
         numberLast4: review.numberLast4,
+        accountKind: review.accountKind,
         suggestedAccountId: review.suggestedAccountId,
         alreadyImportedAt: review.alreadyImportedAt,
         uncategorized: review.uncategorized

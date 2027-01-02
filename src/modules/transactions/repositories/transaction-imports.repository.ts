@@ -4,13 +4,43 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../domain/transactions.types';
+import { toDateString } from '../domain/transaction.mapper';
+import { DateRange, IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../domain/transactions.types';
+
+interface ImportPeriodRow {
+    readonly id: string;
+    readonly periodStart: Date | null;
+    readonly periodEnd: Date | null;
+}
+
+function periodsOf(rows: readonly ImportPeriodRow[]): Map<string, DateRange> {
+    const periods: Map<string, DateRange> = new Map<string, DateRange>();
+    for (const row of rows) {
+        if (row.periodStart !== null && row.periodEnd !== null) {
+            periods.set(row.id, { fromDate: toDateString(row.periodStart), toDate: toDateString(row.periodEnd) });
+        }
+    }
+    return periods;
+}
+
+const ACTIVE_IMPORT_STATUSES: readonly string[] = [IMPORT_STATUSES.processing, IMPORT_STATUSES.completed];
 
 type CreateImportData = Pick<
     NewTransactionImport,
-    'accountId' | 'format' | 'channel' | 'fileName' | 'fileSha256' | 'rows' | 'periodStart' | 'periodEnd' | 'isSample' | 'status'
+    | 'accountId'
+    | 'format'
+    | 'channel'
+    | 'fileName'
+    | 'fileSha256'
+    | 'rows'
+    | 'periodStart'
+    | 'periodEnd'
+    | 'isSample'
+    | 'status'
+    | 'createdAccount'
+    | 'filledNumberLast4'
 >;
-type FinishImportData = Pick<NewTransactionImport, 'inserted' | 'duplicates' | 'rejected' | 'status'>;
+type FinishImportData = Pick<TransactionImport, 'inserted' | 'duplicates' | 'rejected' | 'status'>;
 
 @Injectable()
 export class TransactionImportsRepository extends TenantRepository<'TransactionImports'> {
@@ -23,7 +53,23 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
     }
 
     public async finish(id: string, data: FinishImportData): Promise<TransactionImport | null> {
-        return this.updateRow(id, data);
+        if (data.status === IMPORT_STATUSES.failed) {
+            return this.updateRow(id, data);
+        }
+        const row: TransactionImport | null = await this.lockById(id);
+        if (row === null) {
+            return null;
+        }
+        if (row.status !== IMPORT_STATUSES.processing) {
+            return row;
+        }
+        const received: number = row.inserted;
+        return this.updateRow(id, {
+            inserted: data.inserted + received,
+            duplicates: Math.max(0, data.duplicates - received),
+            rejected: data.rejected,
+            status: data.status
+        });
     }
 
     public async markUndone(id: string): Promise<TransactionImport | null> {
@@ -56,6 +102,85 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
         return row ?? null;
     }
 
+    public async findPeriodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {
+        if (ids.length === 0) {
+            return new Map<string, DateRange>();
+        }
+        const rows: ImportPeriodRow[] = await this.selectScoped()
+            .select(['id', 'periodStart', 'periodEnd'])
+            .where('id', 'in', ids)
+            .execute();
+        return periodsOf(rows);
+    }
+
+    public async listActiveIdsByAccount(accountId: string): Promise<string[]> {
+        const rows: { id: string }[] = await this.selectScoped()
+            .select('id')
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .execute();
+        return rows.map((row: { id: string }): string => row.id);
+    }
+
+    public async hasActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<boolean> {
+        const row: { id: string } | undefined = await this.selectScoped()
+            .select('id')
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .$if(excludedIds.length > 0, (builder) => builder.where('id', 'not in', excludedIds))
+            .limit(1)
+            .executeTakeFirst();
+        return row !== undefined;
+    }
+
+    public async findEarliestActiveExcluding(accountId: string, excludedIds: readonly string[]): Promise<TransactionImport | null> {
+        const row: TransactionImport | undefined = await this.selectScoped()
+            .selectAll()
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .$if(excludedIds.length > 0, (builder) => builder.where('id', 'not in', excludedIds))
+            .orderBy('createdAt', 'asc')
+            .orderBy('id', 'asc')
+            .limit(1)
+            .executeTakeFirst();
+        return row ?? null;
+    }
+
+    public async findEarliestActiveAfter(accountId: string, createdAt: Date, afterId: string): Promise<TransactionImport | null> {
+        const row: TransactionImport | undefined = await this.selectScoped()
+            .selectAll()
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .where((eb) => eb.or([eb('createdAt', '>', createdAt), eb.and([eb('createdAt', '=', createdAt), eb('id', '>', afterId)])]))
+            .orderBy('createdAt', 'asc')
+            .orderBy('id', 'asc')
+            .limit(1)
+            .executeTakeFirst();
+        return row ?? null;
+    }
+
+    public async markCreatedAccount(id: string): Promise<void> {
+        await this.updateRow(id, { createdAccount: true });
+    }
+
+    public async setFilledNumberLast4IfEmpty(id: string, numberLast4: string): Promise<void> {
+        await this.updateManyRows({ id, filledNumberLast4: null }, { filledNumberLast4: numberLast4 });
+    }
+
+    public async receiveHandedOverRows(id: string, count: number): Promise<void> {
+        if (count <= 0) {
+            return;
+        }
+        const row: TransactionImport | null = await this.lockById(id);
+        if (row === null) {
+            return;
+        }
+        await this.updateRow(id, {
+            inserted: row.inserted + count,
+            duplicates: Math.max(0, row.duplicates - count)
+        });
+    }
+
     public async listRealPage(offset: number, size: number): Promise<TransactionImport[]> {
         return this.findMany(
             { isSample: false },
@@ -76,5 +201,14 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
 
     public async softDeleteByAccounts(accountIds: readonly string[]): Promise<TransactionImport[]> {
         return this.updateManyRows({ accountId: [...accountIds] }, { deletedAt: new Date() });
+    }
+
+    private async lockById(id: string): Promise<TransactionImport | null> {
+        const row: TransactionImport | undefined = await this.selectScoped()
+            .selectAll()
+            .where('id', '=', id)
+            .forUpdate()
+            .executeTakeFirst();
+        return row ?? null;
     }
 }

@@ -1,7 +1,7 @@
 import { headerKey } from './format-detector';
 import { CsvRecord } from './csv-reader';
 import { assertHeader, cellOf, RowDraft, statementOf } from './parsed-statement';
-import { EXTERNAL_ID_MAX_LENGTH, IMPORT_FORMATS, ParsedStatement } from './statement-import.types';
+import { AccountHint, EXTERNAL_ID_MAX_LENGTH, IMPORT_FORMATS, ParsedStatement } from './statement-import.types';
 import { parseAmountMinor, parseDateWith } from './statement-values';
 
 const HEADER: string = 'data,valor,identificador,descricao';
@@ -9,6 +9,7 @@ const DATE_COLUMN: number = 0;
 const AMOUNT_COLUMN: number = 1;
 const IDENTIFIER_COLUMN: number = 2;
 const DESCRIPTION_COLUMN: number = 3;
+const NUBANK_HINT: AccountHint = { institution: 'Nubank', numberLast4: null };
 
 function identifierOf(record: CsvRecord): string | null {
     const identifier: string = cellOf(record, IDENTIFIER_COLUMN);
@@ -30,6 +31,7 @@ export function parseNubankAccountCsv(records: readonly CsvRecord[], currency: s
     assertHeader(header, (cells: readonly string[]): boolean => headerKey(cells.join(',')) === HEADER);
     return statementOf(
         IMPORT_FORMATS.csvNubankAccount,
-        body.map((record: CsvRecord): RowDraft => draftOf(record, currency))
+        body.map((record: CsvRecord): RowDraft => draftOf(record, currency)),
+        { accountHint: NUBANK_HINT, accountKind: 'checking' }
     );
 }

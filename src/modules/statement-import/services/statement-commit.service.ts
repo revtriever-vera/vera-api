@@ -1,11 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import { AccountResolution, resolveAccount, toAccountOption } from '../domain/account-resolution';
 import { sanitizeFileName } from '../domain/file-name';
 import { toImportSummary } from '../domain/import-summary';
 import { statementOfReading } from '../domain/model-reading';
 import { PeriodBounds, periodOf } from '../domain/preview-builder';
 import { OpenModelPreview, StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
-import { CurrencyMismatchError, MappingRequiredError } from '../domain/statement-import.errors';
+import { AccountSelectionRequiredError, CurrencyMismatchError, MappingRequiredError } from '../domain/statement-import.errors';
 import {
+    AccountHint,
+    AccountOption,
     CsvMapping,
     DEFAULT_CURRENCY,
     IMPORT_FORMATS,
@@ -14,13 +17,17 @@ import {
     MAX_REJECTION_EXAMPLES,
     MODEL_FORMAT,
     NewAccountKind,
-    AccountHint,
     ParsedRow,
     ParsedStatement,
     StoredImportFormat,
     UploadedStatement
 } from '../domain/statement-import.types';
-import { FinancialAccount, FinancialAccountService } from '../../transactions/services/financial-account.service';
+import {
+    FinancialAccount,
+    FinancialAccountService,
+    Last4Reservation,
+    ReservedLast4
+} from '../../transactions/services/financial-account.service';
 import { IngestionBatch, IngestionResult, TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
 import { ImportChannel, ImportView, TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { StatementImportLogService } from './statement-import-log.service';
@@ -35,7 +42,7 @@ export interface AccountChoice {
 }
 
 export interface CommitInput extends AccountChoice {
-    readonly format: ImportFormat;
+    readonly format?: ImportFormat;
     readonly mapping?: CsvMapping;
 }
 
@@ -46,7 +53,17 @@ export interface ModelCommitInput extends AccountChoice {
 interface Target {
     readonly account: FinancialAccount;
     readonly created: boolean;
+    readonly reservation: Last4Reservation | null;
 }
+
+interface PreparedCommit {
+    readonly batch: Batch;
+    readonly target: Target;
+    readonly recorded: ImportView;
+}
+
+type ResolvedAccount = Exclude<AccountResolution<FinancialAccount>, { readonly kind: 'ambiguous' }>;
+type ExistingResolution = Extract<AccountResolution<FinancialAccount>, { readonly kind: 'existing' }>;
 
 interface Batch {
     readonly statement: ParsedStatement;
@@ -58,6 +75,10 @@ interface Batch {
 }
 
 const DEFAULT_ACCOUNT_NAME: string = 'Conta do extrato';
+
+function isCreateChoice(input: AccountChoice): boolean {
+    return input.newAccountName !== undefined || input.newAccountKind !== undefined;
+}
 
 function newAccountNameOf(input: AccountChoice, hint: AccountHint | null): string {
     return input.newAccountName ?? hint?.institution ?? DEFAULT_ACCOUNT_NAME;
@@ -84,26 +105,16 @@ export class StatementCommitService {
 
     public async commit(upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
-        const existing: FinancialAccount | null = await this.existingOf(input);
-        const file: ParsedFile = this.parser.parse(upload.buffer, {
-            format: input.format,
-            mapping: input.mapping,
-            currency: existing?.currency ?? null
-        });
-        const batch: Batch = {
-            statement: file.statement,
-            format: input.format,
-            channel,
-            fileName: sanitizeFileName(upload.originalname),
-            sha256: file.sha256,
-            sizeBytes: file.sizeBytes
-        };
-        return this.save(batch, input, existing, startedAt);
+        const initial: ParsedFile = this.parseUpload(upload, input, null);
+        this.assertReady(initial.statement, null);
+        const prepared: PreparedCommit = await this.accounts.withAccountLock((): Promise<PreparedCommit> =>
+            this.prepareLockedUpload(upload, input, channel, initial)
+        );
+        return this.execute(prepared, startedAt);
     }
 
     public async commitPreview(input: ModelCommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
-        const existing: FinancialAccount | null = await this.existingOf(input);
         const open: OpenModelPreview = await this.previews.requireOpen(input.previewId);
         const batch: Batch = {
             statement: statementOfReading(open.reading),
@@ -113,33 +124,126 @@ export class StatementCommitService {
             sha256: open.preview.fileSha256,
             sizeBytes: undefined
         };
-        this.assertReady(batch.statement, existing);
-        await this.previews.consume(input.previewId);
-        return this.save(batch, input, existing, startedAt);
+        this.assertReady(batch.statement, null);
+        const prepared: PreparedCommit = await this.accounts.withAccountLock((): Promise<PreparedCommit> =>
+            this.prepareLockedPreview(batch, input)
+        );
+        return this.execute(prepared, startedAt);
     }
 
-    private async existingOf(input: AccountChoice): Promise<FinancialAccount | null> {
-        return input.accountId === undefined ? null : this.accounts.requireById(input.accountId);
+    private parseUpload(upload: UploadedStatement, input: CommitInput, currency: string | null): ParsedFile {
+        return this.parser.parse(upload.buffer, { format: input.format, mapping: input.mapping, currency });
     }
 
-    private async save(
-        batch: Batch,
-        input: AccountChoice,
-        existing: FinancialAccount | null,
-        startedAt: number
-    ): Promise<ImportCommitView> {
-        this.assertReady(batch.statement, existing);
-        const target: Target = existing === null ? await this.createTarget(input, batch.statement) : { account: existing, created: false };
+    private batchOf(file: ParsedFile, upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Batch {
+        return {
+            statement: file.statement,
+            format: input.format ?? file.detectedFormat,
+            channel,
+            fileName: sanitizeFileName(upload.originalname),
+            sha256: file.sha256,
+            sizeBytes: file.sizeBytes
+        };
+    }
+
+    private async prepareLockedUpload(
+        upload: UploadedStatement,
+        input: CommitInput,
+        channel: ImportChannel,
+        initial: ParsedFile
+    ): Promise<PreparedCommit> {
+        const target: Target = await this.resolveLockedTarget(initial.statement, input, null);
+        const file: ParsedFile = this.reparseForCurrency(upload, input, initial, target.account);
+        return this.recordTarget(this.batchOf(file, upload, input, channel), target);
+    }
+
+    private reparseForCurrency(upload: UploadedStatement, input: CommitInput, initial: ParsedFile, account: FinancialAccount): ParsedFile {
+        if (initial.statement.currency !== null || account.currency === DEFAULT_CURRENCY) {
+            return initial;
+        }
+        return this.parseUpload(upload, input, account.currency);
+    }
+
+    private async prepareLockedPreview(batch: Batch, input: ModelCommitInput): Promise<PreparedCommit> {
+        const target: Target = await this.resolveLockedTarget(batch.statement, input, input.previewId);
+        return this.recordTarget(batch, target);
+    }
+
+    private async resolveLockedTarget(statement: ParsedStatement, input: AccountChoice, previewId: string | null): Promise<Target> {
+        if (input.accountId !== undefined) {
+            return this.prepareExplicitTarget(input.accountId, statement, previewId);
+        }
+        const resolution: ResolvedAccount = isCreateChoice(input)
+            ? { kind: 'create' }
+            : this.resolveOrThrow(statement, await this.accounts.list());
+        if (resolution.kind === 'create') {
+            await this.consumePreview(previewId);
+            return this.createTarget(input, statement);
+        }
+        return this.prepareExistingTarget(resolution, statement, previewId);
+    }
+
+    private async prepareExplicitTarget(accountId: string, statement: ParsedStatement, previewId: string | null): Promise<Target> {
+        const account: FinancialAccount = await this.accounts.requireById(accountId);
+        return this.prepareExistingTarget({ kind: 'existing', account, fillLast4: null }, statement, previewId);
+    }
+
+    private resolveOrThrow(statement: ParsedStatement, accounts: readonly FinancialAccount[]): ResolvedAccount {
+        const resolution: AccountResolution<FinancialAccount> = resolveAccount(
+            statement.accountHint,
+            statement.accountKind,
+            statement.currency,
+            accounts
+        );
+        if (resolution.kind === 'ambiguous') {
+            throw new AccountSelectionRequiredError(
+                resolution.candidates.map((account: FinancialAccount): AccountOption => toAccountOption(account))
+            );
+        }
+        return resolution;
+    }
+
+    private async prepareExistingTarget(
+        resolution: ExistingResolution,
+        statement: ParsedStatement,
+        previewId: string | null
+    ): Promise<Target> {
+        this.assertReady(statement, resolution.account);
+        await this.consumePreview(previewId);
+        if (resolution.fillLast4 === null) {
+            return { account: resolution.account, created: false, reservation: null };
+        }
+        const reserved: ReservedLast4 = await this.accounts.reserveNumberLast4(resolution.account.id, resolution.fillLast4);
+        return { account: reserved.account, created: false, reservation: reserved.reservation };
+    }
+
+    private async consumePreview(previewId: string | null): Promise<void> {
+        if (previewId !== null) {
+            await this.previews.consume(previewId);
+        }
+    }
+
+    private async execute(prepared: PreparedCommit, startedAt: number): Promise<ImportCommitView> {
         try {
-            const view: ImportCommitView = await this.run(target.account, batch);
-            this.report(batch, view, startedAt);
+            const view: ImportCommitView = await this.ingest(prepared.target.account, prepared.batch, prepared.recorded);
+            this.report(prepared.batch, view, startedAt);
             return view;
         } catch (error) {
-            await this.discardNewAccount(target);
-            this.logs.record('failed', { format: batch.format, durationMs: Date.now() - startedAt, sizeBytes: batch.sizeBytes });
-            this.metrics.imported(batch.format, 'failed');
+            await this.cleanupFailure(prepared);
+            this.logs.record('failed', {
+                format: prepared.batch.format,
+                durationMs: Date.now() - startedAt,
+                sizeBytes: prepared.batch.sizeBytes
+            });
+            this.metrics.imported(prepared.batch.format, 'failed');
             throw error;
         }
+    }
+
+    private async cleanupFailure(prepared: PreparedCommit): Promise<void> {
+        await this.rollback(prepared.recorded.id);
+        await this.discardNewAccount(prepared.target, prepared.recorded.id);
+        await this.releaseReservedLast4(prepared.target, prepared.recorded.id);
     }
 
     private assertReady(statement: ParsedStatement, existing: FinancialAccount | null): void {
@@ -155,34 +259,31 @@ export class StatementCommitService {
     private async createTarget(input: AccountChoice, statement: ParsedStatement): Promise<Target> {
         const hint: AccountHint | null = statement.accountHint;
         const account: FinancialAccount = await this.accounts.createFileAccount({
-            kind: input.newAccountKind ?? 'other',
+            kind: input.newAccountKind ?? statement.accountKind ?? 'other',
             name: newAccountNameOf(input, hint),
             institutionName: input.newAccountInstitution ?? hint?.institution ?? null,
             numberLast4: hint?.numberLast4 ?? null,
             currency: statement.currency ?? DEFAULT_CURRENCY
         });
-        return { account, created: true };
+        return { account, created: true, reservation: null };
     }
 
-    private async run(account: FinancialAccount, batch: Batch): Promise<ImportCommitView> {
+    private async recordTarget(batch: Batch, target: Target): Promise<PreparedCommit> {
         const rows: readonly ParsedRow[] = batch.statement.rows;
         const period: PeriodBounds = periodOf(rows);
         const recorded: ImportView = await this.imports.record({
-            accountId: account.id,
+            accountId: target.account.id,
             format: batch.format,
             channel: batch.channel,
             fileName: batch.fileName,
             fileSha256: batch.sha256,
             rows: rows.length,
             periodStart: period.start,
-            periodEnd: period.end
+            periodEnd: period.end,
+            createdAccount: target.created,
+            filledNumberLast4: target.reservation?.numberLast4 ?? null
         });
-        try {
-            return await this.ingest(account, batch, recorded);
-        } catch (error) {
-            await this.rollback(recorded.id);
-            throw error;
-        }
+        return { batch, target, recorded };
     }
 
     private async ingest(account: FinancialAccount, batch: Batch, recorded: ImportView): Promise<ImportCommitView> {
@@ -201,7 +302,8 @@ export class StatementCommitService {
         });
         return {
             ...toImportSummary(finished, account.name),
-            rejections: batch.statement.rejections.slice(0, MAX_REJECTION_EXAMPLES)
+            rejections: batch.statement.rejections.slice(0, MAX_REJECTION_EXAMPLES),
+            similar: result.similar
         };
     }
 
@@ -214,12 +316,23 @@ export class StatementCommitService {
         }
     }
 
-    private async discardNewAccount(target: Target): Promise<void> {
+    private async discardNewAccount(target: Target, failedImportId: string): Promise<void> {
         if (!target.created) {
             return;
         }
         try {
-            await this.accounts.removeFileAccount(target.account.id);
+            await this.accounts.removeFileAccountIfUnused(target.account.id, failedImportId);
+        } catch (error) {
+            this.logs.rollbackFailed(target.account.id, error instanceof Error ? error.name : 'unknown');
+        }
+    }
+
+    private async releaseReservedLast4(target: Target, failedImportId: string): Promise<void> {
+        if (target.reservation === null) {
+            return;
+        }
+        try {
+            await this.accounts.releaseNumberLast4(target.account.id, target.reservation, failedImportId);
         } catch (error) {
             this.logs.rollbackFailed(target.account.id, error instanceof Error ? error.name : 'unknown');
         }

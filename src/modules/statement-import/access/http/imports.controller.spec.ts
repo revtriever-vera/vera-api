@@ -176,22 +176,31 @@ describe('POST /spending/imports', () => {
         expect(response.status).toBe(201);
     });
 
-    it('exige exatamente uma forma de escolher a conta, o formato e um id válido', async () => {
+    it('responde 201 sem conta e sem formato para resolução automática', async () => {
+        commits.commit.mockResolvedValue({ id: 'i1' });
+
+        const response = await post('/spending/imports', form(Buffer.from('x')));
+
+        expect(response.status).toBe(201);
+        expect(commits.commit.mock.calls[0]?.[1]).toEqual({});
+    });
+
+    it('recusa duas formas de conta juntas, conta nova incompleta, formato inválido e id inválido', async () => {
         const accountId: string = crypto.randomUUID();
         const both = await post(
             '/spending/imports',
             form(Buffer.from('x'), { format: 'ofx', accountId, newAccountName: 'N', newAccountKind: 'other' })
         );
-        const none = await post('/spending/imports', form(Buffer.from('x'), { format: 'ofx' }));
         const half = await post('/spending/imports', form(Buffer.from('x'), { format: 'ofx', newAccountName: 'N' }));
-        const noFormat = await post('/spending/imports', form(Buffer.from('x'), { accountId }));
+        const badFormat = await post('/spending/imports', form(Buffer.from('x'), { format: 'pdf', accountId }));
         const badId = await post('/spending/imports', form(Buffer.from('x'), { format: 'ofx', accountId: 'nao-e-uuid' }));
         const institutionWithId = await post(
             '/spending/imports',
             form(Buffer.from('x'), { format: 'ofx', accountId, newAccountInstitution: 'X' })
         );
+        const institutionAlone = await post('/spending/imports', form(Buffer.from('x'), { newAccountInstitution: 'X' }));
 
-        expect([both, none, half, noFormat, badId, institutionWithId].map((response) => response.status)).toEqual([
+        expect([both, half, badFormat, badId, institutionWithId, institutionAlone].map((response) => response.status)).toEqual([
             400, 400, 400, 400, 400, 400
         ]);
         expect(commits.commit).not.toHaveBeenCalled();
@@ -221,7 +230,7 @@ describe('modelo', () => {
         expect((await post('/spending/imports/preview', form(Buffer.from('x'), { modelConsent: 'sim' }))).status).toBe(400);
     });
 
-    it('POST /spending/imports/model grava pelo previewId em JSON e exige uma forma de escolher a conta', async () => {
+    it('POST /spending/imports/model grava pelo previewId em JSON com conta escolhida ou automática', async () => {
         commits.commitPreview.mockResolvedValue({ id: 'i1' });
         const previewId: string = crypto.randomUUID();
         const json = async (body: unknown): Promise<number> =>
@@ -235,11 +244,13 @@ describe('modelo', () => {
 
         expect(await json({ previewId, accountId: crypto.randomUUID() })).toBe(201);
         expect(await json({ previewId, newAccountName: 'Conta', newAccountKind: 'checking' })).toBe(201);
-        expect(await json({ previewId })).toBe(400);
+        expect(await json({ previewId })).toBe(201);
+        expect(await json({ previewId, newAccountName: 'Conta' })).toBe(400);
         expect(await json({ previewId: 'x', accountId: crypto.randomUUID() })).toBe(400);
         expect(await json({ previewId, accountId: crypto.randomUUID(), format: 'ofx' })).toBe(400);
-        expect(commits.commitPreview).toHaveBeenCalledTimes(2);
+        expect(commits.commitPreview).toHaveBeenCalledTimes(3);
         expect(commits.commitPreview.mock.calls[0]?.[0]).toMatchObject({ previewId });
+        expect(commits.commitPreview.mock.calls[2]?.[0]).toEqual({ previewId });
     });
 });
 
@@ -255,13 +266,13 @@ describe('GET e DELETE /spending/imports', () => {
     });
 
     it('desfaz pelo id e recusa id que não é uuid', async () => {
-        lists.undo.mockResolvedValue({ removed: 4 });
+        lists.undo.mockResolvedValue({ removed: 4, restored: 1, skipped: [] });
         const id: string = crypto.randomUUID();
 
         const response = await fetch(`${origin}/spending/imports/${id}`, { method: 'DELETE' });
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ removed: 4 });
+        expect(await response.json()).toEqual({ removed: 4, restored: 1, skipped: [] });
         expect(lists.undo).toHaveBeenCalledWith(id);
         expect((await fetch(`${origin}/spending/imports/abc`, { method: 'DELETE' })).status).toBe(400);
     });

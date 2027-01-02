@@ -104,6 +104,39 @@ describe('IssuerDirectoryService', () => {
         expect(service.resolve('nao-existe')).toBeNull();
     });
 
+    it.each([
+        ['Banco do Brasil S/A', 'banco-do-brasil'],
+        ['Banco Bradesco SA', 'bradesco'],
+        ['Banco C6 S.A.', 'c6-bank'],
+        ['Caixa Econômica Federal', 'caixa-economica-federal'],
+        ['Banco Inter S.A.', 'banco-inter'],
+        ['Itaú Unibanco S.A.', 'itau-unibanco'],
+        ['NU PAGAMENTOS S.A.', 'nu-financeira'],
+        ['Banco Santander (Brasil) S.A.', 'santander'],
+        ['  Banco Santander Brasil sa  ', 'santander']
+    ])('matches the statement name %s to %s', (name, id) => {
+        const { service } = loaded();
+
+        expect(service.bankNamed(name)?.id).toBe(id);
+    });
+
+    it('requires a complete bank name and a separate trailing suffix', () => {
+        const { service } = loaded();
+
+        expect(service.bankNamed('Banco S.A.')).toBeNull();
+        expect(service.bankNamed('InterSA')).toBeNull();
+        expect(service.bankNamed('Banco Inter S.A. Investimentos')).toBeNull();
+        expect(service.bankNamed(null)).toBeNull();
+    });
+
+    it('keeps statement aliases and suffix handling out of issuer search', () => {
+        const { service } = loaded();
+
+        expect(service.search('Nu Pagamentos', 'bank', 20)).toEqual([]);
+        expect(service.search('Banco Santander (Brasil)', 'bank', 20)).toEqual([]);
+        expect(service.search('Banco Inter S.A.', 'bank', 20)).toEqual([]);
+    });
+
     it('finds a group', () => {
         const { service } = loaded();
 

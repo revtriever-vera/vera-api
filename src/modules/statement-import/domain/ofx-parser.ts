@@ -11,12 +11,14 @@ import {
     INVALID_FILE_REASONS,
     MAX_RAW_RECORDS,
     MAX_VALID_ROWS,
+    NewAccountKind,
     ParsedStatement
 } from './statement-import.types';
 import { clip, joinDescription, lastDigits, parseAmountMinor, parseOfxDate } from './statement-values';
 
 const TRANSACTION_FIELDS: ReadonlySet<string> = new Set<string>(['DTPOSTED', 'TRNAMT', 'FITID', 'NAME', 'MEMO']);
-const HEADER_FIELDS: ReadonlySet<string> = new Set<string>(['CURDEF', 'ACCTID', 'BANKID', 'ORG']);
+const HEADER_FIELDS: ReadonlySet<string> = new Set<string>(['CURDEF', 'ACCTID', 'ACCTTYPE', 'BANKID', 'FID', 'ORG']);
+const CREDIT_CARD_TAGS: ReadonlySet<string> = new Set<string>(['CCACCTFROM', 'CCSTMTRS', 'CREDITCARDMSGSRSV1']);
 const CURRENCY_CODE: RegExp = /^[A-Z]{3}$/;
 const INSTITUTION_MAX_LENGTH: number = 60;
 const LAST_DIGITS: number = 4;
@@ -28,6 +30,7 @@ interface OfxDraft {
 
 interface OfxDocument {
     readonly rootSeen: boolean;
+    readonly creditCard: boolean;
     readonly header: ReadonlyMap<string, string>;
     readonly drafts: readonly OfxDraft[];
 }
@@ -37,6 +40,7 @@ class OfxAssembler {
     private readonly drafts: OfxDraft[] = [];
     private current: OfxDraft | null = null;
     private rootSeen: boolean = false;
+    private creditCard: boolean = false;
 
     public feed(token: OfxToken): void {
         if (token.kind === 'close') {
@@ -44,6 +48,7 @@ class OfxAssembler {
             return;
         }
         this.rootSeen = this.rootSeen || token.name === 'OFX';
+        this.creditCard = this.creditCard || CREDIT_CARD_TAGS.has(token.name);
         if (token.name === 'STMTTRN') {
             this.closeTransaction();
             this.current = { line: token.line, fields: new Map<string, string>() };
@@ -54,7 +59,7 @@ class OfxAssembler {
 
     public document(): OfxDocument {
         this.closeTransaction();
-        return { rootSeen: this.rootSeen, header: this.header, drafts: this.drafts };
+        return { rootSeen: this.rootSeen, creditCard: this.creditCard, header: this.header, drafts: this.drafts };
     }
 
     private onClose(token: OfxToken): void {
@@ -91,7 +96,8 @@ function currencyOf(header: ReadonlyMap<string, string>): string | null {
 function hintOf(header: ReadonlyMap<string, string>): AccountHint | null {
     const organization: string | undefined = header.get('ORG');
     const institution: string | null =
-        bankNameOf(header.get('BANKID')) ?? (organization === undefined ? null : clip(organization, INSTITUTION_MAX_LENGTH));
+        bankNameOf(header.get('BANKID') ?? header.get('FID')) ??
+        (organization === undefined ? null : clip(organization, INSTITUTION_MAX_LENGTH));
     const numberLast4: string | null = lastDigits(header.get('ACCTID'), LAST_DIGITS);
     return institution === null && numberLast4 === null ? null : { institution, numberLast4 };
 }
@@ -112,6 +118,17 @@ function draftOf(entry: OfxDraft, currency: string): RowDraft {
     };
 }
 
+function accountKindOf(document: OfxDocument): NewAccountKind | null {
+    if (document.creditCard) {
+        return 'credit_card';
+    }
+    const type: string = (document.header.get('ACCTTYPE') ?? '').toUpperCase();
+    if (type === 'CHECKING') {
+        return 'checking';
+    }
+    return type === 'SAVINGS' ? 'savings' : null;
+}
+
 export function parseOfx(text: string, currency: string | null): ParsedStatement {
     const assembler: OfxAssembler = new OfxAssembler();
     for (const token of tokenizeOfx(text)) {
@@ -126,6 +143,6 @@ export function parseOfx(text: string, currency: string | null): ParsedStatement
     return statementOf(
         IMPORT_FORMATS.ofx,
         document.drafts.map((entry: OfxDraft): RowDraft => draftOf(entry, effective)),
-        { currency: declared, accountHint: hintOf(document.header) }
+        { currency: declared, accountHint: hintOf(document.header), accountKind: accountKindOf(document) }
     );
 }

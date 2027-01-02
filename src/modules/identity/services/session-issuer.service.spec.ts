@@ -55,6 +55,7 @@ function makeCompany(overrides: Partial<Company> = {}): Company {
         updatedAt: new Date(),
         deletedAt: null,
         trialStartedAt: null,
+        newVeraEnabled: null,
         portfolioModuleEnabled: true,
         spendingModuleEnabled: true,
         ...overrides

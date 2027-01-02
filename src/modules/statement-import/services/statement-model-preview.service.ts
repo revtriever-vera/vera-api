@@ -17,6 +17,7 @@ import {
     MODEL_PREVIEW_EXPIRY_MARGIN_MS,
     ModelPreview,
     ModelTransaction,
+    NewAccountKind,
     ParsedRow,
     ParsedStatement,
     UploadedStatement
@@ -123,17 +124,17 @@ export class StatementModelPreviewService {
         return buildPreview(statement, {
             detectedFormat: MODEL_FORMAT,
             fileName: open.preview.fileName,
-            suggestedAccountId: await this.suggestion(statement.accountHint),
+            suggestedAccountId: await this.suggestion(statement.accountHint, statement.accountKind),
             alreadyImportedAt: previous?.createdAt ?? null,
             model: modelPreviewOf(open)
         });
     }
 
-    private async suggestion(hint: AccountHint | null): Promise<string | null> {
+    private async suggestion(hint: AccountHint | null, kind: NewAccountKind | null): Promise<string | null> {
         if (hint === null) {
             return null;
         }
         const accounts: FinancialAccount[] = await this.accounts.list();
-        return suggestAccount(hint, accounts);
+        return suggestAccount(hint, accounts, kind);
     }
 }

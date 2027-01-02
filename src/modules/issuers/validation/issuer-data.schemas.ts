@@ -14,7 +14,8 @@ export const institutionSchema = z
         fgcAssociated: z.boolean(),
         status: z.nativeEnum(ISSUER_STATUSES),
         mergedInto: slugSchema.nullable(),
-        aliases: z.array(z.string().trim().min(1).max(80))
+        aliases: z.array(z.string().trim().min(1).max(80)),
+        bankAliases: z.array(z.string().trim().min(1).max(80)).optional()
     })
     .strict();
 

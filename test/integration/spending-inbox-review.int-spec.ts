@@ -232,6 +232,47 @@ describe('spending inbox review', () => {
         expect(after?.attachments[0]?.reading?.preview?.suggestedAccountId).toBe(saved.body.imports[0]?.accountId);
     });
 
+    it('com corrente e cartão do mesmo banco, sugere o cartão para a fatura e não sugere nada sem o tipo guardado', async () => {
+        const owner: Account = await harness.signUp('inbox_review_mixed_kinds');
+        const checkingId: string = crypto.randomUUID();
+        const cardId: string = crypto.randomUUID();
+        await harness.pg.query(
+            `INSERT INTO "FinancialAccounts" ("id","companyId","kind","name","institutionName","numberLast4","currency","isSample")
+             VALUES ($1,$2,'checking','Nubank Conta','Nubank',NULL,'BRL',false),
+                    ($3,$2,'credit_card','Nubank Cartão','Nubank','4321','BRL',false)`,
+            [checkingId, owner.company.id, cardId]
+        );
+        const cardCsvAttachment: SampleAttachment = {
+            fileName: 'fatura.csv',
+            contentType: 'text/csv',
+            bytes: Buffer.from(`date,title,amount\n${TODAY},Uber,32.50\n`, 'utf-8')
+        };
+        const itemId: string = await receive(owner, { attachments: [cardCsvAttachment] });
+        await runReader(owner, itemId);
+
+        const ready: ItemBody | undefined = await itemOf(owner, itemId);
+        expect(ready?.attachments[0]?.reading?.preview?.suggestedAccountId).toBe(cardId);
+
+        await harness.pg.query(`UPDATE "InboxAttachments" SET "reading" = "reading" - 'accountKind' WHERE "itemId" = $1`, [itemId]);
+        const legacy: ItemBody | undefined = await itemOf(owner, itemId);
+        expect(legacy?.attachments[0]?.reading?.preview?.suggestedAccountId).toBeNull();
+    });
+
+    it('conta antiga gravada como other volta a ser sugerida na caixa de entrada quando é a única do banco que combina', async () => {
+        const owner: Account = await harness.signUp('inbox_review_legacy_other');
+        const legacyId: string = crypto.randomUUID();
+        await harness.pg.query(
+            `INSERT INTO "FinancialAccounts" ("id","companyId","kind","name","institutionName","numberLast4","currency","isSample")
+             VALUES ($1,$2,'other','Cartão antigo','Nubank','4321','BRL',false)`,
+            [legacyId, owner.company.id]
+        );
+        const itemId: string = await receive(owner);
+        await runReader(owner, itemId);
+
+        const ready: ItemBody | undefined = await itemOf(owner, itemId);
+        expect(ready?.attachments[0]?.reading?.preview?.suggestedAccountId).toBe(legacyId);
+    });
+
     it('o remetente novo não é lido até ser aceito; aceitar lê o item e o próximo já chega pronto', async () => {
         const owner: Account = await harness.signUp('inbox_review_sender');
         const first: string = await receive(owner, { from: BANK });

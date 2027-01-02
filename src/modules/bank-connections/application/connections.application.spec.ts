@@ -85,6 +85,28 @@ describe('ConnectionsApplication', () => {
         });
     });
 
+    it('uses the same local bank logo for a connector and a connection missing provider artwork', async () => {
+        const fixture = buildFixture();
+        fixture.seedConnection({ externalItemId: ITEM_ITAU, connectorName: 'Itaú', institutionLogoUrl: null });
+        fixture.mockDriver.registerConnectors([
+            {
+                id: 500,
+                name: 'Banco Itau',
+                institutionLogoUrl: null,
+                country: 'BR',
+                type: 'PERSONAL_BANK',
+                credentialNames: ['cpf'],
+                isSandbox: false,
+                healthStatus: 'ONLINE'
+            }
+        ]);
+        const overview = await fixture.connectionsApplication.overview();
+        const catalog = await fixture.institutions.list();
+        const logo = '/spending/institution-logos/itau-unibanco';
+        expect(overview.connections).toMatchObject([{ institutionLogoUrl: logo }]);
+        expect(catalog.institutions).toMatchObject([{ logoUrl: logo }]);
+    });
+
     it('omite conexões antigas da Pluggy na listagem e funciona com o driver em off', async () => {
         const fixture: Fixture = buildFixture({ config: { MALVO_DRIVER: 'off' } });
         const malvo = fixture.seedConnection({ externalItemId: ITEM_NUBANK, connectorName: 'Nubank' });

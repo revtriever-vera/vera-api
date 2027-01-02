@@ -5,6 +5,7 @@ import { ContextModule } from '../../../core/context/context.module';
 import { CryptoModule } from '../../../core/crypto/crypto.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { IdentityApplicationModule } from '../../identity/application/identity-application.module';
+import { IssuersServicesModule } from '../../issuers/services/issuers-services.module';
 import { SpendingCategoriesApplicationModule } from '../../spending-categories/application/spending-categories-application.module';
 import { TransactionsDomainModule } from '../domain/transactions-domain.module';
 import { FinancialAccountService } from '../services/financial-account.service';
@@ -23,8 +24,10 @@ import { TransactionsAccountExporter } from '../services/transactions-account.ex
 import { TransactionsAccountPresence } from '../services/transactions-account.presence';
 import { TransactionAggregatesService } from '../services/transaction-aggregates.service';
 import { TransactionFingerprintService } from '../services/transaction-fingerprint.service';
+import { TransactionImportUndoService } from '../services/transaction-import-undo.service';
 import { TransactionImportService } from '../services/transaction-import.service';
 import { TransactionIngestionService } from '../services/transaction-ingestion.service';
+import { TransactionPreparerService } from '../services/transaction-preparer.service';
 import { TransactionReaderService } from '../services/transaction-reader.service';
 import { TransactionsChangedService } from '../services/transactions-changed.service';
 import { TransactionsLogService } from '../services/transactions-log.service';
@@ -41,6 +44,7 @@ import { TransactionWriteApplication } from './transaction-write.application';
         TransactionsDomainModule,
         SpendingCategoriesApplicationModule,
         IdentityApplicationModule,
+        IssuersServicesModule,
         CryptoModule,
         ContextModule,
         ObservabilityModule,
@@ -68,8 +72,10 @@ import { TransactionWriteApplication } from './transaction-write.application';
         TransactionsRecurringService,
         TransactionViewService,
         TransactionIngestionService,
+        TransactionPreparerService,
         FinancialAccountService,
         InstitutionLogoService,
+        TransactionImportUndoService,
         TransactionImportService,
         TransactionAggregatesService,
         TransactionReaderService,

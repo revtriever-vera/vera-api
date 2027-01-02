@@ -36,6 +36,7 @@ describe('account deletion cascade guard', () => {
                 'Sessions',
                 'SpendingCategories',
                 'SpendingSettings',
+                'TransactionImportChanges',
                 'TransactionImports',
                 'Transactions',
                 'Users'

@@ -1,5 +1,10 @@
 import { Insertable, Selectable, Updateable } from 'kysely';
-import { FinancialAccounts, TransactionImports, Transactions } from '../../../core/database/generated/database.types';
+import {
+    FinancialAccounts,
+    TransactionImportChanges,
+    TransactionImports,
+    Transactions
+} from '../../../core/database/generated/database.types';
 
 export type FinancialAccount = Selectable<FinancialAccounts>;
 export type NewFinancialAccount = Insertable<FinancialAccounts>;
@@ -8,6 +13,9 @@ export type NewTransaction = Insertable<Transactions>;
 export type TransactionPatch = Updateable<Transactions>;
 export type TransactionImport = Selectable<TransactionImports>;
 export type NewTransactionImport = Insertable<TransactionImports>;
+export type TransactionImportChangeRow = Selectable<TransactionImportChanges>;
+export type NewTransactionImportChangeRow = Insertable<TransactionImportChanges>;
+export type TransactionImportChangePatch = Updateable<TransactionImportChanges>;
 
 export const ACCOUNT_KINDS = {
     checking: 'checking',
@@ -96,6 +104,14 @@ export const IMPORT_STATUSES = {
 
 export type ImportStatus = (typeof IMPORT_STATUSES)[keyof typeof IMPORT_STATUSES];
 
+export const IMPORT_CHANGE_KINDS = {
+    updated: 'updated',
+    matched: 'matched',
+    identity: 'identity'
+} as const;
+
+export type ImportChangeKind = (typeof IMPORT_CHANGE_KINDS)[keyof typeof IMPORT_CHANGE_KINDS];
+
 export const ACCOUNT_PROVIDERS = {
     pluggy: 'pluggy',
     malvo: 'malvo'
@@ -160,6 +176,16 @@ export interface IngestionBatch {
     readonly items: readonly IncomingTransaction[];
 }
 
+export interface SimilarMatch {
+    readonly transactionId: string;
+    readonly existingTransactionId: string;
+    readonly date: string;
+    readonly amountMinor: number;
+    readonly description: string;
+    readonly existingDate: string;
+    readonly existingDescription: string;
+}
+
 export interface IngestionResult {
     readonly inserted: number;
     readonly updated: number;
@@ -167,6 +193,7 @@ export interface IngestionResult {
     readonly duplicates: number;
     readonly superseded: number;
     readonly rejected: number;
+    readonly similar: readonly SimilarMatch[];
 }
 
 export interface PreparedTransaction {
@@ -393,6 +420,8 @@ export interface RecordImportInput {
     readonly periodStart?: string | null;
     readonly periodEnd?: string | null;
     readonly isSample?: boolean;
+    readonly createdAccount?: boolean;
+    readonly filledNumberLast4?: string | null;
 }
 
 export interface FinishImportInput {
@@ -400,4 +429,47 @@ export interface FinishImportInput {
     readonly duplicates: number;
     readonly rejected: number;
     readonly status?: typeof IMPORT_STATUSES.completed | typeof IMPORT_STATUSES.failed;
+}
+
+export interface TransactionSnapshot {
+    readonly source: TransactionSource;
+    readonly externalId: string;
+    readonly date: string;
+    readonly amountMinor: number;
+    readonly description: string;
+    readonly normalizedDescription: string;
+    readonly counterpartyName: string | null;
+    readonly counterpartyKey: string | null;
+    readonly providerCategoryId: string | null;
+    readonly installmentNumber: number | null;
+    readonly installmentTotal: number | null;
+    readonly categoryId: string | null;
+    readonly categorySource: CategoryOrigin;
+    readonly ruleId: string | null;
+}
+
+export interface TransactionImportChange {
+    readonly id: string;
+    readonly importId: string;
+    readonly transactionId: string;
+    readonly kind: ImportChangeKind;
+    readonly beforeState: TransactionSnapshot;
+    readonly afterState: TransactionSnapshot;
+    readonly categoryUpdated: boolean;
+    readonly createdAt: Date;
+}
+
+export interface RecordImportChangeInput {
+    readonly importId: string;
+    readonly transactionId: string;
+    readonly kind: ImportChangeKind;
+    readonly beforeState: TransactionSnapshot;
+    readonly afterState: TransactionSnapshot;
+    readonly categoryUpdated: boolean;
+}
+
+export interface UndoImportResult {
+    readonly removed: number;
+    readonly restored: number;
+    readonly skipped: readonly string[];
 }

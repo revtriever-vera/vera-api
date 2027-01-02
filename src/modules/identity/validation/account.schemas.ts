@@ -26,6 +26,10 @@ export const accountExportSchema = z.object({
                 name: z.string(),
                 locale: z.string(),
                 timezone: z.string(),
+                newVeraEnabled: z
+                    .boolean()
+                    .nullable()
+                    .describe('Stored screen choice, or null when the account follows the product default'),
                 modules: z.object({ portfolio: z.boolean(), spending: z.boolean() }),
                 createdAt: z.string().datetime()
             }),

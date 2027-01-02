@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { TransactionImportDomain } from '../domain/transaction-import.domain';
@@ -8,14 +7,14 @@ import { toImportView } from '../domain/transaction.mapper';
 import {
     FinishImportInput,
     IMPORT_LIST_PAGE_SIZE,
-    IMPORT_STATUSES,
     ImportView,
     RecordImportInput,
-    TransactionImport
+    TransactionImport,
+    UndoImportResult
 } from '../domain/transactions.types';
-import { TransactionsChangedService } from './transactions-changed.service';
+import { TransactionImportUndoService } from './transaction-import-undo.service';
 
-export type { FinishImportInput, ImportView, RecordImportInput };
+export type { FinishImportInput, ImportView, RecordImportInput, UndoImportResult };
 export type { ImportChannel } from '../domain/transactions.types';
 export { IMPORT_CHANNELS } from '../domain/transactions.types';
 
@@ -25,7 +24,7 @@ export class TransactionImportService {
         private readonly imports: TransactionImportDomain,
         private readonly accounts: FinancialAccountDomain,
         private readonly transactions: TransactionDomain,
-        private readonly changed: TransactionsChangedService
+        private readonly undoService: TransactionImportUndoService
     ) {}
 
     public async record(input: RecordImportInput): Promise<ImportView> {
@@ -37,19 +36,8 @@ export class TransactionImportService {
         return toImportView(await this.imports.finish(id, counts));
     }
 
-    @UsingTransaction()
-    public async undo(id: string): Promise<{ removed: number }> {
-        const current: TransactionImport = await this.imports.require(id);
-        if (current.status === IMPORT_STATUSES.undone) {
-            return { removed: 0 };
-        }
-        const removed: number = await this.transactions.removeByImport(id);
-        await this.transactions.releaseAbsorbedByImport(id);
-        await this.imports.markUndone(id);
-        if (removed > 0) {
-            await this.changed.notify();
-        }
-        return { removed };
+    public async undo(id: string): Promise<UndoImportResult> {
+        return this.undoService.undo(id);
     }
 
     public async find(id: string): Promise<ImportView> {
@@ -63,7 +51,7 @@ export class TransactionImportService {
 
     public async list(page: number, pageSize: number = IMPORT_LIST_PAGE_SIZE): Promise<Page<ImportView>> {
         const result: Page<TransactionImport> = await this.imports.page(page, pageSize);
-        return { data: result.data.map(toImportView), pagination: result.pagination };
+        return { data: result.data.map((row: TransactionImport): ImportView => toImportView(row)), pagination: result.pagination };
     }
 
     public async countCompleted(): Promise<number> {

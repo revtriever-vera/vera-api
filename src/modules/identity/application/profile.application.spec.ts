@@ -37,6 +37,7 @@ const COMPANY: Company = {
     updatedAt: new Date(),
     deletedAt: null,
     trialStartedAt: null,
+    newVeraEnabled: null,
     portfolioModuleEnabled: true,
     spendingModuleEnabled: true
 };
@@ -102,15 +103,17 @@ describe('ProfileApplication.current', () => {
             preferredLocale: null,
             loginProvider: 'google',
             companyName: 'Ana',
+            newVeraEnabled: false,
             modules: { portfolio: true, spending: true }
         });
     });
 
-    it('traz os módulos que a company escolheu', async () => {
-        const doubles: Doubles = build({ company: { ...COMPANY, spendingModuleEnabled: false } });
+    it('mostra a tela nova mesmo com o módulo de gastos desligado', async () => {
+        const doubles: Doubles = build({ company: { ...COMPANY, newVeraEnabled: true, spendingModuleEnabled: false } });
 
         const profile: SessionProfile = await doubles.inRequest(async () => doubles.application.current());
 
+        expect(profile.newVeraEnabled).toBe(true);
         expect(profile.modules).toEqual({ portfolio: true, spending: false });
     });
 

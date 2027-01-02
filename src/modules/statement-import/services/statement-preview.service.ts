@@ -4,11 +4,12 @@ import { sanitizeFileName } from '../domain/file-name';
 import { buildPreview } from '../domain/preview-builder';
 import { MappingRequiredError } from '../domain/statement-import.errors';
 import {
-    AccountHint,
+    AccountSuggestionRequest,
     CsvMapping,
     DEFAULT_CURRENCY,
     ImportFormat,
     ImportPreview,
+    NewAccountKind,
     ParsedRow,
     UploadedStatement
 } from '../domain/statement-import.types';
@@ -20,8 +21,11 @@ import { StatementImportLogService } from './statement-import-log.service';
 import { StatementImportMetricsService } from './statement-import-metrics.service';
 import { StatementModelPreviewService } from './statement-model-preview.service';
 
+export type { AccountSuggestionRequest };
+
 export interface ReviewPreview {
     readonly preview: ImportPreview;
+    readonly accountKind: NewAccountKind | null;
     readonly uncategorized: number;
 }
 
@@ -67,15 +71,19 @@ export class StatementPreviewService {
             throw new MappingRequiredError();
         }
         const currency: string = parsed.file.statement.currency ?? DEFAULT_CURRENCY;
-        return { preview: parsed.preview, uncategorized: await this.uncategorizedOf(parsed.file.statement.rows, currency) };
+        return {
+            preview: parsed.preview,
+            accountKind: parsed.file.statement.accountKind,
+            uncategorized: await this.uncategorizedOf(parsed.file.statement.rows, currency)
+        };
     }
 
-    public async suggestAccounts(hints: readonly AccountHint[]): Promise<(string | null)[]> {
-        if (hints.length === 0) {
+    public async suggestAccounts(requests: readonly AccountSuggestionRequest[]): Promise<(string | null)[]> {
+        if (requests.length === 0) {
             return [];
         }
         const accounts: FinancialAccount[] = await this.accounts.list();
-        return hints.map((hint: AccountHint): string | null => suggestAccount(hint, accounts));
+        return requests.map((request: AccountSuggestionRequest): string | null => suggestAccount(request.hint, accounts, request.kind));
     }
 
     public async uncategorizedOf(rows: readonly ParsedRow[], currency: string): Promise<number> {
@@ -112,6 +120,6 @@ export class StatementPreviewService {
         if (file.statement.accountHint === null) {
             return null;
         }
-        return (await this.suggestAccounts([file.statement.accountHint]))[0] ?? null;
+        return (await this.suggestAccounts([{ hint: file.statement.accountHint, kind: file.statement.accountKind }]))[0] ?? null;
     }
 }
