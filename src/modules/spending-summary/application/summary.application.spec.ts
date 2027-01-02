@@ -8,14 +8,14 @@ describe('SummaryApplication', () => {
 
         await new SummaryApplication({ build } as unknown as SpendingSummaryService).get(undefined);
 
-        expect(build).toHaveBeenCalledWith(null);
+        expect(build).toHaveBeenCalledWith(null, false);
     });
 
     it('repassa o mês pedido', async () => {
         const build = vi.fn().mockResolvedValue({ month: '2026-08' });
 
-        await new SummaryApplication({ build } as unknown as SpendingSummaryService).get('2026-08');
+        await new SummaryApplication({ build } as unknown as SpendingSummaryService).get('2026-08', true);
 
-        expect(build).toHaveBeenCalledWith('2026-08');
+        expect(build).toHaveBeenCalledWith('2026-08', true);
     });
 });

@@ -3,6 +3,7 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { CategoryReaderService } from '../../spending-categories/services/category-reader.service';
 import { TransactionAggregatesService } from '../../transactions/services/transaction-aggregates.service';
 import { InvalidSummaryMonthError } from '../domain/spending-summary.errors';
+import { MonthlySurplusService } from './monthly-surplus.service';
 import { SpendingSettingsReaderService } from './spending-settings-reader.service';
 import { SpendingSummaryLogService } from './spending-summary-log.service';
 import { SpendingSummaryMetricsService } from './spending-summary-metrics.service';
@@ -20,6 +21,7 @@ function build(today: string = '2026-10-11') {
     ]);
     const monthsWithData = vi.fn().mockResolvedValue(['2026-08', '2026-09']);
     const excludedCurrencyCount = vi.fn().mockResolvedValue(2);
+    const surplus = vi.fn();
     const summaryBuilt = vi.fn();
     const summaryDuration = vi.fn();
     const service = new SpendingSummaryService(
@@ -37,9 +39,10 @@ function build(today: string = '2026-10-11') {
             get: vi.fn().mockResolvedValue({ savingsGoalBps: 2000, incomeMode: 'transactions', declaredIncomeMinor: null })
         } as unknown as SpendingSettingsReaderService,
         { summaryBuilt } as unknown as SpendingSummaryLogService,
-        { summaryDuration } as unknown as SpendingSummaryMetricsService
+        { summaryDuration } as unknown as SpendingSummaryMetricsService,
+        { build: surplus } as unknown as MonthlySurplusService
     );
-    return { service, monthlyNetByCategory, monthsWithData, excludedCurrencyCount, summaryBuilt, summaryDuration };
+    return { service, surplus, monthlyNetByCategory, monthsWithData, excludedCurrencyCount, summaryBuilt, summaryDuration };
 }
 
 describe('SpendingSummaryService', () => {
@@ -57,6 +60,7 @@ describe('SpendingSummaryService', () => {
         });
         expect(summary.categories[0]).toMatchObject({ systemKey: 'leisure', spentMinor: 15000, averageMinor: 10000, deltaBps: 5000 });
         expect(summary.income.minor).toBe(100000);
+        expect(summary).not.toHaveProperty('surplus');
         expect(monthlyNetByCategory).toHaveBeenCalledTimes(1);
         expect(monthlyNetByCategory).toHaveBeenCalledWith({ fromMonth: '2026-06', toMonth: '2026-09' });
         expect(monthsWithData).toHaveBeenCalledTimes(1);
@@ -70,6 +74,14 @@ describe('SpendingSummaryService', () => {
         const summary = await service.build('2026-10');
 
         expect(summary).toMatchObject({ month: '2026-10', isPartial: true, nextMonth: null, previousMonth: '2026-09' });
+    });
+
+    it('repassa o mês ainda aberto no fuso da empresa para o cálculo da sobra', async () => {
+        const { service, surplus } = build('2026-12-31');
+        await service.build('2026-12', true);
+        await service.build('2026-11', true);
+        expect(surplus).toHaveBeenNthCalledWith(1, '2026-12', expect.any(Array), true);
+        expect(surplus).toHaveBeenNthCalledWith(2, '2026-11', expect.any(Array), false);
     });
 
     it('mês futuro é inválido e nada é consultado', async () => {

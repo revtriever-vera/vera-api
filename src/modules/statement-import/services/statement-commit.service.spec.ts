@@ -424,7 +424,15 @@ describe('StatementCommitService', () => {
         expect(accounts.releaseNumberLast4).not.toHaveBeenCalled();
         expect(accounts.createFileAccount).not.toHaveBeenCalled();
         expect(imports.record).toHaveBeenCalledWith(
-            expect.objectContaining({ accountId: 'acc-nu-csv', createdAccount: false, filledNumberLast4: '4321' })
+            expect.objectContaining({
+                accountId: 'acc-nu-csv',
+                createdAccount: false,
+                filledNumberLast4: '4321',
+                declaredPeriodStart: '2026-09-01',
+                declaredPeriodEnd: '2026-09-30',
+                ledgerBalanceMinor: null,
+                ledgerBalanceDate: null
+            })
         );
     });
 

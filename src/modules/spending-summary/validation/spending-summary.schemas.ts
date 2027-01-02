@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { monthlySurplusSchema } from './monthly-surplus.schemas';
 import { INCOME_MODES, MAX_DECLARED_INCOME_MINOR, MAX_SAVINGS_GOAL_BPS } from '../domain/spending-summary.types';
 
 const savingsGoalBpsSchema = z
@@ -36,6 +37,10 @@ export const updateSpendingSettingsSchema = z
     .strict();
 
 export const summaryQuerySchema = z.object({
+    includeSurplus: z
+        .enum(['true', 'false'])
+        .optional()
+        .describe('Include the statement-based surplus, its confidence and supporting transactions'),
     month: z.string().optional().describe('Calendar month, YYYY-MM, from 2000-01 to the current month. Defaults to the last closed month')
 });
 
@@ -53,6 +58,7 @@ const categoryRowSchema = z.object({
 });
 
 export const monthlySummarySchema = z.object({
+    surplus: monthlySurplusSchema.optional().describe('Only present with includeSurplus=true. Existing monthly figures are unchanged'),
     month: z.string(),
     isPartial: z.boolean(),
     hasData: z.boolean(),
