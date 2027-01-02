@@ -86,6 +86,7 @@ export const MAX_VALID_ROWS: number = 10_000;
 export const MAX_RAW_RECORDS: number = 50_000;
 export const MAX_RANGE_YEARS: number = 5;
 export const MAX_REJECTION_EXAMPLES: number = 20;
+export const MAX_SIMILAR_EXAMPLES: number = 50;
 export const PREVIEW_SAMPLE_SIZE: number = 10;
 export const MAX_CELL_LENGTH: number = 500;
 export const DESCRIPTION_MAX_LENGTH: number = 200;
@@ -132,12 +133,32 @@ export interface AccountHint {
     readonly numberLast4: string | null;
 }
 
+export interface AccountOption {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: string;
+    readonly institutionName: string | null;
+    readonly numberLast4: string | null;
+    readonly currency: string;
+}
+
+export interface SimilarTransaction {
+    readonly transactionId: string;
+    readonly existingTransactionId: string;
+    readonly date: string;
+    readonly amountMinor: number;
+    readonly description: string;
+    readonly existingDate: string;
+    readonly existingDescription: string;
+}
+
 export interface ParsedStatement {
     readonly format: StoredImportFormat;
     readonly rows: readonly ParsedRow[];
     readonly rejections: readonly Rejection[];
     readonly currency: string | null;
     readonly accountHint: AccountHint | null;
+    readonly accountKind: NewAccountKind | null;
     readonly columns: readonly string[] | null;
     readonly pendingMappingRecords: number | null;
 }
@@ -213,6 +234,7 @@ export interface ImportSummary {
 
 export interface ImportCommitView extends ImportSummary {
     readonly rejections: readonly Rejection[];
+    readonly similar: readonly SimilarTransaction[];
 }
 
 export interface UploadedStatement {

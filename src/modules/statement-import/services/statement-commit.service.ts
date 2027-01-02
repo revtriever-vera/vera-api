@@ -1,20 +1,23 @@
 import { Injectable } from '@nestjs/common';
+import { AccountResolution, resolveAccount, toAccountOption } from '../domain/account-resolution';
 import { sanitizeFileName } from '../domain/file-name';
 import { toImportSummary } from '../domain/import-summary';
 import { statementOfReading } from '../domain/model-reading';
 import { PeriodBounds, periodOf } from '../domain/preview-builder';
 import { OpenModelPreview, StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
-import { CurrencyMismatchError, MappingRequiredError } from '../domain/statement-import.errors';
+import { AccountSelectionRequiredError, CurrencyMismatchError, MappingRequiredError } from '../domain/statement-import.errors';
 import {
+    AccountHint,
+    AccountOption,
     CsvMapping,
     DEFAULT_CURRENCY,
     IMPORT_FORMATS,
     ImportCommitView,
     ImportFormat,
     MAX_REJECTION_EXAMPLES,
+    MAX_SIMILAR_EXAMPLES,
     MODEL_FORMAT,
     NewAccountKind,
-    AccountHint,
     ParsedRow,
     ParsedStatement,
     StoredImportFormat,
@@ -35,7 +38,7 @@ export interface AccountChoice {
 }
 
 export interface CommitInput extends AccountChoice {
-    readonly format: ImportFormat;
+    readonly format?: ImportFormat;
     readonly mapping?: CsvMapping;
 }
 
@@ -48,6 +51,11 @@ interface Target {
     readonly created: boolean;
 }
 
+interface ResolvedUpload {
+    readonly file: ParsedFile;
+    readonly existing: FinancialAccount | null;
+}
+
 interface Batch {
     readonly statement: ParsedStatement;
     readonly format: StoredImportFormat;
@@ -57,7 +65,19 @@ interface Batch {
     readonly sizeBytes: number | undefined;
 }
 
+type AccountChoiceMode = 'existing' | 'create' | 'auto';
+
 const DEFAULT_ACCOUNT_NAME: string = 'Conta do extrato';
+
+function choiceModeOf(input: AccountChoice): AccountChoiceMode {
+    if (input.accountId !== undefined) {
+        return 'existing';
+    }
+    if (input.newAccountName !== undefined || input.newAccountKind !== undefined) {
+        return 'create';
+    }
+    return 'auto';
+}
 
 function newAccountNameOf(input: AccountChoice, hint: AccountHint | null): string {
     return input.newAccountName ?? hint?.institution ?? DEFAULT_ACCOUNT_NAME;
@@ -84,29 +104,26 @@ export class StatementCommitService {
 
     public async commit(upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
-        const existing: FinancialAccount | null = await this.existingOf(input);
-        const file: ParsedFile = this.parser.parse(upload.buffer, {
-            format: input.format,
-            mapping: input.mapping,
-            currency: existing?.currency ?? null
-        });
+        const resolved: ResolvedUpload = await this.prepareUpload(upload, input);
         const batch: Batch = {
-            statement: file.statement,
-            format: input.format,
+            statement: resolved.file.statement,
+            format: input.format ?? resolved.file.detectedFormat,
             channel,
             fileName: sanitizeFileName(upload.originalname),
-            sha256: file.sha256,
-            sizeBytes: file.sizeBytes
+            sha256: resolved.file.sha256,
+            sizeBytes: resolved.file.sizeBytes
         };
-        return this.save(batch, input, existing, startedAt);
+        return this.save(batch, input, resolved.existing, startedAt);
     }
 
     public async commitPreview(input: ModelCommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
-        const existing: FinancialAccount | null = await this.existingOf(input);
+        const explicit: FinancialAccount | null = await this.explicitExistingOf(input);
         const open: OpenModelPreview = await this.previews.requireOpen(input.previewId);
+        const statement: ParsedStatement = statementOfReading(open.reading);
+        const existing: FinancialAccount | null = explicit ?? (await this.resolveExisting(statement, input));
         const batch: Batch = {
-            statement: statementOfReading(open.reading),
+            statement,
             format: MODEL_FORMAT,
             channel,
             fileName: open.preview.fileName,
@@ -118,8 +135,45 @@ export class StatementCommitService {
         return this.save(batch, input, existing, startedAt);
     }
 
-    private async existingOf(input: AccountChoice): Promise<FinancialAccount | null> {
+    private async explicitExistingOf(input: AccountChoice): Promise<FinancialAccount | null> {
         return input.accountId === undefined ? null : this.accounts.requireById(input.accountId);
+    }
+
+    private parseUpload(upload: UploadedStatement, input: CommitInput, currency: string | null): ParsedFile {
+        return this.parser.parse(upload.buffer, { format: input.format, mapping: input.mapping, currency });
+    }
+
+    private async prepareUpload(upload: UploadedStatement, input: CommitInput): Promise<ResolvedUpload> {
+        const explicit: FinancialAccount | null = await this.explicitExistingOf(input);
+        const initial: ParsedFile = this.parseUpload(upload, input, explicit?.currency ?? null);
+        if (explicit !== null) {
+            return { file: initial, existing: explicit };
+        }
+        this.assertReady(initial.statement, null);
+        const existing: FinancialAccount | null = await this.resolveExisting(initial.statement, input);
+        if (existing === null || initial.statement.currency !== null || existing.currency === DEFAULT_CURRENCY) {
+            return { file: initial, existing };
+        }
+        return { file: this.parseUpload(upload, input, existing.currency), existing };
+    }
+
+    private async resolveExisting(statement: ParsedStatement, input: AccountChoice): Promise<FinancialAccount | null> {
+        if (choiceModeOf(input) !== 'auto') {
+            return null;
+        }
+        const accounts: FinancialAccount[] = await this.accounts.list();
+        const resolution: AccountResolution<FinancialAccount> = resolveAccount(
+            statement.accountHint,
+            statement.accountKind,
+            statement.currency,
+            accounts
+        );
+        if (resolution.kind === 'ambiguous') {
+            throw new AccountSelectionRequiredError(
+                resolution.candidates.map((account: FinancialAccount): AccountOption => toAccountOption(account))
+            );
+        }
+        return resolution.kind === 'existing' ? resolution.account : null;
     }
 
     private async save(
@@ -155,7 +209,7 @@ export class StatementCommitService {
     private async createTarget(input: AccountChoice, statement: ParsedStatement): Promise<Target> {
         const hint: AccountHint | null = statement.accountHint;
         const account: FinancialAccount = await this.accounts.createFileAccount({
-            kind: input.newAccountKind ?? 'other',
+            kind: input.newAccountKind ?? statement.accountKind ?? 'other',
             name: newAccountNameOf(input, hint),
             institutionName: input.newAccountInstitution ?? hint?.institution ?? null,
             numberLast4: hint?.numberLast4 ?? null,
@@ -201,7 +255,8 @@ export class StatementCommitService {
         });
         return {
             ...toImportSummary(finished, account.name),
-            rejections: batch.statement.rejections.slice(0, MAX_REJECTION_EXAMPLES)
+            rejections: batch.statement.rejections.slice(0, MAX_REJECTION_EXAMPLES),
+            similar: result.similar.slice(0, MAX_SIMILAR_EXAMPLES)
         };
     }
 

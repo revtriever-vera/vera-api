@@ -30,6 +30,7 @@ export function parseNubankAccountCsv(records: readonly CsvRecord[], currency: s
     assertHeader(header, (cells: readonly string[]): boolean => headerKey(cells.join(',')) === HEADER);
     return statementOf(
         IMPORT_FORMATS.csvNubankAccount,
-        body.map((record: CsvRecord): RowDraft => draftOf(record, currency))
+        body.map((record: CsvRecord): RowDraft => draftOf(record, currency)),
+        { accountKind: 'checking' }
     );
 }

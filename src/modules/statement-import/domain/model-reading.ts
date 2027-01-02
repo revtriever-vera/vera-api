@@ -84,6 +84,7 @@ export function statementOfReading(reading: ModelReading): ParsedStatement {
         rejections: reading.rejections,
         currency: reading.currency,
         accountHint: reading.accountHint,
+        accountKind: null,
         columns: null,
         pendingMappingRecords: null
     };

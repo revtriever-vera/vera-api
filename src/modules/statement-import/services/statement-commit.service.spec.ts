@@ -4,14 +4,22 @@ import { FinancialAccountService } from '../../transactions/services/financial-a
 import { TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
 import { TransactionFingerprintService } from '../../transactions/services/transaction-fingerprint.service';
-import { CurrencyMismatchError, MappingRequiredError } from '../domain/statement-import.errors';
+import { AccountSelectionRequiredError, CurrencyMismatchError, MappingRequiredError } from '../domain/statement-import.errors';
 import { StatementImportLogService } from './statement-import-log.service';
 import { StatementImportMetricsService } from './statement-import-metrics.service';
 import { StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
 import { StatementParserService } from './statement-parser.service';
 import { StatementCommitService } from './statement-commit.service';
 
-const ACCOUNT = { id: 'acc-1', name: 'Nubank Cartão', currency: 'BRL' };
+const ACCOUNT = {
+    id: 'acc-1',
+    name: 'Nubank Cartão',
+    kind: 'credit_card',
+    institutionName: 'Nubank',
+    numberLast4: '4321',
+    currency: 'BRL',
+    isSample: false
+};
 
 function view(overrides: Record<string, unknown> = {}) {
     return {
@@ -34,7 +42,7 @@ function view(overrides: Record<string, unknown> = {}) {
 
 function build(
     ingest: () => Promise<unknown> = () =>
-        Promise.resolve({ inserted: 3, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0 })
+        Promise.resolve({ inserted: 3, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] })
 ) {
     const imports = {
         record: vi.fn().mockResolvedValue(view()),
@@ -43,6 +51,7 @@ function build(
     };
     const ingestion = { ingest: vi.fn(ingest) };
     const accounts = {
+        list: vi.fn().mockResolvedValue([]),
         requireById: vi.fn().mockResolvedValue(ACCOUNT),
         createFileAccount: vi.fn().mockResolvedValue({ ...ACCOUNT, id: 'acc-new', name: 'Nova' }),
         removeFileAccount: vi.fn().mockResolvedValue(undefined)
@@ -98,7 +107,8 @@ describe('StatementCommitService', () => {
             duplicates: 1,
             rejected: 0,
             status: 'completed',
-            rejections: []
+            rejections: [],
+            similar: []
         });
     });
 
@@ -232,12 +242,67 @@ describe('StatementCommitService', () => {
         expect(logs.record).toHaveBeenCalledWith('committed', expect.objectContaining({ importId: 'imp-1', inserted: 3, duplicates: 1 }));
         expect(metrics.rows).toHaveBeenCalledWith('ofx', { inserted: 3, duplicate: 1, rejected: 0 });
     });
+
+    it('sem escolher conta nem formato, usa a conta identificada pelo arquivo e repassa parecidos', async () => {
+        const similar = [
+            {
+                transactionId: 'tx-new',
+                existingTransactionId: 'tx-old',
+                date: '2026-09-09',
+                amountMinor: -3250,
+                description: 'Outro',
+                existingDate: '2026-09-09',
+                existingDescription: 'Uber *Trip'
+            }
+        ];
+        const { application, accounts, imports } = build(() =>
+            Promise.resolve({ inserted: 1, updated: 0, unchanged: 0, duplicates: 3, superseded: 0, rejected: 0, similar })
+        );
+        accounts.list.mockResolvedValue([ACCOUNT]);
+
+        const result = await application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload');
+
+        expect(accounts.createFileAccount).not.toHaveBeenCalled();
+        expect(imports.record).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-1', format: 'ofx' }));
+        expect(result.similar).toEqual(similar);
+    });
+
+    it('sem escolher conta, cria conta nova com o tipo inferido quando nenhuma existente casa com o arquivo', async () => {
+        const { application, accounts } = build();
+        accounts.list.mockResolvedValue([]);
+
+        await application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload');
+
+        expect(accounts.createFileAccount).toHaveBeenCalledWith({
+            kind: 'credit_card',
+            name: 'Nubank',
+            institutionName: 'Nubank',
+            numberLast4: '4321',
+            currency: 'BRL'
+        });
+    });
+
+    it('sem identificação de conta no arquivo e com mais de uma conta possível, pede escolha em vez de adivinhar', async () => {
+        const { application, accounts, imports } = build();
+        const other = { ...ACCOUNT, id: 'acc-2', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' };
+        accounts.list.mockResolvedValue([ACCOUNT, other]);
+
+        await expect(application.commit(upload('nubank-cartao.csv'), {}, 'upload')).rejects.toSatisfy(
+            (error: unknown) =>
+                error instanceof AccountSelectionRequiredError &&
+                error.code === 'imports.account_selection_required' &&
+                Array.isArray(error.meta?.['candidates']) &&
+                error.meta['candidates'].length === 2
+        );
+        expect(imports.record).not.toHaveBeenCalled();
+        expect(accounts.createFileAccount).not.toHaveBeenCalled();
+    });
 });
 
 describe('StatementCommitService.commitPreview', () => {
     it('grava a leitura do modelo com formato e origem model, consome a prévia e não lê arquivo', async () => {
         const { application, imports, ingestion, previews } = build(() =>
-            Promise.resolve({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0 })
+            Promise.resolve({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] })
         );
         imports.record.mockResolvedValue(view({ format: 'model', fileName: 'extrato-outubro.pdf' }));
 
@@ -276,5 +341,35 @@ describe('StatementCommitService.commitPreview', () => {
             CurrencyMismatchError
         );
         expect(previews.consume).not.toHaveBeenCalled();
+    });
+
+    it('leitura do modelo sem conta escolhida usa conta identificada ou pede escolha sem consumir a prévia', async () => {
+        const matched = {
+            id: 'acc-bank',
+            name: 'Banco Exemplo',
+            kind: 'checking',
+            institutionName: 'Banco Exemplo',
+            numberLast4: '4321',
+            currency: 'BRL',
+            isSample: false
+        };
+        const first = build();
+        first.accounts.list.mockResolvedValue([matched]);
+
+        await first.application.commitPreview({ previewId: 'p-1' }, 'upload');
+
+        expect(first.imports.record).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-bank', format: 'model' }));
+        expect(first.accounts.createFileAccount).not.toHaveBeenCalled();
+        expect(first.previews.consume).toHaveBeenCalledWith('p-1');
+
+        const ambiguous = build();
+        const noHintReading = { ...OPEN_PREVIEW.reading, accountHint: null };
+        ambiguous.previews.requireOpen.mockResolvedValue({ ...OPEN_PREVIEW, reading: noHintReading });
+        ambiguous.accounts.list.mockResolvedValue([ACCOUNT, matched]);
+
+        await expect(ambiguous.application.commitPreview({ previewId: 'p-1' }, 'upload')).rejects.toBeInstanceOf(
+            AccountSelectionRequiredError
+        );
+        expect(ambiguous.previews.consume).not.toHaveBeenCalled();
     });
 });

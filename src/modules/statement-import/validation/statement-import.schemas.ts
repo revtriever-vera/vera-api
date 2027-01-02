@@ -7,6 +7,7 @@ import {
     IMPORT_STATUS_VALUES,
     MAX_FIELD_BYTES,
     MAX_REJECTION_EXAMPLES,
+    MAX_SIMILAR_EXAMPLES,
     NEW_ACCOUNT_KINDS,
     PREVIEW_SAMPLE_SIZE,
     REJECTION_REASON_VALUES,
@@ -90,7 +91,11 @@ export const previewBodySchema = z.object({
 });
 
 const accountChoiceShape = {
-    accountId: z.string().uuid().optional().describe('Existing financial account of the company that receives the transactions'),
+    accountId: z
+        .string()
+        .uuid()
+        .optional()
+        .describe('Existing financial account of the company that receives the transactions; omit all account fields to auto-resolve'),
     newAccountName: z
         .string()
         .trim()
@@ -98,7 +103,7 @@ const accountChoiceShape = {
         .max(ACCOUNT_NAME_MAX_LENGTH)
         .regex(CONTROL_CHARACTERS)
         .optional()
-        .describe('Name of a new account to create; exclusive with accountId'),
+        .describe('Name of a new account to create; exclusive with accountId, omit all account fields to auto-resolve'),
     newAccountKind: z.enum(NEW_ACCOUNT_KINDS).optional().describe('Kind of the new account; required with newAccountName'),
     newAccountInstitution: z
         .string()
@@ -120,18 +125,19 @@ interface AccountChoiceBody {
 function refineAccountChoice(body: AccountChoiceBody, context: z.RefinementCtx): void {
     const hasExisting: boolean = body.accountId !== undefined;
     const hasNew: boolean = body.newAccountName !== undefined && body.newAccountKind !== undefined;
-    const partialNew: boolean = (body.newAccountName === undefined) !== (body.newAccountKind === undefined);
-    if (hasExisting === hasNew || partialNew || (hasExisting && body.newAccountInstitution !== undefined)) {
+    const incompleteNew: boolean = (body.newAccountName === undefined) !== (body.newAccountKind === undefined);
+    const strayInstitution: boolean = body.newAccountInstitution !== undefined && !hasNew;
+    if ((hasExisting && hasNew) || incompleteNew || strayInstitution) {
         context.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'send accountId, or newAccountName with newAccountKind, never both nor neither'
+            message: 'send accountId, newAccountName with newAccountKind, or omit all to let Vera identify the account'
         });
     }
 }
 
 export const commitBodySchema = z
     .object({
-        format: importFormatSchema.describe('Format of the file; send the one the preview returned'),
+        format: importFormatSchema.optional().describe('Format of the file; detected from the content when omitted'),
         mapping: mappingTextSchema.optional(),
         ...accountChoiceShape
     })
@@ -242,8 +248,24 @@ export const importViewSchema = z.object({
     createdAt: z.string().datetime().describe('Creation instant, ISO 8601 UTC')
 });
 
+const similarTransactionSchema = z.object({
+    transactionId: z.string().uuid().describe('Id of the transaction saved by this import (not discarded)'),
+    existingTransactionId: z.string().uuid().describe('Id of the existing transaction in the account that looks similar'),
+    date: z.string().describe('Date of the imported transaction, YYYY-MM-DD'),
+    amountMinor: z.number().int().describe('Signed amount in minor units; negative is an outflow'),
+    description: z.string().describe('Description of the imported transaction'),
+    existingDate: z.string().describe('Date of the existing similar transaction, YYYY-MM-DD'),
+    existingDescription: z.string().describe('Description of the existing similar transaction')
+});
+
 export const importCommitSchema = importViewSchema.extend({
-    rejections: z.array(rejectionSchema).max(MAX_REJECTION_EXAMPLES).describe('Up to 20 examples of rejected rows')
+    rejections: z.array(rejectionSchema).max(MAX_REJECTION_EXAMPLES).describe('Up to 20 examples of rejected rows'),
+    similar: z
+        .array(similarTransactionSchema)
+        .max(MAX_SIMILAR_EXAMPLES)
+        .describe(
+            'Up to 50 transactions kept by this import that match an existing transaction in value and date with a different description'
+        )
 });
 
 export const importListSchema = z.object({

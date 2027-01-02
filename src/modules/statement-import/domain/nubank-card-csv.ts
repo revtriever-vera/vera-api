@@ -24,6 +24,7 @@ export function parseNubankCardCsv(records: readonly CsvRecord[], currency: stri
     assertHeader(header, (cells: readonly string[]): boolean => headerKey(cells.join(',')) === HEADER);
     return statementOf(
         IMPORT_FORMATS.csvNubankCard,
-        body.map((record: CsvRecord): RowDraft => draftOf(record, currency))
+        body.map((record: CsvRecord): RowDraft => draftOf(record, currency)),
+        { accountKind: 'credit_card' }
     );
 }

@@ -202,18 +202,21 @@ export class ImportsController {
     @ApiOperation({
         summary: 'Import a bank statement',
         description:
-            'Saves the transactions of the file in an existing account (`accountId`) or in a new one (`newAccountName` and ' +
-            '`newAccountKind`). The same transaction already saved from this file, from another file or from the bank connection ' +
-            '(same account, same amount, one day apart) counts in `duplicates` and is not created again, so importing the same file ' +
-            'twice adds nothing. The import is one batch that `DELETE /spending/imports/{id}` undoes; if it fails midway, nothing is kept.'
+            'Saves the transactions of the file in an existing account (`accountId`), in a new one (`newAccountName` and ' +
+            '`newAccountKind`), or in the account identified by the file when account fields are omitted (creating one when none ' +
+            'matches, or returning `imports.account_selection_required` when more than one account could receive it). The same ' +
+            'transaction already saved from this file, from another file (OFX, CSV or model) or from the bank connection (same ' +
+            'account, same amount, within one day) counts in `duplicates` and is not created again; ambiguous matches with a ' +
+            'different description are kept and returned in `similar`. The import is one batch that `DELETE /spending/imports/{id}` ' +
+            'undoes; if it fails midway, nothing is kept.'
     })
     @ApiConsumes('multipart/form-data')
     @ApiBody({ schema: multipartBodyOf(commitBodySchema) })
     @ApiZodResponse({
         status: 201,
-        description: 'The import with its counters and up to 20 examples of rejected rows',
+        description: 'The import with its counters, up to 20 rejected rows and up to 50 similar rows kept for review',
         schema: importCommitSchema,
-        example: { ...IMPORT_EXAMPLE, rejections: [REJECTION_EXAMPLE] }
+        example: { ...IMPORT_EXAMPLE, rejections: [REJECTION_EXAMPLE], similar: [] }
     })
     @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
@@ -226,7 +229,8 @@ export class ImportsController {
     @ApiProblemResponse({
         status: 422,
         description:
-            'Same errors as the preview, plus a generic CSV without mapping (imports.mapping_required), a file currency that differs ' +
+            'Same errors as the preview, plus a generic CSV without mapping (imports.mapping_required), more than one possible ' +
+            'account when no account was sent (imports.account_selection_required, meta.candidates), a file currency that differs ' +
             'from the account (imports.currency_mismatch) and the transaction limit (transactions.limit_reached)',
         example: { type: 'imports.currency_mismatch', title: 'CurrencyMismatchError', status: 422 }
     })
@@ -241,17 +245,18 @@ export class ImportsController {
     @ApiOperation({
         summary: 'Save a statement read by the language model',
         description:
-            'Saves the transactions of a PDF or image preview (`previewId`) in an existing account (`accountId`) or in a new one ' +
-            '(`newAccountName` and `newAccountKind`), the same way as an OFX file: duplicates are not created again and ' +
-            '`DELETE /spending/imports/{id}` undoes the batch. The transactions get the source `model` and the import the format ' +
-            '`model`. The model is not called again; the preview is used once.'
+            'Saves the transactions of a PDF or image preview (`previewId`) in an existing account (`accountId`), in a new one ' +
+            '(`newAccountName` and `newAccountKind`), or in the account identified by the reading when account fields are omitted ' +
+            '(returning `imports.account_selection_required` without consuming the preview when more than one account could receive ' +
+            'it). Duplicates across OFX, CSV, model and bank connection are not created again, ambiguous rows stay and return in ' +
+            '`similar`, and `DELETE /spending/imports/{id}` undoes the batch. The model is not called again; the preview is used once.'
     })
     @ApiZodBody(modelCommitBodySchema)
     @ApiZodResponse({
         status: 201,
-        description: 'The import with its counters and up to 20 examples of rejected rows',
+        description: 'The import with its counters, up to 20 rejected rows and up to 50 similar rows kept for review',
         schema: importCommitSchema,
-        example: { ...IMPORT_EXAMPLE, format: 'model', fileName: 'extrato-outubro.pdf', rejections: [] }
+        example: { ...IMPORT_EXAMPLE, format: 'model', fileName: 'extrato-outubro.pdf', rejections: [], similar: [] }
     })
     @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
@@ -268,7 +273,8 @@ export class ImportsController {
     @ApiProblemResponse({
         status: 422,
         description:
-            'The currency read differs from the account (imports.currency_mismatch) or the transaction limit (transactions.limit_reached)',
+            'More than one possible account when no account was sent (imports.account_selection_required, meta.candidates), the ' +
+            'currency read differs from the account (imports.currency_mismatch) or the transaction limit (transactions.limit_reached)',
         example: { type: 'imports.currency_mismatch', title: 'CurrencyMismatchError', status: 422 }
     })
     @ApiProblemResponse({ status: 429, description: 'More than 20 imports in an hour for the company', example: THROTTLED_EXAMPLE })

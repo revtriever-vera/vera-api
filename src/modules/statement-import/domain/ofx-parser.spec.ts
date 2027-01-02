@@ -15,6 +15,7 @@ describe('parseOfx', () => {
 
         expect(statement.currency).toBe('BRL');
         expect(statement.accountHint).toEqual({ institution: 'Itaú', numberLast4: '5678' });
+        expect(statement.accountKind).toBe('checking');
         expect(statement.rejections).toEqual([]);
         expect(statement.rows.map((row) => [row.date, row.amountMinor, row.description, row.externalId])).toEqual([
             ['2026-09-05', 1_250_000, 'SALÁRIO EMPRESA X CRÉDITO DE SALÁRIO', 'ofx:2026090501'],
@@ -39,6 +40,7 @@ describe('parseOfx', () => {
         const statement = parse('nubank-cartao-1.02.ofx');
 
         expect(statement.accountHint).toEqual({ institution: 'Nubank', numberLast4: '4321' });
+        expect(statement.accountKind).toBe('credit_card');
         expect(statement.rows.map((row) => [row.amountMinor, row.description])).toEqual([
             [-3_250, 'Uber *Trip'],
             [-3_490, 'Spotify'],

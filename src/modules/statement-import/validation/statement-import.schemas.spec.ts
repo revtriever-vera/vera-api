@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commitBodySchema, csvMappingSchema, multipartBodyOf, previewBodySchema } from './statement-import.schemas';
+import { commitBodySchema, csvMappingSchema, modelCommitBodySchema, multipartBodyOf, previewBodySchema } from './statement-import.schemas';
 
 const MAPPING = {
     hasHeader: true,
@@ -43,17 +43,22 @@ describe('previewBodySchema', () => {
 describe('commitBodySchema', () => {
     const ID = '0199c3a0-2222-7c52-9d0e-3f6a1b2c4d5e';
 
-    it('aceita conta existente ou conta nova', () => {
+    it('aceita conta existente, conta nova ou envio sem conta e sem formato', () => {
         expect(commitBodySchema.safeParse({ format: 'ofx', accountId: ID }).success).toBe(true);
         expect(commitBodySchema.safeParse({ format: 'ofx', newAccountName: 'N', newAccountKind: 'checking' }).success).toBe(true);
+        expect(commitBodySchema.safeParse({ format: 'ofx' }).success).toBe(true);
+        expect(commitBodySchema.safeParse({}).success).toBe(true);
+        expect(modelCommitBodySchema.safeParse({ previewId: ID }).success).toBe(true);
     });
 
-    it('recusa as duas formas, nenhuma e a conta nova incompleta', () => {
+    it('recusa as duas formas juntas, instituição solta e conta nova incompleta', () => {
         expect(commitBodySchema.safeParse({ format: 'ofx', accountId: ID, newAccountName: 'N', newAccountKind: 'checking' }).success).toBe(
             false
         );
-        expect(commitBodySchema.safeParse({ format: 'ofx' }).success).toBe(false);
         expect(commitBodySchema.safeParse({ format: 'ofx', newAccountKind: 'checking' }).success).toBe(false);
+        expect(commitBodySchema.safeParse({ format: 'ofx', newAccountInstitution: 'Itaú' }).success).toBe(false);
+        expect(commitBodySchema.safeParse({ format: 'ofx', accountId: ID, newAccountInstitution: 'Itaú' }).success).toBe(false);
+        expect(modelCommitBodySchema.safeParse({ previewId: ID, newAccountName: 'N' }).success).toBe(false);
     });
 });
 

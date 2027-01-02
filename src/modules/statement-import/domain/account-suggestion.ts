@@ -17,7 +17,7 @@ function institutionKey(name: string): string {
     return name.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase().replace(NON_ALPHANUMERIC, '');
 }
 
-function sameInstitution(left: string, right: string): boolean {
+export function sameInstitution(left: string, right: string): boolean {
     const first: string = institutionKey(left);
     const second: string = institutionKey(right);
     const comparable: boolean = Math.min(first.length, second.length) >= MIN_PARTIAL_LENGTH;
