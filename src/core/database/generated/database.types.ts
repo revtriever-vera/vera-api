@@ -1143,6 +1143,23 @@ export interface PortfolioEvents {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface PortfolioGroupContributions {
+    allocations: Json;
+    amountMinor: Int8;
+    changeId: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    requestedValueDate: Timestamp | null;
+    requestId: string;
+    totalAfterMinor: Int8;
+    totalBeforeMinor: Int8;
+    undoneAt: Timestamp | null;
+    updatedAt: Generated<Timestamp>;
+    valueDate: Timestamp;
+}
+
 export interface PortfolioGroupTargets {
     changeId: string;
     companyId: string;
@@ -1775,6 +1792,7 @@ export interface DB {
     PlatformAccessTokens: PlatformAccessTokens;
     PlatformAuditLog: PlatformAuditLog;
     PortfolioEvents: PortfolioEvents;
+    PortfolioGroupContributions: PortfolioGroupContributions;
     PortfolioGroupTargets: PortfolioGroupTargets;
     PortfolioHistoryRebuilds: PortfolioHistoryRebuilds;
     PortfolioIncomeLedger: PortfolioIncomeLedger;
