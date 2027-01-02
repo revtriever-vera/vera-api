@@ -1,16 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { AppContext } from '../../../core/context/app-context.port';
-import { LlmInvalidResponseError } from '../../../core/llm/llm.errors';
+import { isGatewayPrivacyRefusal, LlmInvalidResponseError, NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { CapReachedError } from '../../../core/usage/usage.errors';
 import { AppLocale } from '../../../shared/i18n/locale';
 import { PlanGateService } from '../../plans/services/plan-gate.service';
+import { AiConsentRequiredError } from '../domain/ai-assistant.errors';
 import { AI_FEATURE } from '../domain/ai-assistant.types';
 import { AiMonthlyReviewContext, BuiltContext, ReviewClassLabel, ReviewSource } from '../domain/context/ai-context.types';
 import { AiSummaryDomain } from '../domain/ai-summary.domain';
 import { CacheDecision, cacheDecisionOf } from '../domain/summary-cache.policy';
 import { storedParagraphsSchema } from '../domain/summary-output.schemas';
 import { AiSummary, MONTHLY_REVIEW_KIND, SUMMARY_TASKS } from '../domain/summary.types';
-import { AiAssistantMetricsService } from './ai-assistant-metrics.service';
+import { AiAssistantLogService } from './ai-assistant-log.service';
+import { AiAssistantMetricsService, SummarySkipReason } from './ai-assistant-metrics.service';
 import { AiConsentService } from './ai-consent.service';
 import { AiContextBuilderService } from './ai-context-builder.service';
 import { GeneratedSummary, SummaryGeneratorService } from './summary-generator.service';
@@ -36,7 +38,8 @@ export class MonthlyReviewSummaryService {
         private readonly consent: AiConsentService,
         private readonly gate: PlanGateService,
         private readonly context: AppContext,
-        private readonly metrics: AiAssistantMetricsService
+        private readonly metrics: AiAssistantMetricsService,
+        private readonly logs: AiAssistantLogService
     ) {}
 
     public async storedOf(month: string): Promise<StoredMonthlyReviewSummary | null> {
@@ -101,6 +104,12 @@ export class MonthlyReviewSummaryService {
     }
 
     private fallback(error: unknown, previous: AiSummary | null): readonly string[] | null {
+        if (error instanceof AiConsentRequiredError || isGatewayPrivacyRefusal(error)) {
+            const reason: SummarySkipReason = error instanceof AiConsentRequiredError ? 'consent_required' : NO_ZDR_PROVIDERS;
+            this.logs.summarySkipped(MONTHLY_REVIEW_KIND, reason);
+            this.metrics.summary(MONTHLY_REVIEW_KIND, reason);
+            return null;
+        }
         if (error instanceof CapReachedError) {
             this.metrics.summary(MONTHLY_REVIEW_KIND, 'cap_reached');
             return previous === null ? null : storedParagraphsSchema.parse(previous.paragraphs);

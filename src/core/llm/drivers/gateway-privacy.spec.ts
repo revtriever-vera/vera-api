@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateText, transcribe } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GATEWAY_REFUSALS, ZDR_REFUSAL } from '../../../../test/support/gateway-refusals';
 import { gatewayTextSettings, gatewayTranscriptionSettings, generateGatewayText, transcribeGatewayAudio } from './gateway-privacy';
-import { fieldValueOf, providerCallErrorOf } from './provider-failures';
+import { fieldValueOf, ProviderCallError } from './provider-failures';
 
 const CREDENTIALS = { apiKey: 'test', modelId: 'vendor/model' };
 const AUDIO = new Uint8Array([79, 103, 103, 83, 1, 2, 3]);
@@ -16,13 +17,11 @@ const INVALID_POLICIES: (Record<string, boolean> | undefined)[] = [
     { disallowPromptTraining: false, zeroDataRetention: true }
 ];
 
-function refusedGateway() {
+function refusedGateway(body: (typeof GATEWAY_REFUSALS)[number] = ZDR_REFUSAL) {
     const requests: unknown[] = [];
     vi.stubGlobal('fetch', (_input: unknown, init: RequestInit) => {
         requests.push(typeof init.body === 'string' ? JSON.parse(init.body) : null);
-        return Promise.resolve(
-            Response.json({ error: { type: 'invalid_request_error', code: REFUSAL, message: 'Unavailable' } }, { status: 503 })
-        );
+        return Promise.resolve(Response.json(body, { status: body.statusCode }));
     });
     return requests;
 }
@@ -64,8 +63,8 @@ describe('gateway privacy', () => {
         expect(() => gatewayTranscriptionSettings(own)).toThrow('Self-hosted');
     });
 
-    it('o SDK mantém as duas exigências e fixa o fornecedor apenas para texto e imagem', async () => {
-        const requests = refusedGateway();
+    it.each(GATEWAY_REFUSALS)('o SDK mantém as duas exigências sem repetir texto, imagem ou áudio (caso %#)', async (refusal) => {
+        const requests = refusedGateway(refusal);
         const calls = [
             generateGatewayText(CREDENTIALS, { messages: [{ role: 'user', content: 'ping' }], maxOutputTokens: 1 }),
             generateGatewayText(CREDENTIALS, {
@@ -88,7 +87,8 @@ describe('gateway privacy', () => {
         for (const result of results) {
             expect(result.status).toBe('rejected');
             if (result.status === 'rejected') {
-                expect(providerCallErrorOf(result.reason, false)).toMatchObject({ retryable: false, logReason: REFUSAL });
+                expect(result.reason).toBeInstanceOf(ProviderCallError);
+                expect(result.reason).toMatchObject({ retryable: false, logReason: REFUSAL });
             }
         }
     });

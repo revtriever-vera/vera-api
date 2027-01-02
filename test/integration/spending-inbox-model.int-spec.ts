@@ -5,6 +5,7 @@ import { LlmDriverCall } from '../../src/core/llm/drivers/llm-driver';
 import { MockLlmDriver } from '../../src/core/llm/drivers/mock-llm.driver';
 import { LogService } from '../../src/core/observability/log.service';
 import { AI_NOTICE_VERSION } from '../../src/modules/ai-assistant/domain/ai-notice';
+import { AiConsentService } from '../../src/modules/ai-assistant/services/ai-consent.service';
 import { QueueEnvelope } from '../../src/core/queue/queue.types';
 import { InboxItemReaderHandler } from '../../src/modules/spending-inbox/access/queue/inbox-item-reader.handler';
 import { LOCAL_INBOX_SIGNING_SECRET } from '../../src/modules/spending-inbox/config/spending-inbox.config';
@@ -231,6 +232,28 @@ describe('spending inbox read by the model', () => {
         const again: ApiResponse<ItemBody> = await harness.call<ItemBody>(owner.token, 'POST', `/spending/inbox/items/${itemId}/read`);
         expect(again.body.status).toBe('ready');
         expect(sent).toHaveLength(before + 1);
+    });
+
+    it('revogar após a checagem inicial deixa o item aguardando permissão na chegada e na leitura manual', async () => {
+        const owner: Account = await harness.signUp('inbox_model_revoked');
+        await setNewVera(harness, owner, true);
+        const itemId: string = await receive(owner, [pdf(await invoicePdf('R'))]);
+        const before: number = sent.length;
+        const consent: AiConsentService = harness.app.get(AiConsentService, { strict: false });
+        const granted = vi.spyOn(consent, 'isGranted').mockResolvedValueOnce(true).mockResolvedValue(false);
+        try {
+            await arrive(owner, itemId);
+            const waiting = { status: 'needs_permission', statusReason: 'ai_consent_missing' };
+            expect(await itemOf(owner, itemId)).toMatchObject(waiting);
+            expect(granted).toHaveBeenCalledTimes(2);
+            granted.mockResolvedValueOnce(true);
+            const read: ApiResponse<ItemBody> = await harness.call<ItemBody>(owner.token, 'POST', `/spending/inbox/items/${itemId}/read`);
+            expect(read).toMatchObject({ status: 200, body: waiting });
+            expect(granted).toHaveBeenCalledTimes(4);
+            expect(sent).toHaveLength(before);
+        } finally {
+            granted.mockRestore();
+        }
     });
 
     it('na tela nova o anexo recebido com a versão antiga espera pelo aceite da versão 2', async () => {

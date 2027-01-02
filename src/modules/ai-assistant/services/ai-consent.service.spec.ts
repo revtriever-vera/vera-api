@@ -5,7 +5,7 @@ import { AiConsentDomain } from '../domain/ai-consent.domain';
 import { AI_NOTICE_VERSION, UNIFIED_NOTICE_VERSION } from '../domain/ai-notice';
 import { AiAssistantLogService } from './ai-assistant-log.service';
 import { AiAssistantMetricsService } from './ai-assistant-metrics.service';
-import { AiConsentService, isGrantedBy } from './ai-consent.service';
+import { AiConsentRequiredError, AiConsentService, isGrantedBy } from './ai-consent.service';
 
 function consent(overrides: Partial<AiConsent>): AiConsent {
     return { noticeVersion: AI_NOTICE_VERSION, revokedAt: null, ...overrides } as AiConsent;
@@ -110,7 +110,9 @@ describe('AiConsentService', () => {
 
     it('assertGranted passa com permissão e lança ai.consent_required sem ela', async () => {
         await expect(build(consent({})).service.assertGranted()).resolves.toBeUndefined();
-        await expect(build(null).service.assertGranted()).rejects.toMatchObject({ code: 'ai.consent_required', status: 403 });
+        const denied = build(null).service.assertGranted();
+        await expect(denied).rejects.toBeInstanceOf(AiConsentRequiredError);
+        await expect(denied).rejects.toMatchObject({ code: 'ai.consent_required', status: 403 });
         expect(await build(consent({})).service.isGranted()).toBe(true);
     });
 

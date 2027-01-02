@@ -3,7 +3,7 @@ import type { GatewayProviderOptions } from '@ai-sdk/gateway';
 import { createGateway, generateText, transcribe } from 'ai';
 import type { LanguageModel, ModelMessage, TranscriptionModel } from 'ai';
 import type { LlmCredentials } from '../llm.types';
-import { fieldValueOf } from './provider-failures';
+import { fieldValueOf, providerCallErrorOf } from './provider-failures';
 
 type TextModel = Exclude<LanguageModel, string>;
 type AudioModel = Exclude<TranscriptionModel, string>;
@@ -64,8 +64,16 @@ export function gatewayTranscriptionSettings(credentials: Credentials): GatewayS
     return settingsOf(credentials, null, (gateway: Gateway, modelId: string): AudioModel => gateway.transcriptionModel(modelId));
 }
 
+async function gatewayResult<Result>(request: Promise<Result>, signal?: AbortSignal): Promise<Result> {
+    try {
+        return await request;
+    } catch (error: unknown) {
+        throw providerCallErrorOf(error, signal?.aborted === true);
+    }
+}
+
 export function generateGatewayText(credentials: Credentials, input: TextInput): ReturnType<typeof generateText> {
-    return generateText({ ...input, ...gatewayTextSettings(credentials) });
+    return gatewayResult(generateText({ ...input, ...gatewayTextSettings(credentials) }), input.abortSignal);
 }
 
 export function transcribeGatewayAudio(
@@ -73,5 +81,5 @@ export function transcribeGatewayAudio(
     audio: Uint8Array,
     abortSignal: AbortSignal
 ): ReturnType<typeof transcribe> {
-    return transcribe({ audio, abortSignal, ...gatewayTranscriptionSettings(credentials) });
+    return gatewayResult(transcribe({ audio, abortSignal, ...gatewayTranscriptionSettings(credentials) }), abortSignal);
 }

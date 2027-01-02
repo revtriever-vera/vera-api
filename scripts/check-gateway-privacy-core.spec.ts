@@ -39,6 +39,23 @@ describe('checkGatewayPrivacy', () => {
         expect(gateway.transcribeGatewayAudio).toHaveBeenCalledOnce();
     });
 
+    it('informa timeout só na chamada cujo prazo esgotou e segue com as demais', async () => {
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort());
+        gateway.generateGatewayText.mockRejectedValueOnce(new Error('aborted'));
+        try {
+            expect(await run('test')).toEqual({
+                code: 1,
+                rows: [
+                    { model: MODELS.text, result: 'text_failed', error: 'timeout' },
+                    { model: MODELS.image, result: 'image_ok', error: null },
+                    { model: MODELS.audio, result: 'audio_ok', error: null }
+                ]
+            });
+        } finally {
+            timeout.mockRestore();
+        }
+    });
+
     it('distingue resposta vazia, falha de rede e recusa de privacidade', async () => {
         gateway.generateGatewayText.mockResolvedValueOnce({ text: ' ' }).mockRejectedValueOnce({ message: 'fetch failed' });
         gateway.transcribeGatewayAudio.mockRejectedValueOnce({ statusCode: 400, code: 'no_zdr_providers_available' });

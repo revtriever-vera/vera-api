@@ -9,6 +9,7 @@ const TIMEOUT_DETAIL: string = 'timeout';
 const NO_DETAIL: string = 'no detail';
 const NOT_FOUND_STATUS: number = 404;
 const STATUS_BY_ERROR_NAME: Readonly<Record<string, number>> = { GatewayAuthenticationError: 401 };
+const TRAINING_REFUSAL: string = 'No providers that disallow prompt training available for model:';
 const BAD_REQUEST_STATUS: number = 400;
 
 export class ProviderCallError extends Error {
@@ -76,18 +77,26 @@ function isTransientNetworkError(error: unknown): boolean {
     );
 }
 
+function containsPrivacyRefusal(value: unknown): boolean {
+    return typeof value === 'string' && (value.includes(NO_ZDR_PROVIDERS) || value.includes(TRAINING_REFUSAL));
+}
+
 function privacyRefused(error: unknown): boolean {
     const fields: unknown[] = [
         error,
         fieldOf(error, 'error'),
         fieldOf(error, 'data'),
         fieldValueOf(error, ['data', 'error']),
+        fieldOf(error, 'response'),
         fieldValueOf(error, ['response', 'error'])
     ];
-    return (
-        fields.some((item: unknown): boolean => fieldOf(item, 'code') === NO_ZDR_PROVIDERS || fieldOf(item, 'type') === NO_ZDR_PROVIDERS) ||
-        textFieldOf(error, 'responseBody')?.includes(NO_ZDR_PROVIDERS) === true ||
-        textFieldOf(error, 'message')?.includes(NO_ZDR_PROVIDERS) === true
+    return fields.some(
+        (item: unknown): boolean =>
+            fieldOf(item, 'code') === NO_ZDR_PROVIDERS ||
+            fieldOf(item, 'type') === NO_ZDR_PROVIDERS ||
+            containsPrivacyRefusal(item) ||
+            containsPrivacyRefusal(fieldOf(item, 'message')) ||
+            containsPrivacyRefusal(fieldOf(item, 'responseBody'))
     );
 }
 

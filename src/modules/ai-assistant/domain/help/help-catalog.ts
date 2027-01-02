@@ -1,5 +1,5 @@
 import { NET_WORTH_HELP_ENTRIES } from './help-entries-net-worth';
-import { PORTFOLIO_HELP_ENTRIES } from './help-entries-portfolio';
+import { PORTFOLIO_HELP_ENTRIES, UNIFIED_IMPORT_TEXTS } from './help-entries-portfolio';
 import { PRODUCT_HELP_ENTRIES } from './help-entries-product';
 import { SETTINGS_HELP_ENTRIES } from './help-entries-settings';
 import { SPENDING_HELP_ENTRIES } from './help-entries-spending';
@@ -14,6 +14,7 @@ export const HELP_CATALOG: readonly HelpEntry[] = [
 ];
 
 const UNIFIED_TEXTS: Readonly<Record<string, HelpEntry['texts']>> = {
+    'portfolio-import-operations': UNIFIED_IMPORT_TEXTS,
     summaries: {
         'pt-BR': {
             title: 'Resumos em texto',
@@ -32,7 +33,7 @@ const UNIFIED_TEXTS: Readonly<Record<string, HelpEntry['texts']>> = {
         },
         en: {
             title: 'Data sending permission',
-            body: 'With your permission, Vera sends the data needed to answer questions, write summaries and read files and screenshots to a language model. Images and transaction descriptions may show names of people and stores. Turning permission off stops these requests, including help questions.',
+            body: 'With your permission, Vera sends data to a language model to answer questions, write summaries, read files and screenshots, and transcribe WhatsApp audio. Images and transaction descriptions may show names of people and stores. Turning permission off stops these requests, including help questions.',
             steps: ['Open Data and privacy, in Settings.', 'Turn off the sending permission.']
         }
     },

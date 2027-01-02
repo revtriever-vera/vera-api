@@ -10,7 +10,7 @@ import { AudioDownload, WhatsAppAudioService } from '../../whatsapp/services/wha
 import { InboundAudio, WhatsAppConversationReader } from '../../whatsapp/services/whatsapp-conversation-reader.service';
 import { WhatsAppInboundRecorder } from '../../whatsapp/services/whatsapp-inbound-recorder.service';
 import type { ResolvedSender } from '../../whatsapp-link/services/link-resolver.service';
-import { audioTextsFor, chatTextsFor, modelFailureText, tooLongText } from '../domain/fixed-replies';
+import { audioTextsFor, chatTextsFor, modelFailureText, noConsentText, tooLongText } from '../domain/fixed-replies';
 import { CHAT_ROUTES, ChatRouteName } from '../domain/whatsapp-chat.types';
 import { TranscriptionRequestedPayload } from '../validation/whatsapp-chat-jobs.schemas';
 import { ChatTelemetry } from './chat-telemetry.service';
@@ -48,7 +48,7 @@ export class ChatAudioListener {
             return GONE;
         }
         if (!(await this.consent.isGranted())) {
-            return { state: 'reply', peer: audio.peer, route: CHAT_ROUTES.noConsent, text: chatTextsFor(sender.locale).noConsent };
+            return this.noConsent({ sender, audio, durationSeconds: null });
         }
         if (audio.text !== null) {
             this.observe({ sender, audio, durationSeconds: null }, 'reused', null);
@@ -59,6 +59,11 @@ export class ChatAudioListener {
             return this.refused({ sender, audio, durationSeconds: null }, download.state);
         }
         return this.transcribe({ sender, audio, durationSeconds: download.durationSeconds }, download.bytes);
+    }
+
+    private async noConsent(listening: Listening): Promise<Heard> {
+        const text: string = noConsentText(listening.sender.locale, (await this.consent.policy()).unified);
+        return this.reply(listening, CHAT_ROUTES.noConsent, text);
     }
 
     private refused(listening: Listening, state: Exclude<AudioDownload['state'], 'ready'>): Heard {
@@ -77,7 +82,7 @@ export class ChatAudioListener {
 
     private async transcribe(listening: Listening, bytes: Uint8Array): Promise<Heard> {
         if (!(await this.consent.isGranted())) {
-            return this.reply(listening, CHAT_ROUTES.noConsent, chatTextsFor(listening.sender.locale).noConsent);
+            return this.noConsent(listening);
         }
         const response: LlmTranscriptionResponse | Heard = await this.transcribed(listening, bytes);
         if ('state' in response) {

@@ -32,7 +32,7 @@ export class LinkCodeApplication {
             throw new WhatsAppAlreadyLinkedError();
         }
         if (!(await this.consent.allowWhatsAppLink(request.consent === true))) {
-            throw new WhatsAppConsentRequiredError();
+            throw new WhatsAppConsentRequiredError((await this.consent.policy()).unified);
         }
         const issued: IssuedCode = await this.issuer.issue(userId, channel);
         this.logs.codeIssued();

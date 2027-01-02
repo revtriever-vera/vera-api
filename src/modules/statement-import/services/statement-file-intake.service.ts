@@ -25,6 +25,7 @@ import { ReviewPreview, StatementPreviewService } from './statement-preview.serv
 
 export type { AccountHint, ImportChannel, UploadedStatement };
 export { IMPORT_CHANNELS };
+export { ModelConfirmationRequiredError } from '../domain/statement-import.errors';
 
 export type StatementFileFormat = 'ofx' | 'bank_csv';
 

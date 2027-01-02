@@ -8,6 +8,8 @@ import { AI_NOTICE_VERSION, UNIFIED_NOTICE_VERSION } from '../domain/ai-notice';
 import { AiAssistantLogService } from './ai-assistant-log.service';
 import { AiAssistantMetricsService } from './ai-assistant-metrics.service';
 
+export { AiConsentRequiredError };
+
 export type FileConsentCheck = () => Promise<boolean>;
 type ConsentUse = 'account' | 'help' | { readonly fileConsent: boolean | undefined } | { readonly linkConsent: boolean };
 

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GATEWAY_REFUSALS } from '../../../../test/support/gateway-refusals';
+import { providerCallErrorOf } from '../../../core/llm/drivers/provider-failures';
 import { LlmProviderUnavailableError, LlmTranscriptionUnavailableError } from '../../../core/llm/llm.errors';
 import { LlmTranscriptionPort } from '../../../core/llm/llm-transcription.port';
 import { LogService } from '../../../core/observability/log.service';
@@ -31,7 +33,15 @@ const REQUEST: TranscriptionRequestedPayload = { wamid: 'wamid.a1', linkId: 'lin
 const AUDIO_BYTES: Uint8Array = new Uint8Array([1, 2, 3]);
 const AT: Date = new Date('2026-11-29T12:00:00.000Z');
 
-function build(options: { granted?: boolean; audio?: InboundAudio | null; download?: AudioDownload; transcribed?: string | Error } = {}) {
+function build(
+    options: {
+        unified?: boolean;
+        granted?: boolean;
+        audio?: InboundAudio | null;
+        download?: AudioDownload;
+        transcribed?: string | Error;
+    } = {}
+) {
     const logCalls: unknown[] = [];
     const logService = {
         info: vi.fn((entry: unknown) => logCalls.push(entry)),
@@ -67,7 +77,7 @@ function build(options: { granted?: boolean; audio?: InboundAudio | null; downlo
         transcription as unknown as LlmTranscriptionPort,
         recorder as unknown as WhatsAppInboundRecorder,
         telemetry,
-        { isGranted } as never
+        { isGranted, policy: vi.fn().mockResolvedValue({ unified: options.unified ?? false }) } as never
     );
     return { listener, reader, audios, isGranted, transcription, recorder, logCalls, logService, metrics };
 }
@@ -98,6 +108,17 @@ describe('ChatAudioListener', () => {
             meta: { outcome: 'transcribed', durationSeconds: 15, costMicros: 2300, linkId: 'link-1' }
         });
         expect(fixture.metrics.count).toHaveBeenCalledWith('vera_whatsapp_chat_audio_total', { outcome: 'transcribed' });
+    });
+
+    it.each(GATEWAY_REFUSALS)('responde à recusa de privacidade sem repetir o áudio (caso %#)', async (body) => {
+        const fixture = build({ transcribed: new LlmProviderUnavailableError(providerCallErrorOf(body, false).logReason, 1) });
+
+        await expect(fixture.listener.hear(SENDER, REQUEST, CHANNEL)).resolves.toMatchObject({
+            route: 'audio_unavailable',
+            text: expect.stringContaining('regras de privacidade')
+        });
+        expect(fixture.transcription.transcribe).toHaveBeenCalledTimes(1);
+        expect(fixture.recorder.transcribed).not.toHaveBeenCalled();
     });
 
     it('nunca registra a transcrição nem o número nos logs, em nenhum caminho', async () => {
@@ -132,15 +153,23 @@ describe('ChatAudioListener', () => {
     it('a revogação entre a entrada e o job impede até o download do áudio', async () => {
         const fixture = build({ granted: false });
 
-        expect(await fixture.listener.hear(SENDER, REQUEST, CHANNEL)).toMatchObject({ state: 'reply', route: 'no_consent' });
+        expect(await fixture.listener.hear(SENDER, REQUEST, CHANNEL)).toMatchObject({
+            state: 'reply',
+            route: 'no_consent',
+            text: expect.stringContaining('totais agregados')
+        });
         expect(fixture.audios.download).not.toHaveBeenCalled();
         expect(fixture.transcription.transcribe).not.toHaveBeenCalled();
     });
 
     it('revogar durante o download impede a transcrição', async () => {
-        const fixture = build();
+        const fixture = build({ unified: true });
         fixture.isGranted.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-        expect(await fixture.listener.hear(SENDER, REQUEST, CHANNEL)).toMatchObject({ state: 'reply', route: 'no_consent' });
+        expect(await fixture.listener.hear(SENDER, REQUEST, CHANNEL)).toMatchObject({
+            state: 'reply',
+            route: 'no_consent',
+            text: expect.stringContaining('perguntas e áudios')
+        });
         expect(fixture.audios.download).toHaveBeenCalledOnce();
         expect(fixture.transcription.transcribe).not.toHaveBeenCalled();
     });
@@ -190,10 +219,6 @@ describe('ChatAudioListener', () => {
         });
         expect(await heard({ transcribed: new LlmTranscriptionUnavailableError('gateway', 'unpriced') })).toMatchObject({
             route: 'audio_unavailable'
-        });
-        expect(await heard({ transcribed: new LlmProviderUnavailableError('no_zdr_providers_available', 1) })).toMatchObject({
-            route: 'audio_unavailable',
-            text: expect.stringContaining('regras de privacidade')
         });
         expect(await heard({ transcribed: new LlmProviderUnavailableError('timeout', 2) })).toMatchObject({
             route: 'audio_unavailable',

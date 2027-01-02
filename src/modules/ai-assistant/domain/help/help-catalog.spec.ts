@@ -36,7 +36,33 @@ function textsOf(item: Case): readonly string[] {
 
 describe('HELP_CATALOG', () => {
     it('só muda as entradas que explicam a permissão da conta com a versão 2', () => {
-        expect(CHANGED.map((entry) => entry.id).sort()).toEqual(['ask-vera', 'send-permission', 'settings-privacy', 'summaries']);
+        expect(CHANGED.map((entry) => entry.id).sort()).toEqual([
+            'ask-vera',
+            'portfolio-import-operations',
+            'send-permission',
+            'settings-privacy',
+            'summaries'
+        ]);
+    });
+
+    it('distingue permissão da conta e confirmação por arquivo sem mudar a revisão das operações', () => {
+        const original = HELP_CATALOG.find((entry) => entry.id === 'portfolio-import-operations')?.texts;
+        const unified = UNIFIED_HELP_CATALOG.find((entry) => entry.id === 'portfolio-import-operations')?.texts;
+        expect(original?.['pt-BR'].body).toContain('com sua confirmação');
+        expect(original?.en.body).toContain('with your confirmation');
+        expect(unified?.['pt-BR'].body).toContain('permissão da conta');
+        expect(unified?.en.body).toContain('account’s permission');
+        expect(unified?.['pt-BR'].steps?.at(-1)).toContain('antes de gravar');
+        expect(unified?.en.steps?.at(-1)).toContain('before saving');
+        for (const locale of APP_LOCALES) {
+            expect(JSON.stringify(unified?.[locale])).not.toMatch(/confirm/i);
+        }
+    });
+
+    it('inclui a transcrição na permissão da conta nos dois idiomas', () => {
+        const texts = UNIFIED_HELP_CATALOG.find((entry) => entry.id === 'send-permission')?.texts;
+        expect(texts?.en.body).toContain('transcribe WhatsApp audio');
+        expect(texts?.['pt-BR'].body).toContain('transcrever áudios do WhatsApp');
     });
 
     it('cobre a primeira leva de assuntos', () => {

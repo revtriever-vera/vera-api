@@ -1,5 +1,4 @@
 import { expect } from 'vitest';
-import { AiConsentService } from '../../../src/modules/ai-assistant/services/ai-consent.service';
 import { Account, AllocationHarness } from './allocation-harness';
 
 export async function setNewVera(harness: AllocationHarness, account: Account, enabled: boolean): Promise<void> {
@@ -18,6 +17,5 @@ export async function grantAfterCap(harness: AllocationHarness, account: Account
          VALUES ($1,$2,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'ai','summary_month','seed',100000000,'answered')`,
         [crypto.randomUUID(), account.company.id]
     );
-    const consent: AiConsentService = harness.app.get(AiConsentService, { strict: false });
-    await harness.inCompany(account.company.id, async () => consent.accept({ noticeVersion: 2, source: 'privacy_settings' }));
+    await allowModel(harness, account);
 }

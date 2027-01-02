@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TooManyAttemptsError } from '../../../core/throttle/throttle.service';
 import { CapReachedError } from '../../../core/usage/usage.errors';
+import { ModelConfirmationRequiredError } from '../../statement-import/services/statement-file-intake.service';
 import { InboxItemDomain } from '../domain/inbox-item.domain';
 import { InboxAttachment, InboxItem } from '../domain/spending-inbox.types';
 import { InboxFileReader } from './inbox-file-reader.service';
@@ -86,6 +87,23 @@ describe('InboxItemReading', () => {
             expect.any(Array),
             NOW
         );
+    });
+
+    it.each([
+        { method: 'onArrival', trigger: 'arrival' },
+        { method: 'byPerson', trigger: 'person' }
+    ] as const)('assenta a revogação durante a leitura sem propagar o 428 em $trigger', async ({ method, trigger }) => {
+        const built = build({ attachments: [attachment({ readStatus: 'ready' }), attachment({ id: 'b' })] });
+        built.models.read.mockRejectedValueOnce(new ModelConfirmationRequiredError());
+
+        await expect(built.reading[method](ITEM, NOW)).resolves.toMatchObject({
+            status: 'needs_permission',
+            statusReason: 'ai_consent_missing'
+        });
+
+        expect(built.models.read).toHaveBeenCalledTimes(1);
+        expect(built.items.changeStatus).toHaveBeenCalledTimes(1);
+        expect(built.metrics.modelRead).toHaveBeenCalledWith(trigger, 'needs_permission', 'ai_consent_missing');
     });
 
     it('um erro que não é de limite sobe sem mudar o item', async () => {

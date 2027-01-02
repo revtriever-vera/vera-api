@@ -1,13 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { AppLocale } from '../../../shared/i18n/locale';
 import { DateUtil } from '../../../shared/utils/date.util';
+import { AiConsentService } from '../../ai-assistant/services/ai-consent.service';
 import { CompanyTimezoneService } from '../../identity/services/company-timezone.service';
 import type { WhatsAppChannel } from '../../whatsapp/services/inbound-dispatch.port';
 import { WhatsAppDirectReply } from '../../whatsapp/services/whatsapp-direct-reply.service';
 import { WhatsAppOutboundService } from '../../whatsapp/services/whatsapp-outbound.service';
 import { PhoneVault } from '../../whatsapp-link/services/phone-vault.service';
 import { buttonIdOf, BUTTON_PREFIXES } from '../domain/button-id';
-import { chatTextsFor, ChatTexts, pausedText } from '../domain/fixed-replies';
+import { chatTextsFor, ChatTexts, noConsentText, pausedText } from '../domain/fixed-replies';
 import { ChatLimitsService } from './chat-limits.service';
 
 @Injectable()
@@ -17,7 +18,8 @@ export class ChatReplier {
         private readonly direct: WhatsAppDirectReply,
         private readonly limits: ChatLimitsService,
         private readonly timezones: CompanyTimezoneService,
-        private readonly vault: PhoneVault
+        private readonly vault: PhoneVault,
+        private readonly consent: AiConsentService
     ) {}
 
     public async text(peer: string, body: string): Promise<void> {
@@ -57,6 +59,10 @@ export class ChatReplier {
         }
         await this.outbound.enqueueText(peer, await this.pausedBody(locale, resetsAt));
         return true;
+    }
+
+    public async noConsentBody(locale: AppLocale): Promise<string> {
+        return noConsentText(locale, (await this.consent.policy()).unified);
     }
 
     public async pausedBody(locale: AppLocale, resetsAt: string | null): Promise<string> {

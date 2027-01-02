@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TRAINING_REFUSAL, ZDR_REFUSAL } from '../../../../test/support/gateway-refusals';
 import { fieldValueOf, ProviderCallError, providerCallErrorOf } from './provider-failures';
 
 describe('providerCallErrorOf', () => {
@@ -11,6 +12,13 @@ describe('providerCallErrorOf', () => {
     });
 
     it.each([
+        { statusCode: 400, response: ZDR_REFUSAL },
+        { statusCode: 400, response: TRAINING_REFUSAL },
+        TRAINING_REFUSAL,
+        { statusCode: 400, data: TRAINING_REFUSAL },
+        { cause: { statusCode: 400, responseBody: JSON.stringify(TRAINING_REFUSAL) } },
+        { name: 'GatewayInvalidRequestError', cause: { statusCode: 400 }, message: TRAINING_REFUSAL.error },
+        { statusCode: 400, data: { error: { type: 'invalid_request_error', message: TRAINING_REFUSAL.error } } },
         { statusCode: 503, data: { code: 'no_zdr_providers_available' } },
         { statusCode: 400, response: { error: { type: 'no_zdr_providers_available' } } },
         { statusCode: 429, cause: { responseBody: '{"error":{"code":"no_zdr_providers_available"}}' } },
@@ -29,6 +37,7 @@ describe('providerCallErrorOf', () => {
     });
 
     it('distingue pedido recusado de falha de rede sem registrar o conteúdo da resposta', () => {
+        expect(providerCallErrorOf({ ...TRAINING_REFUSAL, error: 'Invalid model' }, false).logReason).toBe('request_rejected');
         const refusal = { name: 'GatewayInvalidRequestError', message: 'private detail', cause: { statusCode: 400 } };
         expect(providerCallErrorOf(refusal, false)).toMatchObject({ logReason: 'request_rejected', retryable: false });
         expect(providerCallErrorOf({ message: 'fetch failed' }, false).logReason).toBe('unreachable');

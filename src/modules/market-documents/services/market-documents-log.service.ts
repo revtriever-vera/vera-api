@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { NO_ZDR_PROVIDERS } from '../../../core/llm/llm.errors';
 import { LogService } from '../../../core/observability/log.service';
 
 const SWEEP: string = 'market-documents-sweep';
@@ -32,6 +33,10 @@ export class MarketDocumentsLogService {
 
     public summaryFailed(documentId: string, attempts: number, error: unknown): void {
         this.logService.warn({ message: 'summary call failed', identifier: SUMMARY, meta: { documentId, attempts }, error });
+    }
+
+    public summaryPrivacyRefused(pending: number): void {
+        this.logService.warn({ message: 'summary batch stopped', identifier: SUMMARY, meta: { pending, reason: NO_ZDR_PROVIDERS } });
     }
 
     public summaryCapReached(pending: number): void {

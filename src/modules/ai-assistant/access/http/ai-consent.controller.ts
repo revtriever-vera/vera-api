@@ -6,7 +6,7 @@ import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { PremiumGuard } from '../../../plans/services/premium.guard';
-import { RequiresFeature } from '../../../plans/services/requires-feature.decorator';
+import { AllowsPausedUsage, RequiresFeature } from '../../../plans/services/requires-feature.decorator';
 import { UNIFIED_NOTICE_VERSION, aiNoticeOf } from '../../domain/ai-notice';
 import { AiConsentApplication } from '../../application/ai-consent.application';
 import { ConsentRequestDto, consentRequestSchema, ConsentView, consentViewSchema } from '../../validation/ai-consent.schemas';
@@ -56,6 +56,7 @@ export class AiConsentController {
     @Put()
     @RequiresRole('editor')
     @RequiresFeature('ai')
+    @AllowsPausedUsage()
     @UseGuards(PremiumGuard)
     @Header('Cache-Control', NO_STORE)
     @ApiOperation({

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGateway, transcribe } from 'ai';
+import { GATEWAY_REFUSALS } from '../../../../test/support/gateway-refusals';
 import { LogService } from '../../observability/log.service';
 import { LLM_TASK_CATALOG } from '../catalog/llm-task.catalog';
 import { LlmTaskSpec } from '../catalog/llm-task.types';
@@ -118,8 +119,8 @@ describe('GatewayTranscriptionDriver', () => {
         expect(JSON.stringify([logService.warn.mock.calls, logService.error.mock.calls])).not.toContain('secret-key');
     });
 
-    it('não repete nem troca de provedor quando nenhum atende às exigências', async () => {
-        transcribeMock.mockRejectedValue({ statusCode: 503, type: 'no_zdr_providers_available' });
+    it.each(GATEWAY_REFUSALS)('não repete nem troca de provedor quando nenhum atende às exigências (caso %#)', async (body) => {
+        transcribeMock.mockRejectedValue(body);
 
         await expect(driver.transcribe(call())).rejects.toMatchObject({
             code: 'ai.provider_unavailable',

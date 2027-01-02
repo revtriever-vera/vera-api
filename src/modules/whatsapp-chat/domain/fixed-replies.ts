@@ -7,6 +7,7 @@ export type ChatTexts = {
     readonly help: string;
     readonly premiumEnded: string;
     readonly noConsent: string;
+    readonly unifiedNoConsent: string;
     readonly limited: string;
     readonly expiredConfirmation: string;
     readonly unavailable: string;
@@ -25,6 +26,9 @@ const TEXTS: Readonly<Record<AppLocale, ChatTexts>> = {
         help: 'Pergunte sobre a carteira ou os gastos, peça para marcar uma reunião ou criar um lembrete.',
         premiumEnded: 'O Premium desta conta terminou. A Vera parou de responder por aqui.',
         noConsent:
+            'Para responder perguntas, a Vera precisa da sua permissão para enviar totais agregados a um modelo de linguagem, ' +
+            'por um serviço da Vercel. Ligue em Configurações › Dados e privacidade.',
+        unifiedNoConsent:
             'A Vera precisa da sua permissão para enviar perguntas e áudios ao modelo de linguagem. ' +
             'Ligue em Configurações › Dados e privacidade.',
         limited: 'Muitas perguntas seguidas. Tente de novo em alguns minutos.',
@@ -43,6 +47,9 @@ const TEXTS: Readonly<Record<AppLocale, ChatTexts>> = {
         help: 'Ask about your portfolio or spending, or ask me to book a meeting or create a reminder.',
         premiumEnded: 'Premium on this account has ended. Vera stopped answering here.',
         noConsent:
+            'To answer questions, Vera needs your permission to send aggregated totals to a language model, ' +
+            'through a Vercel service. Turn it on in Settings › Data and privacy.',
+        unifiedNoConsent:
             'Vera needs your permission to send questions and audio to the language model. Turn it on in Settings › Data and privacy.',
         limited: 'Too many questions in a row. Try again in a few minutes.',
         expiredConfirmation: 'That confirmation expired. Ask again.',
@@ -99,6 +106,10 @@ export function tooLongText(locale: AppLocale, maxSeconds: number): string {
         return `Send voice notes of up to ${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}.`;
     }
     return `Mande áudios de até ${String(minutes)} ${minutes === 1 ? 'minuto' : 'minutos'}.`;
+}
+
+export function noConsentText(locale: AppLocale, unified: boolean): string {
+    return unified ? TEXTS[locale].unifiedNoConsent : TEXTS[locale].noConsent;
 }
 
 export function modelFailureText(locale: AppLocale, error: unknown): string {

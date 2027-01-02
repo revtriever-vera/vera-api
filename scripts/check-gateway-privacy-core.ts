@@ -25,8 +25,7 @@ function messagesOf(input: 'text' | 'image'): Parameters<typeof generateGatewayT
     ];
 }
 
-async function probe(input: Input, apiKey: string, modelId: string): Promise<boolean> {
-    const abortSignal: AbortSignal = AbortSignal.timeout(TIMEOUT_MS);
+async function probe(input: Input, apiKey: string, modelId: string, abortSignal: AbortSignal): Promise<boolean> {
     if (input === 'audio') {
         const audio: Buffer = readFileSync(join(__dirname, '../evals/cases/audio_transcribe/audio/pergunta-gastos-mes.ogg'));
         const result: Awaited<ReturnType<typeof transcribeGatewayAudio>> = await transcribeGatewayAudio(
@@ -47,10 +46,11 @@ async function check(input: Input, model: string, apiKey: string | undefined): P
     if (!apiKey?.trim()) {
         return 'missing_key';
     }
+    const abortSignal: AbortSignal = AbortSignal.timeout(TIMEOUT_MS);
     try {
-        return (await probe(input, apiKey, model)) ? null : 'empty_response';
+        return (await probe(input, apiKey, model, abortSignal)) ? null : 'empty_response';
     } catch (error: unknown) {
-        return providerCallErrorOf(error, false).logReason;
+        return providerCallErrorOf(error, abortSignal.aborted).logReason;
     }
 }
 
