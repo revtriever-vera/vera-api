@@ -1419,6 +1419,18 @@ export interface SpendingMonthConfirmations {
     updatedAt: Generated<Timestamp>;
 }
 
+export interface SpendingMonthlyPlans {
+    amountMinor: Int8 | null;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    effectiveFrom: string;
+    id: string;
+    kind: string;
+    revision: string | null;
+    updatedAt: Generated<Timestamp>;
+}
+
 export interface SpendingSettings {
     companyId: string;
     createdAt: Generated<Timestamp>;
@@ -1777,6 +1789,7 @@ export interface DB {
     SignupRedemptions: SignupRedemptions;
     SpendingCategories: SpendingCategories;
     SpendingMonthConfirmations: SpendingMonthConfirmations;
+    SpendingMonthlyPlans: SpendingMonthlyPlans;
     SpendingSettings: SpendingSettings;
     StatementImportPreviews: StatementImportPreviews;
     SustainCoverageMonths: SustainCoverageMonths;
