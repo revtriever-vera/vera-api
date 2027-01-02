@@ -12,6 +12,7 @@ const INDEX: string = 'market-data-index';
 const FUND_HISTORY: string = 'market-data-fund-history';
 const PRICE_HISTORY: string = 'market-data-price-history';
 const PERIOD_CLOSES: string = 'market-data-period-closes';
+const QUOTE_REFRESH: string = 'market-data-quote-refresh';
 
 @Injectable()
 export class MarketDataLogService {
@@ -97,5 +98,14 @@ export class MarketDataLogService {
 
     public periodClosesPruned(rows: number): void {
         this.logService.info({ message: 'period closes pruned', identifier: PERIOD_CLOSES, meta: { rows } });
+    }
+
+    public quoteRefreshFailed(assetId: string, error: unknown): void {
+        this.logService.warn({
+            message: 'on-demand quote refresh could not be published',
+            identifier: QUOTE_REFRESH,
+            meta: { assetId },
+            error
+        });
     }
 }

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AfterCommitCallback, DatabaseClient } from '../../../core/database/database.client';
 import { AssetCatalogService } from '../../catalog/services/asset-catalog.service';
 import { AssetQuoteDomain } from '../domain/asset-quote.domain';
 import { QuotableAsset } from '../domain/market-data.types';
+import { MarketDataLogService } from './market-data-log.service';
 import { QuoteReaderService } from './quote-reader.service';
 
 function asset(id: string, market: string = 'B3'): QuotableAsset {
@@ -10,9 +12,28 @@ function asset(id: string, market: string = 'B3'): QuotableAsset {
 
 function rig(
     assets: QuotableAsset[],
-    records: { assetId: string; priceDate: string }[]
-): { service: QuoteReaderService; publish: ReturnType<typeof vi.fn> } {
-    const publish: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
+    records: { assetId: string; priceDate: string }[],
+    options: { deferCommit?: boolean; publishError?: Error } = {}
+): {
+    service: QuoteReaderService;
+    publish: ReturnType<typeof vi.fn>;
+    quoteRefreshFailed: ReturnType<typeof vi.fn>;
+    commit: () => Promise<void>;
+} {
+    const publish: ReturnType<typeof vi.fn> = options.publishError
+        ? vi.fn().mockRejectedValue(options.publishError)
+        : vi.fn().mockResolvedValue(undefined);
+    const quoteRefreshFailed: ReturnType<typeof vi.fn> = vi.fn();
+    const callbacks: AfterCommitCallback[] = [];
+    const database = {
+        afterCommit: async (callback: AfterCommitCallback): Promise<void> => {
+            if (options.deferCommit) {
+                callbacks.push(callback);
+                return;
+            }
+            await callback();
+        }
+    };
     const service: QuoteReaderService = new QuoteReaderService(
         {
             findByAssetIds: vi
@@ -20,9 +41,16 @@ function rig(
                 .mockResolvedValue(records.map((record) => ({ price: '10', currency: 'BRL', source: 'brapi', ...record })))
         } as unknown as AssetQuoteDomain,
         { findManyByIds: vi.fn().mockResolvedValue(assets) } as unknown as AssetCatalogService,
-        { publish, remove: vi.fn() }
+        { publish, remove: vi.fn() },
+        database as unknown as DatabaseClient,
+        { quoteRefreshFailed } as unknown as MarketDataLogService
     );
-    return { service, publish };
+    const commit = async (): Promise<void> => {
+        for (const callback of callbacks) {
+            await callback();
+        }
+    };
+    return { service, publish, quoteRefreshFailed, commit };
 }
 
 describe('QuoteReaderService', () => {
@@ -65,6 +93,21 @@ describe('QuoteReaderService', () => {
         expect(quotes.get('b')).toMatchObject({ stale: false });
         expect(publish).toHaveBeenCalledTimes(1);
         expect(publish.mock.calls[0]?.[2]).toEqual({ assetId: 'a' });
+    });
+
+    it('defers on-demand quote refreshes until afterCommit and swallows queue failures', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-10-09T15:00:00Z'));
+        const deferred = rig([asset('a')], [], { deferCommit: true });
+
+        await deferred.service.getLatest(['a']);
+        expect(deferred.publish).not.toHaveBeenCalled();
+        await deferred.commit();
+        expect(deferred.publish).toHaveBeenCalledTimes(1);
+
+        const failing = rig([asset('a')], [], { publishError: new Error('redis down') });
+        await expect(failing.service.getLatest(['a'])).resolves.toEqual(new Map());
+        expect(failing.quoteRefreshFailed).toHaveBeenCalledWith('a', expect.any(Error));
     });
 
     it('applies the shorter window to crypto', async () => {
