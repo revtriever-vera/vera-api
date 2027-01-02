@@ -1,0 +1,38 @@
+import { Injectable } from '@nestjs/common';
+import { UnifiedPortfolio, UnifiedPortfolioService } from '../../unified-portfolio/services/unified-portfolio.service';
+import { buildGroupContribution, missingSplitPlan } from '../domain/group-contribution';
+import { GroupContributionPlan } from '../domain/group-targets.types';
+import { ContributionLogService } from '../services/contribution-log.service';
+import { ContributionMetricsService } from '../services/contribution-metrics.service';
+import { ContributionTargetLookup, GroupTargetsService } from '../services/group-targets.service';
+import { GroupContributionResponse } from '../validation/group-targets.schemas';
+
+@Injectable()
+export class GroupContributionApplication {
+    public constructor(
+        private readonly targets: GroupTargetsService,
+        private readonly portfolio: UnifiedPortfolioService,
+        private readonly logs: ContributionLogService,
+        private readonly metrics: ContributionMetricsService
+    ) {}
+
+    public async plan(amountMinor: number | null): Promise<GroupContributionResponse> {
+        const lookup: ContributionTargetLookup = await this.targets.readForContribution();
+        if (lookup.targets === null) {
+            return this.report(missingSplitPlan(amountMinor, lookup.suggestedTargets));
+        }
+        const portfolio: UnifiedPortfolio = await this.portfolio.read();
+        return this.report(buildGroupContribution({ portfolio, targets: lookup.targets, amountMinor }));
+    }
+
+    private report(plan: GroupContributionPlan): GroupContributionPlan {
+        this.metrics.groupContribution(plan.status);
+        this.logs.groupContributionComputed({
+            status: plan.status,
+            groupsFunded: plan.allocations.length,
+            blockedCount: plan.blockedItems.length,
+            hasAmount: plan.amountMinor !== null
+        });
+        return plan;
+    }
+}
