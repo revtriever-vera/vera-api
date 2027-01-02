@@ -1,4 +1,4 @@
-import { CandidatePool, MatchCandidate, MatchCriteria } from './cross-source-matcher';
+import { CandidatePool, MatchCandidate, MatchCriteria, MatchSubject } from './cross-source-matcher';
 import { CONFIDENT_AFFINITY } from './description-affinity';
 import { toDateString } from './transaction.mapper';
 import {
@@ -15,6 +15,7 @@ const BANK_SOURCE_SET: ReadonlySet<string> = new Set<string>(BANK_CONNECTION_SOU
 
 export interface RowCandidate extends MatchCandidate {
     readonly row: Transaction;
+    readonly importPeriod: DateRange | null;
 }
 
 export type Decision =
@@ -57,14 +58,15 @@ export function rangeOf(items: readonly Pick<PreparedTransaction, 'date'>[]): Da
     return { fromDate, toDate };
 }
 
-export function toCandidate(row: Transaction): RowCandidate {
+export function toCandidate(row: Transaction, importPeriod: DateRange | null): RowCandidate {
     return {
         id: row.id,
         amountMinor: Number(row.amountMinor),
         date: toDateString(row.date),
         createdAt: row.createdAt,
         normalizedDescription: row.normalizedDescription,
-        row
+        row,
+        importPeriod
     };
 }
 
@@ -105,6 +107,10 @@ function isFileOrAbsorbed(candidate: RowCandidate): boolean {
 
 function isInRange(date: string, range: DateRange | null): boolean {
     return range !== null && date >= range.fromDate && date <= range.toDate;
+}
+
+function isMutualPeriodMatch(candidate: RowCandidate, subject: MatchSubject, batchRange: DateRange | null): boolean {
+    return isInRange(candidate.date, batchRange) && isInRange(subject.date, candidate.importPeriod);
 }
 
 function decisionForMatch(match: RowCandidate, context: PlanContext): Decision {
@@ -150,15 +156,18 @@ function matchPass(
 
 function runFilePasses(items: readonly PreparedTransaction[], decisions: (Decision | null)[], context: PlanContext): void {
     const range: DateRange | null = context.batchRange;
-    const nextDayFile = (candidate: RowCandidate): boolean => isFileOrAbsorbed(candidate) && isInRange(candidate.date, range);
+    const nextDayFile = (candidate: RowCandidate, subject: MatchSubject): boolean =>
+        isFileOrAbsorbed(candidate) && isMutualPeriodMatch(candidate, subject, range);
     matchPass(items, decisions, context, { maxDays: 0, minAffinity: CONFIDENT_AFFINITY, accept: isFileOrAbsorbed, rankByAffinity: true });
+    matchPass(items, decisions, context, { maxDays: 0, accept: isUnabsorbedBankRow, rankByAffinity: false });
     matchPass(items, decisions, context, { maxDays: 1, minAffinity: CONFIDENT_AFFINITY, accept: nextDayFile, rankByAffinity: true });
-    matchPass(items, decisions, context, { accept: isUnabsorbedBankRow, rankByAffinity: false });
+    matchPass(items, decisions, context, { maxDays: 1, accept: isUnabsorbedBankRow, rankByAffinity: false });
 }
 
 function runMatchPasses(items: readonly PreparedTransaction[], decisions: (Decision | null)[], context: PlanContext): void {
     if (isBankConnectionSource(context.source)) {
-        matchPass(items, decisions, context, { rankByAffinity: false });
+        matchPass(items, decisions, context, { maxDays: 0, rankByAffinity: false });
+        matchPass(items, decisions, context, { maxDays: 1, rankByAffinity: false });
         return;
     }
     runFilePasses(items, decisions, context);

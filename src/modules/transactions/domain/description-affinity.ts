@@ -1,32 +1,40 @@
 const EXACT_SCORE: number = 3;
-const MIN_TOKEN_LENGTH: number = 3;
 
 export const CONFIDENT_AFFINITY: number = 2;
 
-const STOP_WORDS: ReadonlySet<string> = new Set<string>([
-    'CARTAO',
+const PREPOSITIONS: ReadonlySet<string> = new Set<string>([
+    'A',
+    'ANTE',
+    'AO',
+    'AOS',
+    'APOS',
+    'AS',
+    'ATE',
     'COM',
-    'COMPRA',
-    'CREDITO',
+    'CONTRA',
+    'DA',
     'DAS',
-    'DEBITO',
-    'DEPOSITO',
-    'DOC',
+    'DE',
+    'DESDE',
+    'DO',
     'DOS',
-    'ENVIADA',
-    'ENVIADO',
-    'PAGAMENTO',
-    'PAGTO',
+    'EM',
+    'ENTRE',
+    'NA',
+    'NAS',
+    'NO',
+    'NOS',
     'PARA',
     'PELA',
+    'PELAS',
     'PELO',
-    'PIX',
+    'PELOS',
+    'PERANTE',
     'POR',
-    'RECEBIDA',
-    'RECEBIDO',
-    'SAQUE',
-    'TED',
-    'TRANSFERENCIA'
+    'SEM',
+    'SOB',
+    'SOBRE',
+    'TRAS'
 ]);
 
 function compact(text: string): string {
@@ -36,7 +44,7 @@ function compact(text: string): string {
 function significantTokens(text: string): Set<string> {
     const result: Set<string> = new Set<string>();
     for (const token of text.split(' ')) {
-        if (token.length >= MIN_TOKEN_LENGTH && !STOP_WORDS.has(token)) {
+        if (token.length > 0 && !PREPOSITIONS.has(token)) {
             result.add(token);
         }
     }

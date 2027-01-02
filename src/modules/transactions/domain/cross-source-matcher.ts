@@ -19,7 +19,7 @@ export interface MatchSubject {
 export interface MatchCriteria<T extends MatchCandidate = MatchCandidate> {
     readonly maxDays?: number;
     readonly minAffinity?: number;
-    readonly accept?: (candidate: T) => boolean;
+    readonly accept?: (candidate: T, subject: MatchSubject) => boolean;
     readonly rankByAffinity?: boolean;
 }
 
@@ -45,7 +45,7 @@ function isBetter<T extends MatchCandidate>(
 }
 
 function scoreOf<T extends MatchCandidate>(candidate: T, subject: MatchSubject, criteria?: MatchCriteria<T>): ScoredCandidate<T> | null {
-    if (criteria?.accept !== undefined && !criteria.accept(candidate)) {
+    if (criteria?.accept !== undefined && !criteria.accept(candidate, subject)) {
         return null;
     }
     const distance: number = daysBetween(candidate.date, subject.date);

@@ -13,7 +13,7 @@ import {
     RowCandidate,
     toCandidate
 } from './ingestion-planner';
-import { PreparedTransaction, Transaction, TransactionSource } from './transactions.types';
+import { DateRange, PreparedTransaction, Transaction, TransactionSource } from './transactions.types';
 
 function prepared(overrides: Partial<PreparedTransaction> = {}): PreparedTransaction {
     return {
@@ -32,13 +32,18 @@ function prepared(overrides: Partial<PreparedTransaction> = {}): PreparedTransac
     };
 }
 
-function context(source: TransactionSource, overrides: Partial<PlanContext> = {}, candidates: Transaction[] = []): PlanContext {
+function context(
+    source: TransactionSource,
+    overrides: Partial<PlanContext> = {},
+    candidates: Transaction[] = [],
+    importPeriod: DateRange | null = null
+): PlanContext {
     let next: number = 0;
     return {
         source,
         existing: new Map<string, Transaction>(),
         absorbedByExternalId: new Map<string, Transaction>(),
-        pool: new CandidatePool<RowCandidate>(candidates.map((row: Transaction): RowCandidate => toCandidate(row))),
+        pool: new CandidatePool<RowCandidate>(candidates.map((row: Transaction): RowCandidate => toCandidate(row, importPeriod))),
         batchRange: null,
         newId: (): string => {
             next += 1;
@@ -143,8 +148,8 @@ describe('decide', () => {
             normalizedDescription: 'FARMACIA SAO PAULO'
         });
 
-        expect(decide(matching, context('csv', { batchRange: period }, [ofxRow]))).toEqual({ kind: 'duplicate' });
-        expect(decide(ambiguous, context('csv', { batchRange: period }, [ofxRow]))).toEqual({
+        expect(decide(matching, context('csv', { batchRange: period }, [ofxRow], period))).toEqual({ kind: 'duplicate' });
+        expect(decide(ambiguous, context('csv', { batchRange: period }, [ofxRow], period))).toEqual({
             kind: 'insert',
             id: 'new-1',
             similarTo: ofxRow
@@ -221,11 +226,153 @@ describe('plan', () => {
             })
         ];
 
-        const ofxPlanned = plan(janItems, context('ofx', { batchRange: rangeOf(janItems) }, [dec31Ofx]));
-        const csvPlanned = plan(janItems, context('csv', { batchRange: rangeOf(janItems) }, [dec31Csv]));
+        const decPeriod: DateRange = { fromDate: '2026-12-01', toDate: '2026-12-31' };
+        const ofxPlanned = plan(janItems, context('ofx', { batchRange: rangeOf(janItems) }, [dec31Ofx], decPeriod));
+        const csvPlanned = plan(janItems, context('csv', { batchRange: rangeOf(janItems) }, [dec31Csv], decPeriod));
 
         expect(ofxPlanned[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: dec31Ofx });
         expect(csvPlanned[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: dec31Csv });
+    });
+
+    it('com 1 dia de diferença entre arquivos exige cobertura mútua dos períodos e sem período conhecido entra como novo em similar', () => {
+        const dec31: Transaction = makeTransaction({
+            id: 'dec-31',
+            source: 'csv',
+            externalId: 'csv:dec31',
+            date: new Date(2026, 11, 31),
+            amountMinor: '-1500',
+            description: 'PADARIA CENTRAL',
+            normalizedDescription: 'PADARIA CENTRAL'
+        });
+        const jan01: PreparedTransaction = prepared({
+            externalId: 'csv:jan01',
+            date: '2027-01-01',
+            amountMinor: -1500,
+            description: 'PADARIA CENTRAL',
+            normalizedDescription: 'PADARIA CENTRAL'
+        });
+        const janItems: PreparedTransaction[] = [
+            prepared({
+                externalId: 'csv:parcela',
+                date: '2026-11-15',
+                amountMinor: -12000,
+                description: 'LOJA SUL - Parcela 3/6',
+                normalizedDescription: 'LOJA SUL PARCELA 3 6'
+            }),
+            jan01
+        ];
+        const stretchedIncoming: DateRange | null = rangeOf(janItems);
+        const storedOnlyDec: DateRange = { fromDate: '2026-12-31', toDate: '2026-12-31' };
+        const storedCoversBoth: DateRange = { fromDate: '2026-12-31', toDate: '2027-01-05' };
+
+        const blockedByStored = plan(janItems, context('csv', { batchRange: stretchedIncoming }, [dec31], storedOnlyDec));
+        expect(blockedByStored[1]?.decision).toEqual({ kind: 'insert', id: 'new-2', similarTo: dec31 });
+
+        const blockedByUnknown = plan(janItems, context('csv', { batchRange: stretchedIncoming }, [dec31], null));
+        expect(blockedByUnknown[1]?.decision).toEqual({ kind: 'insert', id: 'new-2', similarTo: dec31 });
+
+        const blockedByIncoming = plan(
+            [jan01],
+            context('csv', { batchRange: { fromDate: '2027-01-01', toDate: '2027-01-31' } }, [dec31], storedCoversBoth)
+        );
+        expect(blockedByIncoming[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: dec31 });
+
+        const mutual = plan(janItems, context('csv', { batchRange: stretchedIncoming }, [dec31], storedCoversBoth));
+        expect(mutual[1]?.decision).toEqual({ kind: 'duplicate' });
+    });
+
+    it('par do próprio dia (arquivo ou banco ainda não ligado) vem antes de qualquer par do dia vizinho', () => {
+        const bankDay10Absorbed: Transaction = makeTransaction({
+            id: 'b10',
+            source: 'bank_connection',
+            externalId: 'malvo:10',
+            absorbedExternalId: 'ofx:10',
+            absorbedImportId: 'imp-ofx',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const bankDay11Open: Transaction = makeTransaction({
+            id: 'b11',
+            source: 'bank_connection',
+            externalId: 'malvo:11',
+            absorbedExternalId: null,
+            date: new Date(2026, 8, 11),
+            amountMinor: '-1500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const items: PreparedTransaction[] = [
+            prepared({ externalId: 'csv:11', date: '2026-09-11', amountMinor: -1500, description: 'CAFE', normalizedDescription: 'CAFE' }),
+            prepared({ externalId: 'csv:12', date: '2026-09-12', amountMinor: -1500, description: 'TAXI', normalizedDescription: 'TAXI' })
+        ];
+        const widePeriod: DateRange = { fromDate: '2026-09-01', toDate: '2026-09-30' };
+        const pool: CandidatePool<RowCandidate> = new CandidatePool<RowCandidate>([
+            toCandidate(bankDay10Absorbed, widePeriod),
+            toCandidate(bankDay11Open, null)
+        ]);
+
+        const planned = plan(items, context('csv', { pool, batchRange: widePeriod }));
+
+        expect(planned[0]?.decision).toEqual({ kind: 'absorb', target: bankDay11Open });
+        expect(planned[1]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: null });
+    });
+
+    it('nomes curtos diferentes no mesmo dia e valor (ANA LI e ANA WU) entram como novos em similar', () => {
+        const anaLi: Transaction = makeTransaction({
+            id: 'pix-li',
+            source: 'ofx',
+            externalId: 'ofx:li',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-10000',
+            description: 'PIX ENVIADO ANA LI',
+            normalizedDescription: 'ANA LI'
+        });
+        const anaWu: PreparedTransaction = prepared({
+            externalId: 'csv:wu',
+            date: '2026-09-10',
+            amountMinor: -10000,
+            description: 'PIX ENVIADO ANA WU',
+            normalizedDescription: 'ANA WU'
+        });
+
+        const planned = plan([anaWu], context('csv', { batchRange: rangeOf([anaWu]) }, [anaLi], rangeOf([anaWu])));
+
+        expect(planned[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: anaLi });
+    });
+
+    it('OFX com um café seguido de OFX com dois cafés e FITIDs novos casa o primeiro e insere o segundo', () => {
+        const firstCafe: Transaction = makeTransaction({
+            id: 'c1',
+            source: 'ofx',
+            externalId: 'ofx:f1',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-1500',
+            description: 'CAFE CENTRAL',
+            normalizedDescription: 'CAFE CENTRAL'
+        });
+        const items: PreparedTransaction[] = [
+            prepared({
+                externalId: 'ofx:f2',
+                date: '2026-09-10',
+                amountMinor: -1500,
+                description: 'CAFE CENTRAL',
+                normalizedDescription: 'CAFE CENTRAL'
+            }),
+            prepared({
+                externalId: 'ofx:f3',
+                date: '2026-09-10',
+                amountMinor: -1500,
+                description: 'CAFE CENTRAL',
+                normalizedDescription: 'CAFE CENTRAL'
+            })
+        ];
+
+        const planned = plan(items, context('ofx', { batchRange: rangeOf(items) }, [firstCafe], rangeOf(items)));
+
+        expect(planned.map((entry) => entry.decision.kind)).toEqual(['duplicate', 'insert']);
+        expect(planned[1]?.decision).toMatchObject({ kind: 'insert', similarTo: null });
     });
 
     it('mesmo dia e valor com PIX para pessoas diferentes de mesmo sobrenome entra como nova e volta em similar', () => {
@@ -358,7 +505,8 @@ describe('plan', () => {
             })
         ];
 
-        const planned = plan(items, context('csv', { batchRange: rangeOf(items) }, [uber, drogasil]));
+        const period: DateRange | null = rangeOf(items);
+        const planned = plan(items, context('csv', { batchRange: period }, [uber, drogasil], period));
 
         expect(planned.map((entry) => entry.decision.kind)).toEqual(['duplicate', 'duplicate']);
     });
