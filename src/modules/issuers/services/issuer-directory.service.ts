@@ -3,7 +3,7 @@ import groupsJson from '../data/groups.json';
 import institutionsJson from '../data/institutions.json';
 import { buildIssuerIndex, IssuerIndex, resolveRecord } from '../domain/issuer-index';
 import { issuerFitsTitle } from '../domain/issuer-kind';
-import { searchIssuers } from '../domain/issuer-search';
+import { bankNamesOf, normalizeBankName, searchIssuers } from '../domain/issuer-search';
 import { Issuer, IssuerGroup, IssuerKind, IssuerRecord, ResolvedIssuer } from '../domain/issuer.types';
 import { groupsSchema, institutionsSchema } from '../validation/issuer-data.schemas';
 import { IssuersLogService } from './issuers-log.service';
@@ -14,6 +14,7 @@ export type { Issuer, IssuerKind, ResolvedIssuer };
 
 @Injectable()
 export class IssuerDirectoryService implements OnModuleInit {
+    private banks: ReadonlyMap<string, string | null> = new Map();
     private index: IssuerIndex = EMPTY_INDEX;
 
     public constructor(private readonly logs: IssuersLogService) {}
@@ -21,6 +22,7 @@ export class IssuerDirectoryService implements OnModuleInit {
     public onModuleInit(): void {
         try {
             this.index = buildIssuerIndex(institutionsSchema.parse(institutionsJson), groupsSchema.parse(groupsJson));
+            this.banks = bankNamesOf(this.index.records.values());
         } catch (error: unknown) {
             this.logs.failed(error);
             throw error;
@@ -35,6 +37,11 @@ export class IssuerDirectoryService implements OnModuleInit {
     public resolve(id: string): ResolvedIssuer | null {
         const target: IssuerRecord | null = resolveRecord(id, this.index.records);
         return target === null ? null : { ...target, groupName: this.groupNameOf(target.groupId) };
+    }
+
+    public bankNamed(name: string | null): ResolvedIssuer | null {
+        const id: string | null | undefined = name === null ? null : this.banks.get(normalizeBankName(name));
+        return id ? this.resolve(id) : null;
     }
 
     public group(groupId: string): IssuerGroup | null {

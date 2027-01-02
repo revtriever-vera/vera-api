@@ -267,7 +267,7 @@
     "fgcAssociated": true,
     "status": "active",
     "mergedInto": null,
-    "aliases": ["BTG"]
+    "aliases": ["BTG", "Banco BTG Pactual"]
   },
   {
     "id": "c6-bank",
@@ -277,7 +277,7 @@
     "fgcAssociated": true,
     "status": "active",
     "mergedInto": null,
-    "aliases": ["C6"]
+    "aliases": ["C6", "Banco C6", "Banco C6 Bank"]
   },
   {
     "id": "caixa-economica-federal",
@@ -377,7 +377,7 @@
     "fgcAssociated": true,
     "status": "active",
     "mergedInto": null,
-    "aliases": ["Itaú", "Itau"]
+    "aliases": ["Itaú", "Itau", "Banco Itaú", "Banco Itaú Unibanco"]
   },
   {
     "id": "klabin",
@@ -427,7 +427,8 @@
     "fgcAssociated": true,
     "status": "active",
     "mergedInto": null,
-    "aliases": ["Nubank", "Nu"]
+    "aliases": ["Nubank", "Nu", "Banco Nubank"],
+    "bankAliases": ["Nu Pagamentos"]
   },
   {
     "id": "outro",
@@ -497,7 +498,8 @@
     "fgcAssociated": true,
     "status": "active",
     "mergedInto": null,
-    "aliases": ["Santander", "Banco Santander"]
+    "aliases": ["Santander", "Banco Santander"],
+    "bankAliases": ["Banco Santander (Brasil)", "Banco Santander Brasil"]
   },
   {
     "id": "suzano",

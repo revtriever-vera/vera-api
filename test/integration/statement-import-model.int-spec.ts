@@ -47,8 +47,8 @@ async function statementPdf(marker: string): Promise<Buffer> {
     return Buffer.from(await document.save());
 }
 
-function modelAnswer(transactions: unknown[]): string {
-    return JSON.stringify({ currency: 'BRL', institution: 'Banco Exemplo', accountLast4: null, transactions });
+function modelAnswer(transactions: unknown[], institution: string | null = 'Banco Exemplo', accountLast4: string | null = null): string {
+    return JSON.stringify({ currency: 'BRL', institution, accountLast4, transactions });
 }
 
 const READ_TRANSACTIONS: unknown[] = [
@@ -285,6 +285,117 @@ describe('statement import read by the model', () => {
 
         expect(reply).toMatchObject({ status: 429, body: { type: 'usage.cap_reached' } });
         expect(sent).toHaveLength(before);
+    });
+
+    it('leitura simulada de PDF sem escolher conta deduplica contra reenvio, preserva cafés iguais e sinaliza parecidos', async () => {
+        const owner: Account = await harness.signUp('model_auto_dedup');
+        const items: unknown[] = [
+            { date: '2026-10-02', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
+            { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 },
+            { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 }
+        ];
+        mock.enqueue(modelAnswer(items, 'Banco Exemplo', '4321'));
+        const firstPreview: Reply = await upload(owner, await statementPdf('M1'), { modelConsent: 'true' }, 'outubro.pdf');
+        const firstId: string = (firstPreview.body['model'] as ModelBody).previewId;
+
+        const firstCommit = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', {
+            previewId: firstId
+        });
+        expect(firstCommit.status).toBe(201);
+        expect(firstCommit.body).toMatchObject({ inserted: 3, duplicates: 0, accountName: 'Banco Exemplo', similar: [] });
+
+        const secondItems: unknown[] = [
+            { date: '2026-10-02', description: 'FARMACIA EXEMPLO', amountMinor: -1500 },
+            { date: '2026-10-03', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
+            { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 },
+            { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 }
+        ];
+        mock.enqueue(modelAnswer(secondItems, 'Banco Exemplo', '4321'));
+        const secondPreview: Reply = await upload(owner, await statementPdf('M2'), { modelConsent: 'true' }, 'print.pdf');
+        const secondId: string = (secondPreview.body['model'] as ModelBody).previewId;
+
+        const secondCommit = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', {
+            previewId: secondId
+        });
+        expect(secondCommit.status).toBe(201);
+        expect(secondCommit.body).toMatchObject({ accountId: firstCommit.body['accountId'], inserted: 1, duplicates: 3, similar: [] });
+        expect(await rows('SELECT 1 FROM "Transactions" WHERE "companyId" = $1', [owner.company.id])).toHaveLength(4);
+        expect(await rows('SELECT 1 FROM "FinancialAccounts" WHERE "companyId" = $1', [owner.company.id])).toHaveLength(1);
+
+        const thirdItems: unknown[] = [{ date: '2026-10-02', description: 'BONUS EXTRA', amountMinor: 500000 }];
+        mock.enqueue(modelAnswer(thirdItems, 'Banco Exemplo', '4321'));
+        const thirdPreview: Reply = await upload(owner, await statementPdf('M2B'), { modelConsent: 'true' }, 'print-parecido.pdf');
+        const thirdId: string = (thirdPreview.body['model'] as ModelBody).previewId;
+
+        const thirdCommit = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', {
+            previewId: thirdId
+        });
+        expect(thirdCommit.status).toBe(201);
+        expect(thirdCommit.body).toMatchObject({ accountId: firstCommit.body['accountId'], inserted: 1, duplicates: 0 });
+        const similar = thirdCommit.body['similar'] as Record<string, unknown>[];
+        expect(similar).toHaveLength(1);
+        expect(similar[0]).toMatchObject({
+            date: '2026-10-02',
+            amountMinor: 500000,
+            description: 'BONUS EXTRA',
+            existingDescription: 'SALARIO EMPRESA EXEMPLO'
+        });
+        expect(await rows('SELECT 1 FROM "Transactions" WHERE "companyId" = $1', [owner.company.id])).toHaveLength(5);
+    });
+
+    it('leitura simulada sem identificação de conta e com mais de uma conta pede escolha sem consumir a prévia', async () => {
+        const owner: Account = await harness.signUp('model_ambiguous_account');
+        const firstAcc = await harness.pg.query<{ id: string }>(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "institutionName", "numberLast4", "currency")
+             VALUES (gen_random_uuid(), $1, 'checking', 'Itaú', 'Itaú', '5678', 'BRL') RETURNING "id"`,
+            [owner.company.id]
+        );
+        const secondAcc = await harness.pg.query<{ id: string }>(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "institutionName", "numberLast4", "currency")
+             VALUES (gen_random_uuid(), $1, 'credit_card', 'Nubank', 'Nubank', '4321', 'BRL') RETURNING "id"`,
+            [owner.company.id]
+        );
+        const accountId: string = firstAcc.rows[0]?.id ?? '';
+        const otherId: string = secondAcc.rows[0]?.id ?? '';
+        mock.enqueue(modelAnswer(READ_TRANSACTIONS, null, null));
+        const preview: Reply = await upload(owner, await statementPdf('M3'), { modelConsent: 'true' }, 'sem-banco.pdf');
+        const previewId: string = (preview.body['model'] as ModelBody).previewId;
+
+        const asked = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', { previewId });
+        expect(asked.status).toBe(422);
+        expect(asked.body['type']).toBe('imports.account_selection_required');
+        const candidates = (asked.body['meta'] as { candidates: { id: string }[] }).candidates;
+        expect(candidates.map((candidate) => candidate.id).sort()).toEqual([accountId, otherId].sort());
+        expect(await rows('SELECT 1 FROM "StatementImportPreviews" WHERE "id" = $1', [previewId])).toHaveLength(1);
+
+        const chosen = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', {
+            previewId,
+            accountId
+        });
+        expect(chosen.status).toBe(201);
+        expect(chosen.body).toMatchObject({ accountId, inserted: 3, duplicates: 0 });
+    });
+
+    it('PDF sem tipo com só o cartão do banco cadastrado sugere o cartão na prévia e pede escolha na gravação', async () => {
+        const owner: Account = await harness.signUp('model_only_card');
+        const insertedCard = await harness.pg.query<{ id: string }>(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "institutionName", "numberLast4", "currency")
+             VALUES (gen_random_uuid(), $1, 'credit_card', 'Nubank Cartão', 'Nubank', '4321', 'BRL') RETURNING "id"`,
+            [owner.company.id]
+        );
+        const cardId: string = insertedCard.rows[0]?.id ?? '';
+        mock.enqueue(modelAnswer(READ_TRANSACTIONS, 'Nubank', null));
+        const preview: Reply = await upload(owner, await statementPdf('M4'), { modelConsent: 'true' }, 'extrato-conta.pdf');
+        expect(preview.status).toBe(200);
+        expect(preview.body['suggestedAccountId']).toBe(cardId);
+        const previewId: string = (preview.body['model'] as ModelBody).previewId;
+
+        const asked = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', { previewId });
+        expect(asked.status).toBe(422);
+        expect(asked.body['type']).toBe('imports.account_selection_required');
+        const candidates = (asked.body['meta'] as { candidates: { id: string }[] }).candidates;
+        expect(candidates.map((candidate) => candidate.id)).toEqual([cardId]);
+        expect(await rows('SELECT 1 FROM "StatementImportPreviews" WHERE "id" = $1', [previewId])).toHaveLength(1);
     });
 
     it('os logs não levam descrição de transação nem nome da pessoa', () => {

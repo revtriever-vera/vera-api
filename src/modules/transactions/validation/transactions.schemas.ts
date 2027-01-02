@@ -234,9 +234,7 @@ export const accountViewSchema = z.object({
         .max(800)
         .startsWith('/spending/institution-logos/')
         .nullable()
-        .describe(
-            'API-relative path of the bank logo, served and cached by the API (the browser never loads a third-party image); null for file and sample accounts, the client falls back to initials'
-        ),
+        .describe('API-relative provider or official bank logo path. Null when unavailable, show only the bank name'),
     numberLast4: z
         .string()
         .length(4)
@@ -281,7 +279,7 @@ export class RenameAccountDto extends createZodDto(renameAccountSchema) {}
 export class AccountIdParamsDto extends createZodDto(accountIdParamsSchema) {}
 
 export const institutionLogoParamsSchema = z.object({
-    token: z.string().min(1).max(800).describe('Signed token the API put in the institutionLogoUrl path of an account or connection')
+    token: z.string().min(1).max(800).describe('Official bank id or signed provider token from institutionLogoUrl')
 });
 
 export class InstitutionLogoParamsDto extends createZodDto(institutionLogoParamsSchema) {}

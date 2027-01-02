@@ -1,5 +1,5 @@
 import { AppError } from '../../../shared/errors/app.error';
-import { InvalidFileReason, ModelUnreadableReason } from './statement-import.types';
+import { AccountOption, InvalidFileReason, ModelUnreadableReason } from './statement-import.types';
 
 export class ModelUnavailableError extends AppError {
     public constructor() {
@@ -114,6 +114,17 @@ export class CurrencyMismatchError extends AppError {
             status: 422,
             detail: 'The currency of the file differs from the currency of the account.',
             meta: { fileCurrency, accountCurrency }
+        });
+    }
+}
+
+export class AccountSelectionRequiredError extends AppError {
+    public constructor(candidates: readonly AccountOption[]) {
+        super({
+            code: 'imports.account_selection_required',
+            status: 422,
+            detail: 'More than one account can receive this statement: resend with `accountId` or with `newAccountName` and `newAccountKind`.',
+            meta: { candidates }
         });
     }
 }

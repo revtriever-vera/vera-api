@@ -3,9 +3,11 @@ import { Page } from '../../../shared/pagination/pagination.types';
 import { toImportSummary } from '../domain/import-summary';
 import { ImportSummary } from '../domain/statement-import.types';
 import { FinancialAccount, FinancialAccountService } from '../../transactions/services/financial-account.service';
-import { ImportView, TransactionImportService } from '../../transactions/services/transaction-import.service';
+import { ImportView, TransactionImportService, UndoImportResult } from '../../transactions/services/transaction-import.service';
 import { StatementImportLogService } from '../services/statement-import-log.service';
 import { StatementImportMetricsService } from '../services/statement-import-metrics.service';
+
+export type { UndoImportResult };
 
 @Injectable()
 export class ImportListApplication {
@@ -25,10 +27,10 @@ export class ImportListApplication {
         };
     }
 
-    public async undo(id: string): Promise<{ removed: number }> {
+    public async undo(id: string): Promise<UndoImportResult> {
         const startedAt: number = Date.now();
         const view: ImportView = await this.imports.find(id);
-        const result: { removed: number } = await this.imports.undo(id);
+        const result: UndoImportResult = await this.imports.undo(id);
         this.logs.record('undone', { importId: id, format: view.format, inserted: result.removed, durationMs: Date.now() - startedAt });
         this.metrics.imported(view.format, 'undone');
         return result;

@@ -28,11 +28,11 @@ interface Ranked {
 }
 
 function ownNames(record: IssuerRecord): string[] {
-    return [record.name, ...record.aliases, record.id].map(normalizeSearchText);
+    return [record.name, ...record.aliases, record.id];
 }
 
 function rankRecord(record: IssuerRecord, text: string, groups: ReadonlyMap<string, IssuerGroup>): Ranked {
-    const own: number = rankOf(ownNames(record), text);
+    const own: number = rankOf(ownNames(record).map(normalizeSearchText), text);
     if (record.status === ISSUER_STATUSES.retired) {
         return { record, rank: own === RANK_EXACT ? own : RANK_NONE };
     }
@@ -71,4 +71,35 @@ export function searchIssuers(
         .sort(byRelevance)
         .slice(0, limit)
         .map((entry: Ranked): IssuerRecord => entry.record);
+}
+
+const BANK_SUFFIXES: readonly string[] = ['s.a.', 's/a', 'sa'];
+
+export function normalizeBankName(value: string): string {
+    const name: string = normalizeSearchText(value);
+    const suffix: string | undefined = BANK_SUFFIXES.find((candidate: string): boolean => name.endsWith(candidate));
+    if (suffix === undefined) {
+        return name;
+    }
+    const prefix: string = name.slice(0, -suffix.length);
+    const trimmed: string = prefix.trimEnd();
+    return trimmed === prefix ? name : trimmed;
+}
+
+function indexNames(names: Map<string, string | null>, record: IssuerRecord): void {
+    for (const value of [...ownNames(record), ...(record.bankAliases ?? [])]) {
+        const name: string = normalizeBankName(value);
+        const prior: string | null | undefined = names.get(name);
+        names.set(name, prior === undefined || prior === record.id ? record.id : null);
+    }
+}
+
+export function bankNamesOf(records: Iterable<IssuerRecord>): ReadonlyMap<string, string | null> {
+    const names: Map<string, string | null> = new Map();
+    for (const record of records) {
+        if (record.kind === ISSUER_KINDS.bank) {
+            indexNames(names, record);
+        }
+    }
+    return names;
 }

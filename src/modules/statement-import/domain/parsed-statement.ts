@@ -2,6 +2,7 @@ import { InvalidFileError } from './statement-import.errors';
 import {
     DESCRIPTION_MAX_LENGTH,
     INVALID_FILE_REASONS,
+    NewAccountKind,
     ParsedRow,
     ParsedStatement,
     REJECTION_REASONS,
@@ -54,6 +55,7 @@ export function outcomeOf(draft: RowDraft): RowOutcome {
 export interface StatementExtras {
     readonly currency?: string | null;
     readonly accountHint?: ParsedStatement['accountHint'];
+    readonly accountKind?: NewAccountKind | null;
     readonly columns?: readonly string[] | null;
     readonly pendingMappingRecords?: number | null;
 }
@@ -66,6 +68,7 @@ export function statementOf(format: StoredImportFormat, drafts: readonly RowDraf
         rejections: outcomes.flatMap((outcome: RowOutcome): Rejection[] => ('rejection' in outcome ? [outcome.rejection] : [])),
         currency: extras.currency ?? null,
         accountHint: extras.accountHint ?? null,
+        accountKind: extras.accountKind ?? null,
         columns: extras.columns ?? null,
         pendingMappingRecords: extras.pendingMappingRecords ?? null
     };

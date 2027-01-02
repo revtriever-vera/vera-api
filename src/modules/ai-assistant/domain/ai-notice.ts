@@ -3,24 +3,24 @@ import type { AppLocale } from '../../../shared/i18n/locale';
 export const AI_NOTICE_VERSION: number = 1;
 export const UNIFIED_NOTICE_VERSION: number = 2;
 
-const SCOPE: Readonly<Record<AppLocale, string>> = {
-    'pt-BR':
-        'Para ler arquivos e prints, responder perguntas e fazer resumos, a Vera pode enviar ao modelo de linguagem seus arquivos, ' +
-        'imagens, lançamentos com descrições, totais, mensagens, trechos da conversa e áudios do WhatsApp. ' +
-        'A permissão vale para toda a conta, inclusive para perguntas de ajuda. Você pode desligá-la em Dados e privacidade.',
-    en:
-        'To read files and screenshots, answer questions and write summaries, Vera may send your files, images, transactions with ' +
-        'descriptions, totals, messages, recent conversation and WhatsApp audio to a language model. ' +
-        'This permission covers the whole account, including help questions. You can turn it off in Data and privacy.'
+const SCOPE: Readonly<Record<AppLocale, (hosted: boolean) => string>> = {
+    'pt-BR': (hosted: boolean): string =>
+        'Para ler seus arquivos e prints, responder perguntas e fazer resumos, a Vera envia esses dados ' +
+        `a um modelo de inteligência artificial${hosted ? ', por um serviço da Vercel' : ''}. ` +
+        'Isso inclui lançamentos com nomes de lojas e pessoas, investimentos, bens e dívidas, suas mensagens e os áudios do WhatsApp.',
+    en: (hosted: boolean): string =>
+        'To read your files and screenshots, answer questions and write summaries, Vera sends this data ' +
+        `to an artificial intelligence model${hosted ? ' through a Vercel service' : ''}. ` +
+        'This includes transactions with the names of stores and people, investments, assets and debts, your messages and WhatsApp audio.'
 };
 
 const HOSTED: Readonly<Record<AppLocale, string>> = {
     'pt-BR':
-        'A Vera exige da Vercel que o provedor não guarde esse conteúdo nem o use para treinar modelos. ' +
-        'Se nenhum provedor atender a essas condições, o pedido falha sem usar sua cota.',
+        'A Vera exige que nada disso seja guardado pelo modelo nem usado para treinar. ' +
+        'Se essa exigência não puder ser cumprida, nada é enviado ao modelo.',
     en:
-        'Vera requires Vercel to use a provider that does not retain this content or use it to train models. ' +
-        'If no provider meets these requirements, the request fails without using your allowance.'
+        'Vera requires that none of this data be stored by the model or used for training. ' +
+        'If this requirement cannot be met, nothing is sent to the model.'
 };
 
 const SELF_HOSTED: Readonly<Record<AppLocale, string>> = {
@@ -28,6 +28,12 @@ const SELF_HOSTED: Readonly<Record<AppLocale, string>> = {
     en: 'This installation sends data to the model configured on your server. Check its privacy policy.'
 };
 
+const TURN_OFF: Readonly<Record<AppLocale, string>> = {
+    'pt-BR': 'Você pode desligar quando quiser, em Dados e privacidade.',
+    en: 'You can turn this permission off at any time in Data and privacy.'
+};
+
 export function aiNoticeOf(locale: AppLocale, mode: 'hosted' | 'self_hosted'): string {
-    return `${SCOPE[locale]} ${mode === 'self_hosted' ? SELF_HOSTED[locale] : HOSTED[locale]}`;
+    const hosted: boolean = mode === 'hosted';
+    return [SCOPE[locale](hosted), hosted ? HOSTED[locale] : SELF_HOSTED[locale], TURN_OFF[locale]].join('\n\n');
 }

@@ -57,7 +57,7 @@ describe('transactions ingestion', () => {
     async function ingest(
         owner: Account,
         accountId: string,
-        source: 'pluggy' | 'bank_connection' | 'ofx' | 'csv' | 'sample',
+        source: 'pluggy' | 'bank_connection' | 'ofx' | 'csv' | 'model' | 'sample',
         items: IncomingTransaction[],
         importId: string | null = null
     ): Promise<IngestionResult> {
@@ -206,8 +206,8 @@ describe('transactions ingestion', () => {
         const first: IngestionResult = await ingest(owner, accountId, 'pluggy', items);
         const second: IngestionResult = await ingest(owner, accountId, 'pluggy', items);
 
-        expect(first).toEqual({ inserted: 3, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0 });
-        expect(second).toEqual({ inserted: 0, updated: 0, unchanged: 3, duplicates: 0, superseded: 0, rejected: 0 });
+        expect(first).toEqual({ inserted: 3, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(second).toEqual({ inserted: 0, updated: 0, unchanged: 3, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
         expect(await rows(owner, accountId)).toHaveLength(3);
     });
 
@@ -417,7 +417,7 @@ describe('transactions ingestion', () => {
             item('pluggy:k', '2026-09-01', -100, 'OK')
         ]);
 
-        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 3 });
+        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 3, similar: [] });
     });
 
     it('duas ingestões simultâneas do mesmo lote resultam em uma linha por externalId', async () => {
@@ -517,5 +517,233 @@ describe('transactions ingestion', () => {
         );
         const stored = await harness.pg.query('SELECT 1 FROM "Transactions" WHERE "accountId" = $1', [accountId]);
         expect(stored.rowCount).toBe(0);
+    });
+
+    it('OFX depois CSV, CSV depois OFX e leitura do modelo não duplicam, respeitam 1 dia e sinalizam parecidos', async () => {
+        const owner: Account = await harness.signUp('file-cross');
+        const accountId: string = await providerAccount(owner, 'acc-file-cross');
+        const ofxImport = await harness.inCompany(owner.company.id, async () =>
+            imports.record({
+                accountId,
+                format: 'ofx',
+                channel: 'upload',
+                fileName: 'setembro.ofx',
+                fileSha256: '1'.repeat(64),
+                rows: 4,
+                periodStart: '2026-09-08',
+                periodEnd: '2026-09-10'
+            })
+        );
+
+        const first: IngestionResult = await ingest(
+            owner,
+            accountId,
+            'ofx',
+            [
+                item('ofx:0', '2026-09-08', -3490, 'Spotify'),
+                item('ofx:1', '2026-09-09', -3250, 'Uber *Trip'),
+                item('ofx:2', '2026-09-10', -1500, 'Cafe Central'),
+                item('ofx:3', '2026-09-10', -1500, 'Cafe Central')
+            ],
+            ofxImport.id
+        );
+        expect(first).toEqual({ inserted: 4, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+
+        const csvSame: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:0', '2026-09-08', -3490, 'Spotify Brasil'),
+            item('csv:1', '2026-09-10', -3250, 'Uber'),
+            item('csv:2', '2026-09-10', -1500, 'Cafe Central'),
+            item('csv:3', '2026-09-10', -1500, 'Cafe Central')
+        ]);
+        expect(csvSame).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 4, superseded: 0, rejected: 0, similar: [] });
+
+        const modelSame: IngestionResult = await ingest(owner, accountId, 'model', [
+            item('model:1', '2026-09-09', -3250, 'UBER *TRIP'),
+            item('model:2', '2026-09-10', -1500, 'CAFE CENTRAL')
+        ]);
+        expect(modelSame).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 2, superseded: 0, rejected: 0, similar: [] });
+
+        const ambiguous: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:amb', '2026-09-09', -3250, 'Farmacia Sao Paulo')
+        ]);
+        expect(ambiguous).toMatchObject({ inserted: 1, duplicates: 0 });
+        expect(ambiguous.similar).toHaveLength(1);
+        expect(ambiguous.similar[0]).toMatchObject({
+            date: '2026-09-09',
+            amountMinor: -3250,
+            description: 'Farmacia Sao Paulo',
+            existingDescription: 'Uber *Trip'
+        });
+        expect(await rows(owner, accountId)).toHaveLength(5);
+    });
+
+    it('com 1 dia de diferença sem período conhecido no envio anterior entra como novo e volta em similar', async () => {
+        const owner: Account = await harness.signUp('unknown-period');
+        const accountId: string = await providerAccount(owner, 'acc-unknown-period');
+
+        await ingest(owner, accountId, 'ofx', [item('ofx:no-imp', '2026-09-09', -3250, 'Uber *Trip')]);
+        const next: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:anchor', '2026-09-08', -1000, 'Lanche'),
+            item('csv:uber', '2026-09-10', -3250, 'Uber')
+        ]);
+
+        expect(next).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(next.similar).toHaveLength(1);
+        expect(next.similar[0]).toMatchObject({
+            date: '2026-09-10',
+            existingDate: '2026-09-09',
+            amountMinor: -3250,
+            description: 'Uber',
+            existingDescription: 'Uber *Trip'
+        });
+        expect(await rows(owner, accountId)).toHaveLength(3);
+    });
+
+    it('par do próprio dia com banco ainda não ligado vence o dia vizinho e preserva o táxi do dia seguinte', async () => {
+        const owner: Account = await harness.signUp('same-day-bank');
+        const accountId: string = await providerAccount(owner, 'acc-same-day-bank');
+        const ofxImport = await harness.inCompany(owner.company.id, async () =>
+            imports.record({
+                accountId,
+                format: 'ofx',
+                channel: 'upload',
+                fileName: 'setembro.ofx',
+                fileSha256: '2'.repeat(64),
+                rows: 1,
+                periodStart: '2026-09-01',
+                periodEnd: '2026-09-30'
+            })
+        );
+
+        await ingest(owner, accountId, 'bank_connection', [
+            item('malvo:d10', '2026-09-10', -1500, 'CAFE'),
+            item('malvo:d11', '2026-09-11', -1500, 'CAFE')
+        ]);
+        await ingest(owner, accountId, 'ofx', [item('ofx:d10', '2026-09-10', -1500, 'CAFE')], ofxImport.id);
+
+        const csvResult: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:d11', '2026-09-11', -1500, 'CAFE'),
+            item('csv:d12', '2026-09-12', -1500, 'TAXI')
+        ]);
+
+        expect(csvResult).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(await rows(owner, accountId)).toHaveLength(3);
+    });
+
+    it('sobreposição parcial dos dois lados e cafés iguais preservam todas as compras legítimas', async () => {
+        const owner: Account = await harness.signUp('file-overlap');
+        const accountId: string = await providerAccount(owner, 'acc-file-overlap');
+
+        await ingest(owner, accountId, 'csv', [item('csv:d11', '2026-09-11', -500, 'CAFE'), item('csv:d12', '2026-09-12', -500, 'CAFE')]);
+
+        const earlier: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            item('ofx:d10', '2026-09-10', -500, 'CAFE'),
+            item('ofx:d11', '2026-09-11', -500, 'CAFE')
+        ]);
+        expect(earlier).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+
+        const later: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            item('ofx:d12', '2026-09-12', -500, 'CAFE'),
+            item('ofx:d13', '2026-09-13', -500, 'CAFE')
+        ]);
+        expect(later).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(await rows(owner, accountId)).toHaveLength(4);
+    });
+
+    it('CSV chegando depois de conexão bancária já absorvida por OFX não duplica e mantém o vínculo do OFX', async () => {
+        const owner: Account = await harness.signUp('bank-ofx-csv');
+        const accountId: string = await providerAccount(owner, 'acc-bank-ofx-csv');
+
+        await ingest(owner, accountId, 'bank_connection', [item('malvo:1', '2026-09-10', -5000, 'UBER *TRIP')]);
+        const ofxResult: IngestionResult = await ingest(owner, accountId, 'ofx', [item('ofx:1', '2026-09-10', -5000, 'Uber *Trip')]);
+        const csvResult: IngestionResult = await ingest(owner, accountId, 'csv', [item('csv:1', '2026-09-10', -5000, 'Uber')]);
+
+        expect(ofxResult).toMatchObject({ inserted: 0, duplicates: 1, similar: [] });
+        expect(csvResult).toMatchObject({ inserted: 0, duplicates: 1, similar: [] });
+        const stored = await harness.pg.query<{ source: string; absorbedExternalId: string | null }>(
+            `SELECT "source", "absorbedExternalId" FROM "Transactions"
+              WHERE "companyId" = $1 AND "accountId" = $2 AND "deletedAt" IS NULL`,
+            [owner.company.id, accountId]
+        );
+        expect(stored.rows).toEqual([{ source: 'bank_connection', absorbedExternalId: 'ofx:1' }]);
+    });
+
+    it('meses seguidos com compra igual em 31/12 e 01/01 não descarta o café de janeiro e devolve em similar', async () => {
+        const owner: Account = await harness.signUp('month-turn');
+        const accountId: string = await providerAccount(owner, 'acc-month-turn');
+        const decImport = await harness.inCompany(owner.company.id, async () =>
+            imports.record({
+                accountId,
+                format: 'ofx',
+                channel: 'upload',
+                fileName: 'dezembro.ofx',
+                fileSha256: '3'.repeat(64),
+                rows: 2,
+                periodStart: '2026-12-10',
+                periodEnd: '2026-12-31'
+            })
+        );
+
+        await ingest(
+            owner,
+            accountId,
+            'ofx',
+            [item('ofx:dec10', '2026-12-10', -4500, 'MERCADO'), item('ofx:dec31', '2026-12-31', -1500, 'PADARIA CENTRAL')],
+            decImport.id
+        );
+        const january: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            item('ofx:jan01', '2027-01-01', -1500, 'PADARIA CENTRAL'),
+            item('ofx:jan15', '2027-01-15', -8000, 'FARMACIA')
+        ]);
+
+        expect(january).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(january.similar).toHaveLength(1);
+        expect(january.similar[0]).toMatchObject({
+            date: '2027-01-01',
+            existingDate: '2026-12-31',
+            amountMinor: -1500,
+            description: 'PADARIA CENTRAL',
+            existingDescription: 'PADARIA CENTRAL'
+        });
+        expect(await rows(owner, accountId)).toHaveLength(4);
+    });
+
+    it('planeja o arquivo inteiro antes de gravar: linha 500 (táxi 31/12) não absorve café de banco de 01/01 que casa na linha 501', async () => {
+        const owner: Account = await harness.signUp('whole-file-bank');
+        const accountId: string = await providerAccount(owner, 'acc-whole-file-bank');
+
+        await ingest(owner, accountId, 'bank_connection', [item('malvo:jan1', '2027-01-01', -1500, 'CAFE')]);
+        const earlier: IncomingTransaction[] = Array.from({ length: 499 }, (_, index: number) =>
+            item(`ofx:e${String(index).padStart(4, '0')}`, '2026-12-15', -(10000 + index), `ITEM ${String(index)}`)
+        );
+        const result: IngestionResult = await ingest(owner, accountId, 'ofx', [
+            ...earlier,
+            item('ofx:d31-taxi', '2026-12-31', -1500, 'TAXI'),
+            item('ofx:jan1-cafe', '2027-01-01', -1500, 'CAFE')
+        ]);
+
+        expect(result).toEqual({ inserted: 500, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        const stored = await rows(owner, accountId);
+        expect(stored).toHaveLength(501);
+        expect(stored.some((row) => row.externalId === 'ofx:d31-taxi')).toBe(true);
+        const absorbed = await harness.pg.query<{ absorbedExternalId: string | null }>(
+            `SELECT "absorbedExternalId" FROM "Transactions" WHERE "companyId" = $1 AND "externalId" = 'malvo:jan1'`,
+            [owner.company.id]
+        );
+        expect(absorbed.rows[0]?.absorbedExternalId).toBe('ofx:jan1-cafe');
+    });
+
+    it('OFX com PIX ANA e CSV com PIX e PIX ANA no mesmo dia e valor resultam em dois lançamentos', async () => {
+        const owner: Account = await harness.signUp('pix-generic');
+        const accountId: string = await providerAccount(owner, 'acc-pix-generic');
+
+        await ingest(owner, accountId, 'ofx', [item('ofx:ana', '2026-09-10', -10000, 'PIX ANA')]);
+        const csvResult: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:1', '2026-09-10', -10000, 'PIX'),
+            item('csv:2', '2026-09-10', -10000, 'PIX ANA')
+        ]);
+
+        expect(csvResult).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(await rows(owner, accountId)).toHaveLength(2);
     });
 });

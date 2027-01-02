@@ -43,6 +43,7 @@ function readingOf(reading: StatementReading): AttachmentReading {
         pagesNotRead: reading.pagesNotRead,
         institution: reading.institution,
         numberLast4: reading.numberLast4,
+        accountKind: null,
         suggestedAccountId: reading.suggestedAccountId,
         alreadyImportedAt: reading.alreadyImportedAt,
         uncategorized: reading.uncategorized
