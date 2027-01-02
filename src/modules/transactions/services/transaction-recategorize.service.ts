@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { CategoryReaderService, SpendingCategory } from '../../spending-categories/services/category-reader.service';
-import { CategoryRuleService } from '../../spending-categories/services/category-rule.service';
+import { CategoryRuleService, UpsertedCorrectionRule } from '../../spending-categories/services/category-rule.service';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
+import {
+    buildCategoryUndoSnapshot,
+    CategoryUndoSnapshot,
+    RuleSummary,
+    toRuleSummary,
+    TransactionCategoryState
+} from '../domain/category-undo';
 import { TransactionDomain } from '../domain/transaction.domain';
 import { CategoryKindMismatchError, InvalidCorrectionRuleError } from '../domain/transactions.errors';
 import {
@@ -21,22 +28,13 @@ import { TransactionsLogService } from './transactions-log.service';
 import { TransactionsMetricsService } from './transactions-metrics.service';
 import { TransactionsRecategorizationDriver } from './transactions-recategorization.driver';
 
-type CorrectionInput = Parameters<CategoryRuleService['upsertFromCorrection']>[0];
-type SavedRule = Awaited<ReturnType<CategoryRuleService['upsertFromCorrection']>>;
+export type { RuleSummary } from '../domain/category-undo';
 
-export interface RuleSummary {
-    readonly id: string;
-    readonly matchType: string;
-    readonly label: string;
-    readonly appliesTo: string;
-    readonly categoryId: string;
-    readonly createdAt: string;
-    readonly updatedAt: string;
-}
+type CorrectionInput = Parameters<CategoryRuleService['upsertFromCorrection']>[0];
 
 export interface RecategorizePayload {
     readonly categoryId: string | null;
-    readonly rule?: { readonly scope: RuleScope } | null;
+    readonly rule?: { readonly scope: RuleScope; readonly applyToPast?: boolean } | null;
 }
 
 export interface GroupCategorizePayload {
@@ -55,18 +53,7 @@ export interface RecategorizedView {
     readonly transaction: TransactionView;
     readonly rule: RuleSummary | null;
     readonly recategorized: number;
-}
-
-function toRuleSummary(rule: SavedRule): RuleSummary {
-    return {
-        id: rule.id,
-        matchType: rule.matchType,
-        label: rule.label,
-        appliesTo: rule.appliesTo,
-        categoryId: rule.categoryId,
-        createdAt: rule.createdAt.toISOString(),
-        updatedAt: rule.updatedAt.toISOString()
-    };
+    readonly correctionId: string;
 }
 
 @Injectable()
@@ -84,21 +71,23 @@ export class TransactionRecategorizeService {
 
     @UsingTransaction()
     public async recategorize(id: string, payload: RecategorizePayload): Promise<RecategorizedView> {
+        await this.transactions.lockCompany();
         const current: Transaction = await this.transactions.require(id);
-        const scope: RuleScope | undefined = payload.rule?.scope;
-        const ruleInput: CorrectionInput | null =
-            scope === undefined || payload.categoryId === null ? null : this.ruleInput(current, scope, payload.categoryId);
-        const updated: Transaction = await this.applyCategory(current, payload.categoryId);
-        const rule: SavedRule | null = ruleInput === null ? null : await this.rules.upsertFromCorrection(ruleInput);
-        const recategorized: number = rule === null ? 0 : await this.driver.recategorize({ kind: 'rule_saved', ruleId: rule.id });
-        this.logs.recategorized(id, rule !== null && rule.createdAt.getTime() === rule.updatedAt.getTime(), recategorized);
+        const ruleInput: CorrectionInput | null = this.resolveRuleInput(current, payload);
+        const nextState: TransactionCategoryState = await this.resolveNextCategory(current, payload.categoryId);
+        const applyToPast: boolean = payload.rule?.applyToPast !== false;
+        const upserted: UpsertedCorrectionRule | null = await this.saveRule(ruleInput);
+        const correctionId: string = this.transactions.newId();
+        const updated: Transaction = await this.patchWithUndo(current, nextState, correctionId, applyToPast, upserted);
+        const recategorized: number = await this.recategorizePast(upserted, applyToPast);
+        this.logs.recategorized(id, upserted?.previous === null, recategorized);
         this.metrics.recategorized('manual', 1);
-        const [transaction] = await this.views.of([updated]);
-        return { transaction: transaction as TransactionView, rule: rule === null ? null : toRuleSummary(rule), recategorized };
+        return this.buildRecategorizedView(updated, upserted, recategorized, correctionId);
     }
 
     @UsingTransaction()
     public async categorizeGroup(payload: GroupCategorizePayload): Promise<GroupCategorizedView> {
+        await this.transactions.lockCompany();
         if (payload.key.trim().length === 0) {
             throw new InvalidCorrectionRuleError('key_empty');
         }
@@ -110,21 +99,71 @@ export class TransactionRecategorizeService {
         if (category.kind === 'income' && payload.direction === DIRECTIONS.out) {
             throw new CategoryKindMismatchError(payload.categoryId, sample.id);
         }
-        const rule: SavedRule = await this.rules.upsertFromCorrection(this.ruleInput(sample, payload.scope, payload.categoryId));
-        const recategorized: number = await this.driver.recategorize({ kind: 'rule_saved', ruleId: rule.id });
-        this.logs.groupCategorized(payload.scope, rule.createdAt.getTime() === rule.updatedAt.getTime(), recategorized);
-        return { rule: toRuleSummary(rule), recategorized };
+        const upserted: UpsertedCorrectionRule = await this.rules.upsertFromCorrectionWithBefore(
+            this.ruleInput(sample, payload.scope, payload.categoryId)
+        );
+        const recategorized: number = await this.driver.recategorize({ kind: 'rule_saved', ruleId: upserted.rule.id });
+        this.logs.groupCategorized(payload.scope, upserted.previous === null, recategorized);
+        return { rule: toRuleSummary(upserted.rule), recategorized };
     }
 
-    private async applyCategory(current: Transaction, categoryId: string | null): Promise<Transaction> {
+    private resolveRuleInput(current: Transaction, payload: RecategorizePayload): CorrectionInput | null {
+        const scope: RuleScope | undefined = payload.rule?.scope;
+        if (scope === undefined || payload.categoryId === null) {
+            return null;
+        }
+        return this.ruleInput(current, scope, payload.categoryId);
+    }
+
+    private async resolveNextCategory(current: Transaction, categoryId: string | null): Promise<TransactionCategoryState> {
         if (categoryId === null) {
-            return this.transactions.patch(current.id, this.automatic(await this.categorize(current)));
+            return this.automatic(await this.categorize(current));
         }
         const category: SpendingCategory = await this.categories.requireById(categoryId);
         if (category.kind === 'income' && Number(current.amountMinor) < 0) {
             throw new CategoryKindMismatchError(categoryId, current.id);
         }
-        return this.transactions.patch(current.id, { categoryId, categorySource: CATEGORY_ORIGINS.user, ruleId: null });
+        return { categoryId, categorySource: CATEGORY_ORIGINS.user, ruleId: null };
+    }
+
+    private async saveRule(ruleInput: CorrectionInput | null): Promise<UpsertedCorrectionRule | null> {
+        if (ruleInput === null) {
+            return null;
+        }
+        return this.rules.upsertFromCorrectionWithBefore(ruleInput);
+    }
+
+    private async patchWithUndo(
+        current: Transaction,
+        nextState: TransactionCategoryState,
+        correctionId: string,
+        applyToPast: boolean,
+        upserted: UpsertedCorrectionRule | null
+    ): Promise<Transaction> {
+        const undo: CategoryUndoSnapshot = buildCategoryUndoSnapshot(correctionId, applyToPast, current, nextState, upserted);
+        return this.transactions.patch(current.id, { ...nextState, categoryUndo: JSON.stringify(undo) });
+    }
+
+    private async recategorizePast(upserted: UpsertedCorrectionRule | null, applyToPast: boolean): Promise<number> {
+        if (upserted === null || !applyToPast) {
+            return 0;
+        }
+        return this.driver.recategorize({ kind: 'rule_saved', ruleId: upserted.rule.id });
+    }
+
+    private async buildRecategorizedView(
+        updated: Transaction,
+        upserted: UpsertedCorrectionRule | null,
+        recategorized: number,
+        correctionId: string
+    ): Promise<RecategorizedView> {
+        const [transaction] = await this.views.of([updated]);
+        return {
+            transaction: transaction as TransactionView,
+            rule: upserted === null ? null : toRuleSummary(upserted.rule),
+            recategorized,
+            correctionId
+        };
     }
 
     private async categorize(current: Transaction): Promise<CategorizationOutcome> {
@@ -136,7 +175,7 @@ export class TransactionRecategorizeService {
         });
     }
 
-    private automatic(outcome: CategorizationOutcome): { categoryId: string | null; categorySource: string; ruleId: string | null } {
+    private automatic(outcome: CategorizationOutcome): TransactionCategoryState {
         return { categoryId: outcome.categoryId, categorySource: outcome.source, ruleId: outcome.ruleId };
     }
 

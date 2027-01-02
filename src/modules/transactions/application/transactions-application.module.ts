@@ -18,6 +18,7 @@ import { TransactionCategorizeExecutor, TransactionCategorizeTool } from '../ser
 import { ManualExpenseGateService } from '../services/manual-expense-gate.service';
 import { ManualExpenseService } from '../services/manual-expense.service';
 import { TransactionCreateExecutor, TransactionCreateTool } from '../services/manual-expense.tools';
+import { TransactionRecategorizeRevertService } from '../services/transaction-recategorize-revert.service';
 import { TransactionRecategorizeService } from '../services/transaction-recategorize.service';
 import { TransactionRemovalService } from '../services/transaction-removal.service';
 import { TransactionsAccountExporter } from '../services/transactions-account.exporter';
@@ -56,6 +57,7 @@ import { TransactionWriteApplication } from './transaction-write.application';
         TransactionListApplication,
         TransactionWriteApplication,
         TransactionRecategorizeService,
+        TransactionRecategorizeRevertService,
         TransactionRemovalService,
         TransactionAssistantService,
         TransactionCategorizeTool,

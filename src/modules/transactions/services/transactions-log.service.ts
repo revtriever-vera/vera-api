@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LogService } from '../../../core/observability/log.service';
-import { IngestionResult, TransactionSource } from '../domain/transactions.types';
+import { IngestionResult, RuleRevertAction, TransactionSource } from '../domain/transactions.types';
 
 const INGEST: string = 'transactions-ingest';
 const RECATEGORIZE: string = 'transactions-recategorize';
@@ -37,6 +37,14 @@ export class TransactionsLogService {
             message: 'transaction recategorized by the user',
             identifier: RECATEGORIZE,
             meta: { transactionId, ruleCreated, recategorized }
+        });
+    }
+
+    public reverted(transactionId: string, ruleAction: RuleRevertAction): void {
+        this.logService.info({
+            message: 'transaction recategorization reverted by the user',
+            identifier: RECATEGORIZE,
+            meta: { transactionId, ruleAction }
         });
     }
 

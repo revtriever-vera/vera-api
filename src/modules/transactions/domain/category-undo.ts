@@ -11,6 +11,38 @@ import { REVERT_CONFLICT_REASONS, RevertConflictReason, Transaction } from './tr
 
 export type { CategoryUndoSnapshot, RuleBeforeSnapshot, RuleUndoSnapshot, TransactionCategoryState };
 
+export interface RuleSummary {
+    readonly id: string;
+    readonly matchType: string;
+    readonly label: string;
+    readonly appliesTo: string;
+    readonly categoryId: string;
+    readonly createdAt: string;
+    readonly updatedAt: string;
+}
+
+export interface RuleSummarySource {
+    readonly id: string;
+    readonly matchType: string;
+    readonly label: string;
+    readonly appliesTo: string;
+    readonly categoryId: string;
+    readonly createdAt: Date;
+    readonly updatedAt: Date;
+}
+
+export function toRuleSummary(rule: RuleSummarySource): RuleSummary {
+    return {
+        id: rule.id,
+        matchType: rule.matchType,
+        label: rule.label,
+        appliesTo: rule.appliesTo,
+        categoryId: rule.categoryId,
+        createdAt: rule.createdAt.toISOString(),
+        updatedAt: rule.updatedAt.toISOString()
+    };
+}
+
 export interface RuleStateView {
     readonly id: string;
     readonly categoryId: string;
