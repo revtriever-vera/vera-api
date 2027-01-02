@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTransactionImport, makeTransactionSnapshot } from '../../../../test/support/spending-factories';
+import { DatabaseClient } from '../../../core/database/database.client';
+import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { TransactionImportsRepository } from '../repositories/transaction-imports.repository';
 import { TransactionImportChangeDomain } from './transaction-import-change.domain';
 import { TransactionImportDomain } from './transaction-import.domain';
@@ -36,6 +38,7 @@ function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
         listPage: vi.fn().mockResolvedValue([]),
         updateBeforeState: vi.fn().mockResolvedValue(undefined),
         promoteToUpdated: vi.fn().mockResolvedValue(undefined),
+        markAsIdentity: vi.fn().mockResolvedValue(undefined),
         removeByIds: vi.fn().mockResolvedValue(1),
         removeByImports: vi.fn().mockResolvedValue(1)
     };
@@ -48,6 +51,10 @@ function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
         changes
     };
 }
+
+beforeEach(() => {
+    TransactionalContext.set({ withTransaction: async <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DatabaseClient);
+});
 
 describe('TransactionImportDomain', () => {
     it('registra o lote em processamento e conclui por padrão', async () => {
@@ -133,6 +140,7 @@ describe('TransactionImportDomain', () => {
         await domain.listChangesPage(0, 1000);
         await domain.updateChangeBeforeState('c1', snap, true);
         await domain.promoteChangeToUpdated('c1', snap, false);
+        await domain.markChangeAsIdentity('c1');
         await domain.removeChangesByIds(['c1']);
         await domain.removeChangesByImport('i1');
 
@@ -145,5 +153,6 @@ describe('TransactionImportDomain', () => {
         expect(changes['listPage']).toHaveBeenCalledWith(0, 1000);
         expect(changes['updateBeforeState']).toHaveBeenCalledWith('c1', snap, true);
         expect(changes['promoteToUpdated']).toHaveBeenCalledWith('c1', snap, false);
+        expect(changes['markAsIdentity']).toHaveBeenCalledWith('c1');
     });
 });

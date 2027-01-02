@@ -56,8 +56,20 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
         if (data.status === IMPORT_STATUSES.failed) {
             return this.updateRow(id, data);
         }
-        const updated: TransactionImport[] = await this.updateManyRows({ id, status: IMPORT_STATUSES.processing }, data);
-        return updated[0] ?? this.findById(id);
+        const row: TransactionImport | null = await this.lockById(id);
+        if (row === null) {
+            return null;
+        }
+        if (row.status !== IMPORT_STATUSES.processing) {
+            return row;
+        }
+        const received: number = row.inserted;
+        return this.updateRow(id, {
+            inserted: data.inserted + received,
+            duplicates: Math.max(0, data.duplicates - received),
+            rejected: data.rejected,
+            status: data.status
+        });
     }
 
     public async markUndone(id: string): Promise<TransactionImport | null> {
@@ -159,12 +171,8 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
         if (count <= 0) {
             return;
         }
-        const row: TransactionImport | undefined = await this.selectScoped()
-            .selectAll()
-            .where('id', '=', id)
-            .forUpdate()
-            .executeTakeFirst();
-        if (row === undefined) {
+        const row: TransactionImport | null = await this.lockById(id);
+        if (row === null) {
             return;
         }
         await this.updateRow(id, {
@@ -193,5 +201,14 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
 
     public async softDeleteByAccounts(accountIds: readonly string[]): Promise<TransactionImport[]> {
         return this.updateManyRows({ accountId: [...accountIds] }, { deletedAt: new Date() });
+    }
+
+    private async lockById(id: string): Promise<TransactionImport | null> {
+        const row: TransactionImport | undefined = await this.selectScoped()
+            .selectAll()
+            .where('id', '=', id)
+            .forUpdate()
+            .executeTakeFirst();
+        return row ?? null;
     }
 }

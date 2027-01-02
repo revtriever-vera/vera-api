@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeFinancialAccount, makeTransaction, makeTransactionImport } from '../../../../test/support/spending-factories';
+import {
+    makeFinancialAccount,
+    makeTransaction,
+    makeTransactionImport,
+    makeTransactionImportChange,
+    makeTransactionSnapshot
+} from '../../../../test/support/spending-factories';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
@@ -862,8 +868,30 @@ describe('TransactionIngestionService', () => {
         });
         const built: Built = build(account);
         built.imports['findChangeLinksByExternalIds']?.mockResolvedValue([
-            { externalId: 'csv:c', transactionId: 'tx-b' },
-            { externalId: 'csv:foreign', transactionId: 'tx-other' }
+            makeTransactionImportChange({
+                transactionId: 'tx-b',
+                kind: 'matched',
+                afterState: makeTransactionSnapshot({
+                    source: 'csv',
+                    externalId: 'csv:c',
+                    date: '2026-09-10',
+                    amountMinor: -3250,
+                    description: 'UBER DO BRASIL',
+                    normalizedDescription: 'UBER DO BRASIL'
+                })
+            }),
+            makeTransactionImportChange({
+                transactionId: 'tx-other',
+                kind: 'matched',
+                afterState: makeTransactionSnapshot({
+                    source: 'csv',
+                    externalId: 'csv:foreign',
+                    date: '2026-09-10',
+                    amountMinor: -1200,
+                    description: 'OUTRA CONTA',
+                    normalizedDescription: 'OUTRA CONTA'
+                })
+            })
         ]);
         built.domain['listByIds']?.mockResolvedValue([linkedRow, otherAccountRow]);
 
@@ -885,6 +913,66 @@ describe('TransactionIngestionService', () => {
                 transactionId: 'tx-b',
                 kind: 'matched',
                 afterState: expect.objectContaining({ externalId: 'csv:c', description: 'UBER DO BRASIL' })
+            })
+        ]);
+    });
+
+    it('atualiza lançamento ligado por vínculo quando o conteúdo mudou, guardando a identidade do lote no afterState', async () => {
+        const csvRow: Transaction = makeTransaction({
+            id: 'tx-csv',
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-csv',
+            externalId: 'csv:h1',
+            date: new Date(2026, 8, 11),
+            amountMinor: '-5000',
+            description: 'RESTAURANTE',
+            normalizedDescription: 'RESTAURANTE',
+            categoryId: 'cat-user',
+            categorySource: 'user'
+        });
+        const built: Built = build(account);
+        built.imports['findChangeLinksByExternalIds']?.mockResolvedValue([
+            makeTransactionImportChange({
+                transactionId: 'tx-csv',
+                kind: 'matched',
+                afterState: makeTransactionSnapshot({
+                    source: 'ofx',
+                    externalId: 'ofx:F0',
+                    date: '2026-09-11',
+                    amountMinor: -5000,
+                    description: 'RESTAURANTE',
+                    normalizedDescription: 'RESTAURANTE'
+                })
+            })
+        ]);
+        built.domain['listByIds']?.mockResolvedValue([csvRow]);
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'ofx',
+            importId: 'imp-ofx-2',
+            items: [incoming('ofx:F0', { date: '2026-09-11', amountMinor: -5500, description: 'RESTAURANTE NOVO' })]
+        });
+
+        expect(result).toEqual({ inserted: 0, updated: 1, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(built.domain['patch']).toHaveBeenCalledWith(
+            'tx-csv',
+            expect.objectContaining({ amountMinor: -5500, description: 'RESTAURANTE NOVO' })
+        );
+        expect(built.domain['patch']?.mock.calls[0]?.[1]).not.toHaveProperty('categoryId');
+        expect(built.imports['recordChanges']).toHaveBeenCalledWith([
+            expect.objectContaining({
+                importId: 'imp-ofx-2',
+                transactionId: 'tx-csv',
+                kind: 'updated',
+                beforeState: expect.objectContaining({ source: 'csv', externalId: 'csv:h1', amountMinor: -5000 }),
+                afterState: expect.objectContaining({
+                    source: 'ofx',
+                    externalId: 'ofx:F0',
+                    amountMinor: -5500,
+                    description: 'RESTAURANTE NOVO'
+                })
             })
         ]);
     });

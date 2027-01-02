@@ -6,6 +6,7 @@ import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { matchedSnapshotOf, snapshotOfRow, updatedSnapshotOf } from '../domain/import-undo';
 import {
     Decision,
+    LinkedRow,
     PlannedItem,
     PlanContext,
     RowCandidate,
@@ -21,7 +22,6 @@ import { toDateString } from '../domain/transaction.mapper';
 import {
     CATEGORY_ORIGINS,
     CategorizationOutcome,
-    ChangeExternalIdLink,
     DateRange,
     FinancialAccount,
     IMPORT_CHANGE_KINDS,
@@ -37,6 +37,7 @@ import {
     SimilarMatch,
     TRANSACTION_SOURCES,
     Transaction,
+    TransactionImportChange,
     TransactionPatch,
     TransactionSource
 } from '../domain/transactions.types';
@@ -147,6 +148,27 @@ function accountRowMap(rows: readonly Transaction[], accountId: string): Map<str
             .filter((row: Transaction): boolean => row.accountId === accountId)
             .map((row: Transaction): [string, Transaction] => [row.id, row])
     );
+}
+
+function linkedByExternalIdMap(
+    links: readonly TransactionImportChange[],
+    byId: ReadonlyMap<string, Transaction>
+): Map<string, LinkedRow[]> {
+    const map: Map<string, LinkedRow[]> = new Map<string, LinkedRow[]>();
+    const seen: Set<string> = new Set<string>();
+    for (const link of links) {
+        const row: Transaction | undefined = byId.get(link.transactionId);
+        const externalId: string = link.afterState.externalId;
+        const key: string = `${externalId}\0${link.transactionId}`;
+        if (row === undefined || seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        const list: LinkedRow[] = map.get(externalId) ?? [];
+        list.push({ row, snapshot: link.afterState });
+        map.set(externalId, list);
+    }
+    return map;
 }
 
 function absorbingByExternalId(rows: readonly Transaction[]): Map<string, Transaction> {
@@ -282,12 +304,14 @@ export class TransactionIngestionService {
     private async loadContext(source: TransactionSource, accountId: string, items: readonly PreparedTransaction[]): Promise<PlanContext> {
         const externalIds: string[] = items.map((item: PreparedTransaction): string => item.externalId);
         const existing: Transaction[] = await this.loadByExternalIds(accountId, externalIds);
-        const absorbedByExternalId: Map<string, Transaction> = await this.loadKnownExternalIds(source, accountId, externalIds);
+        const absorbedByExternalId: Map<string, Transaction> = await this.loadAbsorbedMap(source, accountId, externalIds);
+        const linkedByExternalId: Map<string, LinkedRow[]> = await this.loadLinkedMap(source, accountId, externalIds);
         const candidates: RowCandidate[] = await this.loadCandidates(source, accountId, items);
         return {
             source,
             existing: new Map<string, Transaction>(existing.map((row: Transaction): [string, Transaction] => [row.externalId, row])),
             absorbedByExternalId,
+            linkedByExternalId,
             pool: new CandidatePool<RowCandidate>(candidates),
             batchRange: rangeOf(items),
             newId: (): string => this.transactions.newId()
@@ -302,7 +326,7 @@ export class TransactionIngestionService {
         return rows;
     }
 
-    private async loadKnownExternalIds(
+    private async loadAbsorbedMap(
         source: TransactionSource,
         accountId: string,
         externalIds: readonly string[]
@@ -310,32 +334,27 @@ export class TransactionIngestionService {
         if (!isFileSource(source)) {
             return new Map<string, Transaction>();
         }
-        const known: Map<string, Transaction> = absorbingByExternalId(await this.loadAbsorbing(accountId, externalIds));
-        await this.addLinkedExternalIds(known, accountId, externalIds);
-        return known;
-    }
-
-    private async loadAbsorbing(accountId: string, externalIds: readonly string[]): Promise<Transaction[]> {
         const rows: Transaction[] = [];
         for (const chunk of chunkOf(externalIds, INGESTION_CHUNK_SIZE)) {
             rows.push(...(await this.transactions.findAbsorbing(accountId, chunk)));
         }
-        return rows;
+        return absorbingByExternalId(rows);
     }
 
-    private async addLinkedExternalIds(known: Map<string, Transaction>, accountId: string, externalIds: readonly string[]): Promise<void> {
-        const links: ChangeExternalIdLink[] = await this.imports.findChangeLinksByExternalIds(externalIds);
+    private async loadLinkedMap(
+        source: TransactionSource,
+        accountId: string,
+        externalIds: readonly string[]
+    ): Promise<Map<string, LinkedRow[]>> {
+        if (!isFileSource(source)) {
+            return new Map<string, LinkedRow[]>();
+        }
+        const links: TransactionImportChange[] = await this.imports.findChangeLinksByExternalIds(externalIds);
         if (links.length === 0) {
-            return;
+            return new Map<string, LinkedRow[]>();
         }
-        const ids: string[] = [...new Set<string>(links.map((link: ChangeExternalIdLink): string => link.transactionId))];
-        const byId: Map<string, Transaction> = accountRowMap(await this.transactions.listByIds(ids), accountId);
-        for (const link of links) {
-            const row: Transaction | undefined = byId.get(link.transactionId);
-            if (row !== undefined && !known.has(link.externalId)) {
-                known.set(link.externalId, row);
-            }
-        }
+        const ids: string[] = [...new Set<string>(links.map((link: TransactionImportChange): string => link.transactionId))];
+        return linkedByExternalIdMap(links, accountRowMap(await this.transactions.listByIds(ids), accountId));
     }
 
     private async loadCandidates(
@@ -532,7 +551,7 @@ export class TransactionIngestionService {
             transactionId: row.id,
             kind: IMPORT_CHANGE_KINDS.updated,
             beforeState: snapshotOfRow(row),
-            afterState: updatedSnapshotOf(row, item, outcome),
+            afterState: updatedSnapshotOf(batch.source, row, item, outcome),
             categoryUpdated: outcome !== undefined
         });
     }

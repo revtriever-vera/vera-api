@@ -59,8 +59,8 @@ describe('import-undo snapshots', () => {
         });
 
         const base = snapshotOfRow(row);
-        const keptCategory = updatedSnapshotOf(row, prepared(), undefined);
-        const recategorized = updatedSnapshotOf(row, prepared(), { categoryId: 'cat-b', source: 'rule', ruleId: 'rule-1' });
+        const keptCategory = updatedSnapshotOf('ofx', row, prepared(), undefined);
+        const recategorized = updatedSnapshotOf('ofx', row, prepared(), { categoryId: 'cat-b', source: 'rule', ruleId: 'rule-1' });
         const matched = matchedSnapshotOf('csv', prepared({ externalId: 'csv:h1' }), row);
 
         expect(base).toMatchObject({
@@ -321,9 +321,18 @@ describe('planSplice', () => {
 });
 
 describe('planHandover', () => {
-    it('só transfere importId quando o próximo lote já atualizou a linha ou há atualização posterior', () => {
-        const row: Transaction = makeTransaction({ source: 'ofx', externalId: 'ofx:1', amountMinor: '-6500' });
-        const updated = makeTransactionImportChange({ importId: 'imp-b', kind: 'updated' });
+    it('transfere importId e identidade em atualização de outro arquivo sem mudar conteúdo, e respeita atualização posterior', () => {
+        const row: Transaction = makeTransaction({ source: 'csv', externalId: 'csv:h1', amountMinor: '-6500' });
+        const updatedSame = makeTransactionImportChange({
+            importId: 'imp-b',
+            kind: 'updated',
+            afterState: makeTransactionSnapshot({ source: 'csv', externalId: 'csv:h1', amountMinor: -6500 })
+        });
+        const updatedCross = makeTransactionImportChange({
+            importId: 'imp-b',
+            kind: 'updated',
+            afterState: makeTransactionSnapshot({ source: 'ofx', externalId: 'ofx:F0', amountMinor: -6500 })
+        });
         const matched = makeTransactionImportChange({
             importId: 'imp-b',
             kind: 'matched',
@@ -331,7 +340,21 @@ describe('planHandover', () => {
             afterState: makeTransactionSnapshot({ source: 'csv', externalId: 'csv:1', description: 'Uber' })
         });
 
-        expect(planHandover(row, updated, false, false)).toEqual({ patch: { importId: 'imp-b' }, changedContent: false, skipped: false });
+        expect(planHandover(row, updatedSame, false, false)).toEqual({
+            patch: { importId: 'imp-b' },
+            changedContent: false,
+            skipped: false
+        });
+        expect(planHandover(row, updatedCross, false, false)).toEqual({
+            patch: { importId: 'imp-b', source: 'ofx', externalId: 'ofx:F0' },
+            changedContent: false,
+            skipped: false
+        });
+        expect(planHandover(row, updatedCross, false, true)).toEqual({
+            patch: { importId: 'imp-b', source: 'ofx' },
+            changedContent: false,
+            skipped: false
+        });
         expect(planHandover(row, matched, true, false)).toEqual({ patch: { importId: 'imp-b' }, changedContent: false, skipped: false });
     });
 
@@ -407,7 +430,7 @@ describe('import-undo auxiliares de cadeia e lote', () => {
         expect(isInactiveImport('processing')).toBe(false);
         expect(isInactiveImport('completed')).toBe(false);
 
-        const same = makeTransactionSnapshot({ externalId: 'ofx:1' });
+        const same = makeTransactionSnapshot({ externalId: 'ofx:2' });
         const r1 = makeTransaction({ id: 't1', externalId: 'ofx:1' });
         const r2 = makeTransaction({ id: 't2', externalId: 'ofx:2' });
         const r3 = makeTransaction({ id: 't3', externalId: 'ofx:3' });

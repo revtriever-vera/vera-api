@@ -26,7 +26,7 @@ function build(): { domain: TransactionImportChangeDomain; repo: Record<string, 
         createManyIfAbsent: vi.fn().mockResolvedValue(undefined),
         listByImport: vi.fn().mockResolvedValue([makeRow()]),
         listByTransactionIds: vi.fn().mockResolvedValue([makeRow({ kind: 'matched' })]),
-        findLinksByExternalIds: vi.fn().mockResolvedValue([{ externalId: 'csv:1', transactionId: 'tx-1' }]),
+        findLinksByExternalIds: vi.fn().mockResolvedValue([makeRow({ kind: 'identity' })]),
         listPage: vi.fn().mockResolvedValue([makeRow()]),
         patch: vi.fn().mockResolvedValue(makeRow()),
         softDeleteByIds: vi.fn().mockResolvedValue(1),
@@ -76,6 +76,7 @@ describe('TransactionImportChangeDomain', () => {
         expect(repo['findLinksByExternalIds']).not.toHaveBeenCalled();
         const links = await domain.findLinksByExternalIds(Array.from({ length: 501 }, (_, index: number) => `csv:${String(index)}`));
         expect(links).toHaveLength(2);
+        expect(links[0]?.kind).toBe('identity');
         expect(repo['findLinksByExternalIds']).toHaveBeenCalledTimes(2);
 
         const page = await domain.listPage(0, 1000);
@@ -90,6 +91,7 @@ describe('TransactionImportChangeDomain', () => {
         await domain.updateBeforeState('chg-1', before);
         await domain.updateBeforeState('chg-2', before, true);
         await domain.promoteToUpdated('chg-3', before, true);
+        await domain.markAsIdentity('chg-4');
         await expect(domain.removeByIds(['chg-1'])).resolves.toBe(1);
         await expect(domain.removeByImports(['imp-2'])).resolves.toBe(2);
 
@@ -100,5 +102,6 @@ describe('TransactionImportChangeDomain', () => {
             beforeState: JSON.stringify(before),
             categoryUpdated: true
         });
+        expect(repo['patch']).toHaveBeenNthCalledWith(4, 'chg-4', { kind: 'identity' });
     });
 });

@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { RawBuilder } from 'kysely';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
 import {
-    ChangeExternalIdLink,
+    IMPORT_CHANGE_KINDS,
     NewTransactionImportChangeRow,
     TransactionImportChangePatch,
     TransactionImportChangeRow
@@ -39,7 +38,13 @@ export class TransactionImportChangesRepository extends TenantRepository<'Transa
     }
 
     public async listByImport(importId: string): Promise<TransactionImportChangeRow[]> {
-        return this.selectScoped().selectAll().where('importId', '=', importId).orderBy('createdAt', 'asc').orderBy('id', 'asc').execute();
+        return this.selectScoped()
+            .selectAll()
+            .where('importId', '=', importId)
+            .where('kind', '<>', IMPORT_CHANGE_KINDS.identity)
+            .orderBy('createdAt', 'asc')
+            .orderBy('id', 'asc')
+            .execute();
     }
 
     public async listByTransactionIds(transactionIds: readonly string[]): Promise<TransactionImportChangeRow[]> {
@@ -49,18 +54,18 @@ export class TransactionImportChangesRepository extends TenantRepository<'Transa
         return this.selectScoped()
             .selectAll()
             .where('transactionId', 'in', transactionIds)
+            .where('kind', '<>', IMPORT_CHANGE_KINDS.identity)
             .orderBy('createdAt', 'asc')
             .orderBy('id', 'asc')
             .execute();
     }
 
-    public async findLinksByExternalIds(externalIds: readonly string[]): Promise<ChangeExternalIdLink[]> {
+    public async findLinksByExternalIds(externalIds: readonly string[]): Promise<TransactionImportChangeRow[]> {
         if (externalIds.length === 0) {
             return [];
         }
-        const externalId: RawBuilder<string> = this.rawSql<string>`"afterState"->>'externalId'`;
         return this.selectScoped()
-            .select([externalId.as('externalId'), 'transactionId'])
+            .selectAll()
             .where(this.rawSql<boolean>`"afterState"->>'externalId' = ANY(${[...externalIds]}::text[])`)
             .orderBy('createdAt', 'desc')
             .orderBy('id', 'desc')

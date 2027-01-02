@@ -7,6 +7,7 @@ import {
     FILE_SOURCES,
     PreparedTransaction,
     Transaction,
+    TransactionSnapshot,
     TransactionSource
 } from './transactions.types';
 
@@ -16,6 +17,11 @@ const BANK_SOURCE_SET: ReadonlySet<string> = new Set<string>(BANK_CONNECTION_SOU
 export interface RowCandidate extends MatchCandidate {
     readonly row: Transaction;
     readonly importPeriod: DateRange | null;
+}
+
+export interface LinkedRow {
+    readonly row: Transaction;
+    readonly snapshot: TransactionSnapshot;
 }
 
 export type Decision =
@@ -41,6 +47,7 @@ export interface PlanContext {
     readonly source: TransactionSource;
     readonly existing: ReadonlyMap<string, Transaction>;
     readonly absorbedByExternalId: ReadonlyMap<string, Transaction>;
+    readonly linkedByExternalId: ReadonlyMap<string, readonly LinkedRow[]>;
     readonly pool: CandidatePool<RowCandidate>;
     readonly batchRange: DateRange | null;
     readonly newId: () => string;
@@ -95,12 +102,34 @@ export function hasChanged(row: Transaction, item: PreparedTransaction): boolean
     );
 }
 
+function hasChangedFromSnapshot(snapshot: TransactionSnapshot, item: PreparedTransaction): boolean {
+    return (
+        snapshot.date !== item.date ||
+        snapshot.amountMinor !== item.amountMinor ||
+        snapshot.description !== item.description ||
+        snapshot.providerCategoryId !== item.providerCategoryId ||
+        snapshot.counterpartyName !== item.counterpartyName ||
+        snapshot.counterpartyKey !== item.counterpartyKey
+    );
+}
+
 export function needsRecategorization(row: Transaction, item: PreparedTransaction): boolean {
     return row.categorySource !== 'user' && (row.description !== item.description || row.providerCategoryId !== item.providerCategoryId);
 }
 
 function decideExisting(row: Transaction, item: PreparedTransaction): Decision {
     return hasChanged(row, item) ? { kind: 'update', row, recategorize: needsRecategorization(row, item) } : { kind: 'unchanged' };
+}
+
+function linkChanged(link: LinkedRow, item: PreparedTransaction): boolean {
+    return hasChanged(link.row, item) && (hasChangedFromSnapshot(link.snapshot, item) || Number(link.row.amountMinor) !== item.amountMinor);
+}
+
+function decideLink(link: LinkedRow, item: PreparedTransaction): Decision {
+    if (!linkChanged(link, item)) {
+        return { kind: 'duplicate' };
+    }
+    return { kind: 'update', row: link.row, recategorize: needsRecategorization(link.row, item) };
 }
 
 function isUnabsorbedBankRow(candidate: RowCandidate): boolean {
@@ -131,16 +160,41 @@ function decisionForMatch(match: RowCandidate, context: PlanContext): Decision {
 
 function decideExact(item: PreparedTransaction, context: PlanContext): DecisionStep | null {
     const row: Transaction | undefined = context.existing.get(item.externalId);
-    if (row !== undefined) {
+    if (row !== undefined && !context.pool.isUsed(row.id)) {
         context.pool.markUsed(row.id);
         return { decision: decideExisting(row, item), matched: row };
     }
     const absorbing: Transaction | undefined = isFileSource(context.source) ? context.absorbedByExternalId.get(item.externalId) : undefined;
-    if (absorbing !== undefined) {
+    if (absorbing !== undefined && !context.pool.isUsed(absorbing.id)) {
         context.pool.markUsed(absorbing.id);
         return { decision: { kind: 'duplicate' }, matched: absorbing };
     }
     return null;
+}
+
+function takeUnusedLink(links: readonly LinkedRow[] | undefined, pool: CandidatePool<RowCandidate>): LinkedRow | null {
+    if (links === undefined) {
+        return null;
+    }
+    for (const candidate of links) {
+        if (!pool.isUsed(candidate.row.id)) {
+            pool.markUsed(candidate.row.id);
+            return candidate;
+        }
+    }
+    return null;
+}
+
+function linkPass(items: readonly PreparedTransaction[], steps: (DecisionStep | null)[], context: PlanContext): void {
+    for (const [index, item] of items.entries()) {
+        if (steps[index] !== null) {
+            continue;
+        }
+        const link: LinkedRow | null = takeUnusedLink(context.linkedByExternalId.get(item.externalId), context.pool);
+        if (link !== null) {
+            steps[index] = { decision: decideLink(link, item), matched: link.row };
+        }
+    }
 }
 
 function matchPass(
@@ -188,6 +242,9 @@ function finalizeDecision(item: PreparedTransaction, context: PlanContext): Deci
 
 export function plan(items: readonly PreparedTransaction[], context: PlanContext): PlannedItem[] {
     const steps: (DecisionStep | null)[] = items.map((item: PreparedTransaction): DecisionStep | null => decideExact(item, context));
+    if (isFileSource(context.source)) {
+        linkPass(items, steps, context);
+    }
     if (isFileSource(context.source) || isBankConnectionSource(context.source)) {
         runMatchPasses(items, steps, context);
     }

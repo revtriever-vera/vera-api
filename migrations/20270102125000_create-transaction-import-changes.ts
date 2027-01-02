@@ -7,7 +7,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         .addColumn('companyId', 'uuid', (col) => col.notNull().references('Companies.id').onDelete('cascade'))
         .addColumn('importId', 'uuid', (col) => col.notNull().references('TransactionImports.id').onDelete('cascade'))
         .addColumn('transactionId', 'uuid', (col) => col.notNull().references('Transactions.id').onDelete('cascade'))
-        .addColumn('kind', 'text', (col) => col.notNull().check(sql`"kind" IN ('updated', 'matched')`))
+        .addColumn('kind', 'text', (col) => col.notNull().check(sql`"kind" IN ('updated', 'matched', 'identity')`))
         .addColumn('beforeState', 'jsonb', (col) => col.notNull())
         .addColumn('afterState', 'jsonb', (col) => col.notNull())
         .addColumn('categoryUpdated', 'boolean', (col) => col.notNull().defaultTo(false))

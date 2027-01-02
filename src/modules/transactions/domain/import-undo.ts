@@ -80,13 +80,14 @@ export function snapshotOfRow(row: Transaction): TransactionSnapshot {
 }
 
 export function updatedSnapshotOf(
+    source: TransactionSource,
     row: Transaction,
     item: PreparedTransaction,
     outcome: CategorizationOutcome | undefined
 ): TransactionSnapshot {
     return {
-        source: toStoredSource(row.source),
-        externalId: row.externalId,
+        source,
+        externalId: item.externalId,
         date: item.date,
         amountMinor: item.amountMinor,
         description: item.description,
@@ -152,10 +153,8 @@ export function snapshotCategoriesEqual(left: TransactionSnapshot, right: Transa
     return left.categoryId === right.categoryId && left.categorySource === right.categorySource && left.ruleId === right.ruleId;
 }
 
-function coreSnapshotsEqual(left: TransactionSnapshot, right: TransactionSnapshot): boolean {
+function coreSnapshotContentEqual(left: TransactionSnapshot, right: TransactionSnapshot): boolean {
     return (
-        left.source === right.source &&
-        left.externalId === right.externalId &&
         left.date === right.date &&
         left.amountMinor === right.amountMinor &&
         left.description === right.description &&
@@ -173,8 +172,12 @@ function extraSnapshotsEqual(left: TransactionSnapshot, right: TransactionSnapsh
     );
 }
 
+export function snapshotContentEqual(left: TransactionSnapshot, right: TransactionSnapshot): boolean {
+    return coreSnapshotContentEqual(left, right) && extraSnapshotsEqual(left, right);
+}
+
 export function snapshotsEqual(left: TransactionSnapshot, right: TransactionSnapshot): boolean {
-    return coreSnapshotsEqual(left, right) && extraSnapshotsEqual(left, right);
+    return left.source === right.source && left.externalId === right.externalId && snapshotContentEqual(left, right);
 }
 
 function contentPatchOf(snapshot: TransactionSnapshot): TransactionPatch {
@@ -301,7 +304,7 @@ export function planSplice(
     hasLaterUpdate: boolean,
     externalIdTaken: boolean
 ): SplicePlan {
-    if (!snapshotsEqual(nextChange.beforeState, change.afterState)) {
+    if (!snapshotContentEqual(nextChange.beforeState, change.afterState)) {
         return { kind: 'keep' };
     }
     const sameCategory: boolean = snapshotCategoriesEqual(nextChange.beforeState, change.afterState);
@@ -316,16 +319,12 @@ export function planSplice(
     return planMatchedPromotion(row, change, nextChange, { beforeState, categoryUpdated }, hasLaterUpdate, externalIdTaken);
 }
 
-export function planHandover(
+function planMatchedHandover(
     row: Transaction,
     nextOwner: TransactionImportChange,
-    hasLaterUpdate: boolean,
+    base: TransactionPatch,
     externalIdTaken: boolean
 ): HandoverPlan {
-    const base: TransactionPatch = { importId: nextOwner.importId };
-    if (nextOwner.kind === IMPORT_CHANGE_KINDS.updated || hasLaterUpdate) {
-        return { patch: base, changedContent: false, skipped: false };
-    }
     if (snapshotsEqual(nextOwner.beforeState, nextOwner.afterState)) {
         return { patch: base, changedContent: false, skipped: false };
     }
@@ -338,6 +337,23 @@ export function planHandover(
         changedContent: !contentMatches(row, nextOwner.afterState),
         skipped: false
     };
+}
+
+export function planHandover(
+    row: Transaction,
+    nextOwner: TransactionImportChange,
+    hasLaterUpdate: boolean,
+    externalIdTaken: boolean
+): HandoverPlan {
+    const base: TransactionPatch = { importId: nextOwner.importId };
+    if (hasLaterUpdate) {
+        return { patch: base, changedContent: false, skipped: false };
+    }
+    if (nextOwner.kind === IMPORT_CHANGE_KINDS.updated) {
+        const identityPatch: TransactionPatch = identityPatchOf(row, nextOwner.afterState, externalIdTaken);
+        return { patch: { ...base, ...identityPatch }, changedContent: false, skipped: false };
+    }
+    return planMatchedHandover(row, nextOwner, base, externalIdTaken);
 }
 
 export function groupChangesByTransaction(
@@ -374,7 +390,13 @@ export function splitOwnedRows(
 }
 
 function isBulkHandover(item: OwnedHandover): boolean {
-    return item.nextOwner.kind === IMPORT_CHANGE_KINDS.updated || snapshotsEqual(item.nextOwner.beforeState, item.nextOwner.afterState);
+    if (item.row.source !== item.nextOwner.afterState.source || item.row.externalId !== item.nextOwner.afterState.externalId) {
+        return false;
+    }
+    if (item.nextOwner.kind === IMPORT_CHANGE_KINDS.updated) {
+        return true;
+    }
+    return snapshotsEqual(item.nextOwner.beforeState, item.nextOwner.afterState);
 }
 
 export function splitHandovers(items: readonly OwnedHandover[]): HandoverGroups {
@@ -412,7 +434,7 @@ export function followersToRepoint(
 ): TransactionImportChange[] {
     const targets: TransactionImportChange[] = [];
     for (const follower of laterFollowers) {
-        if (!snapshotsEqual(follower.beforeState, expectedBeforeState)) {
+        if (!snapshotContentEqual(follower.beforeState, expectedBeforeState)) {
             break;
         }
         targets.push(follower);

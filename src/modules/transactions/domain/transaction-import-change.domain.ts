@@ -3,7 +3,6 @@ import { TransactionImportChangesRepository } from '../repositories/transaction-
 import { transactionSnapshotSchema } from '../validation/transaction-snapshot.schema';
 import { chunkOf } from './collections';
 import {
-    ChangeExternalIdLink,
     IMPORT_CHANGE_KINDS,
     ImportChangeKind,
     INGESTION_CHUNK_SIZE,
@@ -14,7 +13,10 @@ import {
 } from './transactions.types';
 
 function toKind(value: string): ImportChangeKind {
-    return value === IMPORT_CHANGE_KINDS.updated ? IMPORT_CHANGE_KINDS.updated : IMPORT_CHANGE_KINDS.matched;
+    if (value === IMPORT_CHANGE_KINDS.updated) {
+        return IMPORT_CHANGE_KINDS.updated;
+    }
+    return value === IMPORT_CHANGE_KINDS.identity ? IMPORT_CHANGE_KINDS.identity : IMPORT_CHANGE_KINDS.matched;
 }
 
 function toChange(row: TransactionImportChangeRow): TransactionImportChange {
@@ -68,15 +70,15 @@ export class TransactionImportChangeDomain {
         return rows.map((row: TransactionImportChangeRow): TransactionImportChange => toChange(row));
     }
 
-    public async findLinksByExternalIds(externalIds: readonly string[]): Promise<ChangeExternalIdLink[]> {
+    public async findLinksByExternalIds(externalIds: readonly string[]): Promise<TransactionImportChange[]> {
         if (externalIds.length === 0) {
             return [];
         }
-        const links: ChangeExternalIdLink[] = [];
+        const rows: TransactionImportChangeRow[] = [];
         for (const chunk of chunkOf(externalIds, INGESTION_CHUNK_SIZE)) {
-            links.push(...(await this.changes.findLinksByExternalIds(chunk)));
+            rows.push(...(await this.changes.findLinksByExternalIds(chunk)));
         }
-        return links;
+        return rows.map((row: TransactionImportChangeRow): TransactionImportChange => toChange(row));
     }
 
     public async listPage(offset: number, size: number): Promise<TransactionImportChange[]> {
@@ -98,6 +100,10 @@ export class TransactionImportChangeDomain {
             beforeState: JSON.stringify(beforeState),
             categoryUpdated
         });
+    }
+
+    public async markAsIdentity(id: string): Promise<void> {
+        await this.changes.patch(id, { kind: IMPORT_CHANGE_KINDS.identity });
     }
 
     public async removeByIds(ids: readonly string[]): Promise<number> {

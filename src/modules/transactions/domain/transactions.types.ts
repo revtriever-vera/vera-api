@@ -106,7 +106,8 @@ export type ImportStatus = (typeof IMPORT_STATUSES)[keyof typeof IMPORT_STATUSES
 
 export const IMPORT_CHANGE_KINDS = {
     updated: 'updated',
-    matched: 'matched'
+    matched: 'matched',
+    identity: 'identity'
 } as const;
 
 export type ImportChangeKind = (typeof IMPORT_CHANGE_KINDS)[keyof typeof IMPORT_CHANGE_KINDS];
@@ -471,9 +472,4 @@ export interface UndoImportResult {
     readonly removed: number;
     readonly restored: number;
     readonly skipped: readonly string[];
-}
-
-export interface ChangeExternalIdLink {
-    readonly externalId: string;
-    readonly transactionId: string;
 }

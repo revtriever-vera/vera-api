@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { makeTransaction } from '../../../../test/support/spending-factories';
+import { makeTransaction, makeTransactionSnapshot } from '../../../../test/support/spending-factories';
 import { CandidatePool } from './cross-source-matcher';
 import {
     decide,
     hasChanged,
     isBankConnectionSource,
     isFileSource,
+    LinkedRow,
     needsRecategorization,
     plan,
     PlanContext,
@@ -43,6 +44,7 @@ function context(
         source,
         existing: new Map<string, Transaction>(),
         absorbedByExternalId: new Map<string, Transaction>(),
+        linkedByExternalId: new Map<string, readonly LinkedRow[]>(),
         pool: new CandidatePool<RowCandidate>(candidates.map((row: Transaction): RowCandidate => toCandidate(row, importPeriod))),
         batchRange: null,
         newId: (): string => {
@@ -635,5 +637,119 @@ describe('plan', () => {
         expect(planned[0]?.matched).toBe(existingRow);
         expect(planned[1]?.matched).toBe(crossRow);
         expect(planned[2]?.matched).toBeNull();
+    });
+
+    it('cada linha gravada só pode ser usada uma vez por arquivo: identidade direta vence vínculo e o que sobra vira inserção', () => {
+        const cafeRow: Transaction = makeTransaction({
+            id: 'tx-cafe',
+            source: 'ofx',
+            externalId: 'ofx:F0',
+            date: new Date(2026, 8, 11),
+            amountMinor: '-500',
+            description: 'CAFE',
+            normalizedDescription: 'CAFE'
+        });
+        const linkF1: LinkedRow = {
+            row: cafeRow,
+            snapshot: makeTransactionSnapshot({
+                source: 'ofx',
+                externalId: 'ofx:F1',
+                date: '2026-09-11',
+                amountMinor: -500,
+                description: 'CAFE',
+                normalizedDescription: 'CAFE'
+            })
+        };
+        const items: PreparedTransaction[] = [
+            prepared({ externalId: 'ofx:F1', date: '2026-09-11', amountMinor: -500, description: 'CAFE', normalizedDescription: 'CAFE' }),
+            prepared({ externalId: 'ofx:F0', date: '2026-09-11', amountMinor: -500, description: 'CAFE', normalizedDescription: 'CAFE' })
+        ];
+
+        const planned = plan(
+            items,
+            context(
+                'ofx',
+                {
+                    existing: new Map([['ofx:F0', cafeRow]]),
+                    linkedByExternalId: new Map([['ofx:F1', [linkF1]]]),
+                    batchRange: rangeOf(items)
+                },
+                [cafeRow],
+                rangeOf(items)
+            )
+        );
+
+        expect(planned[0]?.decision.kind).toBe('insert');
+        expect(planned[1]?.decision).toEqual({ kind: 'unchanged' });
+        expect(planned[1]?.matched).toBe(cafeRow);
+    });
+
+    it('vínculo entre arquivos vira atualização quando o conteúdo mudou em relação ao vínculo e preserva categoria do usuário', () => {
+        const csvRow: Transaction = makeTransaction({
+            id: 'tx-1',
+            source: 'csv',
+            externalId: 'csv:h1',
+            date: new Date(2026, 8, 11),
+            amountMinor: '-5000',
+            description: 'RESTAURANTE',
+            normalizedDescription: 'RESTAURANTE',
+            categorySource: 'user',
+            categoryId: 'cat-user'
+        });
+        const linkOfx: LinkedRow = {
+            row: csvRow,
+            snapshot: makeTransactionSnapshot({
+                source: 'ofx',
+                externalId: 'ofx:F0',
+                date: '2026-09-11',
+                amountMinor: -5000,
+                description: 'RESTAURANTE',
+                normalizedDescription: 'RESTAURANTE'
+            })
+        };
+        const uberRow: Transaction = makeTransaction({
+            id: 'tx-uber',
+            source: 'csv',
+            externalId: 'csv:b',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-3250',
+            description: 'UBER TRIP',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const linkUber: LinkedRow = {
+            row: uberRow,
+            snapshot: makeTransactionSnapshot({
+                source: 'csv',
+                externalId: 'csv:c',
+                date: '2026-09-10',
+                amountMinor: -3250,
+                description: 'UBER DO BRASIL',
+                normalizedDescription: 'UBER DO BRASIL'
+            })
+        };
+
+        const updated = decide(
+            prepared({
+                externalId: 'ofx:F0',
+                date: '2026-09-11',
+                amountMinor: -5500,
+                description: 'MERCADO',
+                normalizedDescription: 'MERCADO'
+            }),
+            context('ofx', { linkedByExternalId: new Map([['ofx:F0', [linkOfx]]]) })
+        );
+        const unchangedLink = decide(
+            prepared({
+                externalId: 'csv:c',
+                date: '2026-09-10',
+                amountMinor: -3250,
+                description: 'UBER DO BRASIL',
+                normalizedDescription: 'UBER DO BRASIL'
+            }),
+            context('csv', { linkedByExternalId: new Map([['csv:c', [linkUber]]]) })
+        );
+
+        expect(updated).toEqual({ kind: 'update', row: csvRow, recategorize: false });
+        expect(unchangedLink).toEqual({ kind: 'duplicate' });
     });
 });

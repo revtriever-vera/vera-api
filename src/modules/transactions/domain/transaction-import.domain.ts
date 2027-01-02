@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { TransactionImportsRepository } from '../repositories/transaction-imports.repository';
 import { isInactiveImport } from './import-undo';
 import { TransactionImportChangeDomain } from './transaction-import-change.domain';
 import { ImportNotFoundError } from './transactions.errors';
 import {
-    ChangeExternalIdLink,
     DateRange,
     FinishImportInput,
     IMPORT_STATUSES,
@@ -40,6 +40,7 @@ export class TransactionImportDomain {
         });
     }
 
+    @UsingTransaction()
     public async finish(id: string, input: FinishImportInput): Promise<TransactionImport> {
         const finished: TransactionImport | null = await this.imports.finish(id, {
             inserted: input.inserted,
@@ -151,7 +152,7 @@ export class TransactionImportDomain {
         return this.changes.listByTransactionIds(transactionIds);
     }
 
-    public async findChangeLinksByExternalIds(externalIds: readonly string[]): Promise<ChangeExternalIdLink[]> {
+    public async findChangeLinksByExternalIds(externalIds: readonly string[]): Promise<TransactionImportChange[]> {
         return this.changes.findLinksByExternalIds(externalIds);
     }
 
@@ -165,6 +166,10 @@ export class TransactionImportDomain {
 
     public async promoteChangeToUpdated(id: string, beforeState: TransactionSnapshot, categoryUpdated: boolean): Promise<void> {
         await this.changes.promoteToUpdated(id, beforeState, categoryUpdated);
+    }
+
+    public async markChangeAsIdentity(id: string): Promise<void> {
+        await this.changes.markAsIdentity(id);
     }
 
     public async removeChangesByIds(ids: readonly string[]): Promise<number> {
