@@ -431,9 +431,9 @@ describe('import-undo auxiliares de cadeia e lote', () => {
         expect(isInactiveImport('completed')).toBe(false);
 
         const same = makeTransactionSnapshot({ externalId: 'ofx:2' });
-        const r1 = makeTransaction({ id: 't1', externalId: 'ofx:1' });
-        const r2 = makeTransaction({ id: 't2', externalId: 'ofx:2' });
-        const r3 = makeTransaction({ id: 't3', externalId: 'ofx:3' });
+        const r1 = makeTransaction({ id: 't1', source: 'ofx', externalId: 'ofx:1' });
+        const r2 = makeTransaction({ id: 't2', source: 'ofx', externalId: 'ofx:2' });
+        const r3 = makeTransaction({ id: 't3', source: 'ofx', externalId: 'ofx:3' });
         const cOwn = makeTransactionImportChange({ id: 'c0', importId: 'imp-a', transactionId: 't1' });
         const cSame = makeTransactionImportChange({
             id: 'c1',

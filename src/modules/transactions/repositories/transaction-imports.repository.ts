@@ -40,7 +40,7 @@ type CreateImportData = Pick<
     | 'createdAccount'
     | 'filledNumberLast4'
 >;
-type FinishImportData = Pick<NewTransactionImport, 'inserted' | 'duplicates' | 'rejected' | 'status'>;
+type FinishImportData = Pick<TransactionImport, 'inserted' | 'duplicates' | 'rejected' | 'status'>;
 
 @Injectable()
 export class TransactionImportsRepository extends TenantRepository<'TransactionImports'> {
