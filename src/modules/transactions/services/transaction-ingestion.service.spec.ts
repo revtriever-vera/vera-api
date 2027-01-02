@@ -47,6 +47,7 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
     const domain: Record<string, ReturnType<typeof vi.fn>> = {
         findByExternalIds: vi.fn().mockResolvedValue(overrides.existing ?? []),
         findAbsorbing: vi.fn().mockResolvedValue(overrides.absorbing ?? []),
+        listByIds: vi.fn().mockResolvedValue([]),
         fileRows: vi.fn().mockResolvedValue(overrides.fileRows ?? []),
         providerRows: vi.fn().mockResolvedValue(overrides.providerRows ?? []),
         insertMany: vi
@@ -63,6 +64,7 @@ function build(account: FinancialAccount, overrides: Overrides = {}): Built {
     const imports: Record<string, ReturnType<typeof vi.fn>> = {
         requireOpen: vi.fn().mockResolvedValue(makeTransactionImport({ id: 'imp-1', status: 'processing' })),
         periodsByIds: vi.fn().mockResolvedValue(overrides.importPeriods ?? new Map<string, DateRange>()),
+        findChangeLinksByExternalIds: vi.fn().mockResolvedValue([]),
         recordChanges: vi.fn().mockResolvedValue(undefined)
     };
     const categorize: ReturnType<typeof vi.fn> = vi
@@ -837,5 +839,53 @@ describe('TransactionIngestionService', () => {
         expect(built.domain['insertMany']).not.toHaveBeenCalled();
         expect(built.imports['recordChanges']).not.toHaveBeenCalled();
         expect(built.notify).not.toHaveBeenCalled();
+    });
+
+    it('reconhece identificadores de vínculos ativos da mesma conta na gravação sem duplicar nem misturar contas', async () => {
+        const linkedRow: Transaction = makeTransaction({
+            id: 'tx-b',
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-b',
+            externalId: 'csv:b',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-3250',
+            description: 'UBER TRIP',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const otherAccountRow: Transaction = makeTransaction({
+            id: 'tx-other',
+            accountId: 'acc-other',
+            source: 'csv',
+            importId: 'imp-x',
+            externalId: 'csv:other'
+        });
+        const built: Built = build(account);
+        built.imports['findChangeLinksByExternalIds']?.mockResolvedValue([
+            { externalId: 'csv:c', transactionId: 'tx-b' },
+            { externalId: 'csv:foreign', transactionId: 'tx-other' }
+        ]);
+        built.domain['listByIds']?.mockResolvedValue([linkedRow, otherAccountRow]);
+
+        const result = await built.service.ingest({
+            accountId: 'acc',
+            source: 'csv',
+            importId: 'imp-c2',
+            items: [
+                incoming('csv:c', { date: '2026-09-10', amountMinor: -3250, description: 'UBER DO BRASIL' }),
+                incoming('csv:foreign', { date: '2026-09-10', amountMinor: -1200, description: 'OUTRA CONTA' })
+            ]
+        });
+
+        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(insertedRows(built).map((row) => row.externalId)).toEqual(['csv:foreign']);
+        expect(built.imports['recordChanges']).toHaveBeenCalledWith([
+            expect.objectContaining({
+                importId: 'imp-c2',
+                transactionId: 'tx-b',
+                kind: 'matched',
+                afterState: expect.objectContaining({ externalId: 'csv:c', description: 'UBER DO BRASIL' })
+            })
+        ]);
     });
 });

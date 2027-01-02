@@ -21,6 +21,7 @@ import { toDateString } from '../domain/transaction.mapper';
 import {
     CATEGORY_ORIGINS,
     CategorizationOutcome,
+    ChangeExternalIdLink,
     DateRange,
     FinancialAccount,
     IMPORT_CHANGE_KINDS,
@@ -138,6 +139,14 @@ function recordSimilar(decision: Extract<Decision, { kind: 'insert' }>, item: Pr
     if (decision.similarTo !== null) {
         similar.push(toSimilarMatch(decision.id, item, decision.similarTo));
     }
+}
+
+function accountRowMap(rows: readonly Transaction[], accountId: string): Map<string, Transaction> {
+    return new Map<string, Transaction>(
+        rows
+            .filter((row: Transaction): boolean => row.accountId === accountId)
+            .map((row: Transaction): [string, Transaction] => [row.id, row])
+    );
 }
 
 function absorbingByExternalId(rows: readonly Transaction[]): Map<string, Transaction> {
@@ -273,12 +282,12 @@ export class TransactionIngestionService {
     private async loadContext(source: TransactionSource, accountId: string, items: readonly PreparedTransaction[]): Promise<PlanContext> {
         const externalIds: string[] = items.map((item: PreparedTransaction): string => item.externalId);
         const existing: Transaction[] = await this.loadByExternalIds(accountId, externalIds);
-        const absorbing: Transaction[] = await this.loadAbsorbing(source, accountId, externalIds);
+        const absorbedByExternalId: Map<string, Transaction> = await this.loadKnownExternalIds(source, accountId, externalIds);
         const candidates: RowCandidate[] = await this.loadCandidates(source, accountId, items);
         return {
             source,
             existing: new Map<string, Transaction>(existing.map((row: Transaction): [string, Transaction] => [row.externalId, row])),
-            absorbedByExternalId: absorbingByExternalId(absorbing),
+            absorbedByExternalId,
             pool: new CandidatePool<RowCandidate>(candidates),
             batchRange: rangeOf(items),
             newId: (): string => this.transactions.newId()
@@ -293,15 +302,40 @@ export class TransactionIngestionService {
         return rows;
     }
 
-    private async loadAbsorbing(source: TransactionSource, accountId: string, externalIds: readonly string[]): Promise<Transaction[]> {
+    private async loadKnownExternalIds(
+        source: TransactionSource,
+        accountId: string,
+        externalIds: readonly string[]
+    ): Promise<Map<string, Transaction>> {
         if (!isFileSource(source)) {
-            return [];
+            return new Map<string, Transaction>();
         }
+        const known: Map<string, Transaction> = absorbingByExternalId(await this.loadAbsorbing(accountId, externalIds));
+        await this.addLinkedExternalIds(known, accountId, externalIds);
+        return known;
+    }
+
+    private async loadAbsorbing(accountId: string, externalIds: readonly string[]): Promise<Transaction[]> {
         const rows: Transaction[] = [];
         for (const chunk of chunkOf(externalIds, INGESTION_CHUNK_SIZE)) {
             rows.push(...(await this.transactions.findAbsorbing(accountId, chunk)));
         }
         return rows;
+    }
+
+    private async addLinkedExternalIds(known: Map<string, Transaction>, accountId: string, externalIds: readonly string[]): Promise<void> {
+        const links: ChangeExternalIdLink[] = await this.imports.findChangeLinksByExternalIds(externalIds);
+        if (links.length === 0) {
+            return;
+        }
+        const ids: string[] = [...new Set<string>(links.map((link: ChangeExternalIdLink): string => link.transactionId))];
+        const byId: Map<string, Transaction> = accountRowMap(await this.transactions.listByIds(ids), accountId);
+        for (const link of links) {
+            const row: Transaction | undefined = byId.get(link.transactionId);
+            if (row !== undefined && !known.has(link.externalId)) {
+                known.set(link.externalId, row);
+            }
+        }
     }
 
     private async loadCandidates(
