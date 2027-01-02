@@ -36,10 +36,12 @@ function build(overrides: Partial<TransactionImport> = {}): Built {
         markUndone: vi.fn().mockResolvedValue(makeTransactionImport({ id: 'i1', status: 'undone' })),
         listChangesByTransactionIds: vi.fn().mockResolvedValue([]),
         listChangesByImport: vi.fn().mockResolvedValue([]),
+        recordChanges: vi.fn().mockResolvedValue(undefined),
         removeChangesByIds: vi.fn().mockResolvedValue(0),
         removeChangesByImport: vi.fn().mockResolvedValue(0),
         updateChangeBeforeState: vi.fn().mockResolvedValue(undefined),
         promoteChangeToUpdated: vi.fn().mockResolvedValue(undefined),
+        markChangeAsIdentity: vi.fn().mockResolvedValue(undefined),
         receiveHandedOverRows: vi.fn().mockResolvedValue(undefined),
         findEarliestActiveExcluding: vi.fn().mockResolvedValue(null),
         findEarliestActiveAfter: vi.fn().mockResolvedValue(null),
@@ -239,7 +241,14 @@ describe('TransactionImportUndoService', () => {
         imports['listChangesByTransactionIds']?.mockResolvedValue([chgB1, chgC1, chgB2, chgC2, chgB3, chgC3]);
         transactions['lockByIds']?.mockResolvedValue([
             makeTransaction({ id: 'tx-1', amountMinor: '-3000', description: 'UBER *TRIP C' }),
-            makeTransaction({ id: 'tx-2', source: 'ofx', externalId: 'ofx:F1', amountMinor: '-2000', description: 'UBER *TRIP B' }),
+            makeTransaction({
+                id: 'tx-2',
+                importId: 'imp-a',
+                source: 'ofx',
+                externalId: 'ofx:F1',
+                amountMinor: '-2000',
+                description: 'UBER *TRIP B'
+            }),
             makeTransaction({ id: 'tx-3', amountMinor: '-3000', description: 'UBER *TRIP C' })
         ]);
 
@@ -249,6 +258,16 @@ describe('TransactionImportUndoService', () => {
         expect(imports['updateChangeBeforeState']).toHaveBeenCalledTimes(1);
         expect(imports['updateChangeBeforeState']).toHaveBeenCalledWith('c1', beforeA, true);
         expect(imports['promoteChangeToUpdated']).toHaveBeenCalledWith('c2', beforeA, false);
+        expect(imports['recordChanges']).toHaveBeenCalledWith([
+            {
+                importId: 'imp-a',
+                transactionId: 'tx-2',
+                kind: 'identity',
+                beforeState: beforeA,
+                afterState: beforeA,
+                categoryUpdated: false
+            }
+        ]);
         expect(transactions['patch']).toHaveBeenCalledTimes(1);
         expect(transactions['patch']).toHaveBeenCalledWith(
             'tx-2',
@@ -258,24 +277,26 @@ describe('TransactionImportUndoService', () => {
 
     it('entrega em lote os repetidos sem mudar conteúdo e atualiza a contagem do extrato receptor', async () => {
         const { service, imports, transactions } = build({ id: 'imp-a' });
-        const snap = makeTransactionSnapshot({ externalId: 'ofx:1' });
+        const snap1 = makeTransactionSnapshot({ externalId: 'ofx:1' });
+        const snap2 = makeTransactionSnapshot({ externalId: 'ofx:2', amountMinor: -6500 });
         const rows = [
-            makeTransaction({ id: 'tx-1', importId: 'imp-a', externalId: 'ofx:1' }),
-            makeTransaction({ id: 'tx-2', importId: 'imp-a', externalId: 'ofx:2' })
+            makeTransaction({ id: 'tx-1', importId: 'imp-a', source: 'ofx', externalId: 'ofx:1' }),
+            makeTransaction({ id: 'tx-2', importId: 'imp-a', source: 'ofx', externalId: 'ofx:2' })
         ];
         const c1 = makeTransactionImportChange({
             id: 'chg-1',
             importId: 'imp-b',
             transactionId: 'tx-1',
             kind: 'matched',
-            beforeState: snap,
-            afterState: snap
+            beforeState: snap1,
+            afterState: snap1
         });
         const c2 = makeTransactionImportChange({
             id: 'chg-2',
             importId: 'imp-b',
             transactionId: 'tx-2',
-            kind: 'updated'
+            kind: 'updated',
+            afterState: snap2
         });
         transactions['lockByImport']?.mockResolvedValue(rows);
         imports['listChangesByTransactionIds']?.mockResolvedValue([c1, c2]);
@@ -287,6 +308,28 @@ describe('TransactionImportUndoService', () => {
         expect(transactions['patch']).not.toHaveBeenCalled();
         expect(imports['removeChangesByIds']).toHaveBeenCalledWith(['chg-1', 'chg-2']);
         expect(imports['receiveHandedOverRows']).toHaveBeenCalledWith('imp-b', 2);
+    });
+
+    it('preserva o vínculo como identity quando a entrega não pode trocar o externalId da linha', async () => {
+        const { service, imports, transactions } = build({ id: 'imp-a' });
+        const rowA = makeTransaction({ id: 'tx-1', importId: 'imp-a', source: 'ofx', externalId: 'ofx:1', amountMinor: '-9999' });
+        const followerB = makeTransactionImportChange({
+            id: 'chg-b',
+            importId: 'imp-b',
+            transactionId: 'tx-1',
+            kind: 'matched',
+            beforeState: makeTransactionSnapshot({ source: 'ofx', externalId: 'ofx:1', amountMinor: -5000 }),
+            afterState: makeTransactionSnapshot({ source: 'csv', externalId: 'csv:h1', amountMinor: -5000 })
+        });
+        transactions['lockByImport']?.mockResolvedValue([rowA]);
+        imports['listChangesByTransactionIds']?.mockResolvedValue([followerB]);
+
+        const undone = await service.undo('imp-a');
+
+        expect(undone).toEqual({ removed: 0, restored: 0, skipped: ['tx-1'] });
+        expect(imports['markChangeAsIdentity']).toHaveBeenCalledWith('chg-b');
+        expect(imports['removeChangesByIds']).toHaveBeenCalledWith([]);
+        expect(imports['receiveHandedOverRows']).toHaveBeenCalledWith('imp-b', 1);
     });
 
     it('em A, B ao desfazer A transfere a posse para B, aplica os dados de B e atualiza a contagem de B', async () => {

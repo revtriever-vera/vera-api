@@ -38,6 +38,7 @@ import {
     Transaction,
     TransactionImport,
     TransactionImportChange,
+    TransactionPatch,
     TransactionSnapshot,
     UndoImportResult
 } from '../domain/transactions.types';
@@ -53,6 +54,7 @@ interface ChangeOutcome {
 interface HandoverBatch {
     readonly restored: number;
     readonly skipped: readonly string[];
+    readonly keptAsIdentityIds: ReadonlySet<string>;
 }
 
 interface ChangeUndoContext {
@@ -115,12 +117,15 @@ export class TransactionImportUndoService {
 
     private async applyHandovers(accountId: string, items: readonly OwnedHandover[]): Promise<HandoverBatch> {
         if (items.length === 0) {
-            return { restored: 0, skipped: [] };
+            return { restored: 0, skipped: [], keptAsIdentityIds: new Set<string>() };
         }
         const groups: HandoverGroups = splitHandovers(items);
         await this.reassignBulk(groups.bulkByImport);
         const batch: HandoverBatch = await this.applyIndividualHandovers(accountId, groups.individual);
-        await this.imports.removeChangesByIds(items.map((item: OwnedHandover): string => item.nextOwner.id));
+        const toRemoveIds: string[] = items
+            .map((item: OwnedHandover): string => item.nextOwner.id)
+            .filter((changeId: string): boolean => !batch.keptAsIdentityIds.has(changeId));
+        await this.imports.removeChangesByIds(toRemoveIds);
         await this.creditReceivers(items);
         return batch;
     }
@@ -138,31 +143,45 @@ export class TransactionImportUndoService {
     }
 
     private async applyIndividualHandovers(accountId: string, items: readonly OwnedHandover[]): Promise<HandoverBatch> {
+        const keptAsIdentityIds: Set<string> = new Set<string>();
         if (items.length === 0) {
-            return { restored: 0, skipped: [] };
+            return { restored: 0, skipped: [], keptAsIdentityIds };
         }
         const takenOwners: Map<string, string> = await this.loadExternalIdOwners(accountId, collectHandoverExternalIds(items));
         let restored: number = 0;
         const skipped: string[] = [];
         for (const item of items) {
-            const outcome: ChangeOutcome = await this.handOverOne(item, takenOwners);
+            const outcome: ChangeOutcome = await this.handOverOne(item, takenOwners, keptAsIdentityIds);
             restored += outcome.restored;
             if (outcome.skippedId !== null) {
                 skipped.push(outcome.skippedId);
             }
         }
-        return { restored, skipped };
+        return { restored, skipped, keptAsIdentityIds };
     }
 
-    private async handOverOne(item: OwnedHandover, takenOwners: Map<string, string>): Promise<ChangeOutcome> {
+    private async handOverOne(
+        item: OwnedHandover,
+        takenOwners: Map<string, string>,
+        keptAsIdentityIds: Set<string>
+    ): Promise<ChangeOutcome> {
         const externalIdTaken: boolean = isExternalIdTaken(takenOwners, item.nextOwner.afterState.externalId, item.row.id);
         const plan: HandoverPlan = planHandover(item.row, item.nextOwner, hasLaterUpdate(item.later), externalIdTaken);
         await this.transactions.patch(item.row.id, plan.patch);
         updateTakenOwners(takenOwners, item.row, plan.patch);
-        if (!plan.skipped) {
+        await this.finalizeHandover(item, plan, keptAsIdentityIds);
+        return { restored: plan.changedContent ? 1 : 0, skippedId: plan.skipped ? item.row.id : null };
+    }
+
+    private async finalizeHandover(item: OwnedHandover, plan: HandoverPlan, keptAsIdentityIds: Set<string>): Promise<void> {
+        if (item.nextOwner.kind === IMPORT_CHANGE_KINDS.matched && !plan.skipped) {
             await this.repointFollowers(item.nextOwner.beforeState, item.nextOwner.afterState, item.later);
         }
-        return { restored: plan.changedContent ? 1 : 0, skippedId: plan.skipped ? item.row.id : null };
+        const finalExternalId: string = plan.patch.externalId ?? item.row.externalId;
+        if (finalExternalId !== item.nextOwner.afterState.externalId) {
+            await this.imports.markChangeAsIdentity(item.nextOwner.id);
+            keptAsIdentityIds.add(item.nextOwner.id);
+        }
     }
 
     private async repointFollowers(
@@ -257,6 +276,7 @@ export class TransactionImportUndoService {
     ): Promise<ChangeOutcome> {
         await this.imports.promoteChangeToUpdated(nextChange.id, plan.beforeState, plan.categoryUpdated);
         if (plan.rowPatch !== null) {
+            await this.preserveOwnerIdentity(row, plan.beforeState, plan.rowPatch);
             await this.transactions.patch(row.id, plan.rowPatch);
             updateTakenOwners(takenOwners, row, plan.rowPatch);
         }
@@ -264,6 +284,22 @@ export class TransactionImportUndoService {
             await this.repointFollowers(change.afterState, nextChange.afterState, later);
         }
         return { restored: plan.changedContent ? 1 : 0, skippedId: plan.changedContent ? null : row.id };
+    }
+
+    private async preserveOwnerIdentity(row: Transaction, ownerState: TransactionSnapshot, patch: TransactionPatch): Promise<void> {
+        if (row.importId === null || patch.externalId === undefined || patch.externalId === ownerState.externalId) {
+            return;
+        }
+        await this.imports.recordChanges([
+            {
+                importId: row.importId,
+                transactionId: row.id,
+                kind: IMPORT_CHANGE_KINDS.identity,
+                beforeState: ownerState,
+                afterState: ownerState,
+                categoryUpdated: false
+            }
+        ]);
     }
 
     private async restoreLatestChange(
