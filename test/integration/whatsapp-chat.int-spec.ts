@@ -654,6 +654,23 @@ describe('whatsapp chat (hospedada, drivers mock)', () => {
         expect(bodiesTo(phone).at(-1)).toContain('regras de privacidade');
         expect(bodiesTo(phone).at(-1)).toContain('não usou sua cota');
     });
+
+    it('o WhatsApp mantém o aceite da versão 2 na tela antiga e respeita a revogação', async () => {
+        const phone = '5511999994011';
+        const account = await linked('chat-unified-return', phone);
+        await setNewVera(harness, account, true);
+        await allowModel(harness, account);
+        await setNewVera(harness, account, false);
+
+        llm.enqueue('Você ainda não tem gastos este mês.');
+        await say(phone, 'quanto gastei este mês?');
+        expect(bodiesTo(phone).at(-1)).toBe('Você ainda não tem gastos este mês.');
+
+        expect((await harness.call(account.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        await say(phone, 'e em transporte?');
+        expect(bodiesTo(phone).at(-1)).toContain('precisa da sua permissão');
+    });
+
     it('os logs e as mensagens gravadas não vazam o texto fora de WhatsAppMessages', async () => {
         const rows = await harness.pg.query<{ payload: unknown }>('SELECT "payload" FROM "WhatsAppPendingActions"');
         expect(JSON.stringify(rows.rows)).not.toContain('Quanto gastei');

@@ -226,7 +226,7 @@ describe('resumos escritos pelo modelo', () => {
         expect(await stored(free)).toBe(1);
     });
 
-    it('a tela nova exige a versão 2 para gerar o resumo mesmo com a versão 1 já aceita', async () => {
+    it('o resumo exige a versão 2 na tela nova e continua disponível na antiga até a revogação', async () => {
         const owner = await premium('sum-unified');
         await loadSpending(owner);
         await setNewVera(harness, owner, true);
@@ -238,7 +238,14 @@ describe('resumos escritos pelo modelo', () => {
         expect(view).toMatchObject({ noticeVersion: 2 });
         mock.enqueue(summaryText(view.payload));
         expect(await harness.call(owner.token, 'GET', month())).toMatchObject({ status: 200, body: { source: 'model' } });
+
+        await setNewVera(harness, owner, false);
+        expect(await harness.call(owner.token, 'GET', month())).toMatchObject({ status: 200, body: { source: 'model', cached: true } });
+        expect((await harness.call(owner.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        expect(await harness.call(owner.token, 'GET', month())).toMatchObject({ status: 403, body: { type: 'ai.consent_required' } });
+        expect(calls.mock.calls).toHaveLength(before + 1);
     });
+
     it('o corpo que o modelo recebe é o mesmo JSON de GET /ai/payload do mesmo tipo e período', async () => {
         const owner: Account = await premium('sum-equal');
         await loadSpending(owner);

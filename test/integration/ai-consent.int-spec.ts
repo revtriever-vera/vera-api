@@ -151,7 +151,7 @@ describe('ai consent and payload', () => {
         expect(await consent(paid)).toMatchObject({ granted: true, grantedAt: granted.body.grantedAt });
     });
 
-    it('a troca de tela troca o aviso só para aquela conta e nunca promove um aceite antigo', async () => {
+    it('a troca de tela preserva a versão 2 na ida e na volta, sem promover o aceite da versão 1', async () => {
         const owner = await harness.signUp('ai-upgrade');
         const other = await harness.signUp('ai-still-original');
         const original = { noticeVersion: 1, source: 'summary_card' };
@@ -176,9 +176,43 @@ describe('ai consent and payload', () => {
 
         await setNewVera(harness, owner, false);
         const previous = await consent(owner);
-        expect(previous).toMatchObject({ noticeVersion: 1, granted: false, acceptedNoticeVersion: 2 });
+        expect(previous).toMatchObject({ noticeVersion: 1, granted: true, needsConsent: false, acceptedNoticeVersion: 2 });
         expect(previous).not.toHaveProperty('unified');
+
+        await setNewVera(harness, owner, true);
+        expect(await consent(owner)).toMatchObject({
+            noticeVersion: 2,
+            acceptedNoticeVersion: 2,
+            grantedAt: previous.grantedAt,
+            granted: true,
+            needsConsent: false,
+            unified: { granted: true }
+        });
+    });
+
+    it('revogar a versão 2 vale nas duas telas e aceitar a 1 de novo só libera a tela antiga', async () => {
+        const owner = await harness.signUp('ai-rollback-revoked');
+        await setNewVera(harness, owner, true);
+        await allowModel(harness, owner);
+        await setNewVera(harness, owner, false);
+        expect((await harness.call(owner.token, 'DELETE', '/ai/consent')).status).toBe(204);
+
+        const revoked = { granted: false, needsConsent: true, acceptedNoticeVersion: 2 };
+        expect(await consent(owner)).toMatchObject({ ...revoked, noticeVersion: 1 });
+        await setNewVera(harness, owner, true);
+        expect(await consent(owner)).toMatchObject({ ...revoked, noticeVersion: 2, unified: { granted: false } });
+        await setNewVera(harness, owner, false);
+        expect(await consent(owner)).toMatchObject({ ...revoked, noticeVersion: 1 });
+
+        const original = { noticeVersion: 1, source: 'summary_card' };
         expect(await harness.call(owner.token, 'PUT', '/ai/consent', original)).toMatchObject({ status: 200, body: { granted: true } });
+        await setNewVera(harness, owner, true);
+        expect(await consent(owner)).toMatchObject({
+            acceptedNoticeVersion: 1,
+            granted: false,
+            needsConsent: true,
+            unified: { granted: false }
+        });
     });
 
     it('na tela nova o editor concede e revoga para a conta e quem só lê não muda a permissão', async () => {

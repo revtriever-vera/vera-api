@@ -27,12 +27,31 @@ function build(current: AiConsent | null, unified: boolean = false, userId: stri
 }
 
 describe('AiConsentService', () => {
-    it('só vale a permissão da versão da tela e que não foi desligada', () => {
+    it('a versão 2 cobre a 1, a 1 não cobre a 2 e versões desconhecidas não concedem acesso', () => {
         expect(isGrantedBy(null, 1)).toBe(false);
         expect(isGrantedBy(consent({}), 1)).toBe(true);
         expect(isGrantedBy(consent({}), 2)).toBe(false);
-        expect(isGrantedBy(consent({ noticeVersion: 2 }), 1)).toBe(false);
+        expect(isGrantedBy(consent({ noticeVersion: 2 }), 1)).toBe(true);
+        expect(isGrantedBy(consent({ noticeVersion: 3 }), 1)).toBe(false);
+        expect(isGrantedBy(consent({ noticeVersion: 3 }), 2)).toBe(false);
         expect(isGrantedBy(consent({ revokedAt: new Date() }), 1)).toBe(false);
+    });
+
+    it.each([
+        { revokedAt: null, granted: true },
+        { revokedAt: new Date(), granted: false }
+    ])('a ida e volta entre telas preserva o estado da versão 2 (concedida = $granted)', async ({ revokedAt, granted }) => {
+        const { service, newVeraEnabled, grant } = build(consent({ noticeVersion: UNIFIED_NOTICE_VERSION, revokedAt }), true);
+        expect(await service.isGranted()).toBe(granted);
+
+        newVeraEnabled.mockResolvedValue(false);
+        expect(await service.isGranted()).toBe(granted);
+        expect(await service.allowWhatsAppLink(false)).toBe(granted);
+        expect(await service.fileCheck(undefined)()).toBe(false);
+
+        newVeraEnabled.mockResolvedValue(true);
+        expect(await service.isGranted()).toBe(granted);
+        expect(grant).not.toHaveBeenCalled();
     });
 
     it('na tela atual a ajuda é livre e a confirmação vale só para aquele arquivo, mesmo sem aceite da conta', async () => {

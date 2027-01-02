@@ -428,6 +428,20 @@ describe('assistant chat', () => {
         expect((await turn(free, started.turnId)).body).toMatchObject({ status: 'done', answer: { source: 'ai' } });
     });
 
+    it('ao voltar à tela antiga, a versão 2 libera perguntas sobre a conta até a revogação', async () => {
+        const owner = await harness.signUp('chat-unified-return');
+        await setNewVera(harness, owner, true);
+        await allowModel(harness, owner);
+        await setNewVera(harness, owner, false);
+
+        const question = await ask(owner, 'quanto gastei este mês?', 'Você ainda não tem gastos este mês.');
+        expect((await turn(owner, question.turnId)).body.answer).toMatchObject({ source: 'ai', access: 'ok' });
+
+        expect((await harness.call(owner.token, 'DELETE', '/ai/consent')).status).toBe(204);
+        const help = await ask(owner, 'onde vejo meus gastos?');
+        expect((await turn(owner, help.turnId)).body.answer?.source).toBe('help');
+    });
+
     it('na tela nova revogar entre a fila e a resposta impede até a chamada de ajuda', async () => {
         const owner = await harness.signUp('chat-queued');
         await setNewVera(harness, owner, true);

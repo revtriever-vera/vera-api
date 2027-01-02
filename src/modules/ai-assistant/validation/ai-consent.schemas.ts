@@ -10,8 +10,8 @@ export const consentRequestSchema = z
 
 export const consentViewSchema = z.object({
     available: z.boolean().describe('The plan and the installation allow the AI features'),
-    granted: z.boolean().describe('The account accepted the active notice'),
-    needsConsent: z.boolean().describe('The active notice needs to be accepted'),
+    granted: z.boolean().describe('An unrevoked permission covers the current notice. Version 2 also covers version 1'),
+    needsConsent: z.boolean().describe('The account needs to accept the current notice'),
     noticeVersion: z.number().int().describe('Notice version for the current account screen'),
     unified: z
         .object({

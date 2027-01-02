@@ -19,8 +19,14 @@ export interface ConsentPolicy {
 const ORIGINAL: ConsentPolicy = { noticeVersion: AI_NOTICE_VERSION, unified: false };
 const UNIFIED: ConsentPolicy = { noticeVersion: UNIFIED_NOTICE_VERSION, unified: true };
 
-export function isGrantedBy(consent: AiConsent | null, version: number): boolean {
-    return consent?.revokedAt === null && consent.noticeVersion === version;
+export function isGrantedBy(consent: AiConsent | null, requiredVersion: number): boolean {
+    if (consent?.revokedAt !== null) {
+        return false;
+    }
+    return (
+        consent.noticeVersion === requiredVersion ||
+        (requiredVersion === AI_NOTICE_VERSION && consent.noticeVersion === UNIFIED_NOTICE_VERSION)
+    );
 }
 
 @Injectable()
