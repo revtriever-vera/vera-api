@@ -21,7 +21,7 @@ import {
     InvestmentBalanceGroupTotalActiveError,
     InvestmentBalanceNotFoundError
 } from './investment-balances.errors';
-import { BalanceChangeRow, BalanceGroup, BalanceRow, BalanceSource, ReplacedKind } from './investment-balances.types';
+import { BalanceChangeRow, BalanceGroup, BalanceRow, BalanceSource } from './investment-balances.types';
 
 export type PendingBalanceChange = { readonly balanceId: string } & BalanceInverse;
 
@@ -181,10 +181,6 @@ export class InvestmentBalancesDomain {
         requireBalance(await this.balances.discard(undo));
         await this.changes.save(undo, { kind: 'remove' });
         return { undo };
-    }
-
-    public async retireReplacement(kind: ReplacedKind, id: string): Promise<void> {
-        await this.balances.retireByReplaces({ kind, id });
     }
 
     public async undo(undo: UndoBalanceDto): Promise<BalanceUndoResult> {

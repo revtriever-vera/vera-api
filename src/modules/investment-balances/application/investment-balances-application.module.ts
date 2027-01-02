@@ -6,8 +6,6 @@ import { InvestmentBalancesDomainModule } from '../domain/investment-balances-do
 import { InvestmentBalancesAccountExporter } from '../services/investment-balances-account.exporter';
 import { InvestmentBalancesAccountPresence } from '../services/investment-balances-account.presence';
 import { InvestmentBalancesAccountSpreadsheet } from '../services/investment-balances-account.spreadsheet';
-import { InvestmentBalancesPositionRetired } from '../services/investment-balances-position.retired';
-import { InvestmentBalancesTitleRetired } from '../services/investment-balances-title.retired';
 import { InvestmentBalancesService } from '../services/investment-balances.service';
 import { InvestmentBalancesApplication } from './investment-balances.application';
 
@@ -18,9 +16,7 @@ import { InvestmentBalancesApplication } from './investment-balances.application
         InvestmentBalancesService,
         InvestmentBalancesAccountExporter,
         InvestmentBalancesAccountPresence,
-        InvestmentBalancesAccountSpreadsheet,
-        InvestmentBalancesPositionRetired,
-        InvestmentBalancesTitleRetired
+        InvestmentBalancesAccountSpreadsheet
     ],
     exports: [InvestmentBalancesApplication, InvestmentBalancesService]
 })

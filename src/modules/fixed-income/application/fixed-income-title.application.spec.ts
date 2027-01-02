@@ -55,7 +55,6 @@ function build(options: { count?: number; existing?: boolean; removed?: boolean;
     const release = vi.fn().mockResolvedValue(undefined);
     const titleChanged = vi.fn();
     const changed = vi.fn().mockResolvedValue(undefined);
-    const titleRetired = vi.fn().mockResolvedValue(undefined);
     const requireActive = vi
         .fn()
         .mockImplementation((userId: string) =>
@@ -73,9 +72,9 @@ function build(options: { count?: number; existing?: boolean; removed?: boolean;
         { titleChanged } as unknown as FixedIncomeLogService,
         directory(),
         { requireActive } as unknown as MemberDirectoryService,
-        { changed, titleRetired } as unknown as FixedIncomeHoldingsEventsService
+        { changed } as unknown as FixedIncomeHoldingsEventsService
     );
-    return { application, titles, requireActive, resolveBySystemKey, assign, release, titleChanged, changed, titleRetired };
+    return { application, titles, requireActive, resolveBySystemKey, assign, release, titleChanged, changed };
 }
 
 describe('FixedIncomeTitleApplication', () => {
@@ -190,14 +189,13 @@ describe('FixedIncomeTitleApplication', () => {
         await expect(doubles.application.update('title-1', { rateBps: 12000 })).rejects.toBeInstanceOf(TitleNotFoundError);
     });
 
-    it('remove o título, libera a atribuição de classe e aposenta substitutos', async () => {
+    it('remove o título e libera a atribuição de classe', async () => {
         const doubles = build();
 
         await doubles.application.remove('title-1');
 
         expect(doubles.titles.remove).toHaveBeenCalledWith('title-1');
         expect(doubles.release).toHaveBeenCalledWith('fixed_income', 'title-1');
-        expect(doubles.titleRetired).toHaveBeenCalledWith('title-1');
         expect(doubles.titleChanged).toHaveBeenCalledWith('deleted', 'title-1', 'cdb', 'cdi_percent');
     });
 
@@ -208,8 +206,6 @@ describe('FixedIncomeTitleApplication', () => {
         await expect(raced.application.remove('title-1')).rejects.toBeInstanceOf(TitleNotFoundError);
         expect(missing.release).not.toHaveBeenCalled();
         expect(raced.release).not.toHaveBeenCalled();
-        expect(missing.titleRetired).not.toHaveBeenCalled();
-        expect(raced.titleRetired).not.toHaveBeenCalled();
     });
 
     it('grava o emissor informado e o devolve com o conglomerado atual', async () => {

@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { DateUtil } from '../../../shared/utils/date.util';
-import { DecimalUtil } from '../../../shared/utils/decimal.util';
 import { ClassAssignmentService } from '../../allocation/services/class-assignment.service';
 import { ClassResolverService } from '../../allocation/services/class-resolver.service';
 import { MemberDirectoryService } from '../../identity/services/member-directory.service';
@@ -52,7 +51,6 @@ interface PlannedAsset {
     readonly resolved: readonly ResolvedOperation[];
     readonly failures: readonly OperationFailure[];
     readonly quantityDecimals: number;
-    readonly emptied: boolean;
 }
 
 export type { ApplyResult, OperationInput, PositionEffect };
@@ -328,7 +326,6 @@ export class PositionOperationsService {
     ): Promise<PositionSnapshotEntry> {
         const { assetId, before, after } = item.effect;
         if (item.position !== null && sameBalance(before, after)) {
-            await this.retireIfEmptied(item.position, item.emptied);
             return { assetId, holderUserId, state: before === null ? null : { ...before, classId: await this.classOf(item.position) } };
         }
         const classId: string =
@@ -342,23 +339,8 @@ export class PositionOperationsService {
             await this.removePosition(item.position);
             return { assetId, holderUserId, state: null };
         }
-        await this.updatePosition(item.position, before, after, item.emptied);
+        await this.positions.update(item.position.id, { quantity: after.quantity, averagePrice: after.averagePrice });
         return { assetId, holderUserId, state: { ...after, classId } };
-    }
-
-    private async retireIfEmptied(position: Position, emptied: boolean): Promise<void> {
-        if (emptied) {
-            await this.events.positionRetired(position.id);
-        }
-    }
-
-    private async updatePosition(position: Position, before: BalanceState | null, after: BalanceState, emptied: boolean): Promise<void> {
-        await this.positions.update(position.id, { quantity: after.quantity, averagePrice: after.averagePrice });
-        const crossedZero: boolean =
-            emptied || (before !== null && DecimalUtil.of(before.quantity).isZero()) || DecimalUtil.of(after.quantity).isZero();
-        if (crossedZero) {
-            await this.events.positionRetired(position.id);
-        }
     }
 
     private async suggestedClassOf(assetId: string): Promise<string> {
@@ -395,7 +377,6 @@ export class PositionOperationsService {
     private async removePosition(position: Position): Promise<void> {
         await this.positions.remove(position.id);
         await this.assignments.release(POSITION_SUBJECT_TYPE, position.id);
-        await this.events.positionRetired(position.id);
     }
 
     private async assertNoLaterImport(importId: string, stored: readonly InvestmentOperation[]): Promise<void> {
@@ -423,7 +404,7 @@ export class PositionOperationsService {
             return;
         }
         if (current !== null && target !== null) {
-            await this.updatePosition(current, balanceOfPosition(current), target, false);
+            await this.positions.update(current.id, { quantity: target.quantity, averagePrice: target.averagePrice });
             return;
         }
         if (target !== null) {
@@ -461,8 +442,7 @@ function planKnown(
         position,
         resolved: evaluation.resolved,
         failures: [...rejected, ...evaluation.failures],
-        quantityDecimals: asset.quantityDecimals,
-        emptied: evaluation.emptied
+        quantityDecimals: asset.quantityDecimals
     };
 }
 
@@ -491,7 +471,6 @@ function unavailable(
         position,
         resolved: [],
         quantityDecimals: 0,
-        emptied: false,
         failures: group.map((operation: OperationInput): OperationFailure => failureOf(operation, FAILURE_REASONS.assetNotAvailable))
     };
 }
