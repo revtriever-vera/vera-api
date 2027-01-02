@@ -16,6 +16,8 @@ function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
         countCompleted: vi.fn().mockResolvedValue(3),
         findCompletedByHash: vi.fn().mockResolvedValue(found),
         findPeriodsByIds: vi.fn().mockResolvedValue(new Map([['i1', { fromDate: '2026-09-01', toDate: '2026-09-30' }]])),
+        listActiveIdsByAccount: vi.fn().mockResolvedValue(['i1']),
+        hasActiveByAccountExcluding: vi.fn().mockResolvedValue(false),
         softDeleteByAccounts: vi.fn().mockResolvedValue([])
     };
     return { domain: new TransactionImportDomain(repo as unknown as TransactionImportsRepository), repo };
@@ -64,6 +66,10 @@ describe('TransactionImportDomain', () => {
         expect(repo['findPeriodsByIds']).not.toHaveBeenCalled();
         await expect(domain.periodsByIds(['i1'])).resolves.toEqual(new Map([['i1', { fromDate: '2026-09-01', toDate: '2026-09-30' }]]));
         expect(repo['findPeriodsByIds']).toHaveBeenCalledWith(['i1']);
+        await expect(domain.listActiveIdsByAccount('a')).resolves.toEqual(['i1']);
+        expect(repo['listActiveIdsByAccount']).toHaveBeenCalledWith('a');
+        await expect(domain.hasActiveByAccountExcluding('a', ['i1'])).resolves.toBe(false);
+        expect(repo['hasActiveByAccountExcluding']).toHaveBeenCalledWith('a', ['i1']);
         await domain.removeByAccounts([]);
         await domain.removeByAccounts(['a']);
         expect(repo['softDeleteByAccounts']).toHaveBeenCalledTimes(1);
