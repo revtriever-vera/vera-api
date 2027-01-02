@@ -7,6 +7,7 @@ import { TransactionsApplicationModule } from '../../transactions/application/tr
 import { SpendingSummaryDomainModule } from '../domain/spending-summary-domain.module';
 import { MonthlySurplusService } from '../services/monthly-surplus.service';
 import { MonthConfirmationsAccountExporter } from '../services/month-confirmations-account.exporter';
+import { MonthlyPlansAccountExporter } from '../services/monthly-plans-account.exporter';
 import { SpendingExpenseAverageService } from '../services/spending-expense-average.service';
 import { SpendingSettingsAccountExporter } from '../services/spending-settings-account.exporter';
 import { SpendingSettingsReaderService } from '../services/spending-settings-reader.service';
@@ -36,6 +37,7 @@ import { SummaryApplication } from './summary.application';
         SpendingExpenseAverageService,
         SpendingSettingsAccountExporter,
         MonthConfirmationsAccountExporter,
+        MonthlyPlansAccountExporter,
         MonthlySurplusService,
         SpendingSummaryLogService,
         SpendingSummaryMetricsService,
