@@ -156,6 +156,13 @@ function statusOf(effectiveIncomeMinor: number | null, reasons: ReadonlySet<Surp
     return reasons.size > 0 ? 'partial' : 'certain';
 }
 
+function reportedEntries(entries: readonly SurplusEntry[], hasDeclaredIncome: boolean): SurplusEntry[] {
+    if (!hasDeclaredIncome) {
+        return [...entries];
+    }
+    return entries.map((item: SurplusEntry): SurplusEntry => (item.kind === 'income' ? { ...item, countedMinor: 0 } : item));
+}
+
 function assembleSurplus(
     totals: Record<EntryKind, number>,
     reasons: ReadonlySet<SurplusReason>,
@@ -177,7 +184,7 @@ function assembleSurplus(
         savingsGoal: savingsGoalOf(plan.savingsGoal, savedMinor),
         reasons: [...reasons],
         coverage,
-        entries
+        entries: reportedEntries(entries, plan.income.amountMinor !== null)
     };
 }
 
