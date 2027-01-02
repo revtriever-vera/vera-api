@@ -29,8 +29,8 @@ export const confirmationResultSchema = z.object({
 const coverageSchema = z.object({
     confirmed,
     revision,
-    complete: z.boolean().describe('All relevant bank statements cover the month or the user confirmed it'),
-    incompleteAccountIds: z.array(z.string().uuid()).describe('Bank accounts without evidence of full coverage')
+    complete: z.boolean().describe('The month has ended and all bank and card statements cover it or the user confirmed coverage'),
+    incompleteAccountIds: z.array(z.string().uuid()).describe('Bank and card accounts without evidence of full coverage')
 });
 
 const entrySchema = z.object({
@@ -45,7 +45,7 @@ const entrySchema = z.object({
         .number()
         .int()
         .describe('Signed contribution to savings in BRL cents, zero for unverified inflows and settled payments'),
-    cardIssue: z.enum(CARD_ISSUES).nullable().describe('Why this payment needs a statement, even if purchases covered all of its amount'),
+    cardIssue: z.enum(CARD_ISSUES).nullable().describe('Why this payment needs statement details'),
     refundOfId: z.string().uuid().nullable().describe('Purchase whose month this refund reduces, when matched')
 });
 

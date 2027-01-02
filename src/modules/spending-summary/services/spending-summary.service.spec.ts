@@ -21,6 +21,7 @@ function build(today: string = '2026-10-11') {
     ]);
     const monthsWithData = vi.fn().mockResolvedValue(['2026-08', '2026-09']);
     const excludedCurrencyCount = vi.fn().mockResolvedValue(2);
+    const surplus = vi.fn();
     const summaryBuilt = vi.fn();
     const summaryDuration = vi.fn();
     const service = new SpendingSummaryService(
@@ -39,9 +40,9 @@ function build(today: string = '2026-10-11') {
         } as unknown as SpendingSettingsReaderService,
         { summaryBuilt } as unknown as SpendingSummaryLogService,
         { summaryDuration } as unknown as SpendingSummaryMetricsService,
-        { build: vi.fn() } as unknown as MonthlySurplusService
+        { build: surplus } as unknown as MonthlySurplusService
     );
-    return { service, monthlyNetByCategory, monthsWithData, excludedCurrencyCount, summaryBuilt, summaryDuration };
+    return { service, surplus, monthlyNetByCategory, monthsWithData, excludedCurrencyCount, summaryBuilt, summaryDuration };
 }
 
 describe('SpendingSummaryService', () => {
@@ -73,6 +74,14 @@ describe('SpendingSummaryService', () => {
         const summary = await service.build('2026-10');
 
         expect(summary).toMatchObject({ month: '2026-10', isPartial: true, nextMonth: null, previousMonth: '2026-09' });
+    });
+
+    it('repassa o mês ainda aberto no fuso da empresa para o cálculo da sobra', async () => {
+        const { service, surplus } = build('2026-12-31');
+        await service.build('2026-12', true);
+        await service.build('2026-11', true);
+        expect(surplus).toHaveBeenNthCalledWith(1, '2026-12', expect.any(Array), true);
+        expect(surplus).toHaveBeenNthCalledWith(2, '2026-11', expect.any(Array), false);
     });
 
     it('mês futuro é inválido e nada é consultado', async () => {

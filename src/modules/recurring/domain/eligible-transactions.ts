@@ -5,7 +5,9 @@ import { DetectorTransaction, MERCHANT_KEY_MIN_LENGTH, MIRROR_MAX_DAYS, REFUND_M
 export type PairCandidate = Pick<
     DetectorTransaction,
     'id' | 'date' | 'amountMinor' | 'accountId' | 'dictionaryPattern' | 'normalizedDescription' | 'counterpartyKey'
->;
+> & { readonly explicitRefund?: boolean };
+
+type Candidates = readonly PairCandidate[];
 
 function byDateThenId(left: PairCandidate, right: PairCandidate): number {
     return left.date.localeCompare(right.date) || left.id.localeCompare(right.id);
@@ -17,20 +19,20 @@ function pushTo(index: Map<string, PairCandidate[]>, key: string, transaction: P
     index.set(key, bucket);
 }
 
-function closestMirror(candidates: readonly PairCandidate[], outflow: PairCandidate, used: ReadonlySet<string>): PairCandidate | null {
+function closestMirror(rows: Candidates, outflow: PairCandidate, used: ReadonlySet<string>, maxDays: number): PairCandidate | null {
     let best: PairCandidate | null = null;
-    for (const candidate of candidates) {
-        const near: boolean = daysBetween(candidate.date, outflow.date) <= MIRROR_MAX_DAYS;
-        const free: boolean = !used.has(candidate.id) && candidate.accountId !== outflow.accountId;
-        const closer: boolean = best === null || daysBetween(candidate.date, outflow.date) < daysBetween(best.date, outflow.date);
-        if (near && free && closer) {
+    let distance: number = maxDays + 1;
+    for (const candidate of rows) {
+        const days: number = daysBetween(candidate.date, outflow.date);
+        if (days < distance && !used.has(candidate.id) && candidate.accountId !== outflow.accountId) {
             best = candidate;
+            distance = days;
         }
     }
     return best;
 }
 
-function inflowsByAmountOf(transactions: readonly PairCandidate[]): ReadonlyMap<string, readonly PairCandidate[]> {
+function inflowsByAmountOf(transactions: Candidates): ReadonlyMap<string, Candidates> {
     const inflowsByAmount: Map<string, PairCandidate[]> = new Map<string, PairCandidate[]>();
     for (const transaction of transactions) {
         if (transaction.amountMinor > 0) {
@@ -40,24 +42,25 @@ function inflowsByAmountOf(transactions: readonly PairCandidate[]): ReadonlyMap<
     return inflowsByAmount;
 }
 
-export function findMirrorPairs(transactions: readonly PairCandidate[]): ReadonlyMap<string, string> {
-    const pairs: Map<string, string> = new Map();
-    const inflowsByAmount: ReadonlyMap<string, readonly PairCandidate[]> = inflowsByAmountOf(transactions);
+export function findMirrorPairs(transactions: Candidates, maxDays: number = MIRROR_MAX_DAYS): ReadonlyMap<string, PairCandidate> {
+    const pairs: Map<string, PairCandidate> = new Map();
+    const inflowsByAmount: ReadonlyMap<string, Candidates> = inflowsByAmountOf(transactions);
     const mirrored: Set<string> = new Set<string>();
     const outflows: PairCandidate[] = transactions.filter((item: PairCandidate): boolean => item.amountMinor < 0).toSorted(byDateThenId);
     for (const outflow of outflows) {
-        const mirror: PairCandidate | null = closestMirror(inflowsByAmount.get(String(-outflow.amountMinor)) ?? [], outflow, mirrored);
+        const candidates: Candidates = inflowsByAmount.get(String(-outflow.amountMinor)) ?? [];
+        const mirror: PairCandidate | null = closestMirror(candidates, outflow, mirrored, maxDays);
         if (mirror !== null) {
             mirrored.add(mirror.id);
-            pairs.set(outflow.id, mirror.id);
+            pairs.set(outflow.id, mirror);
         }
     }
     return pairs;
 }
 
-export function findMirrorIds(transactions: readonly PairCandidate[]): ReadonlySet<string> {
-    const pairs: ReadonlyMap<string, string> = findMirrorPairs(transactions);
-    return new Set([...pairs.keys(), ...pairs.values()]);
+export function findMirrorIds(transactions: Candidates): ReadonlySet<string> {
+    const pairs: ReadonlyMap<string, PairCandidate> = findMirrorPairs(transactions);
+    return new Set([...pairs.keys(), ...Array.from(pairs.values(), (row: PairCandidate): string => row.id)]);
 }
 
 const REFUND_PREFIX: RegExp = /^(?:(?:ESTORNO|CRED|CREDITO|DEVOLUCAO|REEMBOLSO)\s+)(?:(?:DE|DA|DO)\s+)?/;
@@ -91,7 +94,8 @@ function refundKeys(transaction: PairCandidate): readonly string[] {
 function isRefundOf(inflow: PairCandidate, outflow: PairCandidate): boolean {
     const elapsed: number = signedDaysBetween(outflow.date, inflow.date);
     const gap: number = Math.abs(inflow.amountMinor + outflow.amountMinor);
-    return elapsed >= 0 && elapsed <= REFUND_MAX_DAYS && gap <= REFUND_VALUE_TOLERANCE * -outflow.amountMinor;
+    const partial: boolean = inflow.explicitRefund === true && inflow.amountMinor <= -outflow.amountMinor;
+    return elapsed >= 0 && elapsed <= REFUND_MAX_DAYS && (partial || gap <= REFUND_VALUE_TOLERANCE * -outflow.amountMinor);
 }
 
 function takeRefund(

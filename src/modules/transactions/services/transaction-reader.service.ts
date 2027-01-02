@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { addDays, firstDayOf, lastDayOf } from '../domain/calendar';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { ExportCursor, TransactionDomain } from '../domain/transaction.domain';
 import { toCategoryOrigin, toDateString, toSource } from '../domain/transaction.mapper';
@@ -18,11 +19,9 @@ import {
 
 export type { AccountDateRange, ExportTransaction, RecurrenceTransaction, TransactionFilter };
 
-export interface LedgerTransaction extends Pick<
-    RecurrenceTransaction,
-    'id' | 'accountId' | 'date' | 'amountMinor' | 'description' | 'normalizedDescription' | 'counterpartyKey' | 'categoryId'
-> {
-    readonly importId: string | null;
+export interface LedgerTransaction extends Omit<LedgerRow, 'date' | 'amountMinor'> {
+    readonly date: string;
+    readonly amountMinor: number;
     readonly isCard: boolean;
     readonly numberLast4: string | null;
     readonly institutionName: string | null;
@@ -31,24 +30,29 @@ export interface LedgerTransaction extends Pick<
 export interface MonthlyLedger {
     readonly transactions: readonly LedgerTransaction[];
     readonly activity: readonly AccountDateRange[];
-    readonly bankAccountIds: ReadonlySet<string>;
+    readonly statementAccountIds: ReadonlySet<string>;
 }
 
-function bankIdsOf(account: FinancialAccount): string[] {
-    return account.kind === ACCOUNT_KINDS.creditCard || account.kind === ACCOUNT_KINDS.cash ? [] : [account.id];
+function ledgerRange(
+    month: string,
+    activity: readonly AccountDateRange[],
+    accounts: ReadonlyMap<string, FinancialAccount>,
+    margin: number
+): DateRange {
+    let first: string = firstDayOf(month);
+    for (const span of activity) {
+        if (span.fromDate < first && accounts.get(span.accountId)?.kind === ACCOUNT_KINDS.creditCard) {
+            first = span.fromDate;
+        }
+    }
+    return { fromDate: addDays(first, -margin), toDate: addDays(lastDayOf(month), margin) };
 }
 
 function toLedgerTransaction(row: LedgerRow, account: FinancialAccount): LedgerTransaction {
     return {
-        id: row.id,
-        accountId: row.accountId,
+        ...row,
         date: toDateString(row.date),
         amountMinor: Number(row.amountMinor),
-        description: row.description,
-        normalizedDescription: row.normalizedDescription,
-        counterpartyKey: row.counterpartyKey,
-        categoryId: row.categoryId,
-        importId: row.importId ?? row.absorbedImportId,
         isCard: account.kind === ACCOUNT_KINDS.creditCard,
         numberLast4: account.numberLast4,
         institutionName: account.institutionName
@@ -80,10 +84,9 @@ export class TransactionReaderService {
         private readonly accounts: FinancialAccountDomain
     ) {}
 
-    public async monthlyLedger(month: string, range: DateRange): Promise<MonthlyLedger> {
+    public async monthlyLedger(month: string, margin: number): Promise<MonthlyLedger> {
         const realOnly: boolean = await this.transactions.hasReal();
-        const [rows, activity, accounts]: [LedgerRow[], AccountDateRange[], FinancialAccount[]] = await Promise.all([
-            this.transactions.ledgerRows(range, realOnly),
+        const [activity, accounts]: [AccountDateRange[], FinancialAccount[]] = await Promise.all([
             this.transactions.activitySpans(month, realOnly),
             this.accounts.listAll()
         ]);
@@ -91,12 +94,13 @@ export class TransactionReaderService {
         const byId: Map<string, FinancialAccount> = new Map(
             active.map((account: FinancialAccount): [string, FinancialAccount] => [account.id, account])
         );
-        const bankAccountIds: Set<string> = new Set(active.flatMap((account: FinancialAccount): string[] => bankIdsOf(account)));
+        const rows: LedgerRow[] = await this.transactions.ledgerRows(ledgerRange(month, activity, byId, margin), realOnly);
+        const statements: FinancialAccount[] = active.filter((account: FinancialAccount): boolean => account.kind !== ACCOUNT_KINDS.cash);
         const transactions: LedgerTransaction[] = rows.flatMap((row: LedgerRow): LedgerTransaction[] => {
             const account: FinancialAccount | undefined = byId.get(row.accountId);
             return account === undefined ? [] : [toLedgerTransaction(row, account)];
         });
-        return { transactions, activity, bankAccountIds };
+        return { transactions, activity, statementAccountIds: new Set(statements.map((account: FinancialAccount): string => account.id)) };
     }
 
     public async *pagesForExport(filter: TransactionFilter): AsyncIterable<readonly ExportTransaction[]> {

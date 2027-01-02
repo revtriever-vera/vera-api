@@ -1,179 +1,163 @@
 import { DateUtil } from '../../../shared/utils/date.util';
-import { normalizeDescription } from '../../spending-categories/services/description-normalizer.service';
+import { bankMention } from '../../issuers/services/bank-mention';
+import { PAYMENT_DAYS, PaymentCredits } from '../../recurring/services/transaction-pairs';
 import { CardIssue, SurplusTransaction } from './monthly-surplus.types';
 
-export const CARD_WINDOW_DAYS: number = 45;
+const CLOSE_DAYS: number = 7;
+const ADVANCE_DAYS: number = 15;
+export const CARD_LOOKAHEAD_DAYS: number = ADVANCE_DAYS + PAYMENT_DAYS;
+const LAST_FOUR: RegExp = /(?:\bFINAL\b|\bCART[AÃ]O\b|\*{2,4})[ :#-]*(\d{4})\b(?![./-]\d)/i;
 
 export interface CardPayment {
-    readonly undetailedMinor: number;
+    readonly countedMinor: number;
     readonly reason: CardIssue | null;
 }
 
-interface DailyCharges {
+interface PriorPayment {
+    readonly id: string;
     readonly date: string;
-    readonly refunds: Map<string, number>;
-    amount: number;
+    readonly amount: number;
+    readonly requireExact: boolean;
 }
 
-interface Bill {
-    readonly card: SurplusTransaction;
-    readonly institution: string;
-    readonly days: Map<string, DailyCharges>;
-    readonly paymentsByPriorTotal: Map<number, SurplusTransaction>;
-    paid: number;
+interface Card {
+    readonly last4: string | null;
+    readonly bank: string | undefined;
+    readonly purchases: Map<string, number>;
+    debt: number;
+    previous?: PriorPayment;
 }
 
-interface Balance {
-    readonly bill: Bill;
-    readonly days: readonly DailyCharges[];
+function cardsOf(rows: readonly SurplusTransaction[]): Map<string, Card> {
+    const cards: Map<string, Card> = new Map();
+    for (const row of rows) {
+        if (row.isCard && !cards.has(row.accountId)) {
+            cards.set(row.accountId, {
+                last4: row.numberLast4,
+                bank: bankMention(row.institutionName ?? ''),
+                purchases: new Map(),
+                debt: 0
+            });
+        }
+    }
+    return cards;
+}
+
+function candidates(cards: ReadonlyMap<string, Card>, payment: SurplusTransaction, credit: string | undefined): Card[] {
+    if (credit !== undefined) {
+        const linked: Card | undefined = cards.get(credit);
+        return linked === undefined ? [] : [linked];
+    }
+    const text: string = payment.description.replace(/\bCART[AÃ]O\s+(?:19|20)\d{2}\b/gi, ' ');
+    const last4: string | undefined = LAST_FOUR.exec(text)?.[1];
+    let pool: Card[] = [...cards.values()];
+    if (last4 !== undefined) {
+        const known: Card[] = pool.filter((card: Card): boolean => card.last4 === last4);
+        pool = known.length > 0 ? known : pool.filter((card: Card): boolean => card.last4 === null);
+    }
+    const bank: string | undefined = bankMention(payment.normalizedDescription) ?? bankMention(payment.description);
+    return bank === undefined ? pool : pool.filter((card: Card): boolean => card.bank === bank);
+}
+
+function available(card: Card, date: string, amount: number): number {
+    let debt: number = card.debt;
+    for (let offset: number = 0; offset < CLOSE_DAYS && debt !== amount; offset++) {
+        debt -= card.purchases.get(DateUtil.shiftIsoDate(date, -offset)) ?? 0;
+    }
+    return Math.max(0, debt);
+}
+
+function post(card: Card, row: SurplusTransaction): void {
+    if (row.categoryKey === 'card_payment') {
+        card.debt -= Math.min(row.amountMinor, available(card, row.date, row.amountMinor));
+        return;
+    }
+    card.debt -= row.amountMinor;
+    if (row.amountMinor < 0) {
+        card.purchases.set(row.date, (card.purchases.get(row.date) ?? 0) - row.amountMinor);
+    }
+}
+
+interface Offer {
+    readonly card: Card;
     readonly total: number;
-    readonly latest: string;
+    readonly prior: number;
+}
+
+function offer(card: Card, payment: SurplusTransaction, results: ReadonlyMap<string, CardPayment>): Offer {
+    const amount: number = -payment.amountMinor;
+    const previous: PriorPayment | undefined = card.previous;
+    if (
+        previous !== undefined &&
+        previous.date >= DateUtil.shiftIsoDate(payment.date, -ADVANCE_DAYS) &&
+        results.get(previous.id)?.countedMinor !== 0
+    ) {
+        const combined: number = previous.amount + amount;
+        const total: number = available(card, payment.date, combined);
+        const recent: boolean = previous.date >= DateUtil.shiftIsoDate(payment.date, -CLOSE_DAYS);
+        if (total === combined || (recent && !previous.requireExact && total >= previous.amount)) {
+            return { card, total: total - previous.amount, prior: previous.amount };
+        }
+    }
+    return { card, total: available(card, payment.date, amount), prior: 0 };
 }
 
 function byDate(a: SurplusTransaction, b: SurplusTransaction): number {
-    return a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
+    return a.date.localeCompare(b.date) || Number(b.isCard) - Number(a.isCard) || a.id.localeCompare(b.id);
 }
 
-function isCharge(row: SurplusTransaction): boolean {
-    if (!row.isCard || row.categoryKind === 'transfer' || row.categoryKind === 'income') {
-        return false;
+function applyPayment(selected: Offer, payment: SurplusTransaction, linked: boolean, results: Map<string, CardPayment>): void {
+    const { card, total, prior }: Offer = selected;
+    if (prior > 0 && card.previous !== undefined) {
+        results.set(card.previous.id, { countedMinor: 0, reason: null });
     }
-    return row.amountMinor < 0 || row.categoryKind === 'expense';
-}
-
-function addCharge(bill: Bill, row: SurplusTransaction, refund: SurplusTransaction | undefined): void {
-    const day: DailyCharges = bill.days.get(row.date) ?? { date: row.date, amount: 0, refunds: new Map() };
-    day.amount -= row.amountMinor;
-    if (refund !== undefined) {
-        day.refunds.set(refund.date, (day.refunds.get(refund.date) ?? 0) + refund.amountMinor);
+    const covered: number = Math.min(-payment.amountMinor, total);
+    const countedMinor: number = payment.amountMinor + covered;
+    card.debt -= covered + prior;
+    card.previous = undefined;
+    if (countedMinor < 0 && (linked || card.debt >= -countedMinor)) {
+        card.previous = { id: payment.id, date: payment.date, amount: -countedMinor, requireExact: card.debt < -countedMinor };
     }
-    bill.days.set(row.date, day);
+    const issue: CardIssue = covered > 0 ? 'card_total_mismatch' : 'missing_card_statement';
+    results.set(payment.id, { countedMinor, reason: countedMinor === 0 ? null : issue });
 }
 
-function billsOf(rows: readonly SurplusTransaction[], refunds: ReadonlyMap<string, SurplusTransaction>): Bill[] {
-    const bills: Map<string, Bill> = new Map();
-    const charges: SurplusTransaction[] = rows.filter(isCharge).sort(byDate);
-    for (const row of charges) {
-        const key: string = row.accountId + ':' + (row.importId ?? '');
-        const bill: Bill = bills.get(key) ?? {
-            card: row,
-            institution: normalizeDescription(row.institutionName ?? ''),
-            days: new Map(),
-            paymentsByPriorTotal: new Map(),
-            paid: 0
-        };
-        addCharge(bill, row, refunds.get(row.id));
-        bills.set(key, bill);
-    }
-    return [...bills.values()];
-}
-
-function amountOn(day: DailyCharges, date: string): number {
-    let amount: number = day.amount;
-    for (const [posted, refund] of day.refunds) {
-        if (posted <= date) {
-            amount -= refund;
-        }
-    }
-    return amount;
-}
-
-function balanceOf(bill: Bill, cutoff: string, date: string): Balance {
-    const days: DailyCharges[] = [...bill.days.values()].filter((day: DailyCharges): boolean => day.date >= cutoff && day.date <= date);
-    const total: number = days.reduce((sum: number, day: DailyCharges): number => sum + amountOn(day, date), 0);
-    return { bill, days, total, latest: days.at(-1)?.date ?? '' };
-}
-
-function matchingCards(bills: readonly Bill[], payment: SurplusTransaction, credit: SurplusTransaction | undefined): readonly Bill[] {
-    const last4: string | null = /(?:^|\D)(\d{4})(?!\d)/.exec(payment.description)?.[1] ?? null;
-    if (credit?.isCard === true && (last4 === null || credit.numberLast4 === null || credit.numberLast4 === last4)) {
-        return bills.filter(({ card }: Bill): boolean => card.accountId === credit.accountId);
-    }
-    return last4 === null ? bills : bills.filter(({ card }: Bill): boolean => card.numberLast4 === last4);
-}
-
-function candidatesFor(bills: readonly Bill[], payment: SurplusTransaction, credit: SurplusTransaction | undefined): Balance[] {
-    const cutoff: string = DateUtil.shiftIsoDate(payment.date, -CARD_WINDOW_DAYS);
-    const candidates: Balance[] = matchingCards(bills, payment, credit)
-        .map((bill: Bill): Balance => balanceOf(bill, cutoff, payment.date))
-        .filter((balance: Balance): boolean => balance.total > 0)
-        .sort((a: Balance, b: Balance): number => b.latest.localeCompare(a.latest));
-    const named: Balance[] = candidates.filter(
-        ({ bill }: Balance): boolean => bill.institution !== '' && payment.normalizedDescription.includes(bill.institution)
-    );
-    return named.length > 0 ? named : candidates;
-}
-
-function chooseBill(candidates: readonly Balance[], amount: number): Balance | undefined {
-    const exact: Balance | undefined = candidates.find((balance: Balance): boolean => balance.total === amount);
-    if (exact !== undefined) {
-        return exact;
-    }
-    const cards: Set<string> = new Set(candidates.map(({ bill }: Balance): string => bill.card.accountId));
-    return cards.size === 1 ? candidates[0] : undefined;
-}
-
-function settleIfExact(balance: Balance, payment: SurplusTransaction, results: Map<string, CardPayment>): void {
-    const { bill, days, total }: Balance = balance;
-    bill.paymentsByPriorTotal.set(bill.paid, payment);
-    bill.paid -= payment.amountMinor;
-    const paidBeforeGroup: number = bill.paid - total;
-    const first: SurplusTransaction | undefined = bill.paymentsByPriorTotal.get(paidBeforeGroup);
-    if (first === undefined || first.date < (days[0]?.date ?? '')) {
+function pay(cards: readonly Card[], payment: SurplusTransaction, linked: boolean, results: Map<string, CardPayment>): void {
+    const offers: Offer[] = cards.map((card: Card): Offer => offer(card, payment, results));
+    const exact: Offer[] = offers.filter((item: Offer): boolean => item.total === -payment.amountMinor);
+    const matches: Offer[] = offers.length === 1 ? offers : exact;
+    if (matches.length === 1 && matches[0] !== undefined) {
+        applyPayment(matches[0], payment, linked, results);
         return;
     }
-    for (const [priorTotal, part] of bill.paymentsByPriorTotal) {
-        if (priorTotal >= paidBeforeGroup) {
-            results.set(part.id, { undetailedMinor: 0, reason: null });
+    for (const card of cards) {
+        if (card.debt >= -payment.amountMinor) {
+            card.previous = { id: payment.id, date: payment.date, amount: -payment.amountMinor, requireExact: true };
         }
     }
-    bill.paymentsByPriorTotal.clear();
-    bill.paid = 0;
-    for (const day of days) {
-        bill.days.delete(day.date);
-    }
+    results.set(payment.id, { countedMinor: payment.amountMinor, reason: 'missing_card_statement' });
 }
 
-function coverDifference(balance: Balance | undefined, payment: SurplusTransaction): CardPayment {
-    if (balance === undefined) {
-        return { undetailedMinor: -payment.amountMinor, reason: 'missing_card_statement' };
-    }
-    const amount: number = -payment.amountMinor;
-    let left: number = amount;
-    for (const day of balance.days) {
-        const due: number = amountOn(day, payment.date);
-        if (amount < balance.total && left < due) {
-            day.amount -= left;
-            break;
-        }
-        balance.bill.days.delete(day.date);
-        left -= due;
-    }
-    return { undetailedMinor: Math.max(0, amount - balance.total), reason: 'card_total_mismatch' };
-}
-
-export function reconcileCardPayments(
-    rows: readonly SurplusTransaction[],
-    refunds: ReadonlyMap<string, SurplusTransaction>,
-    credits: ReadonlyMap<string, SurplusTransaction>
-): ReadonlyMap<string, CardPayment> {
-    const bills: Bill[] = billsOf(rows, refunds);
-    const payments: SurplusTransaction[] = rows
-        .filter((row: SurplusTransaction): boolean => row.categoryKey === 'card_payment' && row.amountMinor < 0)
+function eventsOf(rows: readonly SurplusTransaction[], credits: PaymentCredits): SurplusTransaction[] {
+    const paired: Set<string> = new Set(Array.from(credits.values(), ({ id }: { id: string }): string => id));
+    return rows
+        .filter((row: SurplusTransaction): boolean =>
+            row.isCard ? !paired.has(row.id) : row.amountMinor < 0 && (row.categoryKey === 'card_payment' || credits.has(row.id))
+        )
         .sort(byDate);
+}
+
+export function reconcileCardPayments(rows: readonly SurplusTransaction[], credits: PaymentCredits): ReadonlyMap<string, CardPayment> {
+    const cards: Map<string, Card> = cardsOf(rows);
     const results: Map<string, CardPayment> = new Map();
-    const match = (payment: SurplusTransaction): Balance | undefined =>
-        chooseBill(candidatesFor(bills, payment, credits.get(payment.id)), -payment.amountMinor);
-    for (const payment of payments) {
-        const balance: Balance | undefined = match(payment);
-        if (balance !== undefined) {
-            settleIfExact(balance, payment, results);
+    for (const row of eventsOf(rows, credits)) {
+        const card: Card | undefined = cards.get(row.accountId);
+        if (card !== undefined) {
+            post(card, row);
+            continue;
         }
-    }
-    for (const payment of payments) {
-        if (!results.has(payment.id)) {
-            results.set(payment.id, coverDifference(match(payment), payment));
-        }
+        const credit: string | undefined = credits.get(row.id)?.accountId;
+        pay(candidates(cards, row, credit), row, credit !== undefined, results);
     }
     return results;
 }

@@ -273,16 +273,7 @@ export interface AccountDateRange extends DateRange {
 
 export type LedgerRow = Pick<
     Transaction,
-    | 'id'
-    | 'accountId'
-    | 'date'
-    | 'amountMinor'
-    | 'description'
-    | 'normalizedDescription'
-    | 'counterpartyKey'
-    | 'categoryId'
-    | 'importId'
-    | 'absorbedImportId'
+    'id' | 'accountId' | 'date' | 'amountMinor' | 'description' | 'normalizedDescription' | 'counterpartyKey' | 'categoryId'
 >;
 
 export interface CategoryNet {

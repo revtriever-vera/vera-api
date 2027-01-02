@@ -20,8 +20,7 @@ function transaction(date: string, accountId: string): LedgerTransaction {
         description: 'shop',
         normalizedDescription: 'SHOP',
         counterpartyKey: null,
-        importId: null,
-        isCard: false,
+        isCard: accountId === 'card',
         numberLast4: null,
         institutionName: null
     };
@@ -31,18 +30,18 @@ function ledger(...activity: AccountDateRange[]): MonthlyLedger {
     return {
         activity,
         transactions: activity.flatMap((span) => [transaction(span.fromDate, span.accountId), transaction(span.toDate, span.accountId)]),
-        bankAccountIds: new Set(['bank', 'other'])
+        statementAccountIds: new Set(['bank', 'other', 'card'])
     };
 }
 
 describe('month coverage', () => {
-    it('uses the declared period even with a single row and never stretches a partial declaration to the dates of transactions', () => {
+    it('aceita o período declarado ou os dois extremos observados na mesma conta', () => {
         const sparse = ledger(range('2026-12-14', '2026-12-14'));
         const full = ledger(range('2026-12-01', '2026-12-31'));
         expect(monthCoverage(MONTH, sparse, [range('2026-11-30', '2026-12-31')], UNCONFIRMED).complete).toBe(true);
         expect(monthCoverage(MONTH, full, [range('2026-12-02', '2026-12-31')], UNCONFIRMED)).toMatchObject({
-            complete: false,
-            incompleteAccountIds: ['bank']
+            complete: true,
+            incompleteAccountIds: []
         });
     });
 
@@ -62,28 +61,47 @@ describe('month coverage', () => {
         expect(monthCoverage('2024-02', ledger(range('2024-02-05', '2024-02-24')), [], UNCONFIRMED).complete).toBe(false);
     });
 
-    it('accepts transactions straddling the month and reports a gap on another bank account', () => {
+    it('exige movimento no mês mesmo se há lançamentos antes e depois dele', () => {
         const span = range('2025-10-31', '2027-06-01');
         const other = range('2026-12-15', '2026-12-31', 'other');
-        expect(monthCoverage(MONTH, ledger(span), [], UNCONFIRMED).complete).toBe(true);
-        expect(monthCoverage(MONTH, ledger(span, other), [], UNCONFIRMED)).toMatchObject({
+        const data = ledger(span, other);
+        const withActivity = { ...data, transactions: [...data.transactions, transaction('2026-12-20', 'bank')] };
+        expect(monthCoverage(MONTH, ledger(span), [], UNCONFIRMED).complete).toBe(false);
+        expect(monthCoverage(MONTH, withActivity, [], UNCONFIRMED)).toMatchObject({
             complete: false,
             incompleteAccountIds: ['other']
         });
-        expect(monthCoverage(MONTH, ledger(span, other), [], { confirmed: true, revision: 'new' })).toMatchObject({
+        expect(monthCoverage(MONTH, withActivity, [], { confirmed: true, revision: 'new' })).toMatchObject({
             complete: true,
             incompleteAccountIds: [],
             revision: 'new'
         });
     });
 
-    it('never joins early and late dates of different accounts or uses a credit card cycle for bank coverage', () => {
+    it('exige cobertura separada de cada conta e cartão', () => {
         const early = range('2026-12-03', '2026-12-10');
         const late = range('2026-12-17', '2026-12-28', 'other');
         const card = range('2026-12-01', '2026-12-31', 'card');
         expect(monthCoverage(MONTH, ledger(early, late, card), [card], UNCONFIRMED).incompleteAccountIds).toEqual(['bank', 'other']);
         expect(monthCoverage(MONTH, ledger(late, early, card), [card], UNCONFIRMED).incompleteAccountIds).toEqual(['bank', 'other']);
-        expect(monthCoverage(MONTH, ledger(card), [card], UNCONFIRMED).complete).toBe(false);
+        expect(monthCoverage(MONTH, ledger(card), [card], UNCONFIRMED).complete).toBe(true);
+        const partial = range('2026-12-01', '2026-12-10', 'card');
+        expect(monthCoverage(MONTH, ledger(partial), [], UNCONFIRMED).incompleteAccountIds).toEqual(['card']);
         expect(monthCoverage(MONTH, ledger(), [], UNCONFIRMED).complete).toBe(false);
+    });
+
+    it('mantém o mês corrente incompleto mesmo com período declarado e confirmação', () => {
+        const full = range('2026-12-01', '2026-12-31');
+        const confirmed = { confirmed: true, revision: 'revision' };
+        expect(monthCoverage(MONTH, ledger(full), [full], confirmed, true).complete).toBe(false);
+        expect(monthCoverage(MONTH, ledger(full), [full], confirmed, false).complete).toBe(true);
+    });
+
+    it('cobra o extrato de quem teve movimento em outubro ou novembro, sem exigir o de uma conta parada desde setembro', () => {
+        const full = range('2026-12-01', '2026-12-31');
+        const recent = range('2026-09-01', '2026-10-01', 'other');
+        const inactive = range('2026-09-01', '2026-09-30', 'other');
+        expect(monthCoverage(MONTH, ledger(full, recent), [], UNCONFIRMED).incompleteAccountIds).toEqual(['other']);
+        expect(monthCoverage(MONTH, ledger(full, inactive), [], UNCONFIRMED).complete).toBe(true);
     });
 });

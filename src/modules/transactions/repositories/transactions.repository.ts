@@ -317,18 +317,7 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
 
     public async ledgerRows(range: DateRange, realOnly: boolean): Promise<LedgerRow[]> {
         return this.inDateRange(this.ledgerQuery(realOnly), range.fromDate, range.toDate)
-            .select([
-                'id',
-                'accountId',
-                'date',
-                'amountMinor',
-                'description',
-                'normalizedDescription',
-                'counterpartyKey',
-                'categoryId',
-                'importId',
-                'absorbedImportId'
-            ])
+            .select(['id', 'accountId', 'date', 'amountMinor', 'description', 'normalizedDescription', 'counterpartyKey', 'categoryId'])
             .orderBy('date')
             .orderBy('id')
             .execute();
@@ -339,7 +328,6 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
             .select((eb) => ['accountId', eb.fn.min('date').as('first'), eb.fn.max('date').as('last')])
             .groupBy('accountId')
             .having((eb) => eb(eb.fn.min('date'), '<=', this.day(eb, lastDayOf(month))))
-            .having((eb) => eb(eb.fn.max('date'), '>=', this.day(eb, firstDayOf(month))))
             .execute();
         return rows.map(({ accountId, first, last }: ActivitySpan): AccountDateRange => ({
             accountId,

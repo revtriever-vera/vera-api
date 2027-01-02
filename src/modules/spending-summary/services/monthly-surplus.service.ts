@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { PAIR_WINDOW_DAYS } from '../../recurring/services/transaction-pairs';
 import { TransactionImportService } from '../../transactions/services/transaction-import.service';
 import {
     AccountDateRange,
@@ -6,10 +7,11 @@ import {
     MonthlyLedger,
     TransactionReaderService
 } from '../../transactions/services/transaction-reader.service';
+import { CARD_LOOKAHEAD_DAYS } from '../domain/card-statements';
 import { MonthConfirmationDomain } from '../domain/month-confirmation.domain';
 import { monthCoverage } from '../domain/month-coverage';
 import { ConfirmationChange, ConfirmationResult, MonthConfirmation, MonthCoverage } from '../domain/month-coverage.types';
-import { calculateSurplus, surplusWindow } from '../domain/monthly-surplus';
+import { calculateSurplus } from '../domain/monthly-surplus';
 import { MonthlySurplus, SurplusTransaction } from '../domain/monthly-surplus.types';
 import { CategoryInfo } from '../domain/spending-summary.types';
 
@@ -31,13 +33,13 @@ export class MonthlySurplusService {
         private readonly confirmations: MonthConfirmationDomain
     ) {}
 
-    public async build(month: string, categories: readonly CategoryInfo[]): Promise<MonthlySurplus> {
+    public async build(month: string, categories: readonly CategoryInfo[], isPartial: boolean): Promise<MonthlySurplus> {
         const [ledger, periods, confirmation]: [MonthlyLedger, AccountDateRange[], MonthConfirmation] = await Promise.all([
-            this.transactions.monthlyLedger(month, surplusWindow(month)),
+            this.transactions.monthlyLedger(month, Math.max(PAIR_WINDOW_DAYS, CARD_LOOKAHEAD_DAYS)),
             this.imports.declaredPeriods(month),
             this.confirmations.current(month)
         ]);
-        const coverage: MonthCoverage = monthCoverage(month, ledger, periods, confirmation);
+        const coverage: MonthCoverage = monthCoverage(month, ledger, periods, confirmation, isPartial);
         return calculateSurplus(month, categorize(ledger.transactions, categories), coverage);
     }
 

@@ -119,8 +119,9 @@ describe('monthly surplus', () => {
             savedMinor: 55_000,
             undetailedCardMinor: 0,
             unverifiedInflowMinor: 0,
-            status: 'certain',
-            reasons: []
+            status: 'partial',
+            reasons: ['incomplete_month'],
+            coverage: { complete: false, incompleteAccountIds: [invoice.accountId] }
         });
         const exported = await harness.call<{ sections: { transactions: { imports: unknown[] } } }>(owner.token, 'GET', '/account/export');
         expect(exported.body.sections.transactions.imports).toContainEqual(
@@ -139,12 +140,12 @@ describe('monthly surplus', () => {
         expect(await surplus(owner)).toMatchObject({ coverage: { complete: false }, expensesMinor: 0, status: 'no_income' });
     });
 
-    it('treats the declared period as authoritative and uses calendar edges only for files without a period', async () => {
+    it('aceita os extremos do mês mesmo quando o arquivo declara um período parcial', async () => {
         const owner = await harness.signUp('declared');
         const partial = BANK.replace('20251201000000', '20251203000000').replace('20251206', '20251203').replace('20251220', '20251229');
-        const statement = await commit(owner, partial);
+        await commit(owner, partial);
         expect(await surplus(owner)).toMatchObject({
-            coverage: { complete: false, incompleteAccountIds: [statement.accountId] },
+            coverage: { complete: true, incompleteAccountIds: [] },
             expensesMinor: 625_000,
             savedMinor: -125_000
         });
@@ -289,5 +290,115 @@ describe('monthly surplus', () => {
         expect((await harness.call(owner.token, 'PUT', COVERAGE, { ...input, expectedRevision: 'invalid' })).status).toBe(400);
         expect((await harness.call(owner.token, 'PUT', COVERAGE, { ...input, month: '2999-01' })).status).toBe(422);
         expect((await harness.call(owner.token, 'GET', SUMMARY + MONTH + '&includeSurplus=no')).status).toBe(400);
+    });
+
+    describe('conciliação e cobertura dos extratos', () => {
+        type Line = [date: string, amount: string, text: string];
+        const statement = (bank: string, from: string, to: string, ...lines: Line[]): string =>
+            [
+                `<OFX><CURDEF>BRL<BANKACCTFROM><BANKID>${bank}<ACCTID>00001234<ACCTTYPE>CHECKING</BANKACCTFROM>`,
+                `<BANKTRANLIST><DTSTART>${from}<DTEND>${to}`,
+                ...lines.map(([d, v, t], i) => `<STMTTRN><DTPOSTED>${d}<TRNAMT>${v}<FITID>${bank}${d}${String(i)}<NAME>${t}</STMTTRN>`),
+                '</BANKTRANLIST></OFX>'
+            ].join('\n');
+        const december = (...lines: Line[]): string =>
+            statement('341', '20251201', '20251231', ['20251206', '5000.00', 'SALARIO'], ['20251220', '-3750.00', 'ALUGUEL'], ...lines);
+        const paid = (text: string, amount: string = '-2500.00'): string => december(['20251210', amount, text]);
+        const invoice = (...lines: string[]): string => ['date,title,amount', ...lines].join('\n');
+        const NUBANK = 'PAGAMENTO FATURA NUBANK';
+        const A = '2025-11-18,Loja A,1800.00';
+        const B = '2025-12-02,Loja B,700.00';
+        const INTER =
+            '<OFX><FI><ORG>Banco Inter</FI><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>7777</CCACCTFROM><BANKTRANLIST>\n<STMTTRN><DTPOSTED>20251120<TRNAMT>-3000.00<FITID>i1<MEMO>Loja C</STMTTRN>\n</BANKTRANLIST></CCSTMTRS></OFX>';
+
+        it('reconhece o adiantamento no último dia do mês com o saldo compensado quatro dias depois do débito seguinte', async () => {
+            const owner = await harness.signUp('advance');
+            await commit(owner, statement('341', '20251101', '20251130', ['20251130', '-500.00', NUBANK]));
+            await commit(owner, december(['20251215', '-1000.00', 'PAG BOLETO NU PAGAMENTOS SA']));
+            await commit(
+                owner,
+                invoice('2025-12-01,Pagamento recebido,-500.00', '2025-12-03,Loja A,1500.00', '2025-12-19,Pagamento recebido,-1000.00')
+            );
+            expect(await surplus(owner, '2025-11')).toMatchObject({ expensesMinor: 0, undetailedCardMinor: 0 });
+            expect(await surplus(owner)).toMatchObject({ expensesMinor: 525_000, undetailedCardMinor: 0 });
+        });
+
+        it.each<[string, string[], object]>([
+            [
+                'reúne as compras da fatura aberta e do reenvio da fechada',
+                [paid(NUBANK), invoice(A), invoice(A, B)],
+                { expensesMinor: 445_000 }
+            ],
+            [
+                'liga o débito sem categoria ao pagamento recebido no cartão',
+                [paid('PAG BOLETO NU PAGAMENTOS SA'), CARD],
+                { expensesMinor: 445_000 }
+            ],
+            [
+                'ignora o ano de uma data ao procurar o final do cartão',
+                [paid('PAGAMENTO FATURA 12/2025'), invoice(A, B)],
+                { expensesMinor: 445_000 }
+            ],
+            ['mantém o pagamento do Nubank sem detalhe quando só há cartão do Inter', [paid(NUBANK), INTER], { expensesMinor: 625_000 }],
+            [
+                'preserva o Pix a terceiro quando há um resgate e um Pix entre contas próprias',
+                [
+                    december(['20251222', '2000.00', 'RESGATE CDB'], ['20251222', '-2000.00', 'PIX ENVIADO MARCOS LIMA']),
+                    statement(
+                        '77',
+                        '20251201',
+                        '20251231',
+                        ['20251222', '2000.00', 'PIX RECEBIDO MARCOS LIMA'],
+                        ['20251222', '-2000.00', 'PIX ENVIADO JOSE PEREIRA']
+                    )
+                ],
+                { expensesMinor: 575_000 }
+            ],
+            [
+                'carrega o saldo após o pagamento mínimo até a fatura seguinte',
+                [
+                    statement('341', '20251101', '20251130', ['20251110', '-300.00', NUBANK]),
+                    paid(NUBANK, '-2900.00'),
+                    invoice('2025-10-28,Loja A,2000.00'),
+                    invoice('2025-11-15,Loja C,1000.00', '2025-12-01,Juros,200.00')
+                ],
+                { expensesMinor: 395_000 }
+            ],
+            [
+                'inclui a parcela lançada na data original da compra',
+                [paid(NUBANK), invoice('2025-09-15,Loja Sul - Parcela 3/6,120.00', '2025-11-18,Loja A,1680.00', B)],
+                { expensesMinor: 445_000 }
+            ],
+            [
+                'busca a parcela de junho sem contar a compra de dezembro duas vezes',
+                [paid(NUBANK), invoice('2025-06-15,Curso 06/12,500.00', '2025-11-18,Loja A,1300.00', B, '2025-12-29,Loja C,600.00')],
+                { status: 'certain', expensesMinor: 505_000, undetailedCardMinor: 0 }
+            ],
+            [
+                'desconta o estorno parcial da compra na mesma loja',
+                [december(['20251211', '-1000.00', 'LOJA SUL'], ['20251215', '300.00', 'ESTORNO LOJA SUL'])],
+                { expensesMinor: 445_000 }
+            ],
+            [
+                'avisa que falta dezembro no banco com movimento só em novembro',
+                [december(), statement('77', '20251101', '20251130', ['20251105', '-900.00', 'ESCOLA'])],
+                { status: 'partial' }
+            ],
+            ['avisa que falta o restante do mês após o fechamento do cartão', [paid(NUBANK), invoice(A, B)], { status: 'partial' }],
+            [
+                'aceita o CSV do mês inteiro junto com o OFX parcial',
+                [
+                    statement('260', '20251201', '20251215', ['20251206', '5000.00', 'SALARIO']),
+                    'Data,Valor,Identificador,Descricao\n02/12/2025,-50.00,c1,PADARIA\n06/12/2025,5000.00,c2,SALARIO\n30/12/2025,-100.00,c3,FARMACIA'
+                ],
+                { status: 'certain' }
+            ]
+        ])('%s', async (_name, files, expected) => {
+            const owner = await harness.signUp('review');
+            for (const file of files) {
+                await commit(owner, file);
+            }
+            expect(await surplus(owner)).toMatchObject(expected);
+        });
     });
 });

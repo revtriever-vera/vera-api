@@ -60,7 +60,9 @@ export class SpendingSummaryService {
         const month: string = resolveMonth(requestedMonth, today);
         const input: SummaryInput = await this.inputFor(month, today);
         const base: MonthlySummary = calculateSummary(input);
-        const summary: MonthlySummary = includeSurplus ? { ...base, surplus: await this.surplus.build(month, input.categories) } : base;
+        const summary: MonthlySummary = includeSurplus
+            ? { ...base, surplus: await this.surplus.build(month, input.categories, input.isPartial) }
+            : base;
         const durationMs: number = Date.now() - startedAt;
         this.logs.summaryBuilt(month, summary.isPartial, summary.categories.length, durationMs);
         this.metrics.summaryDuration(durationMs);
