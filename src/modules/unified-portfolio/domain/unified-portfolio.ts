@@ -1,5 +1,5 @@
-import { BalanceGroup, InvestmentBalance } from '../../investment-balances/services/investment-balances.service';
-import { BRL_CURRENCY, GroupedHolding, INVESTMENT_GROUPS } from '../../portfolio/services/holding-groups.service';
+import { BalanceGroup, BalanceRecord, InvestmentBalance } from '../../investment-balances/services/investment-balances.service';
+import { BRL_CURRENCY, GroupedHolding, INVESTMENT_GROUPS, sameHoldingSnapshot } from '../../portfolio/services/holding-groups.service';
 import { sharesBpsOf } from '../../portfolio/services/portfolio-snapshot.service';
 import {
     ReplacedByReason,
@@ -40,29 +40,51 @@ function emptyMap<T>(): Map<BalanceGroup, T[]> {
     return new Map<BalanceGroup, T[]>(INVESTMENT_GROUPS.map((group: BalanceGroup): [BalanceGroup, T[]] => [group, []]));
 }
 
-function indexReplacements(balances: readonly InvestmentBalance[]): ReadonlyMap<string, InvestmentBalance> {
+function effectiveTargetOf(
+    record: BalanceRecord,
+    holdingsByKey: ReadonlyMap<string, GroupedHolding>,
+    groupTotals: ReadonlyMap<BalanceGroup, InvestmentBalance>
+): GroupedHolding | null {
+    const { balance, snapshot } = record;
+    if (balance.replaces === null) {
+        return null;
+    }
+    const holding: GroupedHolding | undefined = holdingsByKey.get(holdingKeyOf(balance.replaces.kind, balance.replaces.id));
+    if (holding === undefined || !sameHoldingSnapshot(snapshot, holding.snapshot) || groupTotals.has(holding.group)) {
+        return null;
+    }
+    return holding;
+}
+
+function indexReplacements(
+    balances: readonly BalanceRecord[],
+    holdingsByKey: ReadonlyMap<string, GroupedHolding>,
+    groupTotals: ReadonlyMap<BalanceGroup, InvestmentBalance>
+): ReadonlyMap<string, InvestmentBalance> {
     const map: Map<string, InvestmentBalance> = new Map<string, InvestmentBalance>();
-    for (const balance of balances) {
-        if (balance.replaces !== null) {
-            map.set(holdingKeyOf(balance.replaces.kind, balance.replaces.id), balance);
+    for (const record of balances) {
+        const target: GroupedHolding | null = effectiveTargetOf(record, holdingsByKey, groupTotals);
+        if (target !== null) {
+            map.set(holdingKeyOf(target.kind, target.id), record.balance);
         }
     }
     return map;
 }
 
-function indexGroupTotals(balances: readonly InvestmentBalance[]): ReadonlyMap<BalanceGroup, InvestmentBalance> {
+function indexGroupTotals(balances: readonly BalanceRecord[]): ReadonlyMap<BalanceGroup, InvestmentBalance> {
     const map: Map<BalanceGroup, InvestmentBalance> = new Map<BalanceGroup, InvestmentBalance>();
-    for (const balance of balances) {
-        if (balance.isGroupTotal) {
-            map.set(balance.group, balance);
+    for (const record of balances) {
+        if (record.balance.isGroupTotal) {
+            map.set(record.balance.group, record.balance);
         }
     }
     return map;
 }
 
 function holdingToItem(holding: GroupedHolding): UnifiedPortfolioItem {
+    const { snapshot: _snapshot, ...fields }: GroupedHolding = holding;
     return {
-        ...holding,
+        ...fields,
         balanceSource: null,
         isGroupTotal: false,
         uncertain: false,
@@ -112,7 +134,7 @@ function balanceIdentityOf(balance: InvestmentBalance, replaced: GroupedHolding 
     return {
         kind: 'balance',
         id: balance.id,
-        group: balance.group,
+        group: replaced?.group ?? balance.group,
         ...balanceLabelsOf(balance, replaced),
         ...replacedRefsOf(replaced)
     };
@@ -155,7 +177,7 @@ function placeHoldings(
     for (const holding of holdings) {
         const override: InvestmentBalance | undefined = replacements.get(holdingKeyOf(holding.kind, holding.id));
         if (override !== undefined) {
-            buckets.replaced.get(override.group)?.push(toReplacedItem(holding, 'item_balance', override.id));
+            buckets.replaced.get(holding.group)?.push(toReplacedItem(holding, 'item_balance', override.id));
             continue;
         }
         const total: InvestmentBalance | undefined = buckets.groupTotals.get(holding.group);
@@ -168,20 +190,20 @@ function placeHoldings(
 }
 
 function placeBalances(
-    balances: readonly InvestmentBalance[],
+    balances: readonly BalanceRecord[],
     holdingsByKey: ReadonlyMap<string, GroupedHolding>,
     buckets: GroupBuckets
 ): void {
-    for (const balance of balances) {
-        if (balance.replaces === null) {
-            buckets.items.get(balance.group)?.push(balanceToItem(balance, null));
+    for (const record of balances) {
+        if (record.balance.replaces === null) {
+            buckets.items.get(record.balance.group)?.push(balanceToItem(record.balance, null));
             continue;
         }
-        const replaced: GroupedHolding | undefined = holdingsByKey.get(holdingKeyOf(balance.replaces.kind, balance.replaces.id));
-        if (replaced === undefined) {
+        const replaced: GroupedHolding | null = effectiveTargetOf(record, holdingsByKey, buckets.groupTotals);
+        if (replaced === null) {
             continue;
         }
-        buckets.items.get(balance.group)?.push(balanceToItem(balance, replaced));
+        buckets.items.get(replaced.group)?.push(balanceToItem(record.balance, replaced));
     }
 }
 
@@ -220,7 +242,7 @@ function summarizeGroups(buckets: GroupBuckets): { readonly groups: UnifiedGroup
     return { groups, totalMinor };
 }
 
-function createBuckets(balances: readonly InvestmentBalance[]): GroupBuckets {
+function createBuckets(balances: readonly BalanceRecord[]): GroupBuckets {
     return {
         items: emptyMap<UnifiedPortfolioItem>(),
         replaced: emptyMap<UnifiedReplacedItem>(),
@@ -239,9 +261,10 @@ function allCountedItems(groups: readonly UnifiedGroupSummary[]): UnifiedPortfol
 }
 
 export function buildUnifiedPortfolio(input: UnifiedPortfolioInput): UnifiedPortfolio {
+    const holdingsByKey: ReadonlyMap<string, GroupedHolding> = indexHoldings(input.holdings);
     const buckets: GroupBuckets = createBuckets(input.balances);
-    placeHoldings(input.holdings, indexReplacements(input.balances), buckets);
-    placeBalances(input.balances, indexHoldings(input.holdings), buckets);
+    placeHoldings(input.holdings, indexReplacements(input.balances, holdingsByKey, buckets.groupTotals), buckets);
+    placeBalances(input.balances, holdingsByKey, buckets);
     const summary: { readonly groups: UnifiedGroupSummary[]; readonly totalMinor: number } = summarizeGroups(buckets);
     const counted: UnifiedPortfolioItem[] = allCountedItems(summary.groups);
     return {

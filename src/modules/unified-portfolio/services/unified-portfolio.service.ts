@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InvestmentBalance, InvestmentBalancesService } from '../../investment-balances/services/investment-balances.service';
+import { BalanceRecord, InvestmentBalancesService } from '../../investment-balances/services/investment-balances.service';
 import { GroupedHoldingsSnapshot, HoldingGroupsService } from '../../portfolio/services/holding-groups.service';
 import { buildUnifiedPortfolio } from '../domain/unified-portfolio';
 import { UnifiedPortfolio } from '../domain/unified-portfolio.types';
@@ -24,9 +24,9 @@ export class UnifiedPortfolioService {
     ) {}
 
     public async read(now: Date = new Date()): Promise<UnifiedPortfolio> {
-        const [holdings, balances]: [GroupedHoldingsSnapshot, InvestmentBalance[]] = await Promise.all([
+        const [holdings, balances]: [GroupedHoldingsSnapshot, BalanceRecord[]] = await Promise.all([
             this.holdingGroups.load(now),
-            this.balances.list()
+            this.balances.listRecords()
         ]);
         return buildUnifiedPortfolio({
             asOf: holdings.asOf,

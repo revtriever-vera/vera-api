@@ -36,36 +36,40 @@ describe('UnifiedPortfolioService', () => {
                     missingRate: false,
                     estimated: false,
                     matured: false,
-                    indexDataMissing: false
+                    indexDataMissing: false,
+                    snapshot: { kind: 'position', quantity: '100', averagePrice: null }
                 }
             ]
         });
-        const list = vi.fn().mockResolvedValue([
+        const listRecords = vi.fn().mockResolvedValue([
             {
-                id: balanceId,
-                group: 'fixed_income',
-                currency: 'BRL',
-                source: 'manual',
-                isGroupTotal: false,
-                name: 'Reserva',
-                bank: 'Banco A',
-                product: 'CDB',
-                uncertain: false,
-                valueMinor: 700_000,
-                valueDate: '2027-01-02',
-                replaces: null
+                balance: {
+                    id: balanceId,
+                    group: 'fixed_income',
+                    currency: 'BRL',
+                    source: 'manual',
+                    isGroupTotal: false,
+                    name: 'Reserva',
+                    bank: 'Banco A',
+                    product: 'CDB',
+                    uncertain: false,
+                    valueMinor: 700_000,
+                    valueDate: '2027-01-02',
+                    replaces: null
+                },
+                snapshot: null
             }
         ]);
         const service = new UnifiedPortfolioService(
             { load } as unknown as HoldingGroupsService,
-            { list } as unknown as InvestmentBalancesService
+            { listRecords } as unknown as InvestmentBalancesService
         );
         const now = new Date('2027-01-02T15:00:00Z');
 
         const result = await service.read(now);
 
         expect(load).toHaveBeenCalledWith(now);
-        expect(list).toHaveBeenCalledTimes(1);
+        expect(listRecords).toHaveBeenCalledTimes(1);
         expect(result.totalMinor).toBe(1_000_000);
         expect(result.groups.find((group) => group.group === 'fixed_income')?.shareBps).toBe(7000);
         expect(result.groups.find((group) => group.group === 'stocks')?.shareBps).toBe(3000);

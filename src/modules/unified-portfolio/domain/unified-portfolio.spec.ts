@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { InvestmentBalance } from '../../investment-balances/services/investment-balances.service';
-import { GroupedHolding } from '../../portfolio/services/holding-groups.service';
+import { BalanceRecord, InvestmentBalance } from '../../investment-balances/services/investment-balances.service';
+import { GroupedHolding, HoldingSnapshot } from '../../portfolio/services/holding-groups.service';
 import { buildUnifiedPortfolio } from './unified-portfolio';
 
 function makeHolding(overrides: Partial<GroupedHolding> = {}): GroupedHolding {
+    const kind = overrides.kind ?? 'position';
+    const quantity = overrides.quantity === undefined ? '1000' : overrides.quantity;
+    const defaultSnapshot: HoldingSnapshot =
+        kind === 'fixed_income'
+            ? { kind: 'fixed_income', appliedMinor: 1_000_000, appliedAt: '2026-06-01', currency: 'BRL' }
+            : { kind: 'position', quantity: quantity ?? '1000', averagePrice: null };
     return {
-        kind: 'position',
+        kind,
         id: IdUtil.newId(),
         group: 'stocks',
         name: 'Itau Unibanco',
@@ -16,7 +22,7 @@ function makeHolding(overrides: Partial<GroupedHolding> = {}): GroupedHolding {
         assetId: IdUtil.newId(),
         classId: IdUtil.newId(),
         market: 'B3',
-        quantity: '1000',
+        quantity,
         unitPrice: '28',
         priceCurrency: 'BRL',
         nativeValueMinor: 2_800_000,
@@ -30,36 +36,43 @@ function makeHolding(overrides: Partial<GroupedHolding> = {}): GroupedHolding {
         estimated: false,
         matured: false,
         indexDataMissing: false,
+        snapshot: defaultSnapshot,
         ...overrides
     };
 }
 
-function makeBalance(overrides: Partial<InvestmentBalance> = {}): InvestmentBalance {
+function makeRecord(overrides: Partial<InvestmentBalance> = {}, snapshot: HoldingSnapshot | null = null): BalanceRecord {
     return {
-        id: IdUtil.newId(),
-        group: 'stocks',
-        currency: 'BRL',
-        source: 'manual',
-        isGroupTotal: false,
-        name: null,
-        bank: null,
-        product: null,
-        uncertain: false,
-        valueMinor: 3_000_000,
-        valueDate: '2027-01-02',
-        replaces: null,
-        ...overrides
+        balance: {
+            id: IdUtil.newId(),
+            group: 'stocks',
+            currency: 'BRL',
+            source: 'manual',
+            isGroupTotal: false,
+            name: null,
+            bank: null,
+            product: null,
+            uncertain: false,
+            valueMinor: 3_000_000,
+            valueDate: '2027-01-02',
+            replaces: null,
+            ...overrides
+        },
+        snapshot
     };
 }
 
 describe('buildUnifiedPortfolio', () => {
     it('counts a R$ 28k position corrected to R$ 30k as R$ 30k, not R$ 58k, and restores R$ 28k when removed', () => {
         const position = makeHolding({ valueMinor: 2_800_000, nativeValueMinor: 2_800_000 });
-        const override = makeBalance({
-            group: 'stocks',
-            valueMinor: 3_000_000,
-            replaces: { kind: 'position', id: position.id }
-        });
+        const override = makeRecord(
+            {
+                group: 'stocks',
+                valueMinor: 3_000_000,
+                replaces: { kind: 'position', id: position.id }
+            },
+            position.snapshot
+        );
 
         const withOverride = buildUnifiedPortfolio({
             asOf: '2027-01-02',
@@ -75,7 +88,8 @@ describe('buildUnifiedPortfolio', () => {
         expect(stocks.items).toHaveLength(1);
         expect(stocks.items[0]).toMatchObject({
             kind: 'balance',
-            id: override.id,
+            id: override.balance.id,
+            group: 'stocks',
             name: 'Itau Unibanco',
             symbol: 'ITUB4',
             valueMinor: 3_000_000,
@@ -90,7 +104,7 @@ describe('buildUnifiedPortfolio', () => {
                 valueMinor: 2_800_000,
                 valueDate: '2027-01-02',
                 replacedBy: 'item_balance',
-                replacedByBalanceId: override.id
+                replacedByBalanceId: override.balance.id
             }
         ]);
 
@@ -108,31 +122,56 @@ describe('buildUnifiedPortfolio', () => {
         expect(restoredStocks.replacedItems).toEqual([]);
     });
 
-    it('suppresses a holding globally even if its class moved to another group after the override balance was created', () => {
-        const position = makeHolding({ group: 'international', valueMinor: 1_000_000 });
-        const override = makeBalance({
-            group: 'stocks',
-            valueMinor: 1_200_000,
-            replaces: { kind: 'position', id: position.id }
-        });
+    it('follows the target current group after a class move and yields to a group total active on that current group', () => {
+        const position = makeHolding({ group: 'fixed_income', valueMinor: 2_800_000 });
+        const override = makeRecord(
+            {
+                group: 'stocks',
+                valueMinor: 3_000_000,
+                replaces: { kind: 'position', id: position.id }
+            },
+            position.snapshot
+        );
 
-        const result = buildUnifiedPortfolio({
+        const moved = buildUnifiedPortfolio({
             asOf: '2027-01-02',
             usdRate: null,
             holdings: [position],
             balances: [override]
         });
 
-        expect(result.totalMinor).toBe(1_200_000);
-        expect(result.groups.find((group) => group.group === 'international')?.items).toEqual([]);
-        expect(result.groups.find((group) => group.group === 'stocks')?.replacedItems).toHaveLength(1);
+        expect(moved.totalMinor).toBe(3_000_000);
+        expect(moved.groups.find((group) => group.group === 'stocks')?.items).toEqual([]);
+        expect(moved.groups.find((group) => group.group === 'stocks')?.replacedItems).toEqual([]);
+        const rfMoved = moved.groups.find((group) => group.group === 'fixed_income')!;
+        expect(rfMoved.valueMinor).toBe(3_000_000);
+        expect(rfMoved.items[0]).toMatchObject({ id: override.balance.id, group: 'fixed_income', valueMinor: 3_000_000 });
+        expect(rfMoved.replacedItems).toEqual([
+            expect.objectContaining({ id: position.id, replacedBy: 'item_balance', replacedByBalanceId: override.balance.id })
+        ]);
+
+        const rfTotal = makeRecord({ group: 'fixed_income', valueMinor: 5_000_000, isGroupTotal: true });
+        const withTotal = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [position],
+            balances: [override, rfTotal]
+        });
+
+        expect(withTotal.totalMinor).toBe(5_000_000);
+        expect(withTotal.groups.find((group) => group.group === 'stocks')?.items).toEqual([]);
+        const rfWithTotal = withTotal.groups.find((group) => group.group === 'fixed_income')!;
+        expect(rfWithTotal.items.map((item) => item.id)).toEqual([rfTotal.balance.id]);
+        expect(rfWithTotal.replacedItems).toEqual([
+            expect.objectContaining({ id: position.id, replacedBy: 'group_total', replacedByBalanceId: rfTotal.balance.id })
+        ]);
     });
 
     it('replaces all holdings in a group with an active group total while keeping subsequent contributions', () => {
         const itub = makeHolding({ symbol: 'ITUB4', valueMinor: 1_000_000 });
         const petr = makeHolding({ symbol: 'PETR4', name: 'Petrobras', valueMinor: 1_800_000 });
-        const total = makeBalance({ group: 'stocks', valueMinor: 3_500_000, isGroupTotal: true });
-        const contribution = makeBalance({ group: 'stocks', valueMinor: 200_000, source: 'contribution', isGroupTotal: false });
+        const total = makeRecord({ group: 'stocks', valueMinor: 3_500_000, isGroupTotal: true });
+        const contribution = makeRecord({ group: 'stocks', valueMinor: 200_000, source: 'contribution', isGroupTotal: false });
 
         const result = buildUnifiedPortfolio({
             asOf: '2027-01-02',
@@ -144,10 +183,10 @@ describe('buildUnifiedPortfolio', () => {
         const stocks = result.groups.find((group) => group.group === 'stocks')!;
         expect(result.totalMinor).toBe(3_700_000);
         expect(stocks.hasGroupTotal).toBe(true);
-        expect(stocks.items.map((item) => item.id)).toEqual([total.id, contribution.id]);
+        expect(stocks.items.map((item) => item.id)).toEqual([total.balance.id, contribution.balance.id]);
         expect(stocks.replacedItems).toEqual([
-            expect.objectContaining({ id: petr.id, replacedBy: 'group_total', replacedByBalanceId: total.id }),
-            expect.objectContaining({ id: itub.id, replacedBy: 'group_total', replacedByBalanceId: total.id })
+            expect.objectContaining({ id: petr.id, replacedBy: 'group_total', replacedByBalanceId: total.balance.id }),
+            expect.objectContaining({ id: itub.id, replacedBy: 'group_total', replacedByBalanceId: total.balance.id })
         ]);
     });
 
@@ -169,7 +208,7 @@ describe('buildUnifiedPortfolio', () => {
             valueMinor: 1_200_000,
             nativeValueMinor: 1_200_000
         });
-        const rfBalance = makeBalance({ group: 'fixed_income', name: 'Tesouro Selic', valueMinor: 1_120_000 });
+        const rfBalance = makeRecord({ group: 'fixed_income', name: 'Tesouro Selic', valueMinor: 1_120_000 });
         const stocksPos = makeHolding({ group: 'stocks', symbol: 'ITUB4', valueMinor: 1_000_000 });
         const fiiPos = makeHolding({ group: 'real_estate_funds', symbol: 'HGLG11', name: 'CSHG Logistica', valueMinor: 620_000 });
         const usPos = makeHolding({
@@ -181,7 +220,7 @@ describe('buildUnifiedPortfolio', () => {
             nativeValueMinor: 200_000,
             valueMinor: 1_084_000
         });
-        const cryptoBalance = makeBalance({ group: 'crypto', name: 'Bitcoin', valueMinor: 416_000 });
+        const cryptoBalance = makeRecord({ group: 'crypto', name: 'Bitcoin', valueMinor: 416_000 });
 
         const result = buildUnifiedPortfolio({
             asOf: '2027-01-02',
@@ -205,12 +244,15 @@ describe('buildUnifiedPortfolio', () => {
 
     it('computes quality counters only over active counted items and handles empty portfolios', () => {
         const missing = makeHolding({ valueMinor: 0, nativeValueMinor: 0, missingQuote: true, valueDate: null });
-        const override = makeBalance({
-            group: 'stocks',
-            valueMinor: 500_000,
-            uncertain: true,
-            replaces: { kind: 'position', id: missing.id }
-        });
+        const override = makeRecord(
+            {
+                group: 'stocks',
+                valueMinor: 500_000,
+                uncertain: true,
+                replaces: { kind: 'position', id: missing.id }
+            },
+            missing.snapshot
+        );
 
         const overridden = buildUnifiedPortfolio({
             asOf: '2027-01-02',
@@ -233,51 +275,70 @@ describe('buildUnifiedPortfolio', () => {
         expect(empty.groups.every((group) => group.valueMinor === 0 && group.shareBps === 0)).toBe(true);
     });
 
-    it('drops a replacement balance when its position or title is sold or deleted and does not revive it on rebuy', () => {
+    it('ignores a replacement balance when its target is absent or its snapshot changed (buy, partial sell, holder fold or title edit)', () => {
         const originalPosition = makeHolding({ valueMinor: 2_800_000, nativeValueMinor: 2_800_000 });
-        const override = makeBalance({
-            group: 'stocks',
-            valueMinor: 3_000_000,
-            uncertain: true,
-            replaces: { kind: 'position', id: originalPosition.id }
-        });
-        const deletedTitleOverride = makeBalance({
-            group: 'fixed_income',
-            valueMinor: 1_500_000,
-            uncertain: true,
-            replaces: { kind: 'fixed_income', id: IdUtil.newId() }
-        });
+        const override = makeRecord(
+            {
+                group: 'stocks',
+                valueMinor: 3_000_000,
+                uncertain: true,
+                replaces: { kind: 'position', id: originalPosition.id }
+            },
+            originalPosition.snapshot
+        );
 
         const afterExit = buildUnifiedPortfolio({
             asOf: '2027-01-02',
             usdRate: null,
             holdings: [],
-            balances: [override, deletedTitleOverride]
+            balances: [override]
         });
-
         expect(afterExit.empty).toBe(true);
         expect(afterExit.totalMinor).toBe(0);
         expect(afterExit.quality.uncertainBalances).toBe(0);
-        expect(afterExit.groups.every((group) => group.items.length === 0 && group.valueMinor === 0)).toBe(true);
 
-        const reboughtPosition = makeHolding({
+        const boughtMore = makeHolding({
+            id: originalPosition.id,
             assetId: originalPosition.assetId,
-            quantity: '500',
-            valueMinor: 1_400_000,
-            nativeValueMinor: 1_400_000
+            quantity: '1500',
+            valueMinor: 4_200_000,
+            nativeValueMinor: 4_200_000,
+            snapshot: { kind: 'position', quantity: '1500', averagePrice: null }
         });
-        const afterRebuy = buildUnifiedPortfolio({
+        const afterBuy = buildUnifiedPortfolio({
             asOf: '2027-01-02',
             usdRate: null,
-            holdings: [reboughtPosition],
+            holdings: [boughtMore],
             balances: [override]
         });
+        expect(afterBuy.totalMinor).toBe(4_200_000);
+        expect(afterBuy.quality.uncertainBalances).toBe(0);
+        expect(afterBuy.groups.find((group) => group.group === 'stocks')?.items).toEqual([
+            expect.objectContaining({ kind: 'position', id: originalPosition.id, valueMinor: 4_200_000 })
+        ]);
+        expect(afterBuy.groups.find((group) => group.group === 'stocks')?.replacedItems).toEqual([]);
 
-        expect(afterRebuy.totalMinor).toBe(1_400_000);
-        const stocks = afterRebuy.groups.find((group) => group.group === 'stocks')!;
-        expect(stocks.items).toHaveLength(1);
-        expect(stocks.items[0]).toMatchObject({ kind: 'position', id: reboughtPosition.id, valueMinor: 1_400_000 });
-        expect(stocks.replacedItems).toEqual([]);
+        const title = makeHolding({
+            kind: 'fixed_income',
+            group: 'fixed_income',
+            symbol: null,
+            name: 'CDB Banco',
+            valueSource: 'curve',
+            valueMinor: 2_100_000,
+            nativeValueMinor: 2_100_000,
+            snapshot: { kind: 'fixed_income', appliedMinor: 2_000_000, appliedAt: '2026-06-01', currency: 'BRL' }
+        });
+        const staleTitleOverride = makeRecord(
+            { group: 'fixed_income', valueMinor: 1_200_000, replaces: { kind: 'fixed_income', id: title.id } },
+            { kind: 'fixed_income', appliedMinor: 1_000_000, appliedAt: '2026-06-01', currency: 'BRL' }
+        );
+        const afterTitleEdit = buildUnifiedPortfolio({
+            asOf: '2027-01-02',
+            usdRate: null,
+            holdings: [title],
+            balances: [staleTitleOverride]
+        });
+        expect(afterTitleEdit.totalMinor).toBe(2_100_000);
     });
 
     it('keeps a matured title in the total like the current snapshot and drops its override once redeemed', () => {
@@ -298,11 +359,14 @@ describe('buildUnifiedPortfolio', () => {
             nativeValueMinor: 1_120_000,
             matured: true
         });
-        const titleOverride = makeBalance({
-            group: 'fixed_income',
-            valueMinor: 1_200_000,
-            replaces: { kind: 'fixed_income', id: maturedTitle.id }
-        });
+        const titleOverride = makeRecord(
+            {
+                group: 'fixed_income',
+                valueMinor: 1_200_000,
+                replaces: { kind: 'fixed_income', id: maturedTitle.id }
+            },
+            maturedTitle.snapshot
+        );
 
         const maturedSnapshot = buildUnifiedPortfolio({
             asOf: '2027-01-02',

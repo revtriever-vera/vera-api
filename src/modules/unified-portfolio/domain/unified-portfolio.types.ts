@@ -1,7 +1,7 @@
 import type {
     BalanceGroup,
+    BalanceRecord,
     BalanceSource,
-    InvestmentBalance,
     ReplacedTarget
 } from '../../investment-balances/services/investment-balances.service';
 import type { GroupedHolding, HoldingKind, PortfolioRate } from '../../portfolio/services/holding-groups.service';
@@ -18,7 +18,7 @@ export interface UnifiedPortfolioInput {
     readonly asOf: string;
     readonly usdRate: PortfolioRate | null;
     readonly holdings: readonly GroupedHolding[];
-    readonly balances: readonly InvestmentBalance[];
+    readonly balances: readonly BalanceRecord[];
 }
 
 export interface UnifiedPortfolioItem {
