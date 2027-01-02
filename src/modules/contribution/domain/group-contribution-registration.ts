@@ -34,7 +34,7 @@ export function sameAllocations(left: readonly GroupContributionAllocation[], ri
     }
     return left.every((item: GroupContributionAllocation, index: number): boolean => {
         const other: GroupContributionAllocation | undefined = right[index];
-        return other !== undefined && other.group === item.group && other.amountMinor === item.amountMinor;
+        return other?.group === item.group && other.amountMinor === item.amountMinor;
     });
 }
 
@@ -52,7 +52,7 @@ export function existingMatchesRequest(
     );
     return allocations.every((item: GroupContributionAllocation): boolean => {
         const row: RequestBalanceRecord | undefined = byGroup.get(item.group);
-        if (row === undefined || row.valueMinor !== item.amountMinor) {
+        if (row?.valueMinor !== item.amountMinor) {
             return false;
         }
         return valueDate === undefined || row.valueDate === valueDate;
