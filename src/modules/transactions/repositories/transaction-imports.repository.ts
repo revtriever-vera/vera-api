@@ -27,7 +27,18 @@ const ACTIVE_IMPORT_STATUSES: readonly string[] = [IMPORT_STATUSES.processing, I
 
 type CreateImportData = Pick<
     NewTransactionImport,
-    'accountId' | 'format' | 'channel' | 'fileName' | 'fileSha256' | 'rows' | 'periodStart' | 'periodEnd' | 'isSample' | 'status'
+    | 'accountId'
+    | 'format'
+    | 'channel'
+    | 'fileName'
+    | 'fileSha256'
+    | 'rows'
+    | 'periodStart'
+    | 'periodEnd'
+    | 'isSample'
+    | 'status'
+    | 'createdAccount'
+    | 'filledNumberLast4'
 >;
 type FinishImportData = Pick<NewTransactionImport, 'inserted' | 'duplicates' | 'rejected' | 'status'>;
 
@@ -104,6 +115,44 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
             .limit(1)
             .executeTakeFirst();
         return row !== undefined;
+    }
+
+    public async findEarliestActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<TransactionImport | null> {
+        const row: TransactionImport | undefined = await this.selectScoped()
+            .selectAll()
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .$if(excludedIds.length > 0, (builder) => builder.where('id', 'not in', excludedIds))
+            .orderBy('createdAt', 'asc')
+            .orderBy('id', 'asc')
+            .limit(1)
+            .executeTakeFirst();
+        return row ?? null;
+    }
+
+    public async findEarliestActiveByAccountAfter(
+        accountId: string,
+        createdAt: Date,
+        afterId: string
+    ): Promise<TransactionImport | null> {
+        const row: TransactionImport | undefined = await this.selectScoped()
+            .selectAll()
+            .where('accountId', '=', accountId)
+            .where('status', 'in', ACTIVE_IMPORT_STATUSES)
+            .where((eb) => eb.or([eb('createdAt', '>', createdAt), eb.and([eb('createdAt', '=', createdAt), eb('id', '>', afterId)])]))
+            .orderBy('createdAt', 'asc')
+            .orderBy('id', 'asc')
+            .limit(1)
+            .executeTakeFirst();
+        return row ?? null;
+    }
+
+    public async markCreatedAccount(id: string): Promise<void> {
+        await this.updateRow(id, { createdAccount: true });
+    }
+
+    public async setFilledNumberLast4IfEmpty(id: string, numberLast4: string): Promise<void> {
+        await this.updateManyRows({ id, filledNumberLast4: null }, { filledNumberLast4: numberLast4 });
     }
 
     public async listRealPage(offset: number, size: number): Promise<TransactionImport[]> {

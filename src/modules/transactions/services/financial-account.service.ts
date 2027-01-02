@@ -94,7 +94,10 @@ export class FinancialAccountService {
     @UsingTransaction()
     public async removeFileAccountIfUnused(id: string, failedImportId: string): Promise<boolean> {
         await this.accounts.lockCompany();
-        const account: FinancialAccount = await this.accounts.require(id);
+        const account: FinancialAccount | null = await this.accounts.find(id);
+        if (account === null) {
+            return false;
+        }
         if (account.provider !== null) {
             throw new AccountManagedByConnectionError(id);
         }

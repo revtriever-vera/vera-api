@@ -1,5 +1,11 @@
 import { CategoryRule, SpendingCategory } from '../../src/modules/spending-categories/domain/categories.types';
-import { FinancialAccount, Transaction, TransactionImport } from '../../src/modules/transactions/domain/transactions.types';
+import {
+    FinancialAccount,
+    Transaction,
+    TransactionImport,
+    TransactionImportChange,
+    TransactionSnapshot
+} from '../../src/modules/transactions/domain/transactions.types';
 
 let sequence: number = 0;
 
@@ -117,7 +123,44 @@ export function makeTransactionImport(overrides: Partial<TransactionImport> = {}
         periodEnd: new Date(2026, 8, 30),
         status: 'completed',
         isSample: false,
+        createdAccount: false,
+        filledNumberLast4: null,
         ...audit(),
+        ...overrides
+    };
+}
+
+export function makeTransactionSnapshot(overrides: Partial<TransactionSnapshot> = {}): TransactionSnapshot {
+    return {
+        source: 'ofx',
+        externalId: 'ofx:1',
+        date: '2026-09-10',
+        amountMinor: -5000,
+        description: 'COMPRA',
+        normalizedDescription: 'COMPRA',
+        counterpartyName: null,
+        counterpartyKey: null,
+        providerCategoryId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        categoryId: null,
+        categorySource: 'none',
+        ruleId: null,
+        ...overrides
+    };
+}
+
+export function makeTransactionImportChange(overrides: Partial<TransactionImportChange> = {}): TransactionImportChange {
+    sequence += 1;
+    return {
+        id: `change-${String(sequence)}`,
+        importId: 'import-2',
+        transactionId: 'transaction-1',
+        kind: 'updated',
+        beforeState: makeTransactionSnapshot(),
+        afterState: makeTransactionSnapshot({ amountMinor: -6500 }),
+        categoryUpdated: false,
+        createdAt: new Date('2026-10-02T10:00:00.000Z'),
         ...overrides
     };
 }

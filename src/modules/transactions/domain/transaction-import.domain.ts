@@ -1,12 +1,25 @@
 import { Injectable } from '@nestjs/common';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { TransactionImportsRepository } from '../repositories/transaction-imports.repository';
+import { TransactionImportChangeDomain } from './transaction-import-change.domain';
 import { ImportNotFoundError } from './transactions.errors';
-import { DateRange, FinishImportInput, IMPORT_STATUSES, RecordImportInput, TransactionImport } from './transactions.types';
+import {
+    DateRange,
+    FinishImportInput,
+    IMPORT_STATUSES,
+    RecordImportChangeInput,
+    RecordImportInput,
+    TransactionImport,
+    TransactionImportChange,
+    TransactionSnapshot
+} from './transactions.types';
 
 @Injectable()
 export class TransactionImportDomain {
-    public constructor(private readonly imports: TransactionImportsRepository) {}
+    public constructor(
+        private readonly imports: TransactionImportsRepository,
+        private readonly changes: TransactionImportChangeDomain
+    ) {}
 
     public async record(input: RecordImportInput): Promise<TransactionImport> {
         return this.imports.create({
@@ -19,7 +32,9 @@ export class TransactionImportDomain {
             periodStart: input.periodStart ?? null,
             periodEnd: input.periodEnd ?? null,
             isSample: input.isSample ?? false,
-            status: IMPORT_STATUSES.processing
+            status: IMPORT_STATUSES.processing,
+            createdAccount: input.createdAccount ?? false,
+            filledNumberLast4: input.filledNumberLast4 ?? null
         });
     }
 
@@ -76,17 +91,74 @@ export class TransactionImportDomain {
         return this.imports.hasActiveByAccountExcluding(accountId, excludedIds);
     }
 
+    public async findEarliestActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<TransactionImport | null> {
+        return this.imports.findEarliestActiveByAccountExcluding(accountId, excludedIds);
+    }
+
+    public async findEarliestActiveByAccountAfter(
+        accountId: string,
+        createdAt: Date,
+        afterId: string
+    ): Promise<TransactionImport | null> {
+        return this.imports.findEarliestActiveByAccountAfter(accountId, createdAt, afterId);
+    }
+
+    public async markCreatedAccount(id: string): Promise<void> {
+        await this.imports.markCreatedAccount(id);
+    }
+
+    public async setFilledNumberLast4IfEmpty(id: string, numberLast4: string): Promise<void> {
+        await this.imports.setFilledNumberLast4IfEmpty(id, numberLast4);
+    }
+
     public async listRealPage(offset: number, size: number): Promise<TransactionImport[]> {
         return this.imports.listRealPage(offset, size);
     }
 
     public async removeSamples(): Promise<number> {
-        return (await this.imports.softDeleteSamples()).length;
+        const removed: TransactionImport[] = await this.imports.softDeleteSamples();
+        await this.changes.removeByImports(removed.map((item: TransactionImport): string => item.id));
+        return removed.length;
     }
 
     public async removeByAccounts(accountIds: readonly string[]): Promise<void> {
-        if (accountIds.length > 0) {
-            await this.imports.softDeleteByAccounts(accountIds);
+        if (accountIds.length === 0) {
+            return;
         }
+        const removed: TransactionImport[] = await this.imports.softDeleteByAccounts(accountIds);
+        await this.changes.removeByImports(removed.map((item: TransactionImport): string => item.id));
+    }
+
+    public async recordChanges(entries: readonly RecordImportChangeInput[]): Promise<void> {
+        await this.changes.recordMany(entries);
+    }
+
+    public async listChangesByImport(importId: string): Promise<TransactionImportChange[]> {
+        return this.changes.listByImport(importId);
+    }
+
+    public async listChangesByTransactionIds(transactionIds: readonly string[]): Promise<TransactionImportChange[]> {
+        return this.changes.listByTransactionIds(transactionIds);
+    }
+
+    public async updateChangeBeforeState(id: string, beforeState: TransactionSnapshot, categoryUpdated?: boolean): Promise<void> {
+        await this.changes.updateBeforeState(id, beforeState, categoryUpdated);
+    }
+
+    public async promoteChangeToUpdated(
+        id: string,
+        beforeState: TransactionSnapshot,
+        afterState: TransactionSnapshot,
+        categoryUpdated: boolean
+    ): Promise<void> {
+        await this.changes.promoteToUpdated(id, beforeState, afterState, categoryUpdated);
+    }
+
+    public async removeChangesByIds(ids: readonly string[]): Promise<number> {
+        return this.changes.removeByIds(ids);
+    }
+
+    public async removeChangesByImport(importId: string): Promise<number> {
+        return this.changes.removeByImports([importId]);
     }
 }

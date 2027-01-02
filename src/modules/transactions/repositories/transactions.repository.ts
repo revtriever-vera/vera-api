@@ -290,6 +290,10 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         return this.scopedSelect().selectAll().where('id', 'in', ids).execute();
     }
 
+    public async listByImport(importId: string): Promise<Transaction[]> {
+        return this.scopedSelect().selectAll().where('importId', '=', importId).orderBy('id', 'asc').execute();
+    }
+
     public async totals(filter: TransactionFilter): Promise<TransactionTotals> {
         const row: { count: unknown; inMinor: unknown; outMinor: unknown } | undefined = await this.filtered(this.scopedSelect(), filter)
             .select((eb) => [
@@ -372,6 +376,14 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
 
     public async softDeleteByImport(importId: string): Promise<number> {
         const removed: Transaction[] = await this.updateManyRows({ importId }, { deletedAt: new Date() });
+        return removed.length;
+    }
+
+    public async softDeleteByIds(ids: readonly string[]): Promise<number> {
+        if (ids.length === 0) {
+            return 0;
+        }
+        const removed: Transaction[] = await this.updateManyRows({ id: [...ids] }, { deletedAt: new Date() });
         return removed.length;
     }
 
