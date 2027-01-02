@@ -57,6 +57,20 @@ function cardCsv(entries: readonly CardCsvEntry[]): Buffer {
     return Buffer.from(['date,title,amount', ...lines].join('\n'), 'utf-8');
 }
 
+function checkingOfx(entries: readonly OfxEntry[], last4: string = '4321', bankId: string = '260'): Buffer {
+    const transactions: string = entries
+        .map(
+            (entry: OfxEntry): string =>
+                `<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>${entry.date}<TRNAMT>${entry.amount}<FITID>${entry.id}<MEMO>${entry.memo}</STMTTRN>`
+        )
+        .join('\n');
+    return Buffer.from(
+        `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>${bankId}<ACCTID>0001-${last4}<ACCTTYPE>CHECKING</BANKACCTFROM>` +
+            `<BANKTRANLIST>${transactions}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`,
+        'utf-8'
+    );
+}
+
 describe('statement import', () => {
     let harness: AllocationHarness;
     let origin: string;
@@ -320,11 +334,57 @@ describe('statement import', () => {
         const reverse: Account = await harness.signUp('csv_then_ofx');
         const firstCsv: Reply = await send(reverse.token, '/spending/imports', csv, {}, 'fatura.csv');
         expect(firstCsv.status).toBe(201);
-        expect(firstCsv.body).toMatchObject({ inserted: 3, duplicates: 0 });
-        const ofxAfter: Reply = await send(reverse.token, '/spending/imports', ofx, { accountId: String(firstCsv.body['accountId']) });
+        expect(firstCsv.body).toMatchObject({ inserted: 3, duplicates: 0, accountName: 'Nubank' });
+        const ofxAfter: Reply = await send(reverse.token, '/spending/imports', ofx);
         expect(ofxAfter.status).toBe(201);
-        expect(ofxAfter.body).toMatchObject({ inserted: 0, duplicates: 3, similar: [] });
+        expect(ofxAfter.body).toMatchObject({ accountId: firstCsv.body['accountId'], inserted: 0, duplicates: 3, similar: [] });
+        expect(await count(reverse, 'FinancialAccounts')).toBe(1);
         expect(await count(reverse, 'Transactions')).toBe(3);
+        const savedAccount = await harness.pg.query<{ numberLast4: string | null }>(
+            'SELECT "numberLast4" FROM "FinancialAccounts" WHERE "id" = $1',
+            [firstCsv.body['accountId']]
+        );
+        expect(savedAccount.rows[0]?.numberLast4).toBe('4321');
+
+        const unknownBank: Account = await harness.signUp('generic_csv_then_ofx');
+        const genericCsv: Buffer = Buffer.from(
+            'Data;Histórico;Valor\n09/09/2026;Uber;-32,50\n11/09/2026;Spotify;-34,90\n15/09/2026;Padaria Estrela;-18,00',
+            'utf-8'
+        );
+        const firstGeneric: Reply = await send(unknownBank.token, '/spending/imports', genericCsv, { mapping: MAPPING }, 'extrato.csv');
+        expect(firstGeneric.status).toBe(201);
+        expect(firstGeneric.body).toMatchObject({ inserted: 3, duplicates: 0 });
+        const ofxAsked: Reply = await send(unknownBank.token, '/spending/imports', ofx);
+        expect(ofxAsked.status).toBe(422);
+        expect(ofxAsked.body['type']).toBe('imports.account_selection_required');
+        expect(await count(unknownBank, 'FinancialAccounts')).toBe(1);
+        const confirmed: Reply = await send(unknownBank.token, '/spending/imports', ofx, {
+            accountId: String(firstGeneric.body['accountId'])
+        });
+        expect(confirmed.status).toBe(201);
+        expect(confirmed.body).toMatchObject({ accountId: firstGeneric.body['accountId'], inserted: 0, duplicates: 3, similar: [] });
+        expect(await count(unknownBank, 'Transactions')).toBe(3);
+    });
+
+    it('OFX com um café seguido de OFX com dois cafés e FITIDs novos resulta em dois lançamentos', async () => {
+        const owner: Account = await harness.signUp('ofx_new_fitids');
+        const first: Reply = await send(
+            owner.token,
+            '/spending/imports',
+            cardOfx([{ date: '20260910', amount: '-15.00', id: 'F1', memo: 'Cafe Central' }])
+        );
+        const second: Reply = await send(
+            owner.token,
+            '/spending/imports',
+            cardOfx([
+                { date: '20260910', amount: '-15.00', id: 'F2', memo: 'Cafe Central' },
+                { date: '20260910', amount: '-15.00', id: 'F3', memo: 'Cafe Central' }
+            ])
+        );
+
+        expect(first.body).toMatchObject({ inserted: 1, duplicates: 0, similar: [] });
+        expect(second.body).toMatchObject({ inserted: 1, duplicates: 1, similar: [] });
+        expect(await count(owner, 'Transactions')).toBe(2);
     });
 
     it('dois cafés iguais no mesmo dia ficam em 2 lançamentos após qualquer reenvio, com 1 ou 2 cafés no segundo arquivo', async () => {
@@ -394,7 +454,13 @@ describe('statement import', () => {
         const nubank: Reply = await send(owner.token, '/spending/imports', fixture('nubank-cartao-1.02.ofx'));
         expect([itau.status, nubank.status]).toEqual([201, 201]);
 
-        const asked: Reply = await send(owner.token, '/spending/imports', fixture('nubank-cartao.csv'), {}, 'nubank.csv');
+        const asked: Reply = await send(
+            owner.token,
+            '/spending/imports',
+            fixture('generico-ponto-virgula.csv'),
+            { mapping: MAPPING },
+            'generico.csv'
+        );
         expect(asked.status).toBe(422);
         expect(asked.body['type']).toBe('imports.account_selection_required');
         const candidates = (asked.body['meta'] as { candidates: { id: string }[] }).candidates;
@@ -407,12 +473,121 @@ describe('statement import', () => {
         const chosen: Reply = await send(
             owner.token,
             '/spending/imports',
-            fixture('nubank-cartao.csv'),
-            { accountId: String(nubank.body['accountId']) },
-            'nubank.csv'
+            fixture('generico-ponto-virgula.csv'),
+            { mapping: MAPPING, accountId: String(nubank.body['accountId']) },
+            'generico.csv'
         );
         expect(chosen.status).toBe(201);
-        expect(chosen.body).toMatchObject({ accountId: nubank.body['accountId'], inserted: 3, duplicates: 1 });
+        expect(chosen.body).toMatchObject({ accountId: nubank.body['accountId'], inserted: 4, duplicates: 0 });
+    });
+
+    it('tipo do extrato vale em todos os caminhos: fatura não entra em conta corrente, CSV Nubank não cai no Itaú e conta other pede escolha', async () => {
+        const owner: Account = await harness.signUp('kind_paths');
+        const itauConta: Reply = await send(owner.token, '/spending/imports', fixture('itau-conta-1.02.ofx'));
+        const nuFatura: Reply = await send(owner.token, '/spending/imports', fixture('nubank-cartao.csv'), {}, 'f.csv');
+        const nuConta: Reply = await send(owner.token, '/spending/imports', fixture('nubank-conta.csv'), {}, 'c.csv');
+
+        expect(nuFatura.status).toBe(201);
+        expect(nuFatura.body['accountId']).not.toBe(itauConta.body['accountId']);
+        expect(nuConta.status).toBe(201);
+        expect(nuConta.body['accountId']).not.toBe(itauConta.body['accountId']);
+        expect(nuConta.body['accountId']).not.toBe(nuFatura.body['accountId']);
+
+        const sameLast4Owner: Account = await harness.signUp('same_last4_kinds');
+        const cc: Reply = await send(
+            sameLast4Owner.token,
+            '/spending/imports',
+            checkingOfx([{ date: '20260909', amount: '-32.50', id: 'CC1', memo: 'Uber' }], '4321', '260')
+        );
+        const card: Reply = await send(
+            sameLast4Owner.token,
+            '/spending/imports',
+            cardOfx([{ date: '20260909', amount: '-32.50', id: 'CR1', memo: 'Uber' }], '4321')
+        );
+        expect([cc.status, card.status]).toEqual([201, 201]);
+        expect(card.body['accountId']).not.toBe(cc.body['accountId']);
+        expect(await count(sameLast4Owner, 'Transactions')).toBe(2);
+
+        const otherOwner: Account = await harness.signUp('other_kind_asks');
+        const createdOther: Reply = await send(
+            otherOwner.token,
+            '/spending/imports',
+            cardOfx([{ date: '20260909', amount: '-32.50', id: 'O1', memo: 'Uber' }], '4321'),
+            { newAccountName: 'Nubank Genérica', newAccountKind: 'other' }
+        );
+        expect(createdOther.status).toBe(201);
+        const asked: Reply = await send(
+            otherOwner.token,
+            '/spending/imports',
+            cardOfx([{ date: '20260910', amount: '-15.00', id: 'O2', memo: 'Cafe' }], '4321')
+        );
+        expect(asked.status).toBe(422);
+        expect(asked.body['type']).toBe('imports.account_selection_required');
+        const candidates = (asked.body['meta'] as { candidates: { id: string }[] }).candidates;
+        expect(candidates.map((candidate) => candidate.id)).toEqual([String(createdOther.body['accountId'])]);
+    });
+
+    it('linha avulsa antiga não faz o café de 01/01 sumir', async () => {
+        const owner: Account = await harness.signUp('stray_old_row');
+        const cafe = { title: 'PADARIA CENTRAL', amount: '15.00' };
+        await send(owner.token, '/spending/imports', cardCsv([{ date: '2026-12-31', ...cafe }]), {}, 'dez.csv');
+        const parcela = { date: '2026-11-15', title: 'LOJA SUL - Parcela 3/6', amount: '120.00' };
+        const january: Reply = await send(
+            owner.token,
+            '/spending/imports',
+            cardCsv([parcela, { date: '2027-01-01', ...cafe }]),
+            {},
+            'jan.csv'
+        );
+
+        expect(january.status).toBe(201);
+        expect(january.body).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(january.body['similar']).toEqual([
+            expect.objectContaining({ date: '2027-01-01', existingDate: '2026-12-31', amountMinor: -1500 })
+        ]);
+        expect(await count(owner, 'Transactions')).toBe(3);
+    });
+
+    it('divisa de bloco de 500 linhas não perde compra cujo par exato está no bloco seguinte', async () => {
+        const owner: Account = await harness.signUp('chunk_boundary');
+        const cafe = { amount: '-15.00', memo: 'PADARIA CENTRAL' };
+        const jan1: OfxEntry = { date: '20270101', id: 'j1', ...cafe };
+        const outras: OfxEntry[] = Array.from({ length: 499 }, (_, index: number) => ({
+            date: '20261215',
+            amount: `-${String(100 + index)}.37`,
+            id: `a${String(index)}`,
+            memo: `ITEM ${String(index)}`
+        }));
+
+        await send(owner.token, '/spending/imports', cardOfx([jan1]));
+        const second: Reply = await send(
+            owner.token,
+            '/spending/imports',
+            cardOfx([...outras, { date: '20261231', id: 'd31', ...cafe }, jan1])
+        );
+
+        expect(second.status).toBe(201);
+        expect(second.body).toMatchObject({ inserted: 500, duplicates: 1, similar: [] });
+        expect(await count(owner, 'Transactions')).toBe(501);
+    });
+
+    it('dois primeiros envios simultâneos do mesmo banco criam uma única conta e não duplicam lançamentos', async () => {
+        const owner: Account = await harness.signUp('concurrent_first');
+        const file: Buffer = cardOfx([
+            { date: '20260909', amount: '-32.50', id: 'C1', memo: 'Uber *Trip' },
+            { date: '20260910', amount: '-15.00', id: 'C2', memo: 'Cafe Central' }
+        ]);
+
+        const [left, right] = await Promise.all([
+            send(owner.token, '/spending/imports', file),
+            send(owner.token, '/spending/imports', file)
+        ]);
+
+        expect([left.status, right.status]).toEqual([201, 201]);
+        expect(left.body['accountId']).toBe(right.body['accountId']);
+        expect(Number(left.body['inserted']) + Number(right.body['inserted'])).toBe(2);
+        expect(await count(owner, 'FinancialAccounts')).toBe(1);
+        expect(await count(owner, 'Transactions')).toBe(2);
     });
 
     it('dois extratos de meses seguidos (dezembro e janeiro) em OFX e em CSV preservam o café de 31/12 e o de 01/01 e sinalizam em similar', async () => {

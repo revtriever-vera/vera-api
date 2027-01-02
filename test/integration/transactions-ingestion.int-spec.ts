@@ -522,13 +522,31 @@ describe('transactions ingestion', () => {
     it('OFX depois CSV, CSV depois OFX e leitura do modelo não duplicam, respeitam 1 dia e sinalizam parecidos', async () => {
         const owner: Account = await harness.signUp('file-cross');
         const accountId: string = await providerAccount(owner, 'acc-file-cross');
+        const ofxImport = await harness.inCompany(owner.company.id, async () =>
+            imports.record({
+                accountId,
+                format: 'ofx',
+                channel: 'upload',
+                fileName: 'setembro.ofx',
+                fileSha256: '1'.repeat(64),
+                rows: 4,
+                periodStart: '2026-09-08',
+                periodEnd: '2026-09-10'
+            })
+        );
 
-        const first: IngestionResult = await ingest(owner, accountId, 'ofx', [
-            item('ofx:0', '2026-09-08', -3490, 'Spotify'),
-            item('ofx:1', '2026-09-09', -3250, 'Uber *Trip'),
-            item('ofx:2', '2026-09-10', -1500, 'Cafe Central'),
-            item('ofx:3', '2026-09-10', -1500, 'Cafe Central')
-        ]);
+        const first: IngestionResult = await ingest(
+            owner,
+            accountId,
+            'ofx',
+            [
+                item('ofx:0', '2026-09-08', -3490, 'Spotify'),
+                item('ofx:1', '2026-09-09', -3250, 'Uber *Trip'),
+                item('ofx:2', '2026-09-10', -1500, 'Cafe Central'),
+                item('ofx:3', '2026-09-10', -1500, 'Cafe Central')
+            ],
+            ofxImport.id
+        );
         expect(first).toEqual({ inserted: 4, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
 
         const csvSame: IngestionResult = await ingest(owner, accountId, 'csv', [
@@ -557,6 +575,59 @@ describe('transactions ingestion', () => {
             existingDescription: 'Uber *Trip'
         });
         expect(await rows(owner, accountId)).toHaveLength(5);
+    });
+
+    it('com 1 dia de diferença sem período conhecido no envio anterior entra como novo e volta em similar', async () => {
+        const owner: Account = await harness.signUp('unknown-period');
+        const accountId: string = await providerAccount(owner, 'acc-unknown-period');
+
+        await ingest(owner, accountId, 'ofx', [item('ofx:no-imp', '2026-09-09', -3250, 'Uber *Trip')]);
+        const next: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:anchor', '2026-09-08', -1000, 'Lanche'),
+            item('csv:uber', '2026-09-10', -3250, 'Uber')
+        ]);
+
+        expect(next).toMatchObject({ inserted: 2, duplicates: 0 });
+        expect(next.similar).toHaveLength(1);
+        expect(next.similar[0]).toMatchObject({
+            date: '2026-09-10',
+            existingDate: '2026-09-09',
+            amountMinor: -3250,
+            description: 'Uber',
+            existingDescription: 'Uber *Trip'
+        });
+        expect(await rows(owner, accountId)).toHaveLength(3);
+    });
+
+    it('par do próprio dia com banco ainda não ligado vence o dia vizinho e preserva o táxi do dia seguinte', async () => {
+        const owner: Account = await harness.signUp('same-day-bank');
+        const accountId: string = await providerAccount(owner, 'acc-same-day-bank');
+        const ofxImport = await harness.inCompany(owner.company.id, async () =>
+            imports.record({
+                accountId,
+                format: 'ofx',
+                channel: 'upload',
+                fileName: 'setembro.ofx',
+                fileSha256: '2'.repeat(64),
+                rows: 1,
+                periodStart: '2026-09-01',
+                periodEnd: '2026-09-30'
+            })
+        );
+
+        await ingest(owner, accountId, 'bank_connection', [
+            item('malvo:d10', '2026-09-10', -1500, 'CAFE'),
+            item('malvo:d11', '2026-09-11', -1500, 'CAFE')
+        ]);
+        await ingest(owner, accountId, 'ofx', [item('ofx:d10', '2026-09-10', -1500, 'CAFE')], ofxImport.id);
+
+        const csvResult: IngestionResult = await ingest(owner, accountId, 'csv', [
+            item('csv:d11', '2026-09-11', -1500, 'CAFE'),
+            item('csv:d12', '2026-09-12', -1500, 'TAXI')
+        ]);
+
+        expect(csvResult).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(await rows(owner, accountId)).toHaveLength(3);
     });
 
     it('sobreposição parcial dos dois lados e cafés iguais preservam todas as compras legítimas', async () => {
@@ -600,11 +671,26 @@ describe('transactions ingestion', () => {
     it('meses seguidos com compra igual em 31/12 e 01/01 não descarta o café de janeiro e devolve em similar', async () => {
         const owner: Account = await harness.signUp('month-turn');
         const accountId: string = await providerAccount(owner, 'acc-month-turn');
+        const decImport = await harness.inCompany(owner.company.id, async () =>
+            imports.record({
+                accountId,
+                format: 'ofx',
+                channel: 'upload',
+                fileName: 'dezembro.ofx',
+                fileSha256: '3'.repeat(64),
+                rows: 2,
+                periodStart: '2026-12-10',
+                periodEnd: '2026-12-31'
+            })
+        );
 
-        await ingest(owner, accountId, 'ofx', [
-            item('ofx:dec10', '2026-12-10', -4500, 'MERCADO'),
-            item('ofx:dec31', '2026-12-31', -1500, 'PADARIA CENTRAL')
-        ]);
+        await ingest(
+            owner,
+            accountId,
+            'ofx',
+            [item('ofx:dec10', '2026-12-10', -4500, 'MERCADO'), item('ofx:dec31', '2026-12-31', -1500, 'PADARIA CENTRAL')],
+            decImport.id
+        );
         const january: IngestionResult = await ingest(owner, accountId, 'ofx', [
             item('ofx:jan01', '2027-01-01', -1500, 'PADARIA CENTRAL'),
             item('ofx:jan15', '2027-01-15', -8000, 'FARMACIA')

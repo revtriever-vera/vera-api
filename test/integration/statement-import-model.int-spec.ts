@@ -276,10 +276,10 @@ describe('statement import read by the model', () => {
         expect(firstCommit.body).toMatchObject({ inserted: 3, duplicates: 0, accountName: 'Banco Exemplo', similar: [] });
 
         const secondItems: unknown[] = [
-            { date: '2026-10-01', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
+            { date: '2026-10-02', description: 'FARMACIA EXEMPLO', amountMinor: -1500 },
+            { date: '2026-10-03', description: 'SALARIO EMPRESA EXEMPLO', amountMinor: 500000 },
             { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 },
-            { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 },
-            { date: '2026-10-03', description: 'FARMACIA EXEMPLO', amountMinor: -1500 }
+            { date: '2026-10-03', description: 'CAFE CENTRAL', amountMinor: -1500 }
         ];
         mock.enqueue(modelAnswer(secondItems, 'Banco Exemplo', '4321'));
         const secondPreview: Reply = await upload(owner, await statementPdf('M2'), { modelConsent: 'true' }, 'print.pdf');
