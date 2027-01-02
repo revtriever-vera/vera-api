@@ -83,12 +83,12 @@ export class GroupContributionRequestConflictError extends AppError {
     }
 }
 
-export class GroupContributionRequestAlreadyUndoneError extends AppError {
+export class GroupContributionRequestAlreadyUsedError extends AppError {
     public constructor(requestId: string) {
         super({
-            code: 'contribution.request_already_undone',
+            code: 'contribution.request_already_used',
             status: 409,
-            detail: 'This contribution registration was already undone. Use a new requestId to register again.',
+            detail: 'This requestId was already used for a contribution that has since been undone or superseded. Use a new requestId.',
             meta: { requestId }
         });
     }

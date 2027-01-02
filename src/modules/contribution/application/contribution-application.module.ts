@@ -10,7 +10,6 @@ import { ContributionDomainModule } from '../domain/contribution-domain.module';
 import { ContributionLogService } from '../services/contribution-log.service';
 import { ContributionMetricsService } from '../services/contribution-metrics.service';
 import { ContributionPlannerService } from '../services/contribution-planner.service';
-import { GroupContributionsAccountExporter } from '../services/group-contributions-account.exporter';
 import { GroupTargetsAccountExporter } from '../services/group-targets-account.exporter';
 import { GroupTargetsAccountPresence } from '../services/group-targets-account.presence';
 import { GroupTargetsAccountSpreadsheet } from '../services/group-targets-account.spreadsheet';
@@ -38,7 +37,6 @@ import { GroupTargetsApplication } from './group-targets.application';
         ContributionLogService,
         ContributionMetricsService,
         GroupTargetsService,
-        GroupContributionsAccountExporter,
         GroupTargetsAccountExporter,
         GroupTargetsAccountSpreadsheet,
         GroupTargetsAccountPresence

@@ -9,12 +9,10 @@ import {
     GroupContributionAllocationsMismatchError,
     GroupContributionMissingSplitError,
     GroupContributionPlanChangedError,
-    GroupContributionRequestAlreadyUndoneError,
+    GroupContributionRequestAlreadyUsedError,
     GroupContributionRequestConflictError,
     GroupContributionUncertainBalancesError
 } from '../domain/contribution.errors';
-import { GroupContributionRegistration } from '../domain/group-contribution-registration.types';
-import { GroupContributionRegistrationsDomain } from '../domain/group-contribution-registrations.domain';
 import { ContributionLogService } from '../services/contribution-log.service';
 import { ContributionMetricsService } from '../services/contribution-metrics.service';
 import { GroupTargetsService } from '../services/group-targets.service';
@@ -93,61 +91,30 @@ function makeDeps() {
     const readForContribution = vi.fn().mockResolvedValue({ targets: PROTOTYPE_TARGETS, suggestedTargets: null });
     const readPortfolio = vi.fn().mockResolvedValue(unified([4_240_000, 900_000, 1_100_000, 0, 0]));
     const lockBalances = vi.fn().mockResolvedValue(undefined);
+    const findByRequestId = vi.fn().mockResolvedValue([]);
     const addBatch = vi.fn();
-    const undoBatch = vi.fn();
-    const wasChangeUndone = vi.fn().mockResolvedValue(false);
-    const lockRegistrations = vi.fn().mockResolvedValue(undefined);
-    const findByRequestId = vi.fn().mockResolvedValue(null);
-    const findByChangeId = vi.fn().mockResolvedValue(null);
-    const record = vi.fn();
-    const markUndone = vi.fn().mockResolvedValue(undefined);
     const groupContributionComputed = vi.fn();
     const groupContributionRegistered = vi.fn();
-    const groupContributionUndone = vi.fn();
     const groupContribution = vi.fn();
     const groupContributionRegister = vi.fn();
-    const groupContributionUndo = vi.fn();
     const app = new GroupContributionApplication(
         { readForContribution } as unknown as GroupTargetsService,
         { read: readPortfolio } as unknown as UnifiedPortfolioService,
-        { lockWrites: lockBalances, addBatch, undoBatch, wasChangeUndone } as unknown as InvestmentBalancesService,
-        {
-            lockWrites: lockRegistrations,
-            findByRequestId,
-            findByChangeId,
-            record,
-            markUndone
-        } as unknown as GroupContributionRegistrationsDomain,
-        {
-            groupContributionComputed,
-            groupContributionRegistered,
-            groupContributionUndone
-        } as unknown as ContributionLogService,
-        {
-            groupContribution,
-            groupContributionRegister,
-            groupContributionUndo
-        } as unknown as ContributionMetricsService
+        { lockWrites: lockBalances, findByRequestId, addBatch } as unknown as InvestmentBalancesService,
+        { groupContributionComputed, groupContributionRegistered } as unknown as ContributionLogService,
+        { groupContribution, groupContributionRegister } as unknown as ContributionMetricsService
     );
     return {
         app,
         readForContribution,
         readPortfolio,
         lockBalances,
-        addBatch,
-        undoBatch,
-        wasChangeUndone,
-        lockRegistrations,
         findByRequestId,
-        findByChangeId,
-        record,
-        markUndone,
+        addBatch,
         groupContributionComputed,
         groupContributionRegistered,
-        groupContributionUndone,
         groupContribution,
-        groupContributionRegister,
-        groupContributionUndo
+        groupContributionRegister
     };
 }
 
@@ -220,19 +187,15 @@ describe('GroupContributionApplication', () => {
         });
     });
 
-    it('registra o aporte de R$ 9.000 em ordem canônica, trava na ordem certa e registra log/métrica sem valores', async () => {
+    it('registra o aporte de R$ 9.000 em ordem canônica sob a trava dos saldos e devolve apenas o handle de desfazer', async () => {
         const deps = makeDeps();
         const requestId = IdUtil.newId();
         const changeId = IdUtil.newId();
         const rfId = IdUtil.newId();
         const stocksId = IdUtil.newId();
         const order: string[] = [];
-        deps.lockRegistrations.mockImplementation(() => {
-            order.push('lock-registrations');
-            return Promise.resolve();
-        });
         deps.lockBalances.mockImplementation(() => {
-            order.push('lock-balances');
+            order.push('lock');
             return Promise.resolve();
         });
         deps.readPortfolio.mockImplementation(() => {
@@ -240,41 +203,9 @@ describe('GroupContributionApplication', () => {
             return Promise.resolve(unified([4_240_000, 900_000, 1_100_000, 0, 0]));
         });
         deps.addBatch.mockResolvedValue({
-            balances: [
-                {
-                    id: rfId,
-                    group: 'fixed_income',
-                    currency: 'BRL',
-                    source: 'contribution',
-                    isGroupTotal: false,
-                    name: null,
-                    bank: null,
-                    product: null,
-                    uncertain: false,
-                    valueMinor: 42_626,
-                    valueDate: '2027-01-02',
-                    replaces: null
-                },
-                {
-                    id: stocksId,
-                    group: 'stocks',
-                    currency: 'BRL',
-                    source: 'contribution',
-                    isGroupTotal: false,
-                    name: null,
-                    bank: null,
-                    product: null,
-                    uncertain: false,
-                    valueMinor: 857_374,
-                    valueDate: '2027-01-02',
-                    replaces: null
-                }
-            ],
+            balances: [{ id: rfId }, { id: stocksId }],
             undo: { changeId, balanceIds: [rfId, stocksId] }
         });
-        deps.record.mockImplementation((input: Record<string, unknown>) =>
-            Promise.resolve({ id: IdUtil.newId(), createdAt: '2027-01-02T10:00:00.000Z', undoneAt: null, ...input })
-        );
 
         const result = await deps.app.register({
             requestId,
@@ -285,57 +216,37 @@ describe('GroupContributionApplication', () => {
             ]
         });
 
-        expect(order).toEqual(['lock-registrations', 'lock-balances', 'read-portfolio']);
+        expect(order).toEqual(['lock', 'read-portfolio']);
         expect(deps.addBatch).toHaveBeenCalledWith(
             [
                 { group: 'fixed_income', valueMinor: 42_626, valueDate: undefined },
                 { group: 'stocks', valueMinor: 857_374, valueDate: undefined }
             ],
-            'contribution'
+            'contribution',
+            requestId
         );
-        expect(result).toEqual({
-            requestId,
-            currency: 'BRL',
-            amountMinor: 900_000,
-            valueDate: '2027-01-02',
-            totalBeforeMinor: 6_240_000,
-            totalAfterMinor: 7_140_000,
-            allocations: [
-                { group: 'fixed_income', amountMinor: 42_626, balanceId: rfId },
-                { group: 'stocks', amountMinor: 857_374, balanceId: stocksId }
-            ],
-            undo: { changeId, balanceIds: [rfId, stocksId] }
-        });
+        expect(result).toEqual({ changeId, balanceIds: [rfId, stocksId] });
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('registered');
         expect(deps.groupContributionRegistered).toHaveBeenCalledWith({ result: 'registered', groupsFunded: 2 });
     });
 
-    it('reaproveita pedido repetido com mesmo corpo e recusa corpo diferente ou pedido já desfeito', async () => {
+    it('reaproveita pedido repetido com mesmo corpo e recusa corpo diferente ou saldos já desfeitos/substituídos', async () => {
         const deps = makeDeps();
         const requestId = IdUtil.newId();
         const changeId = IdUtil.newId();
         const balanceId = IdUtil.newId();
-        const active: GroupContributionRegistration = {
-            id: IdUtil.newId(),
-            requestId,
-            changeId,
-            amountMinor: 120_000,
-            valueDate: '2027-01-02',
-            requestedValueDate: null,
-            totalBeforeMinor: 6_240_000,
-            totalAfterMinor: 6_360_000,
-            allocations: [{ group: 'stocks', amountMinor: 120_000, balanceId }],
-            createdAt: '2027-01-02T10:00:00.000Z',
-            undoneAt: null
-        };
+        const active = [
+            { id: balanceId, changeId, group: 'stocks' as const, valueMinor: 120_000, valueDate: '2027-01-02', deleted: false }
+        ];
         deps.findByRequestId.mockResolvedValue(active);
 
-        const replayed = await deps.app.register({
-            requestId,
-            amountMinor: 120_000,
-            allocations: [{ group: 'stocks', amountMinor: 120_000 }]
-        });
-        expect(replayed.undo).toEqual({ changeId, balanceIds: [balanceId] });
+        expect(
+            await deps.app.register({
+                requestId,
+                amountMinor: 120_000,
+                allocations: [{ group: 'stocks', amountMinor: 120_000 }]
+            })
+        ).toEqual({ changeId, balanceIds: [balanceId] });
         expect(deps.addBatch).not.toHaveBeenCalled();
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('replayed');
 
@@ -348,24 +259,15 @@ describe('GroupContributionApplication', () => {
         ).rejects.toBeInstanceOf(GroupContributionRequestConflictError);
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('request_id_conflict');
 
-        deps.wasChangeUndone.mockResolvedValueOnce(true);
+        deps.findByRequestId.mockResolvedValue([{ ...active[0]!, deleted: true }]);
         await expect(
             deps.app.register({
                 requestId,
                 amountMinor: 120_000,
                 allocations: [{ group: 'stocks', amountMinor: 120_000 }]
             })
-        ).rejects.toBeInstanceOf(GroupContributionRequestAlreadyUndoneError);
-
-        deps.findByRequestId.mockResolvedValue({ ...active, undoneAt: '2027-01-02T10:05:00.000Z' });
-        await expect(
-            deps.app.register({
-                requestId,
-                amountMinor: 120_000,
-                allocations: [{ group: 'stocks', amountMinor: 120_000 }]
-            })
-        ).rejects.toBeInstanceOf(GroupContributionRequestAlreadyUndoneError);
-        expect(deps.groupContributionRegister).toHaveBeenCalledWith('already_undone');
+        ).rejects.toBeInstanceOf(GroupContributionRequestAlreadyUsedError);
+        expect(deps.groupContributionRegister).toHaveBeenCalledWith('already_used');
     });
 
     it('recusa soma divergente, divisão ausente, saldo em dúvida e plano desatualizado sem gravar saldos', async () => {
@@ -410,63 +312,5 @@ describe('GroupContributionApplication', () => {
         ).rejects.toBeInstanceOf(GroupContributionPlanChangedError);
         expect(deps.groupContributionRegister).toHaveBeenCalledWith('plan_changed');
         expect(deps.addBatch).not.toHaveBeenCalled();
-    });
-
-    it('desfaz lote registrado, marca desfeito, trata parcial/ignorado e mantém repetição idempotente', async () => {
-        const deps = makeDeps();
-        const changeId = IdUtil.newId();
-        const firstId = IdUtil.newId();
-        const secondId = IdUtil.newId();
-        const registration: GroupContributionRegistration = {
-            id: IdUtil.newId(),
-            requestId: IdUtil.newId(),
-            changeId,
-            amountMinor: 900_000,
-            valueDate: '2027-01-02',
-            requestedValueDate: null,
-            totalBeforeMinor: 6_240_000,
-            totalAfterMinor: 7_140_000,
-            allocations: [
-                { group: 'fixed_income', amountMinor: 42_626, balanceId: firstId },
-                { group: 'stocks', amountMinor: 857_374, balanceId: secondId }
-            ],
-            createdAt: '2027-01-02T10:00:00.000Z',
-            undoneAt: null
-        };
-
-        expect(await deps.app.undo({ changeId, balanceIds: [firstId, secondId] })).toEqual({
-            revertedIds: [],
-            skippedIds: [firstId, secondId]
-        });
-        expect(deps.groupContributionUndo).toHaveBeenLastCalledWith('skipped');
-
-        deps.findByChangeId.mockResolvedValue(registration);
-        expect(await deps.app.undo({ changeId, balanceIds: [firstId] })).toEqual({
-            revertedIds: [],
-            skippedIds: [firstId]
-        });
-        expect(deps.undoBatch).not.toHaveBeenCalled();
-
-        deps.undoBatch.mockResolvedValueOnce({ revertedIds: [firstId, secondId], skippedIds: [] });
-        expect(await deps.app.undo({ changeId, balanceIds: [firstId, secondId] })).toEqual({
-            revertedIds: [firstId, secondId],
-            skippedIds: []
-        });
-        expect(deps.markUndone).toHaveBeenCalledWith(registration.id);
-        expect(deps.groupContributionUndo).toHaveBeenLastCalledWith('reverted');
-
-        deps.undoBatch.mockResolvedValueOnce({ revertedIds: [firstId], skippedIds: [secondId] });
-        expect(await deps.app.undo({ changeId, balanceIds: [firstId, secondId] })).toEqual({
-            revertedIds: [firstId],
-            skippedIds: [secondId]
-        });
-        expect(deps.groupContributionUndo).toHaveBeenLastCalledWith('partial');
-
-        deps.findByChangeId.mockResolvedValue({ ...registration, undoneAt: '2027-01-02T10:05:00.000Z' });
-        expect(await deps.app.undo({ changeId, balanceIds: [firstId, secondId] })).toEqual({
-            revertedIds: [],
-            skippedIds: []
-        });
-        expect(deps.groupContributionUndo).toHaveBeenLastCalledWith('noop');
     });
 });

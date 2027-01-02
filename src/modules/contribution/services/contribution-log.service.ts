@@ -12,7 +12,7 @@ export type GroupContributionRegisterResultCode =
     | 'registered'
     | 'replayed'
     | 'request_id_conflict'
-    | 'already_undone'
+    | 'already_used'
     | 'allocations_mismatch'
     | 'missing_split'
     | 'uncertain_balances'
@@ -35,11 +35,6 @@ export interface GroupContributionLogFields {
 export interface GroupContributionRegisterLogFields {
     readonly result: GroupContributionRegisterResultCode;
     readonly groupsFunded: number;
-}
-
-export interface GroupContributionUndoLogFields {
-    readonly revertedCount: number;
-    readonly skippedCount: number;
 }
 
 @Injectable()
@@ -93,14 +88,6 @@ export class ContributionLogService {
     public groupContributionRegistered(fields: GroupContributionRegisterLogFields): void {
         this.logService.info({
             message: 'group contribution register completed',
-            identifier: GROUP_CONTRIBUTION,
-            meta: { ...fields }
-        });
-    }
-
-    public groupContributionUndone(fields: GroupContributionUndoLogFields): void {
-        this.logService.info({
-            message: 'group contribution undo completed',
             identifier: GROUP_CONTRIBUTION,
             meta: { ...fields }
         });

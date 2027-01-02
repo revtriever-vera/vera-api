@@ -61,17 +61,11 @@ describe('ContributionLogService', () => {
         });
 
         logs.groupContributionRegistered({ result: 'registered', groupsFunded: 2 });
-        logs.groupContributionUndone({ revertedCount: 2, skippedCount: 0 });
 
         expect(info).toHaveBeenNthCalledWith(4, {
             message: 'group contribution register completed',
             identifier: 'contribution-groups',
             meta: { result: 'registered', groupsFunded: 2 }
-        });
-        expect(info).toHaveBeenNthCalledWith(5, {
-            message: 'group contribution undo completed',
-            identifier: 'contribution-groups',
-            meta: { revertedCount: 2, skippedCount: 0 }
         });
     });
 });

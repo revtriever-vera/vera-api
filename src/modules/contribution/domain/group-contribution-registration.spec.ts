@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { IdUtil } from '../../../shared/utils/id.util';
 import {
+    activeBatchUndoOf,
     canonicalAllocationsOf,
+    existingMatchesRequest,
     fundedAllocationsOf,
-    registrationExportItemOf,
-    registrationMatchesRequest,
-    registrationResponseOf,
     sameAllocations,
-    sameIdSet,
     sumAllocations
 } from './group-contribution-registration';
-import { GroupContributionRegistration } from './group-contribution-registration.types';
 
 describe('group contribution registration pure rules', () => {
     it('ordena alocações na ordem canônica, soma valores e filtra grupos financiados', () => {
@@ -55,84 +52,31 @@ describe('group contribution registration pure rules', () => {
                 }
             ])
         ).toEqual(ordered);
+        expect(sameAllocations(ordered, [{ group: 'fixed_income', amountMinor: 42_626 }])).toBe(false);
     });
 
-    it('compara alocações, conjuntos de ids e equivalência de pedido de forma estrita', () => {
-        const firstId = IdUtil.newId();
-        const secondId = IdUtil.newId();
-        const registration: GroupContributionRegistration = {
-            id: IdUtil.newId(),
-            requestId: IdUtil.newId(),
-            changeId: IdUtil.newId(),
-            amountMinor: 900_000,
-            valueDate: '2027-01-02',
-            requestedValueDate: null,
-            totalBeforeMinor: 6_240_000,
-            totalAfterMinor: 7_140_000,
-            allocations: [
-                { group: 'fixed_income', amountMinor: 42_626, balanceId: firstId },
-                { group: 'stocks', amountMinor: 857_374, balanceId: secondId }
-            ],
-            createdAt: '2027-01-02T10:00:00.000Z',
-            undoneAt: null
-        };
+    it('confere equivalência do pedido contra saldos existentes e monta o undo em ordem canônica quando ativos', () => {
+        const changeId = IdUtil.newId();
+        const rfId = IdUtil.newId();
+        const stocksId = IdUtil.newId();
+        const existing = [
+            { id: stocksId, changeId, group: 'stocks' as const, valueMinor: 857_374, valueDate: '2027-01-02', deleted: false },
+            { id: rfId, changeId, group: 'fixed_income' as const, valueMinor: 42_626, valueDate: '2027-01-02', deleted: false }
+        ];
+        const allocations = [
+            { group: 'fixed_income' as const, amountMinor: 42_626 },
+            { group: 'stocks' as const, amountMinor: 857_374 }
+        ];
 
-        expect(sameAllocations(registration.allocations, [{ group: 'fixed_income', amountMinor: 42_626 }])).toBe(false);
-        expect(
-            sameAllocations(registration.allocations, [
-                { group: 'fixed_income', amountMinor: 42_626 },
-                { group: 'stocks', amountMinor: 857_374 }
-            ])
-        ).toBe(true);
-        expect(sameIdSet([firstId, secondId], [secondId, firstId])).toBe(true);
-        expect(sameIdSet([firstId, secondId], [firstId, firstId])).toBe(false);
-        expect(sameIdSet([firstId, secondId], [firstId])).toBe(false);
+        expect(existingMatchesRequest(existing, 900_000, allocations, undefined)).toBe(true);
+        expect(existingMatchesRequest(existing, 900_000, allocations, '2027-01-02')).toBe(true);
+        expect(existingMatchesRequest(existing, 900_000, allocations, '2027-01-01')).toBe(false);
+        expect(existingMatchesRequest(existing, 900_001, allocations, undefined)).toBe(false);
+        expect(existingMatchesRequest(existing, 120_000, [{ group: 'stocks', amountMinor: 120_000 }], undefined)).toBe(false);
 
-        expect(
-            registrationMatchesRequest(
-                registration,
-                900_000,
-                [
-                    { group: 'fixed_income', amountMinor: 42_626 },
-                    { group: 'stocks', amountMinor: 857_374 }
-                ],
-                null
-            )
-        ).toBe(true);
-        expect(
-            registrationMatchesRequest(
-                registration,
-                900_000,
-                [
-                    { group: 'fixed_income', amountMinor: 42_626 },
-                    { group: 'stocks', amountMinor: 857_374 }
-                ],
-                '2027-01-02'
-            )
-        ).toBe(false);
-        expect(registrationMatchesRequest(registration, 120_000, [{ group: 'stocks', amountMinor: 120_000 }], null)).toBe(false);
-
-        expect(registrationResponseOf(registration)).toEqual({
-            requestId: registration.requestId,
-            currency: 'BRL',
-            amountMinor: 900_000,
-            valueDate: '2027-01-02',
-            totalBeforeMinor: 6_240_000,
-            totalAfterMinor: 7_140_000,
-            allocations: registration.allocations,
-            undo: { changeId: registration.changeId, balanceIds: [firstId, secondId] }
-        });
-        expect(registrationExportItemOf(registration)).toEqual({
-            requestId: registration.requestId,
-            changeId: registration.changeId,
-            currency: 'BRL',
-            amountMinor: 900_000,
-            valueDate: '2027-01-02',
-            totalBeforeMinor: 6_240_000,
-            totalAfterMinor: 7_140_000,
-            allocations: registration.allocations,
-            createdAt: '2027-01-02T10:00:00.000Z',
-            undoneAt: null
-        });
+        expect(activeBatchUndoOf(existing)).toEqual({ changeId, balanceIds: [rfId, stocksId] });
+        expect(activeBatchUndoOf([])).toBeNull();
+        expect(activeBatchUndoOf([{ ...existing[0]!, deleted: true }, existing[1]!])).toBeNull();
+        expect(activeBatchUndoOf([{ ...existing[0]!, changeId: IdUtil.newId() }, existing[1]!])).toBeNull();
     });
 });

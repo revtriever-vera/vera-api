@@ -8,20 +8,14 @@ import { RequiresRole } from '../../../identity/services/requires-role.decorator
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { GroupContributionApplication } from '../../application/group-contribution.application';
 import {
-    RegisterGroupContributionBodyDto,
-    registerGroupContributionBodySchema,
-    RegisterGroupContributionResponse,
-    registerGroupContributionResponseSchema,
-    UndoGroupContributionBodyDto,
-    undoGroupContributionBodySchema,
-    UndoGroupContributionResponse,
-    undoGroupContributionResponseSchema
-} from '../../validation/group-contribution-register.schemas';
-import {
     GroupContributionRequestDto,
     groupContributionRequestSchema,
     GroupContributionResponse,
-    groupContributionResponseSchema
+    groupContributionResponseSchema,
+    RegisterGroupContributionBodyDto,
+    registerGroupContributionBodySchema,
+    RegisterGroupContributionResponse,
+    registerGroupContributionResponseSchema
 } from '../../validation/group-targets.schemas';
 
 const PLANS_PER_MINUTE: number = 60;
@@ -46,8 +40,8 @@ const REGISTER_CONFLICT: ProblemDoc = {
     status: 409,
     description:
         'The portfolio or group split changed since the plan was computed (contribution.plan_changed), the requestId was already ' +
-        'used with a different body (contribution.request_id_conflict), or the registration identified by requestId was already ' +
-        'undone (contribution.request_already_undone)',
+        'used with a different body (contribution.request_id_conflict), or the balances for requestId were already undone or ' +
+        'superseded (contribution.request_already_used)',
     example: { type: 'contribution.plan_changed', title: 'GroupContributionPlanChangedError', status: 409 }
 };
 const REGISTER_UNPROCESSABLE: ProblemDoc = {
@@ -105,16 +99,16 @@ export class GroupContributionController {
     @ApiOperation({
         summary: 'Register a group contribution as investment balances',
         description:
-            'Recalculates the group contribution plan under a per-company lock and verifies that the submitted allocations sum to ' +
-            'amountMinor and still match the current portfolio and split. Records one contribution-sourced balance per funded group in ' +
-            'a single undoable batch without creating assets or spending transactions. Idempotent per (companyId, requestId): repeating ' +
-            'the same body returns the original result; a different body answers 409 request_id_conflict; repeating after undo answers ' +
-            '409 request_already_undone.'
+            'Recalculates the group contribution plan under the per-company balance lock and verifies that the submitted allocations ' +
+            'sum to amountMinor and still match the current portfolio and split. Records one contribution-sourced balance per funded ' +
+            'group in a single batch and returns the undo handle for POST /investment-balances/undo without creating assets or spending ' +
+            'transactions. Idempotent per (companyId, requestId): repeating the same body returns the original handle; a different body ' +
+            'answers 409 request_id_conflict; repeating after undo or replacement answers 409 request_already_used.'
     })
     @ApiZodBody(registerGroupContributionBodySchema)
     @ApiZodResponse({
         status: 200,
-        description: 'Registered contribution balances and batch undo identifiers',
+        description: 'Batch undo identifiers to pass unchanged to POST /investment-balances/undo',
         schema: registerGroupContributionResponseSchema
     })
     @ApiProblemResponse(INVALID)
@@ -124,28 +118,5 @@ export class GroupContributionController {
     @ApiProblemResponse(REGISTER_UNPROCESSABLE)
     public async register(@Body() body: RegisterGroupContributionBodyDto): Promise<RegisterGroupContributionResponse> {
         return this.contributions.register(body);
-    }
-
-    @Post('groups/undo')
-    @RequiresRole('editor')
-    @HttpCode(HttpStatus.OK)
-    @Header('Cache-Control', 'no-store')
-    @ApiOperation({
-        summary: 'Undo the last registered group contribution',
-        description:
-            'Reverts every balance created by the registered contribution batch identified by changeId and balanceIds. Retries are ' +
-            'idempotent. Rows modified after registration or superseded writes are skipped and listed in skippedIds.'
-    })
-    @ApiZodBody(undoGroupContributionBodySchema)
-    @ApiZodResponse({
-        status: 200,
-        description: 'Contribution balances reverted and balances left untouched',
-        schema: undoGroupContributionResponseSchema
-    })
-    @ApiProblemResponse(INVALID)
-    @ApiProblemResponse(UNAUTHORIZED)
-    @ApiProblemResponse(FORBIDDEN)
-    public async undo(@Body() body: UndoGroupContributionBodyDto): Promise<UndoGroupContributionResponse> {
-        return this.contributions.undo(body);
     }
 }

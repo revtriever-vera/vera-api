@@ -1,12 +1,12 @@
-import { BRL_CURRENCY, INVESTMENT_GROUPS, InvestmentGroup } from '../../portfolio/services/holding-groups.service';
-import { RegisterGroupContributionResponse } from '../validation/group-contribution-register.schemas';
-import {
-    GroupContributionAllocation,
-    GroupContributionExportItem,
-    GroupContributionRegistration,
-    RegisteredGroupContributionAllocation
-} from './group-contribution-registration.types';
+import { RequestBalanceRecord } from '../../investment-balances/services/investment-balances.service';
+import { INVESTMENT_GROUPS, InvestmentGroup } from '../../portfolio/services/holding-groups.service';
+import { RegisterGroupContributionResponse } from '../validation/group-targets.schemas';
 import { GroupContributionState } from './group-targets.types';
+
+export interface GroupContributionAllocation {
+    readonly group: InvestmentGroup;
+    readonly amountMinor: number;
+}
 
 export function canonicalAllocationsOf(items: readonly GroupContributionAllocation[]): GroupContributionAllocation[] {
     const byGroup: ReadonlyMap<InvestmentGroup, number> = new Map<InvestmentGroup, number>(
@@ -38,54 +38,41 @@ export function sameAllocations(left: readonly GroupContributionAllocation[], ri
     });
 }
 
-export function sameIdSet(expected: readonly string[], received: readonly string[]): boolean {
-    const receivedSet: ReadonlySet<string> = new Set(received);
-    if (expected.length !== received.length || receivedSet.size !== expected.length) {
-        return false;
-    }
-    return expected.every((id: string): boolean => receivedSet.has(id));
-}
-
-export function registrationMatchesRequest(
-    existing: GroupContributionRegistration,
+export function existingMatchesRequest(
+    existing: readonly RequestBalanceRecord[],
     amountMinor: number,
     allocations: readonly GroupContributionAllocation[],
-    requestedValueDate: string | null
+    valueDate: string | undefined
 ): boolean {
-    return (
-        existing.amountMinor === amountMinor &&
-        existing.requestedValueDate === requestedValueDate &&
-        sameAllocations(existing.allocations, allocations)
+    if (existing.length !== allocations.length || sumAllocations(allocations) !== amountMinor) {
+        return false;
+    }
+    const byGroup: ReadonlyMap<InvestmentGroup, RequestBalanceRecord> = new Map<InvestmentGroup, RequestBalanceRecord>(
+        existing.map((row: RequestBalanceRecord): [InvestmentGroup, RequestBalanceRecord] => [row.group, row])
     );
-}
-
-export function registrationResponseOf(registration: GroupContributionRegistration): RegisterGroupContributionResponse {
-    return {
-        requestId: registration.requestId,
-        currency: BRL_CURRENCY,
-        amountMinor: registration.amountMinor,
-        valueDate: registration.valueDate,
-        totalBeforeMinor: registration.totalBeforeMinor,
-        totalAfterMinor: registration.totalAfterMinor,
-        allocations: [...registration.allocations],
-        undo: {
-            changeId: registration.changeId,
-            balanceIds: registration.allocations.map((item: RegisteredGroupContributionAllocation): string => item.balanceId)
+    return allocations.every((item: GroupContributionAllocation): boolean => {
+        const row: RequestBalanceRecord | undefined = byGroup.get(item.group);
+        if (row === undefined || row.valueMinor !== item.amountMinor) {
+            return false;
         }
-    };
+        return valueDate === undefined || row.valueDate === valueDate;
+    });
 }
 
-export function registrationExportItemOf(registration: GroupContributionRegistration): GroupContributionExportItem {
-    return {
-        requestId: registration.requestId,
-        changeId: registration.changeId,
-        currency: BRL_CURRENCY,
-        amountMinor: registration.amountMinor,
-        valueDate: registration.valueDate,
-        totalBeforeMinor: registration.totalBeforeMinor,
-        totalAfterMinor: registration.totalAfterMinor,
-        allocations: [...registration.allocations],
-        createdAt: registration.createdAt,
-        undoneAt: registration.undoneAt
-    };
+export function activeBatchUndoOf(existing: readonly RequestBalanceRecord[]): RegisterGroupContributionResponse | null {
+    const first: RequestBalanceRecord | undefined = existing[0];
+    if (first === undefined) {
+        return null;
+    }
+    if (existing.some((row: RequestBalanceRecord): boolean => row.deleted || row.changeId !== first.changeId)) {
+        return null;
+    }
+    const byGroup: ReadonlyMap<InvestmentGroup, RequestBalanceRecord> = new Map<InvestmentGroup, RequestBalanceRecord>(
+        existing.map((row: RequestBalanceRecord): [InvestmentGroup, RequestBalanceRecord] => [row.group, row])
+    );
+    const balanceIds: string[] = INVESTMENT_GROUPS.flatMap((group: InvestmentGroup): string[] => {
+        const row: RequestBalanceRecord | undefined = byGroup.get(group);
+        return row === undefined ? [] : [row.id];
+    });
+    return { changeId: first.changeId, balanceIds };
 }

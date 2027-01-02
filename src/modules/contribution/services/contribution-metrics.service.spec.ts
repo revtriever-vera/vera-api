@@ -18,11 +18,9 @@ describe('ContributionMetricsService', () => {
         metrics.groupTargetsWrite('saved');
         metrics.groupContribution('missing_split');
         metrics.groupContributionRegister('registered');
-        metrics.groupContributionUndo('reverted');
 
         expect(count).toHaveBeenNthCalledWith(1, 'vera_group_targets_writes_total', { result: 'saved' });
         expect(count).toHaveBeenNthCalledWith(2, 'vera_group_contributions_total', { result: 'missing_split' });
         expect(count).toHaveBeenNthCalledWith(3, 'vera_group_contribution_registers_total', { result: 'registered' });
-        expect(count).toHaveBeenNthCalledWith(4, 'vera_group_contribution_undos_total', { result: 'reverted' });
     });
 });
