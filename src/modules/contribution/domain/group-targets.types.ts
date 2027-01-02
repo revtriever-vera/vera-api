@@ -8,9 +8,6 @@ export type NewGroupTargetsRow = Insertable<PortfolioGroupTargets>;
 
 export const GROUP_TARGET_TOTAL_BPS = 10_000;
 
-export const GROUP_CONTRIBUTION_STATUSES = ['ready', 'missing_split', 'uncertain_balances'] as const;
-export type GroupContributionStatus = (typeof GROUP_CONTRIBUTION_STATUSES)[number];
-
 export const BLOCKED_ITEM_REASONS = ['uncertain_balance', 'missing_quote', 'missing_rate'] as const;
 export type BlockedItemReason = (typeof BLOCKED_ITEM_REASONS)[number];
 
@@ -72,16 +69,6 @@ export interface BlockedPortfolioItem {
     readonly reason: BlockedItemReason;
 }
 
-export interface GroupAllocationItem {
-    readonly group: InvestmentGroup;
-    readonly amountMinor: number;
-    readonly valueBeforeMinor: number;
-    readonly valueAfterMinor: number;
-    readonly shareBeforeBps: number;
-    readonly shareAfterBps: number;
-    readonly targetBps: number;
-}
-
 export interface GroupContributionState {
     readonly group: InvestmentGroup;
     readonly targetBps: number;
@@ -92,15 +79,31 @@ export interface GroupContributionState {
     readonly amountMinor: number;
 }
 
-export interface GroupContributionPlan {
-    readonly status: GroupContributionStatus;
+export interface ReadyGroupContributionPlan {
+    readonly status: 'ready';
     readonly currency: 'BRL';
     readonly amountMinor: number | null;
-    readonly totalBeforeMinor: number | null;
-    readonly totalAfterMinor: number | null;
-    readonly priorityGroup: InvestmentGroup | null;
-    readonly allocations: GroupAllocationItem[];
+    readonly totalBeforeMinor: number;
+    readonly totalAfterMinor: number;
+    readonly priorityGroup: InvestmentGroup;
     readonly groups: GroupContributionState[];
-    readonly blockedItems: BlockedPortfolioItem[];
+}
+
+export interface MissingSplitContributionPlan {
+    readonly status: 'missing_split';
+    readonly currency: 'BRL';
+    readonly amountMinor: number | null;
     readonly suggestedTargets: GroupTargetItem[] | null;
 }
+
+export interface UncertainBalancesContributionPlan {
+    readonly status: 'uncertain_balances';
+    readonly currency: 'BRL';
+    readonly amountMinor: number | null;
+    readonly totalBeforeMinor: number;
+    readonly blockedItems: BlockedPortfolioItem[];
+}
+
+export type GroupContributionPlan = ReadyGroupContributionPlan | MissingSplitContributionPlan | UncertainBalancesContributionPlan;
+
+export type GroupContributionStatus = GroupContributionPlan['status'];

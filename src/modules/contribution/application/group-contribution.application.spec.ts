@@ -54,8 +54,12 @@ describe('GroupContributionApplication', () => {
 
         const result = await app.plan(120_000);
 
-        expect(result.status).toBe('missing_split');
-        expect(result.suggestedTargets).toEqual(suggestedTargets);
+        expect(result).toEqual({
+            status: 'missing_split',
+            currency: 'BRL',
+            amountMinor: 120_000,
+            suggestedTargets
+        });
         expect(readPortfolio).not.toHaveBeenCalled();
         expect(groupContribution).toHaveBeenCalledWith('missing_split');
         expect(groupContributionComputed).toHaveBeenCalledWith({
@@ -84,9 +88,12 @@ describe('GroupContributionApplication', () => {
         const result = await app.plan(900_000);
 
         expect(result.status).toBe('ready');
-        expect(result.allocations.map((item) => [item.group, item.amountMinor])).toEqual([
-            ['stocks', 857_374],
-            ['fixed_income', 42_626]
+        if (result.status !== 'ready') {
+            throw new Error('expected ready');
+        }
+        expect(result.groups.filter((item) => item.amountMinor > 0).map((item) => [item.group, item.amountMinor])).toEqual([
+            ['fixed_income', 42_626],
+            ['stocks', 857_374]
         ]);
         expect(groupContribution).toHaveBeenCalledWith('ready');
         expect(groupContributionComputed).toHaveBeenCalledWith({

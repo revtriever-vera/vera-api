@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { INVESTMENT_GROUPS } from '../../portfolio/services/holding-groups.service';
 import { UNIFIED_ITEM_KINDS } from '../../unified-portfolio/services/unified-portfolio.service';
 import { MAX_CONTRIBUTION_MINOR } from '../domain/contribution.types';
-import { BLOCKED_ITEM_REASONS, GROUP_CONTRIBUTION_STATUSES, GROUP_TARGET_TOTAL_BPS } from '../domain/group-targets.types';
+import { BLOCKED_ITEM_REASONS, GROUP_TARGET_TOTAL_BPS } from '../domain/group-targets.types';
 
 const groupSchema = z.enum(INVESTMENT_GROUPS).describe('Investment group');
 const targetBpsSchema = z
@@ -118,16 +118,6 @@ export const blockedPortfolioItemSchema = z.object({
         .describe('Why the item blocks the contribution calculation: uncertain_balance, missing_quote or missing_rate')
 });
 
-export const groupAllocationItemSchema = z.object({
-    group: groupSchema,
-    amountMinor: minorSchema('Contribution amount allocated to this group, in BRL cents'),
-    valueBeforeMinor: minorSchema('Current group value in the unified portfolio before the contribution, in BRL cents'),
-    valueAfterMinor: minorSchema('Group value after the contribution, in BRL cents'),
-    shareBeforeBps: bpsSchema('Group share in the unified portfolio before the contribution, in basis points'),
-    shareAfterBps: bpsSchema('Group share in the unified portfolio after the contribution, in basis points'),
-    targetBps: bpsSchema('User chosen target share for this group, in basis points')
-});
-
 export const groupContributionStateSchema = z.object({
     group: groupSchema,
     targetBps: bpsSchema('User chosen target share for this group, in basis points'),
@@ -138,37 +128,43 @@ export const groupContributionStateSchema = z.object({
     amountMinor: minorSchema('Contribution amount allocated to this group, in BRL cents (0 when no amount or above target)')
 });
 
-export const groupContributionResponseSchema = z.object({
-    status: z
-        .enum(GROUP_CONTRIBUTION_STATUSES)
-        .describe(
-            'ready: answer computed; missing_split: user has not chosen a split; uncertain_balances: blocked by uncertain or unpriced items'
-        ),
+export const readyGroupContributionResponseSchema = z.object({
+    status: z.literal('ready').describe('Answer computed from the unified portfolio and the user chosen group split'),
     currency: z.literal('BRL').describe('Every monetary amount in the response is expressed in BRL cents'),
     amountMinor: minorSchema('Requested contribution in BRL cents, or null when omitted').nullable(),
-    totalBeforeMinor: minorSchema('Total unified portfolio value before the contribution, in BRL cents, or null without split').nullable(),
-    totalAfterMinor: minorSchema(
-        'Total unified portfolio value after the contribution, in BRL cents, or null when blocked or without split'
-    ).nullable(),
-    priorityGroup: groupSchema
-        .nullable()
-        .describe('Group farthest below its target; returned even when amountMinor is omitted, null when blocked or split is missing'),
-    allocations: z
-        .array(groupAllocationItemSchema)
-        .describe(
-            'Groups receiving a positive share of the contribution, ordered by amount descending; empty without amount or when blocked'
-        ),
+    totalBeforeMinor: minorSchema('Total unified portfolio value before the contribution, in BRL cents'),
+    totalAfterMinor: minorSchema('Total unified portfolio value after the contribution, in BRL cents'),
+    priorityGroup: groupSchema.describe('Group farthest below its target; returned even when amountMinor is omitted'),
     groups: z
         .array(groupContributionStateSchema)
-        .describe('All five groups in canonical order with before and after shares when ready; empty when blocked or split is missing'),
-    blockedItems: z
-        .array(blockedPortfolioItemSchema)
-        .describe('Items with uncertain balance, missing quote or missing exchange rate that block the answer; empty when ready'),
+        .describe('All five groups in canonical order with amountMinor, target and before/after values and shares')
+});
+
+export const missingSplitContributionResponseSchema = z.object({
+    status: z.literal('missing_split').describe('The user has not chosen a group split yet'),
+    currency: z.literal('BRL').describe('Every monetary amount in the response is expressed in BRL cents'),
+    amountMinor: minorSchema('Requested contribution in BRL cents, or null when omitted').nullable(),
     suggestedTargets: z
         .array(groupTargetItemSchema)
         .nullable()
-        .describe('Suggestion from edited legacy class targets when status is missing_split; null otherwise')
+        .describe('Suggestion from edited legacy class targets; never active until the user saves it')
 });
+
+export const uncertainBalancesContributionResponseSchema = z.object({
+    status: z.literal('uncertain_balances').describe('Blocked because at least one counted item is uncertain or lacks a price or rate'),
+    currency: z.literal('BRL').describe('Every monetary amount in the response is expressed in BRL cents'),
+    amountMinor: minorSchema('Requested contribution in BRL cents, or null when omitted').nullable(),
+    totalBeforeMinor: minorSchema('Known unified portfolio subtotal in BRL cents before confirming the blocking items'),
+    blockedItems: z
+        .array(blockedPortfolioItemSchema)
+        .describe('Items with uncertain balance, missing quote or missing exchange rate that block the answer')
+});
+
+export const groupContributionResponseSchema = z.union([
+    readyGroupContributionResponseSchema,
+    missingSplitContributionResponseSchema,
+    uncertainBalancesContributionResponseSchema
+]);
 
 export class SaveGroupTargetsBodyDto extends createZodDto(saveGroupTargetsBodySchema) {}
 export class UndoGroupTargetsBodyDto extends createZodDto(undoGroupTargetsBodySchema) {}

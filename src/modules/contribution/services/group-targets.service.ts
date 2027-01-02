@@ -7,7 +7,6 @@ import { GroupTargetItem, GroupTargetMap, GroupTargetsRead, GroupTargetsState } 
 export type {
     BlockedItemReason,
     BlockedPortfolioItem,
-    GroupAllocationItem,
     GroupContributionPlan,
     GroupContributionState,
     GroupContributionStatus,
@@ -15,7 +14,10 @@ export type {
     GroupTargetMap,
     GroupTargetsRead,
     GroupTargetsUndoResult,
-    GroupTargetsWriteResult
+    GroupTargetsWriteResult,
+    MissingSplitContributionPlan,
+    ReadyGroupContributionPlan,
+    UncertainBalancesContributionPlan
 } from '../domain/group-targets.types';
 
 export interface ContributionTargetLookup {

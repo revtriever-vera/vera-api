@@ -40,6 +40,14 @@ interface ProblemBody {
     readonly meta?: { readonly sumBps?: number };
 }
 
+function expectStatus<S extends GroupContributionResponse['status']>(
+    body: GroupContributionResponse,
+    status: S
+): Extract<GroupContributionResponse, { readonly status: S }> {
+    expect(body.status).toBe(status);
+    return body as Extract<GroupContributionResponse, { readonly status: S }>;
+}
+
 describe('group targets and group contribution', () => {
     let harness: AllocationHarness;
     let bovaId: string;
@@ -185,14 +193,15 @@ describe('group targets and group contribution', () => {
         await seedPrototypeBalances(owner);
         await saveSplit(owner);
 
-        const small = await plan(owner, 120_000);
-        expect(small.status).toBe('ready');
+        const small = expectStatus(await plan(owner, 120_000), 'ready');
         expect(small.currency).toBe('BRL');
         expect(small.totalBeforeMinor).toBe(6_240_000);
         expect(small.totalAfterMinor).toBe(6_360_000);
         expect(small.priorityGroup).toBe('stocks');
-        expect(small.blockedItems).toEqual([]);
-        expect(small.allocations).toEqual([
+        expect('allocations' in small).toBe(false);
+        expect('blockedItems' in small).toBe(false);
+        expect('suggestedTargets' in small).toBe(false);
+        expect(small.groups.filter((item) => item.amountMinor > 0)).toEqual([
             {
                 group: 'stocks',
                 amountMinor: 120_000,
@@ -203,25 +212,15 @@ describe('group targets and group contribution', () => {
                 targetBps: 2500
             }
         ]);
-        expect(small.allocations.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(120_000);
+        expect(small.groups.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(120_000);
         expect(small.groups.reduce((sum, item) => sum + item.shareBeforeBps, 0)).toBe(10_000);
         expect(small.groups.reduce((sum, item) => sum + item.shareAfterBps, 0)).toBe(10_000);
 
-        const large = await plan(owner, 900_000);
-        expect(large.status).toBe('ready');
+        const large = expectStatus(await plan(owner, 900_000), 'ready');
         expect(large.totalBeforeMinor).toBe(6_240_000);
         expect(large.totalAfterMinor).toBe(7_140_000);
         expect(large.priorityGroup).toBe('stocks');
-        expect(large.allocations).toEqual([
-            {
-                group: 'stocks',
-                amountMinor: 857_374,
-                valueBeforeMinor: 900_000,
-                valueAfterMinor: 1_757_374,
-                shareBeforeBps: 1442,
-                shareAfterBps: 2461,
-                targetBps: 2500
-            },
+        expect(large.groups.filter((item) => item.amountMinor > 0)).toEqual([
             {
                 group: 'fixed_income',
                 amountMinor: 42_626,
@@ -230,16 +229,24 @@ describe('group targets and group contribution', () => {
                 shareBeforeBps: 6795,
                 shareAfterBps: 5998,
                 targetBps: 6000
+            },
+            {
+                group: 'stocks',
+                amountMinor: 857_374,
+                valueBeforeMinor: 900_000,
+                valueAfterMinor: 1_757_374,
+                shareBeforeBps: 1442,
+                shareAfterBps: 2461,
+                targetBps: 2500
             }
         ]);
-        expect(large.allocations.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(900_000);
+        expect(large.groups.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(900_000);
         expect(large.groups.reduce((sum, item) => sum + item.shareAfterBps, 0)).toBe(10_000);
 
-        const noAmount = await plan(owner);
-        expect(noAmount.status).toBe('ready');
+        const noAmount = expectStatus(await plan(owner), 'ready');
         expect(noAmount.amountMinor).toBeNull();
         expect(noAmount.priorityGroup).toBe('stocks');
-        expect(noAmount.allocations).toEqual([]);
+        expect(noAmount.groups.every((item) => item.amountMinor === 0)).toBe(true);
         expect(noAmount.totalBeforeMinor).toBe(6_240_000);
         expect(noAmount.totalAfterMinor).toBe(6_240_000);
 
@@ -262,13 +269,12 @@ describe('group targets and group contribution', () => {
         });
         await saveSplit(owner);
 
-        const result = await plan(owner, 900_000);
+        const result = expectStatus(await plan(owner, 900_000), 'ready');
 
-        expect(result.status).toBe('ready');
         expect(result.totalBeforeMinor).toBe(6_240_000);
-        expect(result.allocations.map((item) => [item.group, item.amountMinor])).toEqual([
-            ['stocks', 857_374],
-            ['fixed_income', 42_626]
+        expect(result.groups.filter((item) => item.amountMinor > 0).map((item) => [item.group, item.amountMinor])).toEqual([
+            ['fixed_income', 42_626],
+            ['stocks', 857_374]
         ]);
         const serialized = JSON.stringify(result);
         expect(serialized).not.toContain('BOVA11');
@@ -283,12 +289,22 @@ describe('group targets and group contribution', () => {
         await seedPrototypeBalances(owner);
 
         expect(await readSplit(owner)).toEqual({ chosen: false, targets: null, suggestedTargets: null, updatedAt: null });
-        expect((await plan(owner, 120_000)).status).toBe('missing_split');
+        expect(await plan(owner, 120_000)).toEqual({
+            status: 'missing_split',
+            currency: 'BRL',
+            amountMinor: 120_000,
+            suggestedTargets: null
+        });
 
         const classes = await harness.call<ClassListBody>(owner.token, 'GET', '/allocation/classes');
         expect(classes.status).toBe(200);
         expect(await readSplit(owner)).toEqual({ chosen: false, targets: null, suggestedTargets: null, updatedAt: null });
-        expect(await plan(owner, 120_000)).toMatchObject({ status: 'missing_split', suggestedTargets: null });
+        expect(await plan(owner, 120_000)).toEqual({
+            status: 'missing_split',
+            currency: 'BRL',
+            amountMinor: 120_000,
+            suggestedTargets: null
+        });
 
         const targetByKey: Readonly<Record<string, number>> = {
             rf_pos: 3000,
@@ -311,10 +327,12 @@ describe('group targets and group contribution', () => {
             suggestedTargets: [...PROTOTYPE_SPLIT],
             updatedAt: null
         });
-        const stillMissing = await plan(owner, 120_000);
-        expect(stillMissing.status).toBe('missing_split');
-        expect(stillMissing.suggestedTargets).toEqual([...PROTOTYPE_SPLIT]);
-        expect(stillMissing.allocations).toEqual([]);
+        expect(await plan(owner, 120_000)).toEqual({
+            status: 'missing_split',
+            currency: 'BRL',
+            amountMinor: 120_000,
+            suggestedTargets: [...PROTOTYPE_SPLIT]
+        });
 
         const customSplit = [
             { group: 'fixed_income', targetBps: 5000 },
@@ -349,10 +367,10 @@ describe('group targets and group contribution', () => {
         const noQuotePos = await harness.call<{ id: string }>(owner.token, 'POST', '/positions', { assetId: noQuoteId, quantity: '10' });
         expect(noQuotePos.status).toBe(201);
 
-        const blocked = await plan(owner, 100_000);
-        expect(blocked.status).toBe('uncertain_balances');
-        expect(blocked.allocations).toEqual([]);
-        expect(blocked.priorityGroup).toBeNull();
+        const blocked = expectStatus(await plan(owner, 100_000), 'uncertain_balances');
+        expect('groups' in blocked).toBe(false);
+        expect('priorityGroup' in blocked).toBe(false);
+        expect('totalAfterMinor' in blocked).toBe(false);
         expect(blocked.blockedItems).toEqual([
             expect.objectContaining({
                 kind: 'balance',
@@ -381,16 +399,14 @@ describe('group targets and group contribution', () => {
             replaces: { kind: 'position', id: noQuotePos.body.id }
         });
 
-        const unblocked = await plan(owner, 100_000);
-        expect(unblocked.status).toBe('ready');
-        expect(unblocked.blockedItems).toEqual([]);
+        const unblocked = expectStatus(await plan(owner, 100_000), 'ready');
+        expect(unblocked.groups.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(100_000);
 
         const usdPos = await harness.call<{ id: string }>(owner.token, 'POST', '/positions', { assetId: vooId, quantity: '2' });
         expect(usdPos.status).toBe(201);
         await harness.pg.query(`DELETE FROM "ExchangeRates" WHERE currency = 'USD'`);
         try {
-            const missingRate = await plan(owner, 100_000);
-            expect(missingRate.status).toBe('uncertain_balances');
+            const missingRate = expectStatus(await plan(owner, 100_000), 'uncertain_balances');
             expect(missingRate.blockedItems).toEqual([
                 expect.objectContaining({
                     kind: 'position',
@@ -430,12 +446,11 @@ describe('group targets and group contribution', () => {
         );
         await saveSplit(owner);
 
-        const result = await plan(owner, 900_000);
+        const result = expectStatus(await plan(owner, 900_000), 'ready');
 
-        expect(result.status).toBe('ready');
-        expect(result.allocations.map((item) => [item.group, item.amountMinor])).toEqual([
-            ['stocks', 857_374],
-            ['fixed_income', 42_626]
+        expect(result.groups.filter((item) => item.amountMinor > 0).map((item) => [item.group, item.amountMinor])).toEqual([
+            ['fixed_income', 42_626],
+            ['stocks', 857_374]
         ]);
     });
 

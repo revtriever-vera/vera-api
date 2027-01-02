@@ -11,11 +11,13 @@ import {
     BlockedItemReason,
     BlockedPortfolioItem,
     GROUP_TARGET_TOTAL_BPS,
-    GroupAllocationItem,
     GroupContributionPlan,
     GroupContributionState,
     GroupTargetItem,
-    GroupTargetMap
+    GroupTargetMap,
+    MissingSplitContributionPlan,
+    ReadyGroupContributionPlan,
+    UncertainBalancesContributionPlan
 } from './group-targets.types';
 
 export interface GroupContributionInput {
@@ -128,42 +130,26 @@ function buildStates(
     }));
 }
 
-function allocationsFrom(states: readonly GroupContributionState[]): GroupAllocationItem[] {
-    return states
-        .filter((state: GroupContributionState): boolean => state.amountMinor > 0)
-        .sort((left: GroupContributionState, right: GroupContributionState): number => right.amountMinor - left.amountMinor)
-        .map((state: GroupContributionState): GroupAllocationItem => ({
-            group: state.group,
-            amountMinor: state.amountMinor,
-            valueBeforeMinor: state.valueBeforeMinor,
-            valueAfterMinor: state.valueAfterMinor,
-            shareBeforeBps: state.shareBeforeBps,
-            shareAfterBps: state.shareAfterBps,
-            targetBps: state.targetBps
-        }));
-}
-
-function blockedPlan(portfolio: UnifiedPortfolio, amountMinor: number | null, blockedItems: BlockedPortfolioItem[]): GroupContributionPlan {
+function blockedPlan(
+    portfolio: UnifiedPortfolio,
+    amountMinor: number | null,
+    blockedItems: BlockedPortfolioItem[]
+): UncertainBalancesContributionPlan {
     return {
         status: 'uncertain_balances',
         currency: BRL_CURRENCY,
         amountMinor,
         totalBeforeMinor: portfolio.totalMinor,
-        totalAfterMinor: null,
-        priorityGroup: null,
-        allocations: [],
-        groups: [],
-        blockedItems,
-        suggestedTargets: null
+        blockedItems
     };
 }
 
 function readyPlan(
     input: GroupContributionInput,
     values: readonly number[],
-    states: GroupContributionState[],
+    groups: GroupContributionState[],
     totalAfterMinor: number
-): GroupContributionPlan {
+): ReadyGroupContributionPlan {
     return {
         status: 'ready',
         currency: BRL_CURRENCY,
@@ -171,24 +157,15 @@ function readyPlan(
         totalBeforeMinor: input.portfolio.totalMinor,
         totalAfterMinor,
         priorityGroup: farthestGroupOf(values, input.targets, input.portfolio.totalMinor),
-        allocations: allocationsFrom(states),
-        groups: states,
-        blockedItems: [],
-        suggestedTargets: null
+        groups
     };
 }
 
-export function missingSplitPlan(amountMinor: number | null, suggestedTargets: GroupTargetItem[] | null): GroupContributionPlan {
+export function missingSplitPlan(amountMinor: number | null, suggestedTargets: GroupTargetItem[] | null): MissingSplitContributionPlan {
     return {
         status: 'missing_split',
         currency: BRL_CURRENCY,
         amountMinor,
-        totalBeforeMinor: null,
-        totalAfterMinor: null,
-        priorityGroup: null,
-        allocations: [],
-        groups: [],
-        blockedItems: [],
         suggestedTargets
     };
 }

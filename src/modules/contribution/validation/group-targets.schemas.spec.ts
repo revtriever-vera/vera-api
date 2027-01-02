@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     groupContributionQuerySchema,
+    groupContributionResponseSchema,
     groupTargetsInverseSchema,
     saveGroupTargetsBodySchema,
     undoGroupTargetsBodySchema
@@ -50,11 +51,11 @@ describe('groupContributionQuerySchema', () => {
     });
 });
 
-describe('undoGroupTargetsBodySchema and groupTargetsInverseSchema', () => {
-    it('valida changeId e o registro inverso do desfazer', () => {
-        const changeId = '0199c3a0-0000-7000-8000-000000000001';
+describe('undoGroupTargetsBodySchema, groupTargetsInverseSchema and groupContributionResponseSchema', () => {
+    it('valida changeId, inverso do desfazer e cada variante da resposta por estado', () => {
+        const id = '0199c3a0-0000-7000-8000-000000000001';
 
-        expect(undoGroupTargetsBodySchema.parse({ changeId })).toEqual({ changeId });
+        expect(undoGroupTargetsBodySchema.parse({ changeId: id })).toEqual({ changeId: id });
         expect(undoGroupTargetsBodySchema.safeParse({ changeId: 'invalid' }).success).toBe(false);
         expect(groupTargetsInverseSchema.parse({ kind: 'empty' })).toEqual({ kind: 'empty' });
         expect(
@@ -63,5 +64,54 @@ describe('undoGroupTargetsBodySchema and groupTargetsInverseSchema', () => {
                 targets: { fixed_income: 6000, stocks: 2500, real_estate_funds: 1500, international: 0, crypto: 0 }
             })
         ).toMatchObject({ kind: 'targets' });
+        expect(
+            groupContributionResponseSchema.parse({
+                status: 'missing_split',
+                currency: 'BRL',
+                amountMinor: null,
+                suggestedTargets: null
+            })
+        ).toMatchObject({ status: 'missing_split' });
+        expect(
+            groupContributionResponseSchema.parse({
+                status: 'uncertain_balances',
+                currency: 'BRL',
+                amountMinor: 120_000,
+                totalBeforeMinor: 1_000_000,
+                blockedItems: [
+                    {
+                        kind: 'balance',
+                        id,
+                        group: 'fixed_income',
+                        name: 'CDB',
+                        symbol: null,
+                        bank: null,
+                        product: null,
+                        reason: 'uncertain_balance'
+                    }
+                ]
+            })
+        ).toMatchObject({ status: 'uncertain_balances' });
+        expect(
+            groupContributionResponseSchema.parse({
+                status: 'ready',
+                currency: 'BRL',
+                amountMinor: 120_000,
+                totalBeforeMinor: 6_240_000,
+                totalAfterMinor: 6_360_000,
+                priorityGroup: 'stocks',
+                groups: [
+                    {
+                        group: 'stocks',
+                        targetBps: 2500,
+                        valueBeforeMinor: 900_000,
+                        valueAfterMinor: 1_020_000,
+                        shareBeforeBps: 1442,
+                        shareAfterBps: 1604,
+                        amountMinor: 120_000
+                    }
+                ]
+            })
+        ).toMatchObject({ status: 'ready' });
     });
 });
