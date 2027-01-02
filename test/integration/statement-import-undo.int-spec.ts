@@ -1,5 +1,5 @@
 import { AddressInfo, Server } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { TransactionImportService } from '../../src/modules/transactions/services/transaction-import.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
@@ -581,5 +581,284 @@ describe('statement import undo', () => {
             imports.finish(record.id, { inserted: 0, duplicates: 0, rejected: 0, status: 'failed' })
         );
         expect(failedAttempt).toMatchObject({ id: record.id, status: 'failed' });
+    });
+
+    it('ao entregar lançamentos para outro extrato, atualiza inserted e duplicates do novo dono no histórico', async () => {
+        const owner: Account = await harness.signUp('handover_counts');
+        const impA: Reply = await upload(
+            owner.token,
+            cardOfx([
+                { date: '20260910', amount: '-50.00', id: 'H1', memo: 'UBER *TRIP' },
+                { date: '20260911', amount: '-15.00', id: 'H2', memo: 'CAFE CENTRAL' }
+            ])
+        );
+        expect(impA.body).toMatchObject({ inserted: 2, duplicates: 0 });
+
+        const impB: Reply = await upload(
+            owner.token,
+            cardCsv([
+                { date: '2026-09-10', title: 'Uber', amount: '50.00' },
+                { date: '2026-09-11', title: 'Cafe Central', amount: '15.00' }
+            ]),
+            {},
+            'fatura.csv'
+        );
+        expect(impB.body).toMatchObject({ inserted: 0, duplicates: 2 });
+
+        expect((await undo(owner.token, String(impA.body['id']))).status).toBe(200);
+
+        const listed = await harness.call<{ data: { id: string; inserted: number; duplicates: number }[] }>(
+            owner.token,
+            'GET',
+            '/spending/imports'
+        );
+        expect(listed.body.data.find((item) => item.id === impB.body['id'])).toMatchObject({ inserted: 2, duplicates: 0 });
+
+        const undoB = await undo(owner.token, String(impB.body['id']));
+        expect(undoB.body).toEqual({ removed: 2, restored: 0, skipped: [] });
+        expect(await activeTransactions(owner)).toEqual([]);
+    });
+
+    it('trava os lançamentos ao ler no desfazer e não sobrescreve categoria salva pela pessoa em paralelo', async () => {
+        const owner: Account = await harness.signUp('undo_locks_category_patch');
+        const leisureId: string = await categoryIdByKey(owner, 'leisure');
+        await upload(owner.token, cardOfx([{ date: '20260910', amount: '-50.00', id: 'L1', memo: 'UBER *TRIP' }]));
+        const impB: Reply = await upload(owner.token, cardOfx([{ date: '20260910', amount: '-65.00', id: 'L1', memo: 'NETFLIX.COM' }]));
+        const tx: StoredTransaction = (await activeTransactions(owner))[0]!;
+
+        await harness.pg.query('BEGIN');
+        let undoing: Promise<{ status: number; body: UndoReply }> | null = null;
+        try {
+            await harness.pg.query(
+                'UPDATE "Transactions" SET "categoryId" = $1, "categorySource" = \'user\', "ruleId" = NULL WHERE "id" = $2',
+                [leisureId, tx.id]
+            );
+            undoing = undo(owner.token, String(impB.body['id']));
+            await vi.waitFor(
+                async () => {
+                    const waiting = await harness.pg.query<{ total: number }>(
+                        `SELECT count(*)::int AS total
+                           FROM pg_locks l
+                           JOIN pg_stat_activity a ON a.pid = l.pid
+                          WHERE a.datname = current_database()
+                            AND NOT l.granted
+                            AND a.pid <> pg_backend_pid()
+                            AND a.query ILIKE '%from "Transactions"%for update%'`
+                    );
+                    expect(waiting.rows[0]?.total).toBeGreaterThan(0);
+                },
+                { timeout: 5000, interval: 20 }
+            );
+            await harness.pg.query('COMMIT');
+        } catch (error: unknown) {
+            await harness.pg.query('ROLLBACK');
+            throw error;
+        }
+
+        const result = await undoing;
+        expect(result.status).toBe(200);
+        expect(result.body).toEqual({ removed: 0, restored: 1, skipped: [] });
+        expect(await activeTransactions(owner)).toMatchObject([
+            { id: tx.id, amountMinor: -5000, description: 'UBER *TRIP', systemKey: 'leisure', categorySource: 'user' }
+        ]);
+    });
+
+    it('quando a regra que categorizava A foi apagada antes de desfazer B, volta sem categoria e sem ruleId órfão', async () => {
+        const owner: Account = await harness.signUp('deleted_rule_undo');
+        const leisureId: string = await categoryIdByKey(owner, 'leisure');
+        await upload(owner.token, cardOfx([{ date: '20260908', amount: '-10.00', id: 'SEED', memo: 'MERCADO DA ESQUINA' }]));
+        const seed: StoredTransaction = (await activeTransactions(owner))[0]!;
+        const patched = await harness.call<{ rule: { id: string } | null }>(owner.token, 'PATCH', `/spending/transactions/${seed.id}`, {
+            categoryId: leisureId,
+            rule: { scope: 'description' }
+        });
+        const ruleId: string = patched.body.rule?.id ?? '';
+        expect(ruleId.length).toBeGreaterThan(0);
+
+        await upload(owner.token, cardOfx([{ date: '20260910', amount: '-50.00', id: 'R1', memo: 'MERCADO DA ESQUINA' }]));
+        const impB: Reply = await upload(owner.token, cardOfx([{ date: '20260910', amount: '-65.00', id: 'R1', memo: 'NETFLIX.COM' }]));
+        const r1: StoredTransaction = (await activeTransactions(owner)).find((row) => row.externalId === 'ofx:R1')!;
+
+        expect((await harness.call(owner.token, 'DELETE', `/spending/rules/${ruleId}`)).status).toBe(200);
+        const undone = await undo(owner.token, String(impB.body['id']));
+        expect(undone.status).toBe(200);
+        expect(undone.body).toEqual({ removed: 0, restored: 1, skipped: [] });
+
+        const stored = await harness.pg.query<{
+            amountMinor: string;
+            description: string;
+            categoryId: string | null;
+            categorySource: string;
+            ruleId: string | null;
+        }>('SELECT "amountMinor", "description", "categoryId", "categorySource", "ruleId" FROM "Transactions" WHERE "id" = $1', [r1.id]);
+        expect(stored.rows[0]).toEqual({
+            amountMinor: '-5000',
+            description: 'MERCADO DA ESQUINA',
+            categoryId: null,
+            categorySource: 'none',
+            ruleId: null
+        });
+    });
+
+    it('em A (OFX 50), B (OFX 65), C (csv:nubank:X 65): desfazer B e A preserva identidade de C e reenviar X a 70 dá 70; desfazer B e C devolve A', async () => {
+        const imports = harness.app.get(TransactionImportService, { strict: false });
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+
+        const setup = async (tag: string): Promise<{ owner: Account; impA: string; impB: string; impC: string; accountId: string }> => {
+            const owner: Account = await harness.signUp(tag);
+            const impA: Reply = await upload(
+                owner.token,
+                cardOfx([
+                    { date: '20260910', amount: '-50.00', id: 'F1', memo: 'UBER *TRIP' },
+                    { date: '20260912', amount: '-10.00', id: 'F2', memo: 'PADARIA' }
+                ])
+            );
+            const accountId: string = String(impA.body['accountId']);
+            const impB: Reply = await upload(
+                owner.token,
+                cardOfx([
+                    { date: '20260910', amount: '-65.00', id: 'F1', memo: 'UBER *TRIP B' },
+                    { date: '20260912', amount: '-10.00', id: 'F2', memo: 'PADARIA' }
+                ])
+            );
+            const impC = await harness.inCompany(owner.company.id, async () => {
+                const recorded = await imports.record({
+                    accountId,
+                    format: 'csv_nubank_card',
+                    channel: 'upload',
+                    fileName: 'c.csv',
+                    fileSha256: 'c'.repeat(64),
+                    rows: 2,
+                    periodStart: '2026-09-09',
+                    periodEnd: '2026-09-12'
+                });
+                const ingested = await ingestion.ingest({
+                    accountId,
+                    source: 'csv',
+                    importId: recorded.id,
+                    items: [
+                        { externalId: 'csv:nubank:X', date: '2026-09-11', amountMinor: -6500, currency: 'BRL', description: 'Uber' },
+                        { externalId: 'csv:nubank:Y', date: '2026-09-09', amountMinor: -1200, currency: 'BRL', description: 'Lanche' }
+                    ]
+                });
+                expect(ingested).toMatchObject({ inserted: 1, duplicates: 1 });
+                return imports.finish(recorded.id, { inserted: 1, duplicates: 1, rejected: 0 });
+            });
+            return { owner, impA: String(impA.body['id']), impB: String(impB.body['id']), impC: impC.id, accountId };
+        };
+
+        const keepC = await setup('third_identity_keep_c');
+        expect((await undo(keepC.owner.token, keepC.impB)).status).toBe(200);
+        expect((await undo(keepC.owner.token, keepC.impA)).status).toBe(200);
+
+        const afterKeepC: StoredTransaction[] = await activeTransactions(keepC.owner);
+        expect(afterKeepC.find((row) => row.externalId === 'csv:nubank:X')).toMatchObject({
+            importId: keepC.impC,
+            source: 'csv',
+            externalId: 'csv:nubank:X',
+            date: '2026-09-11',
+            description: 'Uber',
+            amountMinor: -6500
+        });
+
+        await harness.inCompany(keepC.owner.company.id, async () => {
+            const impD = await imports.record({
+                accountId: keepC.accountId,
+                format: 'csv_nubank_card',
+                channel: 'upload',
+                fileName: 'c-v2.csv',
+                fileSha256: 'd'.repeat(64),
+                rows: 1,
+                periodStart: '2026-09-11',
+                periodEnd: '2026-09-11'
+            });
+            const res = await ingestion.ingest({
+                accountId: keepC.accountId,
+                source: 'csv',
+                importId: impD.id,
+                items: [{ externalId: 'csv:nubank:X', date: '2026-09-11', amountMinor: -7000, currency: 'BRL', description: 'Uber' }]
+            });
+            expect(res).toMatchObject({ inserted: 0, updated: 1 });
+            await imports.finish(impD.id, { inserted: 0, duplicates: 1, rejected: 0 });
+        });
+        const afterResend: StoredTransaction[] = (await activeTransactions(keepC.owner)).filter((row) => row.description === 'Uber');
+        expect(afterResend).toHaveLength(1);
+        expect(afterResend[0]?.amountMinor).toBe(-7000);
+
+        const keepA = await setup('third_identity_keep_a');
+        expect((await undo(keepA.owner.token, keepA.impB)).status).toBe(200);
+        expect((await undo(keepA.owner.token, keepA.impC)).status).toBe(200);
+        const afterKeepA: StoredTransaction[] = await activeTransactions(keepA.owner);
+        expect(afterKeepA.find((row) => row.externalId === 'ofx:F1')).toMatchObject({
+            importId: keepA.impA,
+            source: 'ofx',
+            externalId: 'ofx:F1',
+            date: '2026-09-10',
+            description: 'UBER *TRIP',
+            amountMinor: -5000
+        });
+    });
+
+    it('edição manual no meio entre B e C: desfazer B e depois C mantém o valor editado pela pessoa (99) em vez de voltar para A (50)', async () => {
+        const owner: Account = await harness.signUp('manual_edit_between_b_and_c');
+        await upload(owner.token, cardOfx([{ date: '20260910', amount: '-50.00', id: 'M1', memo: 'UBER' }]));
+        const impB: Reply = await upload(owner.token, cardOfx([{ date: '20260910', amount: '-65.00', id: 'M1', memo: 'UBER' }]));
+        const tx: StoredTransaction = (await activeTransactions(owner))[0]!;
+        await harness.pg.query('UPDATE "Transactions" SET "amountMinor" = -9900 WHERE "id" = $1', [tx.id]);
+        const impC: Reply = await upload(owner.token, cardOfx([{ date: '20260910', amount: '-80.00', id: 'M1', memo: 'UBER' }]));
+
+        expect((await undo(owner.token, String(impB.body['id']))).status).toBe(200);
+        expect((await undo(owner.token, String(impC.body['id']))).status).toBe(200);
+
+        expect(await activeTransactions(owner)).toMatchObject([{ id: tx.id, amountMinor: -9900 }]);
+    });
+
+    it('mesmo dia e valor com três descrições (UBER, UBER TRIP, UBER DO BRASIL): desfazer A e reenviar C não duplica', async () => {
+        const owner: Account = await harness.signUp('third_name_same_day');
+        const impA: Reply = await upload(owner.token, cardCsv([{ date: '2026-09-10', title: 'UBER', amount: '32.50' }]), {}, 'a.csv');
+        const accountId: string = String(impA.body['accountId']);
+        const impB: Reply = await upload(
+            owner.token,
+            cardCsv([{ date: '2026-09-10', title: 'UBER TRIP', amount: '32.50' }]),
+            { accountId },
+            'b.csv'
+        );
+        const impC: Reply = await upload(
+            owner.token,
+            cardCsv([{ date: '2026-09-10', title: 'UBER DO BRASIL', amount: '32.50' }]),
+            { accountId },
+            'c.csv'
+        );
+        expect([impA.body['inserted'], impB.body['duplicates'], impC.body['duplicates']]).toEqual([1, 1, 1]);
+
+        expect((await undo(owner.token, String(impA.body['id']))).status).toBe(200);
+        expect(await activeTransactions(owner)).toMatchObject([{ description: 'UBER TRIP', amountMinor: -3250 }]);
+
+        const resendC: Reply = await upload(
+            owner.token,
+            cardCsv([{ date: '2026-09-10', title: 'UBER DO BRASIL', amount: '32.50' }]),
+            { accountId },
+            'c-resend.csv'
+        );
+        expect(resendC.status).toBe(201);
+        expect(resendC.body).toMatchObject({ inserted: 0, duplicates: 1 });
+        expect(await activeTransactions(owner)).toHaveLength(1);
+    });
+
+    it('envio que cria conta nova e falha na ingestão não deixa item falhou sem nome de conta no histórico', async () => {
+        const owner: Account = await harness.signUp('failed_upload_new_account');
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        const spy = vi.spyOn(ingestion, 'ingest').mockRejectedValueOnce(new Error('boom'));
+        try {
+            const failed: Reply = await upload(owner.token, cardOfx([{ date: '20260910', amount: '-50.00', id: 'X1', memo: 'UBER' }]));
+            expect(failed.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+
+        const listed = await harness.call<{ data: unknown[] }>(owner.token, 'GET', '/spending/imports');
+        expect(listed.status).toBe(200);
+        expect(listed.body.data).toEqual([]);
+        expect(await activeAccountCount(owner)).toBe(0);
     });
 });
