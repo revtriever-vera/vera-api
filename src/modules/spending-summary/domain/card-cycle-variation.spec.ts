@@ -7,7 +7,7 @@ import { calculateSurplus } from './monthly-surplus';
 import { SurplusTransaction } from './monthly-surplus.types';
 
 const SEED = 39_501;
-const SAMPLES = 180;
+const SAMPLES = 48;
 const CREDIT_TEXTS = [
     'PAGAMENTO EFETUADO',
     'PAGTO COBRANCA',

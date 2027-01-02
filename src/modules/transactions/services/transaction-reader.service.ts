@@ -58,7 +58,9 @@ function ledgerRange(
         const kind: string | undefined = accounts.get(span.accountId)?.kind;
         return kind !== undefined && kind !== ACCOUNT_KINDS.creditCard && kind !== ACCOUNT_KINDS.cash;
     });
-    const firstBankDate: string | null = spans.map((span: AccountDateRange): string => span.fromDate).toSorted()[0] ?? null;
+    const firstBankDate: string | null =
+        spans.map((span: AccountDateRange): string => span.fromDate).toSorted((a: string, b: string): number => a.localeCompare(b))[0] ??
+        null;
     const start: string = firstBankDate !== null && cardIds.length > 0 ? addDays(firstBankDate, -window.cardHistoryDays) : local.fromDate;
     const next: string = lastDayOf(addMonths(month, 1));
     const last: string = spans.reduce((end: string, span: AccountDateRange): string => (span.toDate > end ? span.toDate : end), next);

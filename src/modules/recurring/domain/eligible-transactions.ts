@@ -132,7 +132,9 @@ export function findRefundPairs(transactions: Candidates): ReadonlyMap<string, s
     const ordered: PairCandidate[] = transactions.toSorted(byDateThenId);
     for (const row of ordered.toReversed()) {
         if (row.amountMinor < 0) {
-            refundKeys(row).forEach((key: string): void => pushTo(purchases, key, row));
+            for (const key of refundKeys(row)) {
+                pushTo(purchases, key, row);
+            }
         }
     }
     for (const refund of ordered) {
