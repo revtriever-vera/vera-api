@@ -21,7 +21,7 @@ import { JwtAuthGuard } from '../../../identity/services/jwt-auth.guard';
 import { RequiresRole } from '../../../identity/services/requires-role.decorator';
 import { RolesGuard } from '../../../identity/services/roles.guard';
 import { ImportCommitApplication } from '../../application/import-commit.application';
-import { ImportListApplication } from '../../application/import-list.application';
+import { ImportListApplication, UndoImportResult } from '../../application/import-list.application';
 import { ImportPreviewApplication } from '../../application/import-preview.application';
 import { FileRequiredError } from '../../domain/statement-import.errors';
 import {
@@ -305,15 +305,18 @@ export class ImportsController {
     @ApiOperation({
         summary: 'Undo an import',
         description:
-            'Removes the transactions this import created. A transaction that came from the bank connection stays: it only loses ' +
-            'the link with the rows of the file it had absorbed. Undoing an import already undone removes nothing.'
+            'Removes the transactions created only by this import and restores existing transactions altered by it to their previous ' +
+            'values. Rows also brought by another active import stay with that import data; rows from a bank connection or recorded by ' +
+            'hand are never removed. A category corrected by the user on a transaction from another import is preserved. Rows whose ' +
+            'values were changed afterwards by another action are kept and listed in `skipped`. Undoing an import already undone ' +
+            'changes nothing.'
     })
     @ApiParam(IMPORT_ID_PARAM)
     @ApiZodResponse({
         status: 200,
-        description: 'How many transactions were removed',
+        description: 'How many transactions were removed or restored, and which altered transactions were skipped',
         schema: importRemovedSchema,
-        example: { removed: 4 }
+        example: { removed: 4, restored: 1, skipped: [] }
     })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
     @ApiProblemResponse({
@@ -321,7 +324,7 @@ export class ImportsController {
         description: 'The import does not exist in this company (imports.import_not_found)',
         example: NOT_FOUND_EXAMPLE
     })
-    public async undo(@Param() params: ImportIdParamsDto): Promise<{ removed: number }> {
+    public async undo(@Param() params: ImportIdParamsDto): Promise<UndoImportResult> {
         return this.list.undo(params.id);
     }
 }
