@@ -1,0 +1,66 @@
+import { DateUtil } from '../../../shared/utils/date.util';
+import type { AccountDateRange, MonthlyLedger } from '../../transactions/services/transaction-reader.service';
+import { addMonths } from './month';
+import { MonthConfirmation, MonthCoverage } from './month-coverage.types';
+
+interface Boundaries {
+    readonly first: string;
+    readonly last: string;
+    readonly early: string;
+    readonly late: string;
+}
+
+function boundaries(month: string): Boundaries {
+    const first: string = month + '-01';
+    const last: string = DateUtil.shiftIsoDate(addMonths(month, 1) + '-01', -1);
+    return { first, last, early: month + '-05', late: DateUtil.shiftIsoDate(last, -4) };
+}
+
+function declaredCoverage(periods: readonly AccountDateRange[], days: Boundaries): Map<string, boolean> {
+    const through: Map<string, string> = new Map();
+    const sorted: AccountDateRange[] = periods.toSorted((a: AccountDateRange, b: AccountDateRange): number =>
+        a.fromDate.localeCompare(b.fromDate)
+    );
+    for (const period of sorted) {
+        const next: string = through.get(period.accountId) ?? days.first;
+        const after: string = DateUtil.shiftIsoDate(period.toDate, 1);
+        through.set(period.accountId, period.fromDate <= next && after > next ? after : next);
+    }
+    return new Map([...through].map(([id, next]: [string, string]): [string, boolean] => [id, next > days.last]));
+}
+
+function observedCoverage(ledger: MonthlyLedger, days: Boundaries): Map<string, boolean> {
+    const early: Set<string> = new Set();
+    const late: Set<string> = new Set();
+    for (const row of ledger.transactions) {
+        if (row.date >= days.first && row.date <= days.early) {
+            early.add(row.accountId);
+        }
+        if (row.date >= days.late && row.date <= days.last) {
+            late.add(row.accountId);
+        }
+    }
+    return new Map(
+        ledger.activity.map((span: AccountDateRange): [string, boolean] => {
+            const surrounds: boolean = span.fromDate < days.first && span.toDate > days.last;
+            return [span.accountId, surrounds || (early.has(span.accountId) && late.has(span.accountId))];
+        })
+    );
+}
+
+export function monthCoverage(
+    month: string,
+    ledger: MonthlyLedger,
+    periods: readonly AccountDateRange[],
+    confirmation: MonthConfirmation
+): MonthCoverage {
+    const days: Boundaries = boundaries(month);
+    const observed: ReadonlyMap<string, boolean> = observedCoverage(ledger, days);
+    const declared: ReadonlyMap<string, boolean> = declaredCoverage(periods, days);
+    const accounts: string[] = [...new Set([...observed.keys(), ...declared.keys()])].filter((id: string): boolean =>
+        ledger.bankAccountIds.has(id)
+    );
+    const incompleteAccountIds: string[] = accounts.filter((id: string): boolean => !(declared.get(id) ?? observed.get(id)));
+    const complete: boolean = confirmation.confirmed || (accounts.length > 0 && incompleteAccountIds.length === 0);
+    return { ...confirmation, complete, incompleteAccountIds: complete ? [] : incompleteAccountIds.toSorted() };
+}

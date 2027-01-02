@@ -267,6 +267,24 @@ export interface DateRange {
     readonly toDate: string;
 }
 
+export interface AccountDateRange extends DateRange {
+    readonly accountId: string;
+}
+
+export type LedgerRow = Pick<
+    Transaction,
+    | 'id'
+    | 'accountId'
+    | 'date'
+    | 'amountMinor'
+    | 'description'
+    | 'normalizedDescription'
+    | 'counterpartyKey'
+    | 'categoryId'
+    | 'importId'
+    | 'absorbedImportId'
+>;
+
 export interface CategoryNet {
     readonly categoryId: string | null;
     readonly netMinor: number;
@@ -403,6 +421,10 @@ export interface RecordImportInput {
     readonly rows: number;
     readonly periodStart?: string | null;
     readonly periodEnd?: string | null;
+    readonly declaredPeriodStart?: string | null;
+    readonly declaredPeriodEnd?: string | null;
+    readonly ledgerBalanceMinor?: number | null;
+    readonly ledgerBalanceDate?: string | null;
     readonly isSample?: boolean;
 }
 

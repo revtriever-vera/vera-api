@@ -43,6 +43,11 @@ export interface TransactionExport {
 }
 
 export interface TransactionImportExport {
+    readonly declaredPeriodStart: string | null;
+    readonly declaredPeriodEnd: string | null;
+    readonly ledgerBalanceMinor: number | null;
+    readonly ledgerBalanceDate: string | null;
+    readonly currency: string | null;
     readonly format: string;
     readonly fileName: string;
     readonly rows: number;
@@ -82,7 +87,9 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
         return {
             accounts: accounts.map((account: FinancialAccount): FinancialAccountExport => this.accountOf(account)),
             transactions: await this.allTransactions(names, keys),
-            imports: await this.allImports()
+            imports: await this.allImports(
+                new Map(accounts.map((account: FinancialAccount): [string, string] => [account.id, account.currency]))
+            )
         };
     }
 
@@ -110,11 +117,15 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
         return exported;
     }
 
-    private async allImports(): Promise<TransactionImportExport[]> {
+    private async allImports(currencies: ReadonlyMap<string, string>): Promise<TransactionImportExport[]> {
         const exported: TransactionImportExport[] = [];
         let page: TransactionImport[] = await this.imports.listRealPage(0, EXPORT_PAGE_SIZE);
         while (page.length > 0) {
-            exported.push(...page.map((item: TransactionImport): TransactionImportExport => this.importOf(item)));
+            exported.push(
+                ...page.map((item: TransactionImport): TransactionImportExport =>
+                    this.importOf(item, currencies.get(item.accountId) ?? null)
+                )
+            );
             page = page.length < EXPORT_PAGE_SIZE ? [] : await this.imports.listRealPage(exported.length, EXPORT_PAGE_SIZE);
         }
         return exported;
@@ -147,9 +158,14 @@ export class TransactionsAccountExporter extends AccountDataExporterPort {
         };
     }
 
-    private importOf(item: TransactionImport): TransactionImportExport {
+    private importOf(item: TransactionImport, currency: string | null): TransactionImportExport {
         return {
             format: item.format,
+            currency,
+            declaredPeriodStart: item.declaredPeriodStart === null ? null : toDateString(item.declaredPeriodStart),
+            declaredPeriodEnd: item.declaredPeriodEnd === null ? null : toDateString(item.declaredPeriodEnd),
+            ledgerBalanceMinor: item.ledgerBalanceMinor === null ? null : Number(item.ledgerBalanceMinor),
+            ledgerBalanceDate: item.ledgerBalanceDate === null ? null : toDateString(item.ledgerBalanceDate),
             fileName: item.fileName,
             rows: item.rows,
             inserted: item.inserted,

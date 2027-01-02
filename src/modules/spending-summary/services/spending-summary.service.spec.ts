@@ -3,6 +3,7 @@ import { CompanyTimezoneService } from '../../identity/services/company-timezone
 import { CategoryReaderService } from '../../spending-categories/services/category-reader.service';
 import { TransactionAggregatesService } from '../../transactions/services/transaction-aggregates.service';
 import { InvalidSummaryMonthError } from '../domain/spending-summary.errors';
+import { MonthlySurplusService } from './monthly-surplus.service';
 import { SpendingSettingsReaderService } from './spending-settings-reader.service';
 import { SpendingSummaryLogService } from './spending-summary-log.service';
 import { SpendingSummaryMetricsService } from './spending-summary-metrics.service';
@@ -37,7 +38,8 @@ function build(today: string = '2026-10-11') {
             get: vi.fn().mockResolvedValue({ savingsGoalBps: 2000, incomeMode: 'transactions', declaredIncomeMinor: null })
         } as unknown as SpendingSettingsReaderService,
         { summaryBuilt } as unknown as SpendingSummaryLogService,
-        { summaryDuration } as unknown as SpendingSummaryMetricsService
+        { summaryDuration } as unknown as SpendingSummaryMetricsService,
+        { build: vi.fn() } as unknown as MonthlySurplusService
     );
     return { service, monthlyNetByCategory, monthsWithData, excludedCurrencyCount, summaryBuilt, summaryDuration };
 }
@@ -57,6 +59,7 @@ describe('SpendingSummaryService', () => {
         });
         expect(summary.categories[0]).toMatchObject({ systemKey: 'leisure', spentMinor: 15000, averageMinor: 10000, deltaBps: 5000 });
         expect(summary.income.minor).toBe(100000);
+        expect(summary).not.toHaveProperty('surplus');
         expect(monthlyNetByCategory).toHaveBeenCalledTimes(1);
         expect(monthlyNetByCategory).toHaveBeenCalledWith({ fromMonth: '2026-06', toMonth: '2026-09' });
         expect(monthsWithData).toHaveBeenCalledTimes(1);

@@ -5,6 +5,8 @@ import { IdentityApplicationModule } from '../../identity/application/identity-a
 import { SpendingCategoriesApplicationModule } from '../../spending-categories/application/spending-categories-application.module';
 import { TransactionsApplicationModule } from '../../transactions/application/transactions-application.module';
 import { SpendingSummaryDomainModule } from '../domain/spending-summary-domain.module';
+import { MonthlySurplusService } from '../services/monthly-surplus.service';
+import { MonthConfirmationsAccountExporter } from '../services/month-confirmations-account.exporter';
 import { SpendingExpenseAverageService } from '../services/spending-expense-average.service';
 import { SpendingSettingsAccountExporter } from '../services/spending-settings-account.exporter';
 import { SpendingSettingsReaderService } from '../services/spending-settings-reader.service';
@@ -33,6 +35,8 @@ import { SummaryApplication } from './summary.application';
         SpendingSettingsWriterService,
         SpendingExpenseAverageService,
         SpendingSettingsAccountExporter,
+        MonthConfirmationsAccountExporter,
+        MonthlySurplusService,
         SpendingSummaryLogService,
         SpendingSummaryMetricsService,
         SpendingWeekSummarySource

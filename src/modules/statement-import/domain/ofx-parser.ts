@@ -12,12 +12,15 @@ import {
     MAX_RAW_RECORDS,
     MAX_VALID_ROWS,
     NewAccountKind,
-    ParsedStatement
+    ParsedStatement,
+    StatementDeclaration
 } from './statement-import.types';
 import { clip, joinDescription, lastDigits, parseAmountMinor, parseOfxDate } from './statement-values';
 
 const TRANSACTION_FIELDS: ReadonlySet<string> = new Set<string>(['DTPOSTED', 'TRNAMT', 'FITID', 'NAME', 'MEMO']);
 const HEADER_FIELDS: ReadonlySet<string> = new Set<string>(['CURDEF', 'ACCTID', 'ACCTTYPE', 'BANKID', 'FID', 'ORG']);
+const PERIOD_FIELDS: ReadonlySet<string> = new Set<string>(['DTSTART', 'DTEND']);
+const BALANCE_FIELDS: ReadonlySet<string> = new Set<string>(['BALAMT', 'DTASOF']);
 const CREDIT_CARD_TAGS: ReadonlySet<string> = new Set<string>(['CCACCTFROM', 'CCSTMTRS', 'CREDITCARDMSGSRSV1']);
 const CURRENCY_CODE: RegExp = /^[A-Z]{3}$/;
 const INSTITUTION_MAX_LENGTH: number = 60;
@@ -39,6 +42,8 @@ class OfxAssembler {
     private readonly header: Map<string, string> = new Map<string, string>();
     private readonly drafts: OfxDraft[] = [];
     private current: OfxDraft | null = null;
+    private inLedger: boolean = false;
+    private inList: boolean = false;
     private rootSeen: boolean = false;
     private creditCard: boolean = false;
 
@@ -54,6 +59,7 @@ class OfxAssembler {
             this.current = { line: token.line, fields: new Map<string, string>() };
             return;
         }
+        this.openSection(token.name);
         this.assign(token);
     }
 
@@ -62,8 +68,25 @@ class OfxAssembler {
         return { rootSeen: this.rootSeen, creditCard: this.creditCard, header: this.header, drafts: this.drafts };
     }
 
+    private openSection(name: string): void {
+        if (name === 'BANKTRANLIST') {
+            this.inList = true;
+        }
+        if (name === 'LEDGERBAL' || name === 'AVAILBAL') {
+            this.closeTransaction();
+            this.inList = false;
+            this.inLedger = name === 'LEDGERBAL';
+        }
+    }
+
     private onClose(token: OfxToken): void {
-        if (token.name === 'STMTTRN') {
+        if (token.name === 'LEDGERBAL') {
+            this.inLedger = false;
+        }
+        if (token.name === 'BANKTRANLIST') {
+            this.inList = false;
+        }
+        if (token.name === 'STMTTRN' || token.name === 'BANKTRANLIST') {
             this.closeTransaction();
         }
     }
@@ -81,11 +104,30 @@ class OfxAssembler {
 
     private assign(token: OfxToken): void {
         const target: Map<string, string> = this.current?.fields ?? this.header;
-        const allowed: ReadonlySet<string> = this.current === null ? HEADER_FIELDS : TRANSACTION_FIELDS;
-        if (token.value !== '' && allowed.has(token.name) && !target.has(token.name)) {
+        if (token.value !== '' && this.accepts(token.name) && !target.has(token.name)) {
             target.set(token.name, token.value);
         }
     }
+
+    private accepts(name: string): boolean {
+        if (this.current !== null) {
+            return TRANSACTION_FIELDS.has(name);
+        }
+        return HEADER_FIELDS.has(name) || (this.inList && PERIOD_FIELDS.has(name)) || (this.inLedger && BALANCE_FIELDS.has(name));
+    }
+}
+
+function declarationOf(header: ReadonlyMap<string, string>, currency: string): StatementDeclaration {
+    const start: string | null = parseOfxDate(header.get('DTSTART') ?? '');
+    const end: string | null = parseOfxDate(header.get('DTEND') ?? '');
+    const valid: boolean = start !== null && end !== null && start <= end;
+    const balance: number | null = parseAmountMinor(header.get('BALAMT') ?? '', 'auto', currency);
+    return {
+        declaredPeriodStart: valid ? start : null,
+        declaredPeriodEnd: valid ? end : null,
+        ledgerBalanceMinor: balance,
+        ledgerBalanceDate: balance === null ? null : parseOfxDate(header.get('DTASOF') ?? '')
+    };
 }
 
 function currencyOf(header: ReadonlyMap<string, string>): string | null {
@@ -140,9 +182,10 @@ export function parseOfx(text: string, currency: string | null): ParsedStatement
     }
     const declared: string | null = currencyOf(document.header);
     const effective: string = currency ?? declared ?? DEFAULT_CURRENCY;
-    return statementOf(
+    const statement: ParsedStatement = statementOf(
         IMPORT_FORMATS.ofx,
         document.drafts.map((entry: OfxDraft): RowDraft => draftOf(entry, effective)),
         { currency: declared, accountHint: hintOf(document.header), accountKind: accountKindOf(document) }
     );
+    return { ...statement, declaration: declarationOf(document.header, effective) };
 }

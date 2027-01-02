@@ -48,7 +48,9 @@ export function cleanDescription(normalizedDescription: string): string | null {
     return cleaned.length >= MERCHANT_KEY_MIN_LENGTH ? cleaned : null;
 }
 
-export function merchantKeyOf(transaction: DetectorTransaction): string | null {
+export function merchantKeyOf(
+    transaction: Pick<DetectorTransaction, 'dictionaryPattern' | 'counterpartyKey' | 'normalizedDescription'>
+): string | null {
     if (transaction.dictionaryPattern !== null) {
         return transaction.dictionaryPattern;
     }

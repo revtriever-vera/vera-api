@@ -2,22 +2,23 @@ import { daysBetween, signedDaysBetween } from './recurring-dates';
 import { merchantKeyOf } from './merchant-key';
 import { DetectorTransaction, MERCHANT_KEY_MIN_LENGTH, MIRROR_MAX_DAYS, REFUND_MAX_DAYS, REFUND_VALUE_TOLERANCE } from './recurring.types';
 
-function byDateThenId(left: DetectorTransaction, right: DetectorTransaction): number {
+export type PairCandidate = Pick<
+    DetectorTransaction,
+    'id' | 'date' | 'amountMinor' | 'accountId' | 'dictionaryPattern' | 'normalizedDescription' | 'counterpartyKey'
+>;
+
+function byDateThenId(left: PairCandidate, right: PairCandidate): number {
     return left.date.localeCompare(right.date) || left.id.localeCompare(right.id);
 }
 
-function pushTo(index: Map<string, DetectorTransaction[]>, key: string, transaction: DetectorTransaction): void {
-    const bucket: DetectorTransaction[] = index.get(key) ?? [];
+function pushTo(index: Map<string, PairCandidate[]>, key: string, transaction: PairCandidate): void {
+    const bucket: PairCandidate[] = index.get(key) ?? [];
     bucket.push(transaction);
     index.set(key, bucket);
 }
 
-function closestMirror(
-    candidates: readonly DetectorTransaction[],
-    outflow: DetectorTransaction,
-    used: ReadonlySet<string>
-): DetectorTransaction | null {
-    let best: DetectorTransaction | null = null;
+function closestMirror(candidates: readonly PairCandidate[], outflow: PairCandidate, used: ReadonlySet<string>): PairCandidate | null {
+    let best: PairCandidate | null = null;
     for (const candidate of candidates) {
         const near: boolean = daysBetween(candidate.date, outflow.date) <= MIRROR_MAX_DAYS;
         const free: boolean = !used.has(candidate.id) && candidate.accountId !== outflow.accountId;
@@ -29,8 +30,8 @@ function closestMirror(
     return best;
 }
 
-function inflowsByAmountOf(transactions: readonly DetectorTransaction[]): ReadonlyMap<string, readonly DetectorTransaction[]> {
-    const inflowsByAmount: Map<string, DetectorTransaction[]> = new Map<string, DetectorTransaction[]>();
+function inflowsByAmountOf(transactions: readonly PairCandidate[]): ReadonlyMap<string, readonly PairCandidate[]> {
+    const inflowsByAmount: Map<string, PairCandidate[]> = new Map<string, PairCandidate[]>();
     for (const transaction of transactions) {
         if (transaction.amountMinor > 0) {
             pushTo(inflowsByAmount, String(transaction.amountMinor), transaction);
@@ -39,24 +40,24 @@ function inflowsByAmountOf(transactions: readonly DetectorTransaction[]): Readon
     return inflowsByAmount;
 }
 
-export function findMirrorIds(transactions: readonly DetectorTransaction[]): ReadonlySet<string> {
-    const inflowsByAmount: ReadonlyMap<string, readonly DetectorTransaction[]> = inflowsByAmountOf(transactions);
+export function findMirrorPairs(transactions: readonly PairCandidate[]): ReadonlyMap<string, string> {
+    const pairs: Map<string, string> = new Map();
+    const inflowsByAmount: ReadonlyMap<string, readonly PairCandidate[]> = inflowsByAmountOf(transactions);
     const mirrored: Set<string> = new Set<string>();
-    const outflows: DetectorTransaction[] = transactions
-        .filter((item: DetectorTransaction): boolean => item.amountMinor < 0)
-        .toSorted(byDateThenId);
+    const outflows: PairCandidate[] = transactions.filter((item: PairCandidate): boolean => item.amountMinor < 0).toSorted(byDateThenId);
     for (const outflow of outflows) {
-        const mirror: DetectorTransaction | null = closestMirror(
-            inflowsByAmount.get(String(-outflow.amountMinor)) ?? [],
-            outflow,
-            mirrored
-        );
+        const mirror: PairCandidate | null = closestMirror(inflowsByAmount.get(String(-outflow.amountMinor)) ?? [], outflow, mirrored);
         if (mirror !== null) {
             mirrored.add(mirror.id);
-            mirrored.add(outflow.id);
+            pairs.set(outflow.id, mirror.id);
         }
     }
-    return mirrored;
+    return pairs;
+}
+
+export function findMirrorIds(transactions: readonly PairCandidate[]): ReadonlySet<string> {
+    const pairs: ReadonlyMap<string, string> = findMirrorPairs(transactions);
+    return new Set([...pairs.keys(), ...pairs.values()]);
 }
 
 const REFUND_PREFIX: RegExp = /^(?:(?:ESTORNO|CRED|CREDITO|DEVOLUCAO|REEMBOLSO)\s+)(?:(?:DE|DA|DO)\s+)?/;
@@ -71,7 +72,7 @@ function withoutRefundPrefix(key: string): string {
     return current;
 }
 
-function refundKeys(transaction: DetectorTransaction): readonly string[] {
+function refundKeys(transaction: PairCandidate): readonly string[] {
     const keys: string[] = [];
     const merchant: string | null = merchantKeyOf(transaction);
     if (merchant !== null) {
@@ -87,51 +88,55 @@ function refundKeys(transaction: DetectorTransaction): readonly string[] {
     return keys;
 }
 
-function isRefundOf(inflow: DetectorTransaction, outflow: DetectorTransaction): boolean {
+function isRefundOf(inflow: PairCandidate, outflow: PairCandidate): boolean {
     const elapsed: number = signedDaysBetween(outflow.date, inflow.date);
     const gap: number = Math.abs(inflow.amountMinor + outflow.amountMinor);
     return elapsed >= 0 && elapsed <= REFUND_MAX_DAYS && gap <= REFUND_VALUE_TOLERANCE * -outflow.amountMinor;
 }
 
 function takeRefund(
-    outflow: DetectorTransaction,
-    inflowsByKey: ReadonlyMap<string, readonly DetectorTransaction[]>,
+    outflow: PairCandidate,
+    inflowsByKey: ReadonlyMap<string, readonly PairCandidate[]>,
     used: ReadonlySet<string>
-): DetectorTransaction | null {
+): PairCandidate | null {
     return (
         refundKeys(outflow)
-            .flatMap((key: string): readonly DetectorTransaction[] => inflowsByKey.get(key) ?? [])
-            .find((inflow: DetectorTransaction): boolean => !used.has(inflow.id) && isRefundOf(inflow, outflow)) ?? null
+            .flatMap((key: string): readonly PairCandidate[] => inflowsByKey.get(key) ?? [])
+            .find((inflow: PairCandidate): boolean => !used.has(inflow.id) && isRefundOf(inflow, outflow)) ?? null
     );
 }
 
-function inflowsByKeyOf(transactions: readonly DetectorTransaction[]): ReadonlyMap<string, readonly DetectorTransaction[]> {
-    const inflowsByKey: Map<string, DetectorTransaction[]> = new Map<string, DetectorTransaction[]>();
-    const keyed: readonly { readonly key: string; readonly transaction: DetectorTransaction }[] = transactions
+function inflowsByKeyOf(transactions: readonly PairCandidate[]): ReadonlyMap<string, readonly PairCandidate[]> {
+    const inflowsByKey: Map<string, PairCandidate[]> = new Map<string, PairCandidate[]>();
+    const keyed: readonly { readonly key: string; readonly transaction: PairCandidate }[] = transactions
         .toSorted(byDateThenId)
-        .filter((transaction: DetectorTransaction): boolean => transaction.amountMinor > 0)
-        .flatMap((transaction: DetectorTransaction) => refundKeys(transaction).map((key: string) => ({ key, transaction })));
+        .filter((transaction: PairCandidate): boolean => transaction.amountMinor > 0)
+        .flatMap((transaction: PairCandidate) => refundKeys(transaction).map((key: string) => ({ key, transaction })));
     for (const { key, transaction } of keyed) {
         pushTo(inflowsByKey, key, transaction);
     }
     return inflowsByKey;
 }
 
-export function findRefundedIds(transactions: readonly DetectorTransaction[]): ReadonlySet<string> {
-    const inflowsByKey: ReadonlyMap<string, readonly DetectorTransaction[]> = inflowsByKeyOf(transactions);
+export function findRefundPairs(transactions: readonly PairCandidate[]): ReadonlyMap<string, string> {
+    const inflowsByKey: ReadonlyMap<string, readonly PairCandidate[]> = inflowsByKeyOf(transactions);
     const used: Set<string> = new Set<string>();
-    const refunded: Set<string> = new Set<string>();
-    const outflows: readonly DetectorTransaction[] = transactions
-        .filter((item: DetectorTransaction): boolean => item.amountMinor < 0)
+    const refunded: Map<string, string> = new Map();
+    const outflows: readonly PairCandidate[] = transactions
+        .filter((item: PairCandidate): boolean => item.amountMinor < 0)
         .toSorted(byDateThenId);
     for (const outflow of outflows) {
-        const inflow: DetectorTransaction | null = takeRefund(outflow, inflowsByKey, used);
+        const inflow: PairCandidate | null = takeRefund(outflow, inflowsByKey, used);
         if (inflow !== null) {
             used.add(inflow.id);
-            refunded.add(outflow.id);
+            refunded.set(outflow.id, inflow.id);
         }
     }
     return refunded;
+}
+
+export function findRefundedIds(transactions: readonly PairCandidate[]): ReadonlySet<string> {
+    return new Set(findRefundPairs(transactions).keys());
 }
 
 function dropSamples(transactions: readonly DetectorTransaction[]): readonly DetectorTransaction[] {

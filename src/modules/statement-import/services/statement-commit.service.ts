@@ -275,7 +275,8 @@ export class StatementCommitService {
             fileSha256: batch.sha256,
             rows: rows.length,
             periodStart: period.start,
-            periodEnd: period.end
+            periodEnd: period.end,
+            ...batch.statement.declaration
         });
         try {
             return await this.ingest(account, batch, recorded);

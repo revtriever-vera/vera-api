@@ -2,7 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { Page } from '../../../shared/pagination/pagination.types';
 import { TransactionImportsRepository } from '../repositories/transaction-imports.repository';
 import { ImportNotFoundError } from './transactions.errors';
-import { DateRange, FinishImportInput, IMPORT_STATUSES, RecordImportInput, TransactionImport } from './transactions.types';
+import {
+    AccountDateRange,
+    DateRange,
+    FinishImportInput,
+    IMPORT_STATUSES,
+    RecordImportInput,
+    TransactionImport
+} from './transactions.types';
 
 @Injectable()
 export class TransactionImportDomain {
@@ -18,6 +25,10 @@ export class TransactionImportDomain {
             rows: input.rows,
             periodStart: input.periodStart ?? null,
             periodEnd: input.periodEnd ?? null,
+            declaredPeriodStart: input.declaredPeriodStart ?? null,
+            declaredPeriodEnd: input.declaredPeriodEnd ?? null,
+            ledgerBalanceMinor: input.ledgerBalanceMinor ?? null,
+            ledgerBalanceDate: input.ledgerBalanceDate ?? null,
             isSample: input.isSample ?? false,
             status: IMPORT_STATUSES.processing
         });
@@ -58,6 +69,10 @@ export class TransactionImportDomain {
 
     public async findCompletedByHash(fileSha256: string): Promise<TransactionImport | null> {
         return this.imports.findCompletedByHash(fileSha256);
+    }
+
+    public async declaredPeriods(month: string): Promise<AccountDateRange[]> {
+        return this.imports.declaredPeriods(month);
     }
 
     public async periodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {

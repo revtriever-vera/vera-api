@@ -5,7 +5,10 @@ import { TenantRepository } from '../../../core/database/repositories/tenant.rep
 import { Page } from '../../../shared/pagination/pagination.types';
 import { IdUtil } from '../../../shared/utils/id.util';
 import { toDateString } from '../domain/transaction.mapper';
-import { DateRange, IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../domain/transactions.types';
+import { firstDayOf, lastDayOf } from '../domain/calendar';
+import { AccountDateRange, DateRange, IMPORT_STATUSES, NewTransactionImport, TransactionImport } from '../domain/transactions.types';
+
+type DeclaredPeriod = Pick<TransactionImport, 'accountId' | 'declaredPeriodStart' | 'declaredPeriodEnd'>;
 
 interface ImportPeriodRow {
     readonly id: string;
@@ -25,7 +28,20 @@ function periodsOf(rows: readonly ImportPeriodRow[]): Map<string, DateRange> {
 
 type CreateImportData = Pick<
     NewTransactionImport,
-    'accountId' | 'format' | 'channel' | 'fileName' | 'fileSha256' | 'rows' | 'periodStart' | 'periodEnd' | 'isSample' | 'status'
+    | 'accountId'
+    | 'format'
+    | 'channel'
+    | 'fileName'
+    | 'fileSha256'
+    | 'rows'
+    | 'periodStart'
+    | 'periodEnd'
+    | 'isSample'
+    | 'status'
+    | 'declaredPeriodStart'
+    | 'declaredPeriodEnd'
+    | 'ledgerBalanceMinor'
+    | 'ledgerBalanceDate'
 >;
 type FinishImportData = Pick<NewTransactionImport, 'inserted' | 'duplicates' | 'rejected' | 'status'>;
 
@@ -71,6 +87,22 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
             .limit(1)
             .executeTakeFirst();
         return row ?? null;
+    }
+
+    public async declaredPeriods(month: string): Promise<AccountDateRange[]> {
+        const rows: DeclaredPeriod[] = await this.selectScoped()
+            .select(['accountId', 'declaredPeriodStart', 'declaredPeriodEnd'])
+            .where('isSample', '=', false)
+            .where('status', '=', IMPORT_STATUSES.completed)
+            .where((eb) => eb('declaredPeriodStart', '<=', eb.cast<Date>(eb.val(lastDayOf(month)), 'date')))
+            .where((eb) => eb('declaredPeriodEnd', '>=', eb.cast<Date>(eb.val(firstDayOf(month)), 'date')))
+            .execute();
+        return rows.flatMap(({ accountId, declaredPeriodStart, declaredPeriodEnd }: DeclaredPeriod): AccountDateRange[] => {
+            if (declaredPeriodStart === null || declaredPeriodEnd === null) {
+                return [];
+            }
+            return [{ accountId, fromDate: toDateString(declaredPeriodStart), toDate: toDateString(declaredPeriodEnd) }];
+        });
     }
 
     public async findPeriodsByIds(ids: readonly string[]): Promise<Map<string, DateRange>> {
