@@ -748,6 +748,35 @@ export interface IntegrationCredentials {
     verifiedAt: Timestamp;
 }
 
+export interface InvestmentBalanceChanges {
+    balanceId: string;
+    changeId: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    id: string;
+    inverse: Json | null;
+    updatedAt: Generated<Timestamp>;
+}
+
+export interface InvestmentBalances {
+    bank: string | null;
+    changeId: string;
+    companyId: string;
+    createdAt: Generated<Timestamp>;
+    deletedAt: Timestamp | null;
+    group: string;
+    id: string;
+    isGroupTotal: Generated<boolean>;
+    name: string | null;
+    product: string | null;
+    source: string;
+    uncertain: Generated<boolean>;
+    updatedAt: Generated<Timestamp>;
+    valueDate: Timestamp;
+    valueMinor: Int8;
+}
+
 export interface InvestmentImportPreviews {
     companyId: string;
     createdAt: Generated<Timestamp>;
@@ -1697,6 +1726,8 @@ export interface DB {
     InboxSettings: InboxSettings;
     IndexSeriesPoints: IndexSeriesPoints;
     IntegrationCredentials: IntegrationCredentials;
+    InvestmentBalanceChanges: InvestmentBalanceChanges;
+    InvestmentBalances: InvestmentBalances;
     InvestmentImportPreviews: InvestmentImportPreviews;
     InvestmentImports: InvestmentImports;
     InvestmentOperations: InvestmentOperations;
