@@ -75,12 +75,7 @@ describe('statement import undo', () => {
         await harness.stop();
     });
 
-    async function upload(
-        token: string,
-        file: Buffer,
-        fields: Record<string, string> = {},
-        name: string = 'extrato.ofx'
-    ): Promise<Reply> {
+    async function upload(token: string, file: Buffer, fields: Record<string, string> = {}, name: string = 'extrato.ofx'): Promise<Reply> {
         const form: FormData = new FormData();
         for (const [key, value] of Object.entries(fields)) {
             form.append(key, value);
@@ -247,8 +242,9 @@ describe('statement import undo', () => {
         const impA: Reply = await upload(
             owner.token,
             cardOfx([
-                { date: '20260909', amount: '-32.50', id: 'F1', memo: 'Uber *Trip' },
-                { date: '20260910', amount: '-20.00', id: 'F2', memo: 'Padaria' }
+                { date: '20260908', amount: '-20.00', id: 'F2', memo: 'Padaria' },
+                { date: '20260910', amount: '-32.50', id: 'F1', memo: 'Uber *Trip' },
+                { date: '20260915', amount: '-40.00', id: 'F3', memo: 'Mercado' }
             ])
         );
         const uberRow: StoredTransaction = (await activeTransactions(owner)).find((row) => row.externalId === 'ofx:F1')!;
@@ -257,8 +253,8 @@ describe('statement import undo', () => {
         const impB: Reply = await upload(
             owner.token,
             cardCsv([
-                { date: '2026-09-10', title: 'Uber', amount: '32.50' },
-                { date: '2026-09-12', title: 'Cafe Central', amount: '15.00' }
+                { date: '2026-09-09', title: 'Cafe Central', amount: '15.00' },
+                { date: '2026-09-11', title: 'Uber', amount: '32.50' }
             ]),
             {},
             'fatura.csv'
@@ -267,13 +263,13 @@ describe('statement import undo', () => {
 
         const undoA = await undo(owner.token, String(impA.body['id']));
         expect(undoA.status).toBe(200);
-        expect(undoA.body).toEqual({ removed: 1, restored: 1, skipped: [] });
+        expect(undoA.body).toEqual({ removed: 2, restored: 1, skipped: [] });
         const afterUndoA: StoredTransaction[] = await activeTransactions(owner);
         expect(afterUndoA).toHaveLength(2);
         expect(afterUndoA.find((row) => row.id === uberRow.id)).toMatchObject({
             importId: impB.body['id'],
             source: 'csv',
-            date: '2026-09-10',
+            date: '2026-09-11',
             amountMinor: -3250,
             description: 'Uber',
             systemKey: 'leisure',
@@ -511,15 +507,16 @@ describe('statement import undo', () => {
         expect((await undo(soloOwner.token, String(solo.body['id']))).body).toEqual({ removed: 0, restored: 0, skipped: [] });
 
         const last4Owner: Account = await harness.signUp('undo_filled_last4');
-        const csvA: Reply = await upload(
-            last4Owner.token,
-            cardCsv([{ date: '2026-09-09', title: 'Uber', amount: '32.50' }]),
-            {},
-            'a.csv'
-        );
+        const csvA: Reply = await upload(last4Owner.token, cardCsv([{ date: '2026-09-09', title: 'Uber', amount: '32.50' }]), {}, 'a.csv');
         const accountId: string = String(csvA.body['accountId']);
-        const ofxB: Reply = await upload(last4Owner.token, cardOfx([{ date: '20260910', amount: '-15.00', id: 'L1', memo: 'CAFE' }], '4321'));
-        const ofxC: Reply = await upload(last4Owner.token, cardOfx([{ date: '20260911', amount: '-25.00', id: 'L2', memo: 'DOCE' }], '4321'));
+        const ofxB: Reply = await upload(
+            last4Owner.token,
+            cardOfx([{ date: '20260910', amount: '-15.00', id: 'L1', memo: 'CAFE' }], '4321')
+        );
+        const ofxC: Reply = await upload(
+            last4Owner.token,
+            cardOfx([{ date: '20260911', amount: '-25.00', id: 'L2', memo: 'DOCE' }], '4321')
+        );
         expect([ofxB.body['accountId'], ofxC.body['accountId']]).toEqual([accountId, accountId]);
 
         const readLast4 = async (): Promise<string | null> => {

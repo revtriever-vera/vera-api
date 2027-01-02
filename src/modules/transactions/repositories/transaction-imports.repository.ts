@@ -117,7 +117,7 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
         return row !== undefined;
     }
 
-    public async findEarliestActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<TransactionImport | null> {
+    public async findEarliestActiveExcluding(accountId: string, excludedIds: readonly string[]): Promise<TransactionImport | null> {
         const row: TransactionImport | undefined = await this.selectScoped()
             .selectAll()
             .where('accountId', '=', accountId)
@@ -130,11 +130,7 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
         return row ?? null;
     }
 
-    public async findEarliestActiveByAccountAfter(
-        accountId: string,
-        createdAt: Date,
-        afterId: string
-    ): Promise<TransactionImport | null> {
+    public async findEarliestActiveAfter(accountId: string, createdAt: Date, afterId: string): Promise<TransactionImport | null> {
         const row: TransactionImport | undefined = await this.selectScoped()
             .selectAll()
             .where('accountId', '=', accountId)

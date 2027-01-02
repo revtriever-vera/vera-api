@@ -611,7 +611,13 @@ describe('plan', () => {
             normalizedDescription: 'UBER TRIP'
         });
         const items: PreparedTransaction[] = [
-            prepared({ externalId: 'ofx:1', date: '2026-09-10', amountMinor: -5000, description: 'COMPRA', normalizedDescription: 'COMPRA' }),
+            prepared({
+                externalId: 'ofx:1',
+                date: '2026-09-10',
+                amountMinor: -5000,
+                description: 'COMPRA',
+                normalizedDescription: 'COMPRA'
+            }),
             prepared({ externalId: 'csv:2', date: '2026-09-10', amountMinor: -3250, description: 'Uber', normalizedDescription: 'UBER' }),
             prepared({ externalId: 'csv:3', date: '2026-09-10', amountMinor: -9900, description: 'NOVA', normalizedDescription: 'NOVA' })
         ];

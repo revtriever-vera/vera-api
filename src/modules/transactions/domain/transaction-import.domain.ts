@@ -91,16 +91,12 @@ export class TransactionImportDomain {
         return this.imports.hasActiveByAccountExcluding(accountId, excludedIds);
     }
 
-    public async findEarliestActiveByAccountExcluding(accountId: string, excludedIds: readonly string[]): Promise<TransactionImport | null> {
-        return this.imports.findEarliestActiveByAccountExcluding(accountId, excludedIds);
+    public async findEarliestActiveExcluding(accountId: string, excludedIds: readonly string[]): Promise<TransactionImport | null> {
+        return this.imports.findEarliestActiveExcluding(accountId, excludedIds);
     }
 
-    public async findEarliestActiveByAccountAfter(
-        accountId: string,
-        createdAt: Date,
-        afterId: string
-    ): Promise<TransactionImport | null> {
-        return this.imports.findEarliestActiveByAccountAfter(accountId, createdAt, afterId);
+    public async findEarliestActiveAfter(accountId: string, createdAt: Date, afterId: string): Promise<TransactionImport | null> {
+        return this.imports.findEarliestActiveAfter(accountId, createdAt, afterId);
     }
 
     public async markCreatedAccount(id: string): Promise<void> {

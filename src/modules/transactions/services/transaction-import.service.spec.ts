@@ -45,8 +45,8 @@ function build(overrides: Partial<TransactionImport> = {}): Built {
         removeChangesByImport: vi.fn().mockResolvedValue(0),
         updateChangeBeforeState: vi.fn().mockResolvedValue(undefined),
         promoteChangeToUpdated: vi.fn().mockResolvedValue(undefined),
-        findEarliestActiveByAccountExcluding: vi.fn().mockResolvedValue(null),
-        findEarliestActiveByAccountAfter: vi.fn().mockResolvedValue(null),
+        findEarliestActiveExcluding: vi.fn().mockResolvedValue(null),
+        findEarliestActiveAfter: vi.fn().mockResolvedValue(null),
         markCreatedAccount: vi.fn().mockResolvedValue(undefined),
         setFilledNumberLast4IfEmpty: vi.fn().mockResolvedValue(undefined)
     };
@@ -297,7 +297,7 @@ describe('TransactionImportService', () => {
         expect(cleanNew.accounts['removeMany']).toHaveBeenCalledWith(['acc-1']);
 
         const sharedNew = build({ createdAccount: true });
-        sharedNew.imports['findEarliestActiveByAccountExcluding']?.mockResolvedValue(makeTransactionImport({ id: 'i2' }));
+        sharedNew.imports['findEarliestActiveExcluding']?.mockResolvedValue(makeTransactionImport({ id: 'i2' }));
         await sharedNew.service.undo('i1');
         expect(sharedNew.imports['markCreatedAccount']).toHaveBeenCalledWith('i2');
         expect(sharedNew.accounts['removeMany']).not.toHaveBeenCalled();
@@ -307,7 +307,7 @@ describe('TransactionImportService', () => {
         expect(cleanLast4.accounts['clearNumberLast4If']).toHaveBeenCalledWith('acc-1', '4321');
 
         const sharedLast4 = build({ filledNumberLast4: '4321' });
-        sharedLast4.imports['findEarliestActiveByAccountAfter']?.mockResolvedValue(makeTransactionImport({ id: 'i3' }));
+        sharedLast4.imports['findEarliestActiveAfter']?.mockResolvedValue(makeTransactionImport({ id: 'i3' }));
         await sharedLast4.service.undo('i1');
         expect(sharedLast4.imports['setFilledNumberLast4IfEmpty']).toHaveBeenCalledWith('i3', '4321');
         expect(sharedLast4.accounts['clearNumberLast4If']).not.toHaveBeenCalled();

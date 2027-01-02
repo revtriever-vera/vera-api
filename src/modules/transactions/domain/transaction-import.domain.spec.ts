@@ -20,8 +20,8 @@ function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
         findPeriodsByIds: vi.fn().mockResolvedValue(new Map([['i1', { fromDate: '2026-09-01', toDate: '2026-09-30' }]])),
         listActiveIdsByAccount: vi.fn().mockResolvedValue(['i1']),
         hasActiveByAccountExcluding: vi.fn().mockResolvedValue(false),
-        findEarliestActiveByAccountExcluding: vi.fn().mockResolvedValue(found),
-        findEarliestActiveByAccountAfter: vi.fn().mockResolvedValue(found),
+        findEarliestActiveExcluding: vi.fn().mockResolvedValue(found),
+        findEarliestActiveAfter: vi.fn().mockResolvedValue(found),
         markCreatedAccount: vi.fn().mockResolvedValue(undefined),
         setFilledNumberLast4IfEmpty: vi.fn().mockResolvedValue(undefined),
         softDeleteSamples: vi.fn().mockResolvedValue([makeTransactionImport({ id: 's1' })]),
@@ -103,8 +103,8 @@ describe('TransactionImportDomain', () => {
         expect(repo['findPeriodsByIds']).toHaveBeenCalledWith(['i1']);
         await expect(domain.listActiveIdsByAccount('a')).resolves.toEqual(['i1']);
         await expect(domain.hasActiveByAccountExcluding('a', ['i1'])).resolves.toBe(false);
-        await expect(domain.findEarliestActiveByAccountExcluding('a', ['i1'])).resolves.toMatchObject({ id: 'i1' });
-        await expect(domain.findEarliestActiveByAccountAfter('a', now, 'i1')).resolves.toMatchObject({ id: 'i1' });
+        await expect(domain.findEarliestActiveExcluding('a', ['i1'])).resolves.toMatchObject({ id: 'i1' });
+        await expect(domain.findEarliestActiveAfter('a', now, 'i1')).resolves.toMatchObject({ id: 'i1' });
         await domain.markCreatedAccount('i1');
         await domain.setFilledNumberLast4IfEmpty('i1', '4321');
         await domain.removeByAccounts([]);

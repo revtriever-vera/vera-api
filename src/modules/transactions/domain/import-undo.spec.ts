@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-    makeTransaction,
-    makeTransactionImportChange,
-    makeTransactionSnapshot
-} from '../../../../test/support/spending-factories';
+import { makeTransaction, makeTransactionImportChange, makeTransactionSnapshot } from '../../../../test/support/spending-factories';
 import {
     categoryMatches,
     contentMatches,
@@ -211,16 +207,8 @@ describe('planHandover', () => {
             afterState: makeTransactionSnapshot({ source: 'csv', externalId: 'csv:1', description: 'Uber' })
         });
 
-        expect(planHandover(row, updated, false, false)).toEqual({
-            patch: { importId: 'imp-b' },
-            changedContent: false,
-            skipped: false
-        });
-        expect(planHandover(row, matched, true, false)).toEqual({
-            patch: { importId: 'imp-b' },
-            changedContent: false,
-            skipped: false
-        });
+        expect(planHandover(row, updated, false, false)).toEqual({ patch: { importId: 'imp-b' }, changedContent: false, skipped: false });
+        expect(planHandover(row, matched, true, false)).toEqual({ patch: { importId: 'imp-b' }, changedContent: false, skipped: false });
     });
 
     it('em reenvio idêntico transfere apenas o importId sem marcar mudança de conteúdo', () => {
@@ -233,11 +221,7 @@ describe('planHandover', () => {
         });
         const matched = makeTransactionImportChange({ importId: 'imp-b', kind: 'matched', beforeState: snap, afterState: snap });
 
-        expect(planHandover(row, matched, false, false)).toEqual({
-            patch: { importId: 'imp-b' },
-            changedContent: false,
-            skipped: false
-        });
+        expect(planHandover(row, matched, false, false)).toEqual({ patch: { importId: 'imp-b' }, changedContent: false, skipped: false });
     });
 
     it('em vínculo entre arquivos aplica os dados de B mantendo a categoria e protege edição manual', () => {

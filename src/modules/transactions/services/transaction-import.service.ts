@@ -46,6 +46,11 @@ interface ChangeOutcome {
     readonly skippedId: string | null;
 }
 
+interface HandoverBatch {
+    readonly restored: number;
+    readonly skipped: readonly string[];
+}
+
 interface ChangeUndoContext {
     readonly txById: ReadonlyMap<string, Transaction>;
     readonly nextByChangeId: ReadonlyMap<string, TransactionImportChange>;
@@ -149,7 +154,7 @@ function isExternalIdTaken(owners: ReadonlyMap<string, string>, externalId: stri
 }
 
 function updateTakenOwners(takenOwners: Map<string, string>, row: Transaction, patch: TransactionPatch): void {
-    if (typeof patch.externalId !== 'string' || patch.externalId === row.externalId) {
+    if (patch.externalId === undefined || patch.externalId === row.externalId) {
         return;
     }
     takenOwners.delete(row.externalId);
@@ -219,11 +224,7 @@ export class TransactionImportService {
         await this.transactions.releaseAbsorbedByImport(id);
         await this.imports.markUndone(id);
         await this.cleanupAccount(current, account);
-        return {
-            removed: owned.removed,
-            restored: owned.restored + changed.restored,
-            skipped: [...owned.skipped, ...changed.skipped]
-        };
+        return { removed: owned.removed, restored: owned.restored + changed.restored, skipped: [...owned.skipped, ...changed.skipped] };
     }
 
     private async undoOwned(importId: string, accountId: string): Promise<UndoImportResult> {
@@ -236,17 +237,11 @@ export class TransactionImportService {
         );
         const split: OwnedSplit = splitOwnedRows(ownedRows, groupChangesByTransaction(allChanges, importId));
         const removed: number = await this.transactions.removeByIds(split.toDeleteIds);
-        const handedOver: { readonly restored: number; readonly skipped: readonly string[] } = await this.applyHandovers(
-            accountId,
-            split.toHandOver
-        );
+        const handedOver: HandoverBatch = await this.applyHandovers(accountId, split.toHandOver);
         return { removed, restored: handedOver.restored, skipped: handedOver.skipped };
     }
 
-    private async applyHandovers(
-        accountId: string,
-        items: readonly OwnedHandover[]
-    ): Promise<{ readonly restored: number; readonly skipped: readonly string[] }> {
+    private async applyHandovers(accountId: string, items: readonly OwnedHandover[]): Promise<HandoverBatch> {
         if (items.length === 0) {
             return { restored: 0, skipped: [] };
         }
@@ -296,7 +291,7 @@ export class TransactionImportService {
         if (updatedChanges.length === 0) {
             return EMPTY_UNDO;
         }
-        const context: ChangeUndoContext = await this.loadChangeUndoContext(accountId, updatedChanges);
+        const context: ChangeUndoContext = await this.loadUndoContext(accountId, updatedChanges);
         let restored: number = 0;
         const skipped: string[] = [];
         for (const change of updatedChanges) {
@@ -309,10 +304,7 @@ export class TransactionImportService {
         return { removed: 0, restored, skipped };
     }
 
-    private async loadChangeUndoContext(
-        accountId: string,
-        updatedChanges: readonly TransactionImportChange[]
-    ): Promise<ChangeUndoContext> {
+    private async loadUndoContext(accountId: string, updatedChanges: readonly TransactionImportChange[]): Promise<ChangeUndoContext> {
         const txIds: string[] = updatedChanges.map((change: TransactionImportChange): string => change.transactionId);
         const rows: Transaction[] = await this.transactions.listByIds(txIds);
         const allChanges: TransactionImportChange[] = await this.imports.listChangesByTransactionIds(txIds);
@@ -345,11 +337,8 @@ export class TransactionImportService {
             await this.imports.promoteChangeToUpdated(nextChange.id, change.beforeState, change.afterState, change.categoryUpdated);
             return;
         }
-        await this.imports.updateChangeBeforeState(
-            nextChange.id,
-            change.beforeState,
-            nextChange.categoryUpdated || change.categoryUpdated
-        );
+        const categoryUpdated: boolean = nextChange.categoryUpdated || change.categoryUpdated;
+        await this.imports.updateChangeBeforeState(nextChange.id, change.beforeState, categoryUpdated);
     }
 
     private async restoreLatestChange(
@@ -406,9 +395,7 @@ export class TransactionImportService {
     }
 
     private async cleanupCreatedAccount(current: TransactionImport): Promise<boolean> {
-        const nextImport: TransactionImport | null = await this.imports.findEarliestActiveByAccountExcluding(current.accountId, [
-            current.id
-        ]);
+        const nextImport: TransactionImport | null = await this.imports.findEarliestActiveExcluding(current.accountId, [current.id]);
         if (nextImport !== null) {
             await this.imports.markCreatedAccount(nextImport.id);
             return false;
@@ -421,7 +408,7 @@ export class TransactionImportService {
     }
 
     private async cleanupFilledLast4(current: TransactionImport, numberLast4: string): Promise<void> {
-        const laterImport: TransactionImport | null = await this.imports.findEarliestActiveByAccountAfter(
+        const laterImport: TransactionImport | null = await this.imports.findEarliestActiveAfter(
             current.accountId,
             current.createdAt,
             current.id

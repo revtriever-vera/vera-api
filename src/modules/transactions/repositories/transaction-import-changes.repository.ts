@@ -3,16 +3,16 @@ import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import {
-    NewTransactionImportChangeRow,
-    TransactionImportChangePatch,
-    TransactionImportChangeRow
-} from '../domain/transactions.types';
+import { NewTransactionImportChangeRow, TransactionImportChangePatch, TransactionImportChangeRow } from '../domain/transactions.types';
 
 type CreateImportChangeData = Pick<
     NewTransactionImportChangeRow,
     'importId' | 'transactionId' | 'kind' | 'beforeState' | 'afterState' | 'categoryUpdated'
 >;
+
+function toNewRow(row: CreateImportChangeData, companyId: string): NewTransactionImportChangeRow {
+    return { id: IdUtil.newId(), companyId, ...row };
+}
 
 @Injectable()
 export class TransactionImportChangesRepository extends TenantRepository<'TransactionImportChanges'> {
@@ -25,15 +25,7 @@ export class TransactionImportChangesRepository extends TenantRepository<'Transa
             return;
         }
         await this.insertBuilder()
-            .values(
-                rows.map(
-                    (row: CreateImportChangeData): NewTransactionImportChangeRow => ({
-                        id: IdUtil.newId(),
-                        companyId: this.companyId,
-                        ...row
-                    })
-                )
-            )
+            .values(rows.map((row: CreateImportChangeData): NewTransactionImportChangeRow => toNewRow(row, this.companyId)))
             .onConflict((conflict) =>
                 conflict.columns(['companyId', 'importId', 'transactionId']).where('deletedAt', 'is', null).doNothing()
             )
@@ -41,12 +33,7 @@ export class TransactionImportChangesRepository extends TenantRepository<'Transa
     }
 
     public async listByImport(importId: string): Promise<TransactionImportChangeRow[]> {
-        return this.selectScoped()
-            .selectAll()
-            .where('importId', '=', importId)
-            .orderBy('createdAt', 'asc')
-            .orderBy('id', 'asc')
-            .execute();
+        return this.selectScoped().selectAll().where('importId', '=', importId).orderBy('createdAt', 'asc').orderBy('id', 'asc').execute();
     }
 
     public async listByTransactionIds(transactionIds: readonly string[]): Promise<TransactionImportChangeRow[]> {

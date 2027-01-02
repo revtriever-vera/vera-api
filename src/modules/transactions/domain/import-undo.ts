@@ -162,11 +162,7 @@ function identityPatchOf(row: Transaction, target: TransactionSnapshot, external
     return canChangeId ? { ...sourcePatch, externalId: target.externalId } : sourcePatch;
 }
 
-function categoryRestorePatch(
-    row: Transaction,
-    change: TransactionImportChange,
-    activeCategories: ReadonlySet<string>
-): TransactionPatch {
+function categoryRestorePatch(row: Transaction, change: TransactionImportChange, activeCategories: ReadonlySet<string>): TransactionPatch {
     if (!change.categoryUpdated || row.categorySource === CATEGORY_ORIGINS.user || !categoryMatches(row, change.afterState)) {
         return {};
     }
