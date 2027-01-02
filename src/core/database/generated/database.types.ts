@@ -1496,6 +1496,7 @@ export interface Transactions {
     amountMinor: Int8;
     categoryId: string | null;
     categorySource: string;
+    categoryUndo: Json | null;
     companyId: string;
     counterpartyKey: string | null;
     counterpartyName: string | null;
