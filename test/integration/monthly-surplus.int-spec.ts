@@ -378,6 +378,46 @@ describe('monthly surplus', () => {
             expect(await surplus(owner, '2026-02')).toMatchObject({ status: 'certain', expensesMinor: 68_000 });
         });
 
+        it.each<[string, string[]]>([
+            [
+                'falta a fatura do meio, que começa em novembro e é paga em janeiro',
+                [
+                    statement('341', '20251101', '20251130', ['20251102', '-1000.00', NUBANK], ['20251106', '5000.00', 'SALARIO']),
+                    statement('341', '20251201', '20251231', ['20251202', '-1500.00', NUBANK], ['20251206', '5000.00', 'SALARIO']),
+                    statement('341', '20260101', '20260131', ['20260102', '-2000.00', NUBANK], ['20260106', '5000.00', 'SALARIO']),
+                    invoice('2025-09-28,Loja A,400.00', '2025-10-20,Loja B,600.00'),
+                    invoice('2025-10-28,Loja C,700.00', '2025-11-20,Loja D,800.00'),
+                    invoice('2025-12-28,Loja E,300.00', '2026-01-20,Loja F,200.00')
+                ]
+            ],
+            [
+                'falta a última fatura, que começa em novembro e já foi paga em janeiro',
+                [
+                    statement('341', '20251101', '20251130', ['20251105', '-1000.00', NUBANK], ['20251106', '5000.00', 'SALARIO']),
+                    statement('341', '20251201', '20251231', ['20251205', '-1500.00', NUBANK], ['20251206', '5000.00', 'SALARIO']),
+                    statement('341', '20260101', '20260131', ['20260105', '-2000.00', NUBANK], ['20260106', '5000.00', 'SALARIO']),
+                    invoice('2025-09-29,Loja A,400.00', '2025-10-20,Loja B,600.00'),
+                    invoice('2025-11-02,Loja C,700.00', '2025-11-27,Loja D,800.00')
+                ]
+            ]
+        ])('mantém novembro parcial quando %s', async (_name, files) => {
+            const owner = await harness.signUp('fechamento');
+            for (const file of files) {
+                await commit(owner, file);
+            }
+            expect(await surplus(owner, '2025-11')).toMatchObject({ status: 'partial', coverage: { complete: true } });
+        });
+
+        it.each<[string, string, string[]]>([
+            ['20260114', 'partial', ['missing_card_statement']],
+            ['20260115', 'certain', []]
+        ])('limita o aviso de novembro a 45 dias mesmo sem cartão importado, com débito em %s', async (date, status, reasons) => {
+            const owner = await harness.signUp('janela');
+            await commit(owner, statement('341', '20251101', '20251130', ['20251106', '5000.00', 'SALARIO']));
+            await commit(owner, statement('341', '20260101', '20260131', [date, '-2000.00', NUBANK]));
+            expect(await surplus(owner, '2025-11')).toMatchObject({ status, reasons, expensesMinor: 0 });
+        });
+
         it.each<[string, string[], object]>([
             [
                 'mantém parcial o pagamento sem banco de outro cartão nunca importado',

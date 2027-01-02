@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { addDays, addMonths, firstDayOf, lastDayOf } from '../domain/calendar';
+import { addDays, firstDayOf, lastDayOf } from '../domain/calendar';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { ExportCursor, TransactionDomain } from '../domain/transaction.domain';
 import { toCategoryOrigin, toDateString, toSource } from '../domain/transaction.mapper';
@@ -62,10 +62,10 @@ function ledgerRange(
         spans.map((span: AccountDateRange): string => span.fromDate).toSorted((a: string, b: string): number => a.localeCompare(b))[0] ??
         null;
     const start: string = firstBankDate !== null && cardIds.length > 0 ? addDays(firstBankDate, -window.cardHistoryDays) : local.fromDate;
-    const next: string = lastDayOf(addMonths(month, 1));
-    const last: string = spans.reduce((end: string, span: AccountDateRange): string => (span.toDate > end ? span.toDate : end), next);
+    const through: string = addDays(lastDayOf(month), window.cardHistoryDays);
+    const last: string = spans.reduce((end: string, span: AccountDateRange): string => (span.toDate > end ? span.toDate : end), through);
     const fromDate: string = start < local.fromDate ? start : local.fromDate;
-    const toDate: string = addDays(cardIds.length > 0 ? last : next, window.paymentDays);
+    const toDate: string = cardIds.length > 0 ? addDays(last, window.paymentDays) : through;
     return { fromDate, toDate, local, firstBankDate, cardIds, paymentCategoryId: window.paymentCategoryId };
 }
 

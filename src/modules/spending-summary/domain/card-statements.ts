@@ -1,16 +1,14 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import { bankMention } from '../../issuers/services/bank-mention';
 import { TransactionPairs } from '../../recurring/services/transaction-pairs';
-import { monthOfDate } from './month';
 import { CardIssue, SurplusTransaction } from './monthly-surplus.types';
 
 const CUT_DAYS: number = 15;
-const NEXT_BILL_DAYS: number = 45;
 export const CARD_HISTORY_DAYS: number = 45;
 const LAST_FOUR: RegExp = /(?:\bFINAL\b|\bCART[AÃ]O\b|\*{2,4})[ :#-]*(\d{4})\b(?![./-]\d)/gi;
 
 export interface CardPayment {
-    readonly month: string;
+    readonly date: string;
     readonly countedMinor: number;
     reason: CardIssue | null;
 }
@@ -20,6 +18,7 @@ interface Card {
     readonly bank: string | undefined;
     readonly changes: Map<string, number>;
     readonly unexplained: CardPayment[];
+    mayHavePriorDebt: boolean;
     debt: number;
 }
 
@@ -31,7 +30,9 @@ interface Ledger {
 interface Due {
     readonly date: string;
     readonly amount: number;
-    readonly pool: ReadonlySet<Card>;
+    readonly pool: readonly Card[];
+    spentAfter: number;
+    next?: Due;
 }
 
 interface Settlement {
@@ -49,6 +50,7 @@ function cardsOf(rows: readonly SurplusTransaction[]): Map<string, Card> {
                 bank: bankMention(row.institutionName ?? ''),
                 changes: new Map(),
                 unexplained: [],
+                mayHavePriorDebt: false,
                 debt: 0
             });
         }
@@ -106,50 +108,52 @@ function spentBefore(card: Card, date: string): ReadonlySet<number> {
     return sums;
 }
 
-function spentUntil(card: Card, from: string, to: string): number {
-    let sum: number = 0;
-    for (const [date, change] of card.changes) {
-        if (date > from && date <= to) {
-            sum += change;
+function matchingCuts(cuts: ReadonlySet<number>, change: number, recent: ReadonlySet<number>): Set<number> {
+    const matches: Set<number> = new Set();
+    for (const open of cuts) {
+        if (recent.has(open + change)) {
+            matches.add(open);
         }
     }
-    return sum;
+    return matches;
 }
 
-function nextPayments(card: Card, due: Due, later: readonly Due[]): Due[] {
-    const limit: string = DateUtil.shiftIsoDate(due.date, NEXT_BILL_DAYS);
-    let total: number = 0;
-    return later
-        .filter((next: Due): boolean => next.date <= limit && next.pool.has(card))
-        .flatMap((next: Due): Due[] => {
-            total += next.amount;
-            return total === next.amount ? [next] : [next, { ...next, amount: total }];
-        });
+function provenCut(card: Card, due: Due, recent: ReadonlySet<number>, rest: number): number | undefined {
+    const limit: string = DateUtil.shiftIsoDate(due.date, CARD_HISTORY_DAYS);
+    let cuts: ReadonlySet<number> = recent;
+    let change: number = 0;
+    let current: Due = due;
+    let open: number | undefined;
+    while (current.next !== undefined && (open !== undefined || current.next.date <= limit)) {
+        change += current.spentAfter - current.next.amount;
+        current = current.next;
+        const balances: ReadonlySet<number> = spentBefore(card, current.date);
+        if ((current.date <= limit || !card.mayHavePriorDebt) && balances.has(rest + change)) {
+            return undefined;
+        }
+        const matches: Set<number> = matchingCuts(current.date <= limit ? recent : cuts, change, balances);
+        if (matches.size > 0) {
+            cuts = matches;
+            open = cuts.values().next().value;
+        }
+    }
+    return open;
 }
 
-function closesLater(card: Card, due: Due, next: Due, open: number): boolean {
-    return spentBefore(card, next.date).has(open + spentUntil(card, due.date, next.date) - next.amount);
-}
-
-function settle(card: Card, due: Due, later: readonly Due[]): Settlement | null {
+function settle(card: Card, due: Due): Settlement | null {
     const recent: ReadonlySet<number> = spentBefore(card, due.date);
     const rest: number = card.debt - due.amount;
     if (recent.has(rest)) {
         return { card, open: rest, exact: true };
     }
-    const next: readonly Due[] = due.pool.size === 1 ? nextPayments(card, due, later) : [];
-    const open: number | undefined = [rest, ...recent].find((value: number): boolean =>
-        next.some((item: Due): boolean => closesLater(card, due, item, value))
-    );
-    return open === undefined || open === rest ? null : { card, open, exact: false };
+    const open: number | undefined = provenCut(card, due, recent, rest);
+    return open === undefined ? null : { card, open, exact: false };
 }
 
-function settlementOf(due: Due, later: readonly Due[]): Settlement | null {
-    const all: Settlement[] = [...due.pool]
-        .map((card: Card): Settlement | null => settle(card, due, later))
+function settlementOf(due: Due): Settlement | null {
+    const found: Settlement[] = due.pool
+        .map((card: Card): Settlement | null => settle(card, due))
         .filter((item: Settlement | null): item is Settlement => item !== null);
-    const exact: Settlement[] = all.filter((item: Settlement): boolean => item.exact);
-    const found: readonly Settlement[] = exact.length > 0 ? exact : all;
     return found.length === 1 ? (found[0] ?? null) : null;
 }
 
@@ -159,7 +163,8 @@ function reasonOf(due: Due, payment: CardPayment): CardIssue {
 
 function settleCard(card: Card, due: Due, settlement: Settlement | null, payment: CardPayment): void {
     const explained: boolean = payment.countedMinor === 0;
-    card.debt = settlement?.open ?? card.debt - due.amount;
+    const rest: number = card.debt - due.amount;
+    card.debt = settlement === null ? Math.max(0, rest) : settlement.open;
     if (explained && settlement?.exact === true) {
         for (const prior of card.unexplained.splice(0)) {
             prior.reason = null;
@@ -167,37 +172,35 @@ function settleCard(card: Card, due: Due, settlement: Settlement | null, payment
         return;
     }
     payment.reason = reasonOf(due, payment);
-    if (explained && settlement === null && card.debt >= 0) {
+    if (explained && settlement === null && rest >= 0) {
         card.unexplained.push(payment);
         return;
     }
-    card.debt = Math.max(0, card.debt);
     card.unexplained.length = 0;
 }
 
 function explain(due: Due, settlement: Settlement | null, payment: CardPayment): void {
-    const [only, ...others]: Card[] = [...due.pool];
-    const card: Card | undefined = settlement?.card ?? (others.length === 0 ? only : undefined);
+    const card: Card | undefined = settlement?.card ?? (due.pool.length === 1 ? due.pool[0] : undefined);
     if (card !== undefined) {
         settleCard(card, due, settlement, payment);
         return;
     }
-    payment.reason = only === undefined ? 'missing_card_statement' : 'ambiguous_card_payment';
+    payment.reason = due.pool.length === 0 ? 'missing_card_statement' : 'ambiguous_card_payment';
 }
 
-function historyStart(rows: readonly SurplusTransaction[]): string {
+function firstBankDate(rows: readonly SurplusTransaction[]): string {
     let first: string | undefined;
     for (const row of rows) {
         if (!row.isCard && (first === undefined || row.date < first)) {
             first = row.date;
         }
     }
-    return first === undefined ? '' : DateUtil.shiftIsoDate(first, -CARD_HISTORY_DAYS);
+    return first ?? '';
 }
 
-function eventsOf(rows: readonly SurplusTransaction[], pairs: TransactionPairs): SurplusTransaction[] {
+function eventsOf(rows: readonly SurplusTransaction[], pairs: TransactionPairs, firstBank: string): SurplusTransaction[] {
     const paired: Set<string> = new Set(Array.from(pairs.paymentCredits.values(), ({ id }: { id: string }): string => id));
-    const since: string = historyStart(rows);
+    const since: string = firstBank === '' ? '' : DateUtil.shiftIsoDate(firstBank, -CARD_HISTORY_DAYS);
     const isPayment = (row: SurplusTransaction): boolean => !row.isCard || pairs.cardCredits.has(row.id);
     return rows
         .filter((row: SurplusTransaction): boolean =>
@@ -211,42 +214,72 @@ function eventsOf(rows: readonly SurplusTransaction[], pairs: TransactionPairs):
         );
 }
 
+function linkPayment(previous: Map<Card, Due>, due: Due): void {
+    const card: Card | undefined = due.pool.length === 1 ? due.pool[0] : undefined;
+    if (card === undefined) {
+        return;
+    }
+    const prior: Due | undefined = previous.get(card);
+    if (prior !== undefined) {
+        prior.next = due;
+    }
+    previous.set(card, due);
+}
+
+function recordChange(card: Card, row: SurplusTransaction, prior: Due | undefined, firstBank: string): void {
+    card.mayHavePriorDebt ||= row.date < firstBank && row.amountMinor < 0;
+    card.changes.set(row.date, (card.changes.get(row.date) ?? 0) - row.amountMinor);
+    if (prior !== undefined) {
+        prior.spentAfter -= row.amountMinor;
+    }
+}
+
 function duesOf(
     events: readonly SurplusTransaction[],
     cards: ReadonlyMap<string, Card>,
-    pairs: TransactionPairs
+    pairs: TransactionPairs,
+    firstBank: string
 ): ReadonlyMap<string, Due> {
     const dues: Map<string, Due> = new Map();
+    const previous: Map<Card, Due> = new Map();
     for (const row of events) {
         const own: Card | undefined = cards.get(row.accountId);
         if (own !== undefined && !pairs.cardCredits.has(row.id)) {
-            own.changes.set(row.date, (own.changes.get(row.date) ?? 0) - row.amountMinor);
+            recordChange(own, row, previous.get(own), firstBank);
             continue;
         }
         const linked: Card | undefined = own ?? cards.get(pairs.paymentCredits.get(row.id)?.accountId ?? '');
-        const pool: ReadonlySet<Card> = new Set(linked === undefined ? candidates(cards, row) : [linked]);
-        dues.set(row.id, { date: row.date, amount: Math.abs(row.amountMinor), pool });
+        const pool: Card[] = linked === undefined ? candidates(cards, row) : [linked];
+        const due: Due = { date: row.date, amount: Math.abs(row.amountMinor), pool, spentAfter: 0 };
+        linkPayment(previous, due);
+        dues.set(row.id, due);
     }
     return dues;
 }
 
 function countedOf(ledger: Ledger, due: Due, settlement: Settlement | null, cards: Iterable<Card>): number {
-    if (due.pool.size === 0 && ![...cards].some((card: Card): boolean => card.bank === undefined)) {
+    if (due.pool.length === 0 && ![...cards].some((card: Card): boolean => card.bank === undefined)) {
         return due.amount;
     }
     const unknown: number = settlement === null ? 0 : due.amount - settlement.card.debt + settlement.open;
+    if (settlement !== null && settlement.card.mayHavePriorDebt && unknown < 0) {
+        ledger.debt += unknown;
+    }
+    for (const card of due.pool) {
+        card.mayHavePriorDebt = false;
+    }
     return pay(ledger, due.date, due.amount, unknown);
 }
 
 function paymentOf(row: SurplusTransaction, counted: number): CardPayment {
-    return { month: monthOfDate(row.date), countedMinor: row.isCard ? 0 : 0 - counted, reason: null };
+    return { date: row.date, countedMinor: row.isCard ? 0 : 0 - counted, reason: null };
 }
 
 export function reconcileCardPayments(rows: readonly SurplusTransaction[], pairs: TransactionPairs): ReadonlyMap<string, CardPayment> {
     const cards: Map<string, Card> = cardsOf(rows);
-    const events: readonly SurplusTransaction[] = eventsOf(rows, pairs);
-    const dues: ReadonlyMap<string, Due> = duesOf(events, cards, pairs);
-    const later: Due[] = [...dues.values()];
+    const firstBank: string = firstBankDate(rows);
+    const events: readonly SurplusTransaction[] = eventsOf(rows, pairs, firstBank);
+    const dues: ReadonlyMap<string, Due> = duesOf(events, cards, pairs, firstBank);
     const ledger: Ledger = { debt: 0, refunds: new Map() };
     const results: Map<string, CardPayment> = new Map();
     for (const row of events) {
@@ -255,8 +288,7 @@ export function reconcileCardPayments(rows: readonly SurplusTransaction[], pairs
             post(ledger, cards.get(row.accountId), row);
             continue;
         }
-        later.shift();
-        const settlement: Settlement | null = settlementOf(due, later);
+        const settlement: Settlement | null = settlementOf(due);
         const counted: number = countedOf(ledger, due, settlement, cards.values());
         const payment: CardPayment = paymentOf(row, counted);
         explain(due, settlement, payment);

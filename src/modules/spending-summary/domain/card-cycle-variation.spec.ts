@@ -47,15 +47,15 @@ function debits(card: Card, date: string, parts: number[], cycle: number): Surpl
     }));
 }
 
-function statement(seed: number, card: Card, missing: number, start: Start): Statement {
+function statement(seed: number, card: Card, missing: ReadonlySet<number>, start: Start, closingFrom: number): Statement {
     const truth = new Map<string, number>();
-    const charge = (date: string, label: string, cost: number): string => {
-        const month = monthOfDate(date);
+    const charge = (date: string, label: string, cost: number, purchaseDate = date): string => {
+        const month = monthOfDate(purchaseDate);
         truth.set(month, (truth.get(month) ?? 0) + cost);
         return line(date, label, cost);
     };
     const random = generator(seed);
-    const day = 4 + random(9);
+    const day = closingFrom + random(9);
     const installment = 2_000 + random(8_000);
     let carried = 0;
     let opening: { lines: string[]; cost: number } = { lines: [], cost: 0 };
@@ -105,7 +105,7 @@ function statement(seed: number, card: Card, missing: number, start: Start): Sta
         };
         if ((seed + i) % 3 === 0) {
             const returned = prices[0] ?? 0;
-            opening.lines.push(charge(shift(close, 2), 'Estorno Mercado ' + card.bank, -returned));
+            opening.lines.push(charge(shift(close, 2), 'Estorno Mercado ' + card.bank, -returned, shift(close, 1)));
             opening.cost -= returned;
         }
         if (card.credits) {
@@ -114,8 +114,11 @@ function statement(seed: number, card: Card, missing: number, start: Start): Sta
         }
         return { lines, payments, cost };
     });
-    const absent = missing === cycles.length;
-    const files = filesOf(cycles.slice(missing), Math.floor(seed / 3) % 3);
+    const absent = missing.size === cycles.length;
+    const files = filesOf(
+        cycles.filter((_, index) => !missing.has(index)),
+        Math.floor(seed / 3) % 3
+    );
     const purchases = absent ? [] : imported([...files, opening.lines], card.bank, card.last4);
     return {
         rows: [
@@ -125,11 +128,22 @@ function statement(seed: number, card: Card, missing: number, start: Start): Sta
             )
         ],
         truth,
-        omitted: cycles.slice(0, missing).reduce((sum, cycle) => sum + cycle.cost, prior + (absent ? opening.cost : 0))
+        omitted: cycles.reduce((sum, cycle, index) => sum + (missing.has(index) ? cycle.cost : 0), prior + (absent ? opening.cost : 0))
     };
 }
 
-function statements(seed: number, count: number, gaps: boolean, start: Start): Statement[] {
+function missingCycles(seed: number, index: number, count: number, closingFrom: number): ReadonlySet<number> {
+    if (closingFrom === 20) {
+        return new Set(index === seed % count ? [1 + (seed % 5)] : []);
+    }
+    let missing = index === 0 ? 1 + (seed % 3) : Math.floor(seed / 8) % 4;
+    if (seed % 4 <= 1) {
+        missing = index === count - 1 ? 6 : 0;
+    }
+    return new Set(Array.from({ length: missing }, (_, i) => i));
+}
+
+function statements(seed: number, count: number, gaps: boolean, start: Start, closingFrom: number): Statement[] {
     const named = seed % 2 === 0;
     const cards: Card[] = [
         { bank: 'Nubank', last4: null, credits: seed % 4 < 2, named, unknown: seed % 5 === 0 },
@@ -137,18 +151,17 @@ function statements(seed: number, count: number, gaps: boolean, start: Start): S
         { bank: 'Itau', last4: '5678', credits: seed % 3 === 0, named, unknown: seed % 11 === 0 }
     ];
     return cards.slice(0, count).map((card, index) => {
-        let missing = index === 0 ? 1 + (seed % 3) : Math.floor(seed / 8) % 4;
-        if (seed % 4 <= 1) {
-            missing = index === count - 1 ? 6 : 0;
-        }
-        return statement(seed + 997 * index, card, gaps ? missing : 0, start);
+        const missing = gaps ? missingCycles(seed, index, count, closingFrom) : new Set<number>();
+        return statement(seed + 997 * index, card, missing, start, closingFrom);
     });
 }
 
-function measure(seed: number, cards: number, gaps: boolean, start: Start) {
-    const data = statements(seed, cards, gaps, start);
+function measure(seed: number, cards: number, gaps: boolean, start: Start, closingFrom: number) {
+    const data = statements(seed, cards, gaps, start, closingFrom);
     const rows = data.flatMap((account) => account.rows);
-    const months = [...new Set(data.flatMap((account) => [...account.truth.keys()]))]
+    const purchases = data.flatMap((account) => [...account.truth.keys()]);
+    const debited = rows.filter((item) => !item.isCard).map((item) => monthOfDate(item.date));
+    const months = [...new Set([...purchases, ...debited])]
         .filter((month) => start !== 'banco recente' || month >= monthOfDate(BANK_START))
         .toSorted();
     const salaries = months.map((month) => row('salary' + month, month + '-05', 500_000, { categoryKind: 'income' }));
@@ -164,7 +177,7 @@ function measure(seed: number, cards: number, gaps: boolean, start: Start) {
         ids.push(...entries.map((item) => item.transactionId));
         unknown += result.undetailedCardMinor;
         const deviation = result.expensesMinor - truth;
-        const context = JSON.stringify({ seed, cards, gaps, start, month, truth, deviation, reasons: result.reasons });
+        const context = JSON.stringify({ seed, cards, gaps, start, closingFrom, month, truth, deviation, reasons: result.reasons });
         const payments = entries.filter((item) => item.kind === 'card_payment');
         expect(result.undetailedCardMinor, context).toBe(payments.reduce((sum, item) => sum - item.countedMinor, 0));
         if (payments.some((item) => item.cardIssue === 'ambiguous_card_payment')) {
@@ -182,7 +195,7 @@ function measure(seed: number, cards: number, gaps: boolean, start: Start) {
         return { seed, month, deviation };
     });
     const expected = rows.filter((item) => !item.isCard || !CREDIT_TEXTS.includes(item.description));
-    const context = JSON.stringify({ seed, cards, gaps });
+    const context = JSON.stringify({ seed, cards, gaps, start, closingFrom });
     const total = deviations.reduce((sum, item) => sum + item.deviation, 0);
     if (start === 'banco recente') {
         return { seed, deviations, total, certain, ambiguous };
@@ -195,7 +208,7 @@ function measure(seed: number, cards: number, gaps: boolean, start: Start) {
     return { seed, deviations, total, certain, ambiguous };
 }
 
-describe('gasto de cada mês em seis ciclos e uma fatura ainda aberta', () => {
+describe.each([4, 20])('gasto mensal em seis ciclos e uma fatura aberta, fechamento a partir do dia %i', (closingFrom) => {
     it.each<[number, boolean, Start]>([
         [1, false, 'limpo'],
         [1, true, 'limpo'],
@@ -212,7 +225,7 @@ describe('gasto de cada mês em seis ciclos e uma fatura ainda aberta', () => {
     ])(
         '%i cartão(ões) na mesma conta, com faturas ausentes = %s, começo = %s',
         (cards, gaps, start) => {
-            const results = Array.from({ length: SAMPLES }, (_, i) => measure(SEED + i, cards, gaps, start));
+            const results = Array.from({ length: SAMPLES }, (_, i) => measure(SEED + i, cards, gaps, start, closingFrom));
             const months = results.flatMap((result) => result.deviations);
             const certain = results.reduce((sum, result) => sum + result.certain, 0);
             const worstLess = months.reduce((a, b) => (a.deviation <= b.deviation ? a : b));
@@ -226,6 +239,7 @@ describe('gasto de cada mês em seis ciclos e uma fatura ainda aberta', () => {
                 cards,
                 gaps,
                 start,
+                closingFrom,
                 wrong,
                 cases: results.length,
                 exact,

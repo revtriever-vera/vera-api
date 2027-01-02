@@ -1,6 +1,6 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import { transactionPairs, TransactionPairs, PAIR_WINDOW_DAYS } from '../../recurring/services/transaction-pairs';
-import { CardPayment, reconcileCardPayments } from './card-statements';
+import { CARD_HISTORY_DAYS, CardPayment, reconcileCardPayments } from './card-statements';
 import { addMonths, monthOfDate } from './month';
 import { MonthCoverage } from './month-coverage.types';
 import { EntryKind, MonthlySurplus, SurplusEntry, SurplusReason, SurplusTransaction } from './monthly-surplus.types';
@@ -64,9 +64,10 @@ function monthlyRows(month: string, rows: readonly SurplusTransaction[], pairs: 
 }
 
 function collectCardIssues(month: string, payments: ReadonlyMap<string, CardPayment>, reasons: Set<SurplusReason>): void {
-    const next: string = addMonths(month, 1);
-    for (const { month: paid, reason } of payments.values()) {
-        if (reason !== null && (paid === month || paid === next)) {
+    const from: string = month + '-01';
+    const until: string = DateUtil.shiftIsoDate(addMonths(month, 1) + '-01', CARD_HISTORY_DAYS);
+    for (const { date, reason } of payments.values()) {
+        if (reason !== null && date >= from && date < until) {
             reasons.add(reason);
         }
     }
