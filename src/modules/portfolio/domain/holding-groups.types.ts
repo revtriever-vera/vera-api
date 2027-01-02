@@ -10,6 +10,10 @@ export type GroupedHoldingValueSource = (typeof GROUPED_HOLDING_VALUE_SOURCES)[n
 
 export const BRL_CURRENCY = 'BRL' as const;
 
+export type HoldingSnapshot =
+    | { readonly kind: 'position'; readonly quantity: string; readonly averagePrice: string | null }
+    | { readonly kind: 'fixed_income'; readonly appliedMinor: number; readonly appliedAt: string; readonly currency: string };
+
 export interface HoldingClassRef {
     readonly id: string;
     readonly systemKey: string | null;
@@ -26,6 +30,7 @@ export interface BrlSourcePosition {
     readonly id: string;
     readonly assetId: string;
     readonly quantity: string;
+    readonly averagePrice: string | null;
     readonly isSample: boolean;
 }
 
@@ -64,6 +69,8 @@ export interface BrlSourceTitle {
     readonly name: string;
     readonly titleKind: string;
     readonly bank: string | null;
+    readonly appliedMinor: number;
+    readonly appliedAt: string;
     readonly valueMinor: number;
     readonly currency: string;
     readonly asOf: string;
@@ -115,6 +122,7 @@ export interface GroupedHolding {
     readonly estimated: boolean;
     readonly matured: boolean;
     readonly indexDataMissing: boolean;
+    readonly snapshot: HoldingSnapshot;
 }
 
 export interface HoldingTarget {
@@ -123,6 +131,7 @@ export interface HoldingTarget {
     readonly group: InvestmentGroup;
     readonly name: string;
     readonly symbol: string | null;
+    readonly snapshot: HoldingSnapshot;
 }
 
 export interface GroupedHoldingsSnapshot {

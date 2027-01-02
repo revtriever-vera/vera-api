@@ -2,6 +2,7 @@ import { DecimalUtil } from '../../../shared/utils/decimal.util';
 import { Conversion, convertMinor } from './currency-conversion';
 import { ChosenPrice, chosenPriceOf } from './holding-builder';
 import { resolveHoldingGroup } from './holding-group';
+import { positionSnapshotOf, titleSnapshotOf } from './holding-snapshot';
 import {
     BRL_CURRENCY,
     BrlHoldingsSource,
@@ -143,7 +144,8 @@ function positionToGrouped(
     return {
         ...positionIdentityOf(position, asset, placement),
         ...positionValuationOf(asset, chosen, nativeValueMinor, converted),
-        ...positionFlagsOf(chosen, converted)
+        ...positionFlagsOf(chosen, converted),
+        snapshot: positionSnapshotOf(position.quantity, position.averagePrice)
     };
 }
 
@@ -174,7 +176,8 @@ function titleToGrouped(title: BrlSourceTitle, placement: ResolvedPlacement, usd
         missingRate: converted.missingRate,
         estimated: title.estimated,
         matured: title.matured,
-        indexDataMissing: title.indexDataMissing
+        indexDataMissing: title.indexDataMissing,
+        snapshot: titleSnapshotOf(title.appliedMinor, title.appliedAt, title.currency)
     };
 }
 

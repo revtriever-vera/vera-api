@@ -10,6 +10,7 @@ import { FixedIncomeValuationService, ValuedTitle } from '../../fixed-income/ser
 import { Position, PositionReaderService } from '../../positions/services/position-reader.service';
 import { buildBrlHoldings } from '../domain/brl-holdings';
 import { resolveHoldingGroup } from '../domain/holding-group';
+import { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf } from '../domain/holding-snapshot';
 import {
     BRL_CURRENCY,
     BrlSourceAsset,
@@ -19,6 +20,7 @@ import {
     GroupedHolding,
     GroupedHoldingsSnapshot,
     HoldingClassRef,
+    HoldingSnapshot,
     HoldingTarget,
     InvestmentGroup
 } from '../domain/holding-groups.types';
@@ -26,10 +28,12 @@ import { FIXED_INCOME_TYPE_GROUP, HOLDING_KINDS, HoldingKind, INDEX_DATA_MISSING
 import { AssetPricing, HoldingMarketLoaderService } from './holding-market-loader.service';
 
 export { BRL_CURRENCY, GROUPED_HOLDING_VALUE_SOURCES, INVESTMENT_GROUPS } from '../domain/holding-groups.types';
+export { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf };
 export type {
     GroupedHolding,
     GroupedHoldingsSnapshot,
     GroupedHoldingValueSource,
+    HoldingSnapshot,
     HoldingTarget,
     InvestmentGroup
 } from '../domain/holding-groups.types';
@@ -74,6 +78,7 @@ function toSourcePosition(position: Position): BrlSourcePosition {
         id: position.id,
         assetId: position.assetId,
         quantity: decimalStringOf(position.quantity),
+        averagePrice: position.averagePrice === null ? null : decimalStringOf(position.averagePrice),
         isSample: position.isSample
     };
 }
@@ -138,6 +143,63 @@ function filterTitlesInGroup(inputs: GroupFilterInputs, group: InvestmentGroup):
     });
 }
 
+function toPositionTarget(position: Position, asset: Asset, assignedClass: HoldingClassRef | null): HoldingTarget {
+    const group: InvestmentGroup = resolveHoldingGroup({
+        assignedClass,
+        suggestedClassKey: asset.suggestedClassKey,
+        typeGroup: asset.typeGroup
+    });
+    return {
+        kind: HOLDING_KINDS.position,
+        id: position.id,
+        group,
+        name: asset.name,
+        symbol: asset.symbol,
+        snapshot: positionSnapshotOf(position.quantity, position.averagePrice)
+    };
+}
+
+function positionTargetsOf(inputs: GroupFilterInputs): HoldingTarget[] {
+    const classesById: ReadonlyMap<string, HoldingClassRef> = indexClasses(inputs.classes);
+    const classByHolding: ReadonlyMap<string, string> = indexAssignments(inputs.assignments);
+    const assetsById: ReadonlyMap<string, Asset> = new Map<string, Asset>(
+        inputs.assets.map((asset: Asset): [string, Asset] => [asset.id, asset])
+    );
+    return inputs.positions.flatMap((position: Position): HoldingTarget[] => {
+        const asset: Asset | undefined = assetsById.get(position.assetId);
+        if (asset === undefined) {
+            return [];
+        }
+        const assignedClass: HoldingClassRef | null = assignedClassOf(classesById, classByHolding, HOLDING_KINDS.position, position.id);
+        return [toPositionTarget(position, asset, assignedClass)];
+    });
+}
+
+function toTitleTarget(title: FixedIncomeTitle, assignedClass: HoldingClassRef | null): HoldingTarget {
+    const group: InvestmentGroup = resolveHoldingGroup({
+        assignedClass,
+        suggestedClassKey: null,
+        typeGroup: FIXED_INCOME_TYPE_GROUP
+    });
+    return {
+        kind: HOLDING_KINDS.fixedIncome,
+        id: title.id,
+        group,
+        name: title.name,
+        symbol: null,
+        snapshot: titleSnapshotOf(title.appliedMinor, title.appliedAt, title.currency)
+    };
+}
+
+function titleTargetsOf(inputs: GroupFilterInputs): HoldingTarget[] {
+    const classesById: ReadonlyMap<string, HoldingClassRef> = indexClasses(inputs.classes);
+    const classByHolding: ReadonlyMap<string, string> = indexAssignments(inputs.assignments);
+    return inputs.titles.map((title: FixedIncomeTitle): HoldingTarget => {
+        const assignedClass: HoldingClassRef | null = assignedClassOf(classesById, classByHolding, HOLDING_KINDS.fixedIncome, title.id);
+        return toTitleTarget(title, assignedClass);
+    });
+}
+
 function classRefById(classes: readonly AssetClass[], classId: string | null): HoldingClassRef | null {
     if (classId === null) {
         return null;
@@ -177,6 +239,11 @@ export class HoldingGroupsService {
             return [];
         }
         return this.valueGroupSelection(groupPositions, groupTitles, inputs, now);
+    }
+
+    public async listTargets(): Promise<readonly HoldingTarget[]> {
+        const inputs: GroupFilterInputs = await this.loadFilterInputs();
+        return [...positionTargetsOf(inputs), ...titleTargetsOf(inputs)];
     }
 
     public async findTarget(kind: HoldingKind, id: string): Promise<HoldingTarget | null> {
@@ -288,6 +355,8 @@ export class HoldingGroupsService {
             name: entry.title.name,
             titleKind: entry.title.kind,
             bank: this.market.issuerNameOf(entry.title.issuerId),
+            appliedMinor: entry.title.appliedMinor,
+            appliedAt: entry.title.appliedAt,
             valueMinor: entry.valuation.valueMinor,
             currency: entry.valuation.currency,
             asOf: entry.valuation.asOf,
@@ -311,12 +380,7 @@ export class HoldingGroupsService {
         if (asset === null) {
             return null;
         }
-        const group: InvestmentGroup = resolveHoldingGroup({
-            assignedClass: classRefById(classes, classId),
-            suggestedClassKey: asset.suggestedClassKey,
-            typeGroup: asset.typeGroup
-        });
-        return { kind: HOLDING_KINDS.position, id: position.id, group, name: asset.name, symbol: asset.symbol };
+        return toPositionTarget(position, asset, classRefById(classes, classId));
     }
 
     private async findTitleTarget(id: string): Promise<HoldingTarget | null> {
@@ -328,11 +392,6 @@ export class HoldingGroupsService {
             this.assignments.findClassId(HOLDING_KINDS.fixedIncome, title.id),
             this.classes.listForCompany()
         ]);
-        const group: InvestmentGroup = resolveHoldingGroup({
-            assignedClass: classRefById(classes, classId),
-            suggestedClassKey: null,
-            typeGroup: FIXED_INCOME_TYPE_GROUP
-        });
-        return { kind: HOLDING_KINDS.fixedIncome, id: title.id, group, name: title.name, symbol: null };
+        return toTitleTarget(title, classRefById(classes, classId));
     }
 }

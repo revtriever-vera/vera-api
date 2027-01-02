@@ -50,10 +50,10 @@ describe('buildBrlHoldings', () => {
                 }
             ],
             positions: [
-                { id: 'p-voo', assetId: 'a-voo', quantity: '2', isSample: false },
-                { id: 'p-imab', assetId: 'a-imab', quantity: '10', isSample: false },
-                { id: 'p-zero', assetId: 'a-imab', quantity: '0', isSample: false },
-                { id: 'p-sample', assetId: 'a-imab', quantity: '5', isSample: true }
+                { id: 'p-voo', assetId: 'a-voo', quantity: '2', averagePrice: '90', isSample: false },
+                { id: 'p-imab', assetId: 'a-imab', quantity: '10', averagePrice: null, isSample: false },
+                { id: 'p-zero', assetId: 'a-imab', quantity: '0', averagePrice: null, isSample: false },
+                { id: 'p-sample', assetId: 'a-imab', quantity: '5', averagePrice: null, isSample: true }
             ],
             quotes: [
                 { assetId: 'a-voo', price: '100', currency: 'USD', priceDate: '2026-12-30', source: 'finnhub', stale: false },
@@ -65,6 +65,8 @@ describe('buildBrlHoldings', () => {
                     name: 'CDB Banco',
                     titleKind: 'cdb',
                     bank: 'Banco X',
+                    appliedMinor: 450_000,
+                    appliedAt: '2026-01-01',
                     valueMinor: 500_000,
                     currency: 'BRL',
                     asOf: '2026-12-30',
@@ -78,6 +80,8 @@ describe('buildBrlHoldings', () => {
                     name: 'US Bond',
                     titleKind: 'cdb',
                     bank: null,
+                    appliedMinor: 95_000,
+                    appliedAt: '2026-01-01',
                     valueMinor: 100_000,
                     currency: 'USD',
                     asOf: '2026-12-30',
@@ -91,6 +95,8 @@ describe('buildBrlHoldings', () => {
                     name: 'Sample',
                     titleKind: 'cdb',
                     bank: null,
+                    appliedMinor: 900_000,
+                    appliedAt: '2026-01-01',
                     valueMinor: 999_000,
                     currency: 'BRL',
                     asOf: '2026-12-30',
@@ -115,19 +121,22 @@ describe('buildBrlHoldings', () => {
             nativeCurrency: 'USD',
             valueMinor: 110_000,
             valueSource: 'quote',
-            missingRate: false
+            missingRate: false,
+            snapshot: { kind: 'position', quantity: '2', averagePrice: '90' }
         });
         expect(holdings.find((item) => item.id === 'p-imab')).toMatchObject({
             group: 'fixed_income',
             valueMinor: 100_000,
-            valueDate: '2026-12-30'
+            valueDate: '2026-12-30',
+            snapshot: { kind: 'position', quantity: '10', averagePrice: null }
         });
         expect(holdings.find((item) => item.id === 't-cdb')).toMatchObject({
             group: 'fixed_income',
             bank: 'Banco X',
             product: 'cdb',
             valueMinor: 500_000,
-            valueSource: 'curve'
+            valueSource: 'curve',
+            snapshot: { kind: 'fixed_income', appliedMinor: 450_000, appliedAt: '2026-01-01', currency: 'BRL' }
         });
         expect(holdings.find((item) => item.id === 't-bond')).toMatchObject({
             group: 'fixed_income',
@@ -169,8 +178,8 @@ describe('buildBrlHoldings', () => {
                 }
             ],
             positions: [
-                { id: 'p-b3', assetId: 'a-b3', quantity: '10', isSample: false },
-                { id: 'p-us', assetId: 'a-us', quantity: '2', isSample: false }
+                { id: 'p-b3', assetId: 'a-b3', quantity: '10', averagePrice: null, isSample: false },
+                { id: 'p-us', assetId: 'a-us', quantity: '2', averagePrice: null, isSample: false }
             ],
             quotes: [{ assetId: 'a-us', price: '200', currency: 'USD', priceDate: '2026-12-30', source: 'finnhub', stale: false }],
             manualPrices: [{ assetId: 'a-b3', price: '25.50', currency: 'BRL', priceDate: '2026-12-28', stale: false }],

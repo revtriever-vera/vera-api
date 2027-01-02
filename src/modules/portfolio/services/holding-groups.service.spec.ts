@@ -43,16 +43,25 @@ describe('HoldingGroupsService', () => {
         const service = new HoldingGroupsService(
             {
                 listForCompany: vi.fn().mockResolvedValue([
-                    { id: 'p-imab', assetId: 'a-imab', quantity: '10', isSample: false },
-                    { id: 'p-zero', assetId: 'a-itub', quantity: '0', isSample: false },
-                    { id: 'p-sample', assetId: 'a-itub', quantity: '5', isSample: true }
+                    { id: 'p-imab', assetId: 'a-imab', quantity: '10', averagePrice: '95.50', isSample: false },
+                    { id: 'p-zero', assetId: 'a-itub', quantity: '0', averagePrice: null, isSample: false },
+                    { id: 'p-sample', assetId: 'a-itub', quantity: '5', averagePrice: null, isSample: true }
                 ])
             } as unknown as PositionReaderService,
             {} as unknown as FixedIncomeTitleReaderService,
             {
                 valueAll: vi.fn().mockResolvedValue([
                     {
-                        title: { id: 't-1', name: 'CDB Banco', kind: 'cdb', issuerId: 'banco-a', isSample: false },
+                        title: {
+                            id: 't-1',
+                            name: 'CDB Banco',
+                            kind: 'cdb',
+                            issuerId: 'banco-a',
+                            appliedMinor: 180_000,
+                            appliedAt: '2026-06-01',
+                            currency: 'BRL',
+                            isSample: false
+                        },
                         valuation: {
                             valueMinor: 200_000,
                             currency: 'BRL',
@@ -86,8 +95,19 @@ describe('HoldingGroupsService', () => {
 
         expect(snapshot.asOf).toBe('2027-01-02');
         expect(snapshot.holdings).toHaveLength(2);
-        expect(snapshot.holdings[0]).toMatchObject({ id: 'p-imab', group: 'fixed_income', valueMinor: 100_000 });
-        expect(snapshot.holdings[1]).toMatchObject({ id: 't-1', group: 'fixed_income', bank: 'Banco A', valueMinor: 200_000 });
+        expect(snapshot.holdings[0]).toMatchObject({
+            id: 'p-imab',
+            group: 'fixed_income',
+            valueMinor: 100_000,
+            snapshot: { kind: 'position', quantity: '10', averagePrice: '95.5' }
+        });
+        expect(snapshot.holdings[1]).toMatchObject({
+            id: 't-1',
+            group: 'fixed_income',
+            bank: 'Banco A',
+            valueMinor: 200_000,
+            snapshot: { kind: 'fixed_income', appliedMinor: 180_000, appliedAt: '2026-06-01', currency: 'BRL' }
+        });
     });
 
     it('lists only holdings in the requested group and skips quote/curve queries when empty', async () => {
@@ -99,7 +119,9 @@ describe('HoldingGroupsService', () => {
         const loadUsdRate = vi.fn();
         const service = new HoldingGroupsService(
             {
-                listForCompany: vi.fn().mockResolvedValue([{ id: 'p-itub', assetId: 'a-itub', quantity: '10', isSample: false }])
+                listForCompany: vi
+                    .fn()
+                    .mockResolvedValue([{ id: 'p-itub', assetId: 'a-itub', quantity: '10', averagePrice: null, isSample: false }])
             } as unknown as PositionReaderService,
             { listRealByHolder: vi.fn().mockResolvedValue([]) } as unknown as FixedIncomeTitleReaderService,
             { valueAll } as unknown as FixedIncomeValuationService,
@@ -129,19 +151,37 @@ describe('HoldingGroupsService', () => {
     it('excludes zero-quantity positions and keeps matured non-deleted titles in listInGroup just like the snapshot', async () => {
         const service = new HoldingGroupsService(
             {
-                listForCompany: vi.fn().mockResolvedValue([{ id: 'p-zero', assetId: 'a-itub', quantity: '0', isSample: false }])
+                listForCompany: vi
+                    .fn()
+                    .mockResolvedValue([{ id: 'p-zero', assetId: 'a-itub', quantity: '0', averagePrice: null, isSample: false }])
             } as unknown as PositionReaderService,
             {
-                listRealByHolder: vi
-                    .fn()
-                    .mockResolvedValue([
-                        { id: 't-matured', name: 'CDB Vencido', kind: 'cdb', issuerId: 'banco-a', currency: 'BRL', isSample: false }
-                    ])
+                listRealByHolder: vi.fn().mockResolvedValue([
+                    {
+                        id: 't-matured',
+                        name: 'CDB Vencido',
+                        kind: 'cdb',
+                        issuerId: 'banco-a',
+                        appliedMinor: 1_000_000,
+                        appliedAt: '2026-01-01',
+                        currency: 'BRL',
+                        isSample: false
+                    }
+                ])
             } as unknown as FixedIncomeTitleReaderService,
             {
                 valueAll: vi.fn().mockResolvedValue([
                     {
-                        title: { id: 't-matured', name: 'CDB Vencido', kind: 'cdb', issuerId: 'banco-a', isSample: false },
+                        title: {
+                            id: 't-matured',
+                            name: 'CDB Vencido',
+                            kind: 'cdb',
+                            issuerId: 'banco-a',
+                            appliedMinor: 1_000_000,
+                            appliedAt: '2026-01-01',
+                            currency: 'BRL',
+                            isSample: false
+                        },
                         valuation: {
                             valueMinor: 1_120_000,
                             currency: 'BRL',
@@ -174,14 +214,81 @@ describe('HoldingGroupsService', () => {
         expect(fixedIncome[0]).toMatchObject({ id: 't-matured', group: 'fixed_income', valueMinor: 1_120_000, matured: true });
     });
 
+    it('lists active position and title targets with snapshots without loading quotes or curves', async () => {
+        const loadPricing = vi.fn();
+        const valueAll = vi.fn();
+        const service = new HoldingGroupsService(
+            {
+                listForCompany: vi.fn().mockResolvedValue([
+                    { id: 'p-imab', assetId: 'a-imab', quantity: '10.0000000000', averagePrice: '80.50000000', isSample: false },
+                    { id: 'p-zero', assetId: 'a-itub', quantity: '0', averagePrice: null, isSample: false }
+                ])
+            } as unknown as PositionReaderService,
+            {
+                listRealByHolder: vi.fn().mockResolvedValue([
+                    {
+                        id: 't-1',
+                        name: 'CDB Banco',
+                        kind: 'cdb',
+                        issuerId: null,
+                        appliedMinor: 500_000,
+                        appliedAt: '2026-05-01',
+                        currency: 'BRL',
+                        isSample: false
+                    }
+                ])
+            } as unknown as FixedIncomeTitleReaderService,
+            { valueAll } as unknown as FixedIncomeValuationService,
+            { findAssets: vi.fn().mockResolvedValue([IMAB_ASSET]), loadPricing } as unknown as HoldingMarketLoaderService,
+            { listForCompany: vi.fn().mockResolvedValue(CLASSES) } as unknown as ClassReaderService,
+            {
+                listForCompany: vi.fn().mockResolvedValue([
+                    { subjectType: 'position', subjectId: 'p-imab', classId: 'c-rf' },
+                    { subjectType: 'fixed_income', subjectId: 't-1', classId: 'c-rf' }
+                ])
+            } as unknown as ClassAssignmentService
+        );
+
+        const targets = await service.listTargets();
+
+        expect(loadPricing).not.toHaveBeenCalled();
+        expect(valueAll).not.toHaveBeenCalled();
+        expect(targets).toEqual([
+            {
+                kind: 'position',
+                id: 'p-imab',
+                group: 'fixed_income',
+                name: 'It Now IMA-B',
+                symbol: 'IMAB11',
+                snapshot: { kind: 'position', quantity: '10', averagePrice: '80.5' }
+            },
+            {
+                kind: 'fixed_income',
+                id: 't-1',
+                group: 'fixed_income',
+                name: 'CDB Banco',
+                symbol: null,
+                snapshot: { kind: 'fixed_income', appliedMinor: 500_000, appliedAt: '2026-05-01', currency: 'BRL' }
+            }
+        ]);
+    });
+
     it('resolves position and fixed-income targets and rejects zero-quantity or missing holdings', async () => {
         const findRealPosition = vi
             .fn()
-            .mockResolvedValueOnce({ id: 'p-imab', assetId: 'a-imab', quantity: '10', isSample: false })
-            .mockResolvedValueOnce({ id: 'p-zero', assetId: 'a-imab', quantity: '0', isSample: false });
+            .mockResolvedValueOnce({ id: 'p-imab', assetId: 'a-imab', quantity: '10', averagePrice: '80', isSample: false })
+            .mockResolvedValueOnce({ id: 'p-zero', assetId: 'a-imab', quantity: '0', averagePrice: null, isSample: false });
         const findRealTitle = vi
             .fn()
-            .mockResolvedValueOnce({ id: 't-1', name: 'CDB', kind: 'cdb', isSample: false })
+            .mockResolvedValueOnce({
+                id: 't-1',
+                name: 'CDB',
+                kind: 'cdb',
+                appliedMinor: 1_000_000,
+                appliedAt: '2026-02-01',
+                currency: 'BRL',
+                isSample: false
+            })
             .mockResolvedValueOnce(null);
         const service = new HoldingGroupsService(
             { findRealById: findRealPosition } as unknown as PositionReaderService,
@@ -197,7 +304,8 @@ describe('HoldingGroupsService', () => {
             id: 'p-imab',
             group: 'fixed_income',
             name: 'It Now IMA-B',
-            symbol: 'IMAB11'
+            symbol: 'IMAB11',
+            snapshot: { kind: 'position', quantity: '10', averagePrice: '80' }
         });
         await expect(service.findTarget('position', 'p-zero')).resolves.toBeNull();
         await expect(service.findTarget('fixed_income', 't-1')).resolves.toEqual({
@@ -205,7 +313,8 @@ describe('HoldingGroupsService', () => {
             id: 't-1',
             group: 'fixed_income',
             name: 'CDB',
-            symbol: null
+            symbol: null,
+            snapshot: { kind: 'fixed_income', appliedMinor: 1_000_000, appliedAt: '2026-02-01', currency: 'BRL' }
         });
         await expect(service.findTarget('fixed_income', 'missing')).resolves.toBeNull();
     });
