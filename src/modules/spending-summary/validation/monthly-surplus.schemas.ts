@@ -39,12 +39,24 @@ export const confirmationResultSchema = z.object({
 export const monthlyPlanChangeSchema = z
     .object({
         month,
-        amountMinor: planAmountMinor,
+        amountMinor: planAmountMinor.optional(),
+        inherit: z
+            .boolean()
+            .optional()
+            .describe('When true, removes this month own entry so it inherits earlier months; omit amountMinor or send null'),
         expectedRevision: planRevision.describe(
             'Revision last read for this month and kind. Use the revision returned by the write when undoing it'
         )
     })
-    .strict();
+    .strict()
+    .refine(
+        (input: { amountMinor?: number | null; inherit?: boolean }): boolean =>
+            input.inherit === true ? input.amountMinor === undefined || input.amountMinor === null : input.amountMinor !== undefined,
+        {
+            path: ['amountMinor'],
+            message: 'Send amountMinor unless inherit is true; when inherit is true, omit amountMinor or send null'
+        }
+    );
 
 export class MonthlyPlanChangeDto extends createZodDto(monthlyPlanChangeSchema) {}
 
@@ -53,9 +65,13 @@ export const monthlyPlanResultSchema = z.object({
     kind: z.enum(MONTHLY_PLAN_KINDS).describe('Plan kind updated: declared monthly income or monthly savings goal'),
     amountMinor: planAmountMinor,
     effectiveFrom: z.string().nullable().describe('First month (YYYY-MM) where the active value takes effect, null when cleared'),
-    previousAmountMinor: planAmountMinor.describe('Effective value before this request. Restore it to undo a changed outcome'),
+    inherited: z.boolean().describe('True when this month currently inherits from earlier months rather than holding its own entry'),
+    previousAmountMinor: planAmountMinor.describe('Own value before this request, or null when cleared or previously inherited'),
+    previousInherited: z
+        .boolean()
+        .describe('True when this month had no own entry before this request. Send as inherit with previousAmountMinor to undo'),
     revision: planRevision,
-    outcome: z.enum(['changed', 'unchanged']).describe('Whether the effective value changed or already matched the requested amount')
+    outcome: z.enum(['changed', 'unchanged']).describe('Whether this month own entry changed or already matched the requested state')
 });
 
 const coverageSchema = z.object({
@@ -104,7 +120,9 @@ const entrySchema = z.object({
     countedMinor: z
         .number()
         .int()
-        .describe('Signed contribution to savings in BRL cents, zero for unverified inflows and settled payments'),
+        .describe(
+            'Signed contribution to savings in BRL cents; zero for unverified inflows, settled payments and statement income replaced by declared income'
+        ),
     cardIssue: z.enum(CARD_ISSUES).nullable().describe('Why the payment needs review, even when several cards cover the full amount'),
     refundOfId: z.string().uuid().nullable().describe('Purchase whose month this refund reduces, when matched')
 });

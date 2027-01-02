@@ -96,7 +96,8 @@ export class SummaryController {
         summary: 'Declare, clear or undo monthly income',
         description:
             'Sets declared monthly income in BRL cents from the requested month forward without changing earlier months. ' +
-            'Send null to clear. To undo, send previousAmountMinor and the returned revision as expectedRevision; stale changes return 409.'
+            'Send amountMinor: null to clear from this month forward, or inherit: true to remove this month own entry and inherit earlier months. ' +
+            'To undo, send previousAmountMinor, inherit: previousInherited and the returned revision as expectedRevision; stale changes return 409.'
     })
     @ApiZodBody(monthlyPlanChangeSchema)
     @ApiZodResponse({ status: 200, description: 'Current monthly income plan and change outcome', schema: monthlyPlanResultSchema })
@@ -112,7 +113,8 @@ export class SummaryController {
     public async changeIncome(@Body() body: MonthlyPlanChangeDto): Promise<MonthlyPlanResult> {
         return this.summary.changePlan({
             month: body.month,
-            amountMinor: body.amountMinor,
+            amountMinor: body.amountMinor ?? null,
+            inherit: body.inherit ?? false,
             expectedRevision: body.expectedRevision,
             kind: 'income'
         });
@@ -124,7 +126,8 @@ export class SummaryController {
         summary: 'Define, clear or undo monthly savings goal',
         description:
             'Sets the explicit monthly savings goal in BRL cents from the requested month forward without changing earlier months. ' +
-            'Send null to remove the goal. To undo, send previousAmountMinor and the returned revision as expectedRevision; stale changes return 409.'
+            'Send amountMinor: null to clear from this month forward, or inherit: true to remove this month own entry and inherit earlier months. ' +
+            'To undo, send previousAmountMinor, inherit: previousInherited and the returned revision as expectedRevision; stale changes return 409.'
     })
     @ApiZodBody(monthlyPlanChangeSchema)
     @ApiZodResponse({ status: 200, description: 'Current monthly savings goal and change outcome', schema: monthlyPlanResultSchema })
@@ -140,7 +143,8 @@ export class SummaryController {
     public async changeSavingsGoal(@Body() body: MonthlyPlanChangeDto): Promise<MonthlyPlanResult> {
         return this.summary.changePlan({
             month: body.month,
-            amountMinor: body.amountMinor,
+            amountMinor: body.amountMinor ?? null,
+            inherit: body.inherit ?? false,
             expectedRevision: body.expectedRevision,
             kind: 'savings_goal'
         });

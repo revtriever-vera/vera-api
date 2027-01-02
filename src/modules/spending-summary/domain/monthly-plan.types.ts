@@ -21,6 +21,7 @@ export interface MonthlyPlanChange {
     readonly month: string;
     readonly kind: MonthlyPlanKind;
     readonly amountMinor: number | null;
+    readonly inherit: boolean;
     readonly expectedRevision: string | null;
 }
 
@@ -29,7 +30,9 @@ export interface MonthlyPlanResult {
     readonly kind: MonthlyPlanKind;
     readonly amountMinor: number | null;
     readonly effectiveFrom: string | null;
+    readonly inherited: boolean;
     readonly previousAmountMinor: number | null;
+    readonly previousInherited: boolean;
     readonly revision: string | null;
     readonly outcome: 'changed' | 'unchanged';
 }

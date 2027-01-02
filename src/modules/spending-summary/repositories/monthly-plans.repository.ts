@@ -16,10 +16,14 @@ export class MonthlyPlansRepository extends TenantRepository<'SpendingMonthlyPla
             .selectAll()
             .distinctOn('kind')
             .where('effectiveFrom', '<=', month)
-            .where('revision', 'is not', null)
+            .where('defined', '=', true)
             .orderBy('kind')
             .orderBy('effectiveFrom', 'desc')
             .execute();
+    }
+
+    public async findForMonth(month: string): Promise<MonthlyPlanRow[]> {
+        return this.selectScoped().selectAll().where('effectiveFrom', '=', month).execute();
     }
 
     public async findLatestBefore(kind: MonthlyPlanKind, month: string): Promise<MonthlyPlanRow | null> {
@@ -27,7 +31,7 @@ export class MonthlyPlansRepository extends TenantRepository<'SpendingMonthlyPla
             .selectAll()
             .where('kind', '=', kind)
             .where('effectiveFrom', '<', month)
-            .where('revision', 'is not', null)
+            .where('defined', '=', true)
             .orderBy('effectiveFrom', 'desc')
             .limit(1)
             .executeTakeFirst();
@@ -47,13 +51,13 @@ export class MonthlyPlansRepository extends TenantRepository<'SpendingMonthlyPla
             .executeTakeFirstOrThrow();
     }
 
-    public async saveValue(id: string, amountMinor: number | null): Promise<string> {
+    public async saveValue(id: string, defined: boolean, amountMinor: number | null): Promise<string> {
         const revision: string = IdUtil.newId();
-        await this.updateRow(id, { amountMinor, revision });
+        await this.updateRow(id, { defined, amountMinor, revision });
         return revision;
     }
 
     public async listRecorded(): Promise<MonthlyPlanRow[]> {
-        return this.selectScoped().selectAll().where('revision', 'is not', null).orderBy('kind').orderBy('effectiveFrom').execute();
+        return this.selectScoped().selectAll().where('defined', '=', true).orderBy('kind').orderBy('effectiveFrom').execute();
     }
 }

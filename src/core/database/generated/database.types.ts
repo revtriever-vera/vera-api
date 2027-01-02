@@ -1423,6 +1423,7 @@ export interface SpendingMonthlyPlans {
     amountMinor: Int8 | null;
     companyId: string;
     createdAt: Generated<Timestamp>;
+    defined: Generated<boolean>;
     deletedAt: Timestamp | null;
     effectiveFrom: string;
     id: string;
