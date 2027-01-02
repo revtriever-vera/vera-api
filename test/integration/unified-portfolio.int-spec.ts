@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
-import { BalanceWrite, GroupTotalWrite } from '../../src/modules/investment-balances/services/investment-balances.service';
+import {
+    BalanceRemoval,
+    BalanceUndoResult,
+    BalanceWrite,
+    GroupTotalWrite,
+    InvestmentBalance
+} from '../../src/modules/investment-balances/services/investment-balances.service';
+import { OperationInput, PositionOperationsService } from '../../src/modules/positions/services/position-operations.service';
 import { UnifiedPortfolioResponse } from '../../src/modules/unified-portfolio/validation/unified-portfolio.schemas';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
@@ -171,18 +178,60 @@ describe('unified portfolio', () => {
         return result.body.id;
     }
 
-    async function addTitle(account: Account, name: string, appliedMinor: number): Promise<CreatedTitle> {
+    async function addTitle(
+        account: Account,
+        name: string,
+        appliedMinor: number,
+        dates: { readonly appliedAt?: string; readonly maturityDate?: string } = {}
+    ): Promise<CreatedTitle> {
         const result = await harness.call<CreatedTitle>(account.token, 'POST', '/fixed-income/titles', {
             kind: 'cdb',
             name,
             indexer: 'cdi_percent',
             rateBps: 10000,
             appliedMinor,
-            appliedAt: addDays(TODAY, -180),
-            maturityDate: addDays(TODAY, 365)
+            appliedAt: dates.appliedAt ?? addDays(TODAY, -180),
+            maturityDate: dates.maturityDate ?? addDays(TODAY, 365)
         });
         expect(result.status).toBe(201);
         return result.body;
+    }
+
+    async function applyOperations(account: Account, label: string, ops: readonly OperationInput[]): Promise<void> {
+        const operations = harness.app.get(PositionOperationsService, { strict: false });
+        await harness.inCompany(account.company.id, async () => {
+            const created = await operations.createImport({
+                createdBy: account.user.id,
+                source: 'b3',
+                fileSha256: label,
+                fileName: `/tmp/${label}.pdf`,
+                noteNumbers: ['1']
+            });
+            await operations.apply(created.id, null, ops);
+        });
+    }
+
+    function tradeOp(assetId: string, kind: 'buy' | 'sell', quantity: string, tradeDate: string, lineNumber: number): OperationInput {
+        return {
+            assetId,
+            kind,
+            incomeKind: null,
+            direction: null,
+            tradeDate,
+            settlementDate: null,
+            lineNumber,
+            quantity,
+            unitPrice: '28',
+            grossMinor: 0,
+            feesMinor: 0,
+            withheldTaxMinor: null,
+            currency: 'BRL',
+            fxRate: null,
+            grossBrlMinor: null,
+            dayTrade: false,
+            historyOnly: false,
+            sourceRef: `${assetId}:${kind}:${quantity}:${String(lineNumber)}`
+        };
     }
 
     it('replaces a R$ 28k position with R$ 30k (not R$ 58k), keeps undo on repeat and restores R$ 28k on undo or delete', async () => {
@@ -448,5 +497,233 @@ describe('unified portfolio', () => {
         });
         expect(wrongGroup.status).toBe(422);
         expect(wrongGroup.body.type).toBe('investment_balances.target_group_mismatch');
+    });
+
+    it('retires a position override when quantity is zeroed and does not revive it on rebuy of the same row', async () => {
+        const owner = await harness.signUp('unified-zero-rebuy');
+        const positionId = await addPosition(owner, itubId, '1000');
+
+        const override = await harness.call<BalanceWrite>(owner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: positionId }
+        });
+        expect(override.status).toBe(201);
+        expect((await unified(owner)).totalMinor).toBe(3_000_000);
+
+        const zeroed = await harness.call(owner.token, 'PATCH', `/positions/${positionId}`, { quantity: '0' });
+        expect(zeroed.status).toBe(200);
+
+        const afterZero = await unified(owner);
+        expect(afterZero.empty).toBe(true);
+        expect(afterZero.totalMinor).toBe(0);
+        expect(afterZero.groups.find((group) => group.group === 'stocks')?.items).toEqual([]);
+        expect(afterZero.groups.find((group) => group.group === 'stocks')?.replacedItems).toEqual([]);
+
+        const listed = await harness.call<InvestmentBalance[]>(owner.token, 'GET', BALANCES_PATH);
+        expect(listed.status).toBe(200);
+        expect(listed.body).toEqual([]);
+
+        const undoStale = await harness.call<BalanceUndoResult>(owner.token, 'POST', `${BALANCES_PATH}/undo`, override.body.undo);
+        expect(undoStale.status).toBe(200);
+        expect(undoStale.body).toEqual({ revertedIds: [], skippedIds: [override.body.balance.id] });
+
+        const total = await harness.call<GroupTotalWrite>(owner.token, 'PUT', `${BALANCES_PATH}/total`, {
+            group: 'stocks',
+            valueMinor: 100_000
+        });
+        expect(total.status).toBe(200);
+        expect(total.body.replacedItems).toEqual([]);
+        const undoTotal = await harness.call<BalanceUndoResult>(owner.token, 'POST', `${BALANCES_PATH}/undo`, total.body.undo);
+        expect(undoTotal.status).toBe(200);
+        expect(undoTotal.body).toEqual({ revertedIds: [total.body.balance.id], skippedIds: [] });
+
+        const rebought = await harness.call<CreatedPosition>(owner.token, 'POST', '/positions/buys', {
+            assetId: itubId,
+            positionId,
+            tradeDate: TODAY,
+            quantity: '500',
+            unitPrice: '28'
+        });
+        expect(rebought.status).toBe(201);
+        expect(rebought.body.id).toBe(positionId);
+
+        const afterRebuy = await unified(owner);
+        expect(afterRebuy.totalMinor).toBe(1_400_000);
+        const stocks = afterRebuy.groups.find((group) => group.group === 'stocks')!;
+        expect(stocks.items).toHaveLength(1);
+        expect(stocks.items[0]).toMatchObject({ kind: 'position', id: positionId, valueMinor: 1_400_000 });
+        expect(stocks.replacedItems).toEqual([]);
+
+        const freshOverride = await harness.call<BalanceWrite>(owner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 1_500_000,
+            replaces: { kind: 'position', id: positionId }
+        });
+        expect(freshOverride.status).toBe(201);
+        expect((await unified(owner)).totalMinor).toBe(1_500_000);
+    });
+
+    it('retires a position override when deleted or sold via import and never revives it on rebuy', async () => {
+        const owner = await harness.signUp('unified-delete-rebuy');
+        const positionId = await addPosition(owner, itubId, '1000');
+
+        const override = await harness.call<BalanceWrite>(owner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: positionId }
+        });
+        expect(override.status).toBe(201);
+
+        const deleted = await harness.call(owner.token, 'DELETE', `/positions/${positionId}`);
+        expect(deleted.status).toBe(204);
+
+        const afterDelete = await unified(owner);
+        expect(afterDelete.empty).toBe(true);
+        expect(afterDelete.totalMinor).toBe(0);
+        expect(afterDelete.groups.find((group) => group.group === 'stocks')?.items).toEqual([]);
+
+        const undoStale = await harness.call<BalanceUndoResult>(owner.token, 'POST', `${BALANCES_PATH}/undo`, override.body.undo);
+        expect(undoStale.status).toBe(200);
+        expect(undoStale.body).toEqual({ revertedIds: [], skippedIds: [override.body.balance.id] });
+
+        const total = await harness.call<GroupTotalWrite>(owner.token, 'PUT', `${BALANCES_PATH}/total`, {
+            group: 'stocks',
+            valueMinor: 100_000
+        });
+        expect(total.status).toBe(200);
+        expect(total.body.replacedItems).toEqual([]);
+        await harness.call(owner.token, 'POST', `${BALANCES_PATH}/undo`, total.body.undo);
+
+        const reboughtId = await addPosition(owner, itubId, '500');
+        expect(reboughtId).not.toBe(positionId);
+        const afterRebuy = await unified(owner);
+        expect(afterRebuy.totalMinor).toBe(1_400_000);
+        expect(afterRebuy.groups.find((group) => group.group === 'stocks')?.items).toEqual([
+            expect.objectContaining({ kind: 'position', id: reboughtId, valueMinor: 1_400_000 })
+        ]);
+
+        const importer = await harness.signUp('unified-import-sell-rebuy');
+        const importedPosId = await addPosition(importer, itubId, '1000');
+        const importedOverride = await harness.call<BalanceWrite>(importer.token, 'POST', BALANCES_PATH, {
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: importedPosId }
+        });
+        expect(importedOverride.status).toBe(201);
+
+        await applyOperations(importer, 'full-sell-only', [tradeOp(itubId, 'sell', '1000', addDays(TODAY, -3), 1)]);
+        expect((await unified(importer)).totalMinor).toBe(0);
+
+        const secondPosId = await addPosition(importer, itubId, '1000');
+        const secondOverride = await harness.call<BalanceWrite>(importer.token, 'POST', BALANCES_PATH, {
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: secondPosId }
+        });
+        expect(secondOverride.status).toBe(201);
+
+        await applyOperations(importer, 'sell-then-rebuy', [
+            tradeOp(itubId, 'sell', '1000', addDays(TODAY, -2), 1),
+            tradeOp(itubId, 'buy', '500', addDays(TODAY, -1), 2)
+        ]);
+        const afterBatch = await unified(importer);
+        expect(afterBatch.totalMinor).toBe(1_400_000);
+        expect(afterBatch.groups.find((group) => group.group === 'stocks')?.items).toEqual([
+            expect.objectContaining({ kind: 'position', id: secondPosId, valueMinor: 1_400_000 })
+        ]);
+    });
+
+    it('matches snapshot for matured titles, retires override on title redeem and keeps undo safe after holding exit', async () => {
+        const owner = await harness.signUp('unified-matured-and-undo-safe');
+        const matured = await addTitle(owner, 'CDB Vencido', 1_000_000, {
+            appliedAt: addDays(TODAY, -200),
+            maturityDate: addDays(TODAY, -5)
+        });
+
+        const overview = await harness.call<OverviewSnapshot>(owner.token, 'GET', '/portfolio/overview');
+        expect(overview.status).toBe(200);
+        const beforeOverride = await unified(owner);
+        expect(beforeOverride.totalMinor).toBe(overview.body.totalMinor);
+        expect(beforeOverride.groups.find((group) => group.group === 'fixed_income')?.items[0]).toMatchObject({
+            kind: 'fixed_income',
+            id: matured.id,
+            matured: true,
+            valueMinor: overview.body.totalMinor
+        });
+
+        const titleOverride = await harness.call<BalanceWrite>(owner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 1_200_000,
+            replaces: { kind: 'fixed_income', id: matured.id }
+        });
+        expect(titleOverride.status).toBe(201);
+        expect((await unified(owner)).totalMinor).toBe(1_200_000);
+
+        const redeemed = await harness.call(owner.token, 'DELETE', `/fixed-income/titles/${matured.id}`);
+        expect(redeemed.status).toBe(204);
+        const afterRedeem = await unified(owner);
+        expect(afterRedeem.empty).toBe(true);
+        expect(afterRedeem.totalMinor).toBe(0);
+
+        const undoTitle = await harness.call<BalanceUndoResult>(owner.token, 'POST', `${BALANCES_PATH}/undo`, titleOverride.body.undo);
+        expect(undoTitle.status).toBe(200);
+        expect(undoTitle.body).toEqual({ revertedIds: [], skippedIds: [titleOverride.body.balance.id] });
+
+        const rfTotal = await harness.call<GroupTotalWrite>(owner.token, 'PUT', `${BALANCES_PATH}/total`, {
+            group: 'fixed_income',
+            valueMinor: 500_000
+        });
+        expect(rfTotal.status).toBe(200);
+        expect(rfTotal.body.replacedItems).toEqual([]);
+        await harness.call(owner.token, 'POST', `${BALANCES_PATH}/undo`, rfTotal.body.undo);
+
+        const free = await harness.call<BalanceWrite>(owner.token, 'POST', BALANCES_PATH, {
+            group: 'stocks',
+            name: 'Carteira manual',
+            valueMinor: 500_000
+        });
+        const posId = await addPosition(owner, itubId, '1000');
+        const posOverride = await harness.call<BalanceWrite>(owner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: posId }
+        });
+        const groupTotal = await harness.call<GroupTotalWrite>(owner.token, 'PUT', `${BALANCES_PATH}/total`, {
+            group: 'stocks',
+            valueMinor: 4_000_000
+        });
+        expect(groupTotal.status).toBe(200);
+        expect(groupTotal.body.replacedItems.map((item) => item.id).sort()).toEqual(
+            [free.body.balance.id, posOverride.body.balance.id].sort()
+        );
+
+        expect((await harness.call(owner.token, 'DELETE', `/positions/${posId}`)).status).toBe(204);
+
+        const undoGroupTotal = await harness.call<BalanceUndoResult>(owner.token, 'POST', `${BALANCES_PATH}/undo`, groupTotal.body.undo);
+        expect(undoGroupTotal.status).toBe(200);
+        expect(undoGroupTotal.body.revertedIds.sort()).toEqual([groupTotal.body.balance.id, free.body.balance.id].sort());
+        expect(undoGroupTotal.body.skippedIds).toEqual([posOverride.body.balance.id]);
+        expect((await unified(owner)).totalMinor).toBe(500_000);
+
+        const pos2 = await addPosition(owner, itubId, '1000');
+        const posOverride2 = await harness.call<BalanceWrite>(owner.token, 'POST', BALANCES_PATH, {
+            valueMinor: 3_000_000,
+            replaces: { kind: 'position', id: pos2 }
+        });
+        const removedOverride = await harness.call<BalanceRemoval>(
+            owner.token,
+            'DELETE',
+            `${BALANCES_PATH}/${posOverride2.body.balance.id}`
+        );
+        expect(removedOverride.status).toBe(200);
+
+        expect((await harness.call(owner.token, 'PATCH', `/positions/${pos2}`, { quantity: '0' })).status).toBe(200);
+        const rebought2 = await harness.call<CreatedPosition>(owner.token, 'POST', '/positions/buys', {
+            assetId: itubId,
+            positionId: pos2,
+            tradeDate: TODAY,
+            quantity: '500',
+            unitPrice: '28'
+        });
+        expect(rebought2.status).toBe(201);
+
+        const undoRemoved = await harness.call<BalanceUndoResult>(owner.token, 'POST', `${BALANCES_PATH}/undo`, removedOverride.body.undo);
+        expect(undoRemoved.status).toBe(200);
+        expect(undoRemoved.body).toEqual({ revertedIds: [], skippedIds: [posOverride2.body.balance.id] });
+        expect((await unified(owner)).totalMinor).toBe(1_900_000);
     });
 });
