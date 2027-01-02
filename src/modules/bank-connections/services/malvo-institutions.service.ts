@@ -73,7 +73,7 @@ export class MalvoInstitutionsService {
             institutions: connectors.map((entry: MalvoConnector): InstitutionView => ({
                 id: entry.id,
                 name: entry.name,
-                logoUrl: this.logos.pathFor(entry.institutionLogoUrl),
+                logoUrl: this.logos.pathFor(entry.institutionLogoUrl, entry.name),
                 availability: availabilityOf(entry.healthStatus)
             }))
         };
