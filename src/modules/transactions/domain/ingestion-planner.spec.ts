@@ -342,6 +342,73 @@ describe('plan', () => {
         expect(planned[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: anaLi });
     });
 
+    it('OFX com PIX ANA e CSV com PIX e PIX ANA no mesmo dia e valor reserva descrição igual e fica com dois lançamentos', () => {
+        const pixAna: Transaction = makeTransaction({
+            id: 'ofx-pix-ana',
+            source: 'ofx',
+            externalId: 'ofx:ana',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-10000',
+            description: 'PIX ANA',
+            normalizedDescription: 'PIX ANA'
+        });
+        const items: PreparedTransaction[] = [
+            prepared({ externalId: 'csv:1', date: '2026-09-10', amountMinor: -10000, description: 'PIX', normalizedDescription: 'PIX' }),
+            prepared({
+                externalId: 'csv:2',
+                date: '2026-09-10',
+                amountMinor: -10000,
+                description: 'PIX ANA',
+                normalizedDescription: 'PIX ANA'
+            })
+        ];
+
+        const planned = plan(items, context('csv', { batchRange: rangeOf(items) }, [pixAna], rangeOf(items)));
+
+        expect(planned[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: null });
+        expect(planned[1]?.decision).toEqual({ kind: 'duplicate' });
+    });
+
+    it('par de descrição igual é reservado antes do par parcial no mesmo dia e no dia vizinho', () => {
+        const uberTrip: Transaction = makeTransaction({
+            id: 'ofx-uber',
+            source: 'ofx',
+            externalId: 'ofx:uber',
+            date: new Date(2026, 8, 10),
+            amountMinor: '-3250',
+            description: 'UBER *TRIP',
+            normalizedDescription: 'UBER TRIP'
+        });
+        const sameDayItems: PreparedTransaction[] = [
+            prepared({ externalId: 'csv:a', date: '2026-09-10', amountMinor: -3250, description: 'Uber', normalizedDescription: 'UBER' }),
+            prepared({
+                externalId: 'csv:b',
+                date: '2026-09-10',
+                amountMinor: -3250,
+                description: 'Uber *Trip',
+                normalizedDescription: 'UBER TRIP'
+            })
+        ];
+        const sameDay = plan(sameDayItems, context('csv', { batchRange: rangeOf(sameDayItems) }, [uberTrip], rangeOf(sameDayItems)));
+        expect(sameDay[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: null });
+        expect(sameDay[1]?.decision).toEqual({ kind: 'duplicate' });
+
+        const widePeriod: DateRange = { fromDate: '2026-09-01', toDate: '2026-09-30' };
+        const nextDayItems: PreparedTransaction[] = [
+            prepared({ externalId: 'csv:c', date: '2026-09-11', amountMinor: -3250, description: 'Uber', normalizedDescription: 'UBER' }),
+            prepared({
+                externalId: 'csv:d',
+                date: '2026-09-11',
+                amountMinor: -3250,
+                description: 'Uber *Trip',
+                normalizedDescription: 'UBER TRIP'
+            })
+        ];
+        const nextDay = plan(nextDayItems, context('csv', { batchRange: widePeriod }, [uberTrip], widePeriod));
+        expect(nextDay[0]?.decision).toEqual({ kind: 'insert', id: 'new-1', similarTo: null });
+        expect(nextDay[1]?.decision).toEqual({ kind: 'duplicate' });
+    });
+
     it('OFX com um café seguido de OFX com dois cafés e FITIDs novos casa o primeiro e insere o segundo', () => {
         const firstCafe: Transaction = makeTransaction({
             id: 'c1',

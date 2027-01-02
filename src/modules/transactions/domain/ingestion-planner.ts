@@ -1,5 +1,5 @@
 import { CandidatePool, MatchCandidate, MatchCriteria, MatchSubject } from './cross-source-matcher';
-import { CONFIDENT_AFFINITY } from './description-affinity';
+import { CONFIDENT_AFFINITY, EXACT_AFFINITY } from './description-affinity';
 import { toDateString } from './transaction.mapper';
 import {
     BANK_CONNECTION_SOURCES,
@@ -158,8 +158,10 @@ function runFilePasses(items: readonly PreparedTransaction[], decisions: (Decisi
     const range: DateRange | null = context.batchRange;
     const nextDayFile = (candidate: RowCandidate, subject: MatchSubject): boolean =>
         isFileOrAbsorbed(candidate) && isMutualPeriodMatch(candidate, subject, range);
+    matchPass(items, decisions, context, { maxDays: 0, minAffinity: EXACT_AFFINITY, accept: isFileOrAbsorbed, rankByAffinity: true });
     matchPass(items, decisions, context, { maxDays: 0, minAffinity: CONFIDENT_AFFINITY, accept: isFileOrAbsorbed, rankByAffinity: true });
     matchPass(items, decisions, context, { maxDays: 0, accept: isUnabsorbedBankRow, rankByAffinity: false });
+    matchPass(items, decisions, context, { maxDays: 1, minAffinity: EXACT_AFFINITY, accept: nextDayFile, rankByAffinity: true });
     matchPass(items, decisions, context, { maxDays: 1, minAffinity: CONFIDENT_AFFINITY, accept: nextDayFile, rankByAffinity: true });
     matchPass(items, decisions, context, { maxDays: 1, accept: isUnabsorbedBankRow, rankByAffinity: false });
 }

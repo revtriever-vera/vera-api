@@ -1,8 +1,7 @@
-const EXACT_SCORE: number = 3;
-
+export const EXACT_AFFINITY: number = 3;
 export const CONFIDENT_AFFINITY: number = 2;
 
-const PREPOSITIONS: ReadonlySet<string> = new Set<string>([
+const IGNORED_WORDS: ReadonlySet<string> = new Set<string>([
     'A',
     'ANTE',
     'AO',
@@ -10,30 +9,46 @@ const PREPOSITIONS: ReadonlySet<string> = new Set<string>([
     'APOS',
     'AS',
     'ATE',
+    'CARTAO',
     'COM',
+    'COMPRA',
     'CONTRA',
+    'CREDITO',
     'DA',
     'DAS',
     'DE',
+    'DEBITO',
+    'DEPOSITO',
     'DESDE',
     'DO',
+    'DOC',
     'DOS',
     'EM',
     'ENTRE',
+    'ENVIADA',
+    'ENVIADO',
     'NA',
     'NAS',
     'NO',
     'NOS',
+    'PAGAMENTO',
+    'PAGTO',
     'PARA',
     'PELA',
     'PELAS',
     'PELO',
     'PELOS',
     'PERANTE',
+    'PIX',
     'POR',
+    'RECEBIDA',
+    'RECEBIDO',
+    'SAQUE',
     'SEM',
     'SOB',
     'SOBRE',
+    'TED',
+    'TRANSFERENCIA',
     'TRAS'
 ]);
 
@@ -44,7 +59,7 @@ function compact(text: string): string {
 function significantTokens(text: string): Set<string> {
     const result: Set<string> = new Set<string>();
     for (const token of text.split(' ')) {
-        if (token.length > 0 && !PREPOSITIONS.has(token)) {
+        if (token.length > 0 && !IGNORED_WORDS.has(token)) {
             result.add(token);
         }
     }
@@ -80,7 +95,7 @@ export function descriptionAffinity(left: string, right: string): number {
     const leftCompact: string = compact(left);
     const rightCompact: string = compact(right);
     if (isExactMatch(left, right, leftCompact, rightCompact)) {
-        return EXACT_SCORE;
+        return EXACT_AFFINITY;
     }
     const leftTokens: Set<string> = significantTokens(left);
     const rightTokens: Set<string> = significantTokens(right);
