@@ -147,17 +147,25 @@ function positionToGrouped(
     };
 }
 
-function titleToGrouped(title: BrlSourceTitle, placement: ResolvedPlacement, usdRate: PortfolioRate | null): GroupedHolding {
-    const converted: Conversion = convertMinor(title.valueMinor, title.currency, BRL_CURRENCY, usdRate);
+type TitleIdentity = Pick<GroupedHolding, 'kind' | 'id' | 'group' | 'name' | 'bank' | 'product' | 'classId'>;
+
+function titleIdentityOf(title: BrlSourceTitle, placement: ResolvedPlacement): TitleIdentity {
     return {
-        ...TITLE_NO_POSITION_FIELDS,
         kind: HOLDING_KINDS.fixedIncome,
         id: title.id,
         group: placement.group,
         name: title.name,
         bank: title.bank,
         product: title.titleKind,
-        classId: placement.classId,
+        classId: placement.classId
+    };
+}
+
+function titleToGrouped(title: BrlSourceTitle, placement: ResolvedPlacement, usdRate: PortfolioRate | null): GroupedHolding {
+    const converted: Conversion = convertMinor(title.valueMinor, title.currency, BRL_CURRENCY, usdRate);
+    return {
+        ...TITLE_NO_POSITION_FIELDS,
+        ...titleIdentityOf(title, placement),
         nativeValueMinor: title.valueMinor,
         nativeCurrency: title.currency,
         valueMinor: converted.valueMinor,

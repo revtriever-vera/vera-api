@@ -4,11 +4,7 @@ import type {
     InvestmentBalance,
     ReplacedTarget
 } from '../../investment-balances/services/investment-balances.service';
-import type {
-    GroupedHolding,
-    HoldingKind,
-    PortfolioRate
-} from '../../portfolio/services/holding-groups.service';
+import type { GroupedHolding, HoldingKind, PortfolioRate } from '../../portfolio/services/holding-groups.service';
 
 export const UNIFIED_ITEM_KINDS = ['position', 'fixed_income', 'balance'] as const;
 export const UNIFIED_VALUE_SOURCES = ['quote', 'manual_price', 'curve', 'balance'] as const;

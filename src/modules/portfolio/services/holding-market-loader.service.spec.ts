@@ -10,14 +10,12 @@ describe('HoldingMarketLoaderService', () => {
     it('skips catalog and quote queries for empty inputs and maps stored quotes, manual prices, rates and issuers', async () => {
         const findManyByIds = vi.fn().mockResolvedValue([{ id: 'a1', market: 'B3' }]);
         const findById = vi.fn().mockResolvedValue({ id: 'a1' });
-        const getLatest = vi
-            .fn()
-            .mockResolvedValue(
-                new Map([['a1', { assetId: 'a1', price: '10', currency: 'BRL', priceDate: '2027-01-02', source: 'brapi', stale: false }]])
-            );
-        const pricesFor = vi
-            .fn()
-            .mockResolvedValue([{ assetId: 'a1', price: '11', currency: 'BRL', priceDate: '2027-01-01', stale: false }]);
+        const getLatest = vi.fn().mockResolvedValue(
+            new Map([['a1', { assetId: 'a1', price: '10', currency: 'BRL', priceDate: '2027-01-02', source: 'brapi', stale: false }]])
+        );
+        const pricesFor = vi.fn().mockResolvedValue([
+            { assetId: 'a1', price: '11', currency: 'BRL', priceDate: '2027-01-01', stale: false }
+        ]);
         const latest = vi
             .fn()
             .mockResolvedValueOnce({ brlPerUnit: '5.50', date: '2027-01-02', source: 'bcb-ptax' })

@@ -183,17 +183,29 @@ function summarizeGroups(buckets: GroupBuckets): { readonly groups: UnifiedGroup
     const rawValues: number[] = INVESTMENT_GROUPS.map((group: BalanceGroup): number => sumValues(buckets.items.get(group) ?? []));
     const totalMinor: number = rawValues.reduce((sum: number, value: number): number => sum + value, 0);
     const shares: number[] = sharesBpsOf(rawValues, totalMinor);
-    const groups: UnifiedGroupSummary[] = INVESTMENT_GROUPS.map(
-        (group: BalanceGroup, index: number): UnifiedGroupSummary => ({
-            group,
-            valueMinor: rawValues[index] ?? 0,
-            shareBps: shares[index] ?? 0,
-            hasGroupTotal: buckets.groupTotals.has(group),
-            items: sortByValue(buckets.items.get(group) ?? []),
-            replacedItems: sortByValue(buckets.replaced.get(group) ?? [])
-        })
-    );
+    const groups: UnifiedGroupSummary[] = INVESTMENT_GROUPS.map((group: BalanceGroup, index: number): UnifiedGroupSummary => ({
+        group,
+        valueMinor: rawValues[index] ?? 0,
+        shareBps: shares[index] ?? 0,
+        hasGroupTotal: buckets.groupTotals.has(group),
+        items: sortByValue(buckets.items.get(group) ?? []),
+        replacedItems: sortByValue(buckets.replaced.get(group) ?? [])
+    }));
     return { groups, totalMinor };
+}
+
+function createBuckets(balances: readonly InvestmentBalance[]): GroupBuckets {
+    return {
+        items: emptyMap<UnifiedPortfolioItem>(),
+        replaced: emptyMap<UnifiedReplacedItem>(),
+        groupTotals: indexGroupTotals(balances)
+    };
+}
+
+function indexHoldings(holdings: readonly GroupedHolding[]): ReadonlyMap<string, GroupedHolding> {
+    return new Map<string, GroupedHolding>(
+        holdings.map((holding: GroupedHolding): [string, GroupedHolding] => [holdingKeyOf(holding.kind, holding.id), holding])
+    );
 }
 
 function allCountedItems(groups: readonly UnifiedGroupSummary[]): UnifiedPortfolioItem[] {
@@ -201,16 +213,9 @@ function allCountedItems(groups: readonly UnifiedGroupSummary[]): UnifiedPortfol
 }
 
 export function buildUnifiedPortfolio(input: UnifiedPortfolioInput): UnifiedPortfolio {
-    const buckets: GroupBuckets = {
-        items: emptyMap<UnifiedPortfolioItem>(),
-        replaced: emptyMap<UnifiedReplacedItem>(),
-        groupTotals: indexGroupTotals(input.balances)
-    };
-    const holdingsByKey: ReadonlyMap<string, GroupedHolding> = new Map<string, GroupedHolding>(
-        input.holdings.map((holding: GroupedHolding): [string, GroupedHolding] => [holdingKeyOf(holding.kind, holding.id), holding])
-    );
+    const buckets: GroupBuckets = createBuckets(input.balances);
     placeHoldings(input.holdings, indexReplacements(input.balances), buckets);
-    placeBalances(input.balances, holdingsByKey, buckets);
+    placeBalances(input.balances, indexHoldings(input.holdings), buckets);
     const summary: { readonly groups: UnifiedGroupSummary[]; readonly totalMinor: number } = summarizeGroups(buckets);
     const counted: UnifiedPortfolioItem[] = allCountedItems(summary.groups);
     return {

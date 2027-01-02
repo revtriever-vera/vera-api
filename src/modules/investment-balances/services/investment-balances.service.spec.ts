@@ -95,11 +95,9 @@ describe('InvestmentBalancesService', () => {
             } as unknown as InvestmentBalancesDomain,
             { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
             {
-                listInGroup: vi
-                    .fn()
-                    .mockResolvedValue([
-                        { kind: 'position', id: positionId, name: 'Itau', symbol: 'ITUB4', valueMinor: 2_800_000, valueDate: '2027-01-02' }
-                    ])
+                listInGroup: vi.fn().mockResolvedValue([
+                    { kind: 'position', id: positionId, name: 'Itau', symbol: 'ITUB4', valueMinor: 2_800_000, valueDate: '2027-01-02' }
+                ])
             } as unknown as HoldingGroupsService
         );
 

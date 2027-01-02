@@ -98,12 +98,7 @@ function isPendingReplacement(change: BalanceChangeRow | undefined, row: Balance
     return kind === 'insert' || kind === 'correct';
 }
 
-function insertFieldsOf(
-    input: BalanceInsertInput,
-    valueDate: string,
-    source: BalanceSource,
-    isGroupTotal: boolean
-): BalanceInsert {
+function insertFieldsOf(input: BalanceInsertInput, valueDate: string, source: BalanceSource, isGroupTotal: boolean): BalanceInsert {
     return {
         group: input.group,
         name: input.name ?? null,

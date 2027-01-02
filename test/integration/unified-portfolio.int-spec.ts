@@ -1,10 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { IndexSyncApplication } from '../../src/modules/fixed-income/application/index-sync.application';
 import { addDays } from '../../src/modules/fixed-income/domain/curve/business-days';
-import {
-    BalanceWrite,
-    GroupTotalWrite
-} from '../../src/modules/investment-balances/services/investment-balances.service';
+import { BalanceWrite, GroupTotalWrite } from '../../src/modules/investment-balances/services/investment-balances.service';
 import { UnifiedPortfolioResponse } from '../../src/modules/unified-portfolio/validation/unified-portfolio.schemas';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { asRole } from '../support/as-role';
