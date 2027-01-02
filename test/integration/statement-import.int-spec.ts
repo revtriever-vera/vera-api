@@ -786,6 +786,48 @@ describe('statement import', () => {
         expect(await count(owner, 'Transactions')).toBe(2);
     });
 
+    it('conta nova com extrato de outro envio não some quando o primeiro falha', async () => {
+        const owner: Account = await harness.signUp('conta_nova_compartilhada');
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        let second: Reply | undefined;
+        const spy = vi.spyOn(ingestion, 'ingest').mockImplementationOnce(async () => {
+            second = await send(
+                owner.token,
+                '/spending/imports',
+                cardOfx([{ date: '20261210', amount: '-50.00', id: 'N2', memo: 'Mercado' }])
+            );
+            throw new Error('falha');
+        });
+        try {
+            const first: Reply = await send(
+                owner.token,
+                '/spending/imports',
+                cardOfx([{ date: '20261209', amount: '-32.50', id: 'N1', memo: 'Uber' }])
+            );
+            expect(first.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+        expect([second?.status, await count(owner, 'FinancialAccounts'), await count(owner, 'Transactions')]).toEqual([201, 1, 1]);
+    });
+
+    it('conta nova sem outro uso continua sendo apagada quando a importação falha', async () => {
+        const owner: Account = await harness.signUp('conta_nova_falha_isolada');
+        const ingestion = harness.app.get(TransactionIngestionService, { strict: false });
+        const spy = vi.spyOn(ingestion, 'ingest').mockRejectedValueOnce(new Error('falha_isolada'));
+        try {
+            const failed: Reply = await send(
+                owner.token,
+                '/spending/imports',
+                cardOfx([{ date: '20261209', amount: '-32.50', id: 'N1', memo: 'Uber' }])
+            );
+            expect(failed.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+        }
+        expect([await count(owner, 'FinancialAccounts'), await count(owner, 'Transactions')]).toEqual([0, 0]);
+    });
+
     it('OFX real do Nubank (NU PAGAMENTOS S.A. + FID 260) e CSV da mesma fatura ficam em uma conta só nas duas ordens e casam conta legada', async () => {
         const ofx: Buffer = cardOfx([{ date: '20261209', amount: '-32.50', id: 'F1', memo: 'Uber' }], '4321');
         const csv: Buffer = cardCsv([{ date: '2026-12-09', title: 'Uber', amount: '32.50' }]);

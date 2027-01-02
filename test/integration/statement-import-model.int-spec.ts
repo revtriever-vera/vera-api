@@ -347,6 +347,28 @@ describe('statement import read by the model', () => {
         expect(chosen.body).toMatchObject({ accountId, inserted: 3, duplicates: 0 });
     });
 
+    it('PDF sem tipo com só o cartão do banco cadastrado fica sem sugestão e pede escolha na gravação', async () => {
+        const owner: Account = await harness.signUp('model_only_card');
+        const insertedCard = await harness.pg.query<{ id: string }>(
+            `INSERT INTO "FinancialAccounts" ("id", "companyId", "kind", "name", "institutionName", "numberLast4", "currency")
+             VALUES (gen_random_uuid(), $1, 'credit_card', 'Nubank Cartão', 'Nubank', '4321', 'BRL') RETURNING "id"`,
+            [owner.company.id]
+        );
+        const cardId: string = insertedCard.rows[0]?.id ?? '';
+        mock.enqueue(modelAnswer(READ_TRANSACTIONS, 'Nubank', null));
+        const preview: Reply = await upload(owner, await statementPdf('M4'), { modelConsent: 'true' }, 'extrato-conta.pdf');
+        expect(preview.status).toBe(200);
+        expect(preview.body['suggestedAccountId']).toBeNull();
+        const previewId: string = (preview.body['model'] as ModelBody).previewId;
+
+        const asked = await harness.call<Record<string, unknown>>(owner.token, 'POST', '/spending/imports/model', { previewId });
+        expect(asked.status).toBe(422);
+        expect(asked.body['type']).toBe('imports.account_selection_required');
+        const candidates = (asked.body['meta'] as { candidates: { id: string }[] }).candidates;
+        expect(candidates.map((candidate) => candidate.id)).toEqual([cardId]);
+        expect(await rows('SELECT 1 FROM "StatementImportPreviews" WHERE "id" = $1', [previewId])).toHaveLength(1);
+    });
+
     it('os logs não levam descrição de transação nem nome da pessoa', () => {
         const text: string = logged.join('\n');
 

@@ -258,6 +258,21 @@ describe('spending inbox review', () => {
         expect(legacy?.attachments[0]?.reading?.preview?.suggestedAccountId).toBeNull();
     });
 
+    it('conta antiga gravada como other volta a ser sugerida na caixa de entrada quando é a única do banco que combina', async () => {
+        const owner: Account = await harness.signUp('inbox_review_legacy_other');
+        const legacyId: string = crypto.randomUUID();
+        await harness.pg.query(
+            `INSERT INTO "FinancialAccounts" ("id","companyId","kind","name","institutionName","numberLast4","currency","isSample")
+             VALUES ($1,$2,'other','Cartão antigo','Nubank','4321','BRL',false)`,
+            [legacyId, owner.company.id]
+        );
+        const itemId: string = await receive(owner);
+        await runReader(owner, itemId);
+
+        const ready: ItemBody | undefined = await itemOf(owner, itemId);
+        expect(ready?.attachments[0]?.reading?.preview?.suggestedAccountId).toBe(legacyId);
+    });
+
     it('o remetente novo não é lido até ser aceito; aceitar lê o item e o próximo já chega pronto', async () => {
         const owner: Account = await harness.signUp('inbox_review_sender');
         const first: string = await receive(owner, { from: BANK });
