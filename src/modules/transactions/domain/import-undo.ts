@@ -18,6 +18,18 @@ const ALL_SOURCES: readonly TransactionSource[] = Object.values(TRANSACTION_SOUR
 export type RestorePlan =
     { readonly kind: 'skip' } | { readonly kind: 'noop' } | { readonly kind: 'restore'; readonly patch: TransactionPatch };
 
+export type SplicePlan =
+    | { readonly kind: 'keep' }
+    | { readonly kind: 'repoint'; readonly beforeState: TransactionSnapshot; readonly categoryUpdated: boolean }
+    | {
+          readonly kind: 'promote';
+          readonly beforeState: TransactionSnapshot;
+          readonly categoryUpdated: boolean;
+          readonly rowPatch: TransactionPatch | null;
+          readonly changedContent: boolean;
+          readonly repointFollowers: boolean;
+      };
+
 export interface HandoverPlan {
     readonly patch: TransactionPatch;
     readonly changedContent: boolean;
@@ -33,6 +45,11 @@ export interface OwnedHandover {
 export interface OwnedSplit {
     readonly toDeleteIds: readonly string[];
     readonly toHandOver: readonly OwnedHandover[];
+}
+
+export interface HandoverGroups {
+    readonly bulkByImport: ReadonlyMap<string, readonly string[]>;
+    readonly individual: readonly OwnedHandover[];
 }
 
 export function isInactiveImport(status: string): boolean {
@@ -131,6 +148,10 @@ export function categoryMatches(row: Transaction, snapshot: TransactionSnapshot)
     return row.categoryId === snapshot.categoryId && row.categorySource === snapshot.categorySource && row.ruleId === snapshot.ruleId;
 }
 
+export function snapshotCategoriesEqual(left: TransactionSnapshot, right: TransactionSnapshot): boolean {
+    return left.categoryId === right.categoryId && left.categorySource === right.categorySource && left.ruleId === right.ruleId;
+}
+
 function coreSnapshotsEqual(left: TransactionSnapshot, right: TransactionSnapshot): boolean {
     return (
         left.source === right.source &&
@@ -176,12 +197,28 @@ function identityPatchOf(row: Transaction, target: TransactionSnapshot, external
     return canChangeId ? { ...sourcePatch, externalId: target.externalId } : sourcePatch;
 }
 
-function categoryRestorePatch(row: Transaction, change: TransactionImportChange, activeCategories: ReadonlySet<string>): TransactionPatch {
+function isBeforeCategoryValid(
+    before: TransactionSnapshot,
+    activeCategories: ReadonlySet<string>,
+    activeRules: ReadonlyMap<string, string>
+): boolean {
+    if (before.categoryId !== null && !activeCategories.has(before.categoryId)) {
+        return false;
+    }
+    return before.ruleId === null || activeRules.get(before.ruleId) === before.categoryId;
+}
+
+function categoryRestorePatch(
+    row: Transaction,
+    change: TransactionImportChange,
+    activeCategories: ReadonlySet<string>,
+    activeRules: ReadonlyMap<string, string>
+): TransactionPatch {
     if (!change.categoryUpdated || row.categorySource === CATEGORY_ORIGINS.user || !categoryMatches(row, change.afterState)) {
         return {};
     }
     const before: TransactionSnapshot = change.beforeState;
-    if (before.categoryId !== null && !activeCategories.has(before.categoryId)) {
+    if (!isBeforeCategoryValid(before, activeCategories, activeRules)) {
         return { categoryId: null, categorySource: CATEGORY_ORIGINS.none, ruleId: null };
     }
     return { categoryId: before.categoryId, categorySource: before.categorySource, ruleId: before.ruleId };
@@ -198,12 +235,13 @@ export function planRestore(
     row: Transaction,
     change: TransactionImportChange,
     activeCategories: ReadonlySet<string>,
+    activeRules: ReadonlyMap<string, string>,
     externalIdTaken: boolean
 ): RestorePlan {
     if (!contentMatches(row, change.afterState)) {
         return { kind: 'skip' };
     }
-    const categoryPatch: TransactionPatch = categoryRestorePatch(row, change, activeCategories);
+    const categoryPatch: TransactionPatch = categoryRestorePatch(row, change, activeCategories, activeRules);
     const identityPatch: TransactionPatch = identityPatchOf(row, change.beforeState, externalIdTaken);
     const contentSame: boolean = contentMatches(row, change.beforeState);
     const identitySame: boolean = Object.keys(identityPatch).length === 0;
@@ -212,6 +250,70 @@ export function planRestore(
         return { kind: 'noop' };
     }
     return { kind: 'restore', patch: { ...contentPatchOf(change.beforeState), ...identityPatch, ...categoryPatch } };
+}
+
+export function repointedBeforeState(targetBefore: TransactionSnapshot, newState: TransactionSnapshot): TransactionSnapshot {
+    return {
+        ...newState,
+        categoryId: targetBefore.categoryId,
+        categorySource: targetBefore.categorySource,
+        ruleId: targetBefore.ruleId
+    };
+}
+
+interface SplicedBefore {
+    readonly beforeState: TransactionSnapshot;
+    readonly categoryUpdated: boolean;
+}
+
+function noPatchPromotion(spliced: SplicedBefore, repointFollowers: boolean): Extract<SplicePlan, { readonly kind: 'promote' }> {
+    return { kind: 'promote', ...spliced, rowPatch: null, changedContent: false, repointFollowers };
+}
+
+function planMatchedPromotion(
+    row: Transaction,
+    change: TransactionImportChange,
+    nextChange: TransactionImportChange,
+    spliced: SplicedBefore,
+    hasLaterUpdate: boolean,
+    externalIdTaken: boolean
+): Extract<SplicePlan, { readonly kind: 'promote' }> {
+    if (snapshotsEqual(change.afterState, nextChange.afterState)) {
+        return noPatchPromotion(spliced, false);
+    }
+    if (hasLaterUpdate || !contentMatches(row, change.afterState)) {
+        return noPatchPromotion(spliced, hasLaterUpdate);
+    }
+    const identityPatch: TransactionPatch = identityPatchOf(row, nextChange.afterState, externalIdTaken);
+    return {
+        kind: 'promote',
+        ...spliced,
+        rowPatch: { ...contentPatchOf(nextChange.afterState), ...identityPatch },
+        changedContent: !contentMatches(row, nextChange.afterState),
+        repointFollowers: true
+    };
+}
+
+export function planSplice(
+    row: Transaction,
+    change: TransactionImportChange,
+    nextChange: TransactionImportChange,
+    hasLaterUpdate: boolean,
+    externalIdTaken: boolean
+): SplicePlan {
+    if (!snapshotsEqual(nextChange.beforeState, change.afterState)) {
+        return { kind: 'keep' };
+    }
+    const sameCategory: boolean = snapshotCategoriesEqual(nextChange.beforeState, change.afterState);
+    const beforeState: TransactionSnapshot = sameCategory
+        ? change.beforeState
+        : repointedBeforeState(nextChange.beforeState, change.beforeState);
+    if (nextChange.kind === IMPORT_CHANGE_KINDS.updated) {
+        const categoryUpdated: boolean = sameCategory ? nextChange.categoryUpdated || change.categoryUpdated : nextChange.categoryUpdated;
+        return { kind: 'repoint', beforeState, categoryUpdated };
+    }
+    const categoryUpdated: boolean = sameCategory ? change.categoryUpdated : false;
+    return planMatchedPromotion(row, change, nextChange, { beforeState, categoryUpdated }, hasLaterUpdate, externalIdTaken);
 }
 
 export function planHandover(
@@ -271,9 +373,48 @@ export function splitOwnedRows(
     return { toDeleteIds, toHandOver };
 }
 
-export function followersToRepoint(laterFollowers: readonly TransactionImportChange[]): TransactionImportChange[] {
+function isBulkHandover(item: OwnedHandover): boolean {
+    return item.nextOwner.kind === IMPORT_CHANGE_KINDS.updated || snapshotsEqual(item.nextOwner.beforeState, item.nextOwner.afterState);
+}
+
+export function splitHandovers(items: readonly OwnedHandover[]): HandoverGroups {
+    const bulkByImport: Map<string, string[]> = new Map<string, string[]>();
+    const individual: OwnedHandover[] = [];
+    for (const item of items) {
+        if (!isBulkHandover(item)) {
+            individual.push(item);
+            continue;
+        }
+        const importId: string = item.nextOwner.importId;
+        const ids: string[] = bulkByImport.get(importId) ?? [];
+        ids.push(item.row.id);
+        bulkByImport.set(importId, ids);
+    }
+    return { bulkByImport, individual };
+}
+
+export function countHandoversByImport(items: readonly OwnedHandover[]): Map<string, number> {
+    const counts: Map<string, number> = new Map<string, number>();
+    for (const item of items) {
+        const importId: string = item.nextOwner.importId;
+        counts.set(importId, (counts.get(importId) ?? 0) + 1);
+    }
+    return counts;
+}
+
+export function hasLaterUpdate(later: readonly TransactionImportChange[]): boolean {
+    return later.some((entry: TransactionImportChange): boolean => entry.kind === IMPORT_CHANGE_KINDS.updated);
+}
+
+export function followersToRepoint(
+    laterFollowers: readonly TransactionImportChange[],
+    expectedBeforeState: TransactionSnapshot
+): TransactionImportChange[] {
     const targets: TransactionImportChange[] = [];
     for (const follower of laterFollowers) {
+        if (!snapshotsEqual(follower.beforeState, expectedBeforeState)) {
+            break;
+        }
         targets.push(follower);
         if (follower.kind === IMPORT_CHANGE_KINDS.updated) {
             break;
@@ -282,21 +423,21 @@ export function followersToRepoint(laterFollowers: readonly TransactionImportCha
     return targets;
 }
 
-function linkNextChanges(chain: readonly TransactionImportChange[], nextById: Map<string, TransactionImportChange>): void {
+function linkFollowers(chain: readonly TransactionImportChange[], followersById: Map<string, TransactionImportChange[]>): void {
     for (const [index, entry] of chain.entries()) {
-        const next: TransactionImportChange | undefined = chain[index + 1];
-        if (next !== undefined) {
-            nextById.set(entry.id, next);
+        const rest: TransactionImportChange[] = chain.slice(index + 1);
+        if (rest.length > 0) {
+            followersById.set(entry.id, rest);
         }
     }
 }
 
-export function nextChangeMapOf(chainByTx: ReadonlyMap<string, readonly TransactionImportChange[]>): Map<string, TransactionImportChange> {
-    const nextById: Map<string, TransactionImportChange> = new Map<string, TransactionImportChange>();
+export function followersMapOf(chainByTx: ReadonlyMap<string, readonly TransactionImportChange[]>): Map<string, TransactionImportChange[]> {
+    const followersById: Map<string, TransactionImportChange[]> = new Map<string, TransactionImportChange[]>();
     for (const chain of chainByTx.values()) {
-        linkNextChanges(chain, nextById);
+        linkFollowers(chain, followersById);
     }
-    return nextById;
+    return followersById;
 }
 
 export function collectHandoverExternalIds(items: readonly OwnedHandover[]): string[] {
@@ -309,11 +450,19 @@ export function collectHandoverExternalIds(items: readonly OwnedHandover[]): str
     return ids;
 }
 
-export function collectRestoreExternalIds(changes: readonly TransactionImportChange[]): string[] {
+export function collectRestoreExternalIds(
+    changes: readonly TransactionImportChange[],
+    followersById: ReadonlyMap<string, readonly TransactionImportChange[]>
+): string[] {
     const ids: string[] = [];
     for (const change of changes) {
-        if (change.beforeState.externalId !== change.afterState.externalId) {
+        const next: TransactionImportChange | undefined = followersById.get(change.id)?.[0];
+        if (next === undefined && change.beforeState.externalId !== change.afterState.externalId) {
             ids.push(change.beforeState.externalId);
+            continue;
+        }
+        if (next?.kind === IMPORT_CHANGE_KINDS.matched && next.afterState.externalId !== change.afterState.externalId) {
+            ids.push(next.afterState.externalId);
         }
     }
     return ids;

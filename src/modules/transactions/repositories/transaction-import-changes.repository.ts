@@ -1,9 +1,15 @@
 import { Injectable } from '@nestjs/common';
+import { RawBuilder } from 'kysely';
 import { AppContext } from '../../../core/context/app-context.port';
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
-import { NewTransactionImportChangeRow, TransactionImportChangePatch, TransactionImportChangeRow } from '../domain/transactions.types';
+import {
+    ChangeExternalIdLink,
+    NewTransactionImportChangeRow,
+    TransactionImportChangePatch,
+    TransactionImportChangeRow
+} from '../domain/transactions.types';
 
 type CreateImportChangeData = Pick<
     NewTransactionImportChangeRow,
@@ -46,6 +52,33 @@ export class TransactionImportChangesRepository extends TenantRepository<'Transa
             .orderBy('createdAt', 'asc')
             .orderBy('id', 'asc')
             .execute();
+    }
+
+    public async findLinksByExternalIds(externalIds: readonly string[]): Promise<ChangeExternalIdLink[]> {
+        if (externalIds.length === 0) {
+            return [];
+        }
+        const externalId: RawBuilder<string> = this.rawSql<string>`"afterState"->>'externalId'`;
+        return this.selectScoped()
+            .select([externalId.as('externalId'), 'transactionId'])
+            .where(this.rawSql<boolean>`"afterState"->>'externalId' = ANY(${[...externalIds]}::text[])`)
+            .orderBy('createdAt', 'desc')
+            .orderBy('id', 'desc')
+            .execute();
+    }
+
+    public async listPage(offset: number, size: number): Promise<TransactionImportChangeRow[]> {
+        return this.findMany(
+            {},
+            {
+                limit: size,
+                offset,
+                orderBy: [
+                    { property: 'createdAt', direction: 'asc' },
+                    { property: 'id', direction: 'asc' }
+                ]
+            }
+        );
     }
 
     public async patch(id: string, data: TransactionImportChangePatch): Promise<TransactionImportChangeRow | null> {

@@ -1,24 +1,31 @@
 import { Injectable } from '@nestjs/common';
 import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { CategoryReaderService, SpendingCategory } from '../../spending-categories/services/category-reader.service';
+import { CategoryRule, CategoryRuleService } from '../../spending-categories/services/category-rule.service';
 import { chunkOf } from '../domain/collections';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import {
+    HandoverGroups,
     HandoverPlan,
     OwnedHandover,
     OwnedSplit,
     RestorePlan,
+    SplicePlan,
     collectHandoverExternalIds,
     collectRestoreExternalIds,
+    countHandoversByImport,
     externalIdOwnerMap,
+    followersMapOf,
     followersToRepoint,
     groupChangesByTransaction,
+    hasLaterUpdate,
     isExternalIdTaken,
     isInactiveImport,
-    nextChangeMapOf,
     planHandover,
     planRestore,
-    snapshotsEqual,
+    planSplice,
+    repointedBeforeState,
+    splitHandovers,
     splitOwnedRows,
     updateTakenOwners
 } from '../domain/import-undo';
@@ -31,6 +38,7 @@ import {
     Transaction,
     TransactionImport,
     TransactionImportChange,
+    TransactionSnapshot,
     UndoImportResult
 } from '../domain/transactions.types';
 import { TransactionsChangedService } from './transactions-changed.service';
@@ -49,8 +57,9 @@ interface HandoverBatch {
 
 interface ChangeUndoContext {
     readonly txById: ReadonlyMap<string, Transaction>;
-    readonly nextByChangeId: ReadonlyMap<string, TransactionImportChange>;
+    readonly followersByChangeId: ReadonlyMap<string, readonly TransactionImportChange[]>;
     readonly activeCategories: ReadonlySet<string>;
+    readonly activeRules: ReadonlyMap<string, string>;
     readonly takenOwners: Map<string, string>;
 }
 
@@ -61,6 +70,7 @@ export class TransactionImportUndoService {
         private readonly accounts: FinancialAccountDomain,
         private readonly transactions: TransactionDomain,
         private readonly categories: CategoryReaderService,
+        private readonly rules: CategoryRuleService,
         private readonly changed: TransactionsChangedService
     ) {}
 
@@ -90,7 +100,7 @@ export class TransactionImportUndoService {
     }
 
     private async undoOwned(importId: string, accountId: string): Promise<UndoImportResult> {
-        const ownedRows: Transaction[] = await this.transactions.listByImport(importId);
+        const ownedRows: Transaction[] = await this.transactions.lockByImport(importId);
         if (ownedRows.length === 0) {
             return EMPTY_UNDO;
         }
@@ -104,6 +114,30 @@ export class TransactionImportUndoService {
     }
 
     private async applyHandovers(accountId: string, items: readonly OwnedHandover[]): Promise<HandoverBatch> {
+        if (items.length === 0) {
+            return { restored: 0, skipped: [] };
+        }
+        const groups: HandoverGroups = splitHandovers(items);
+        await this.reassignBulk(groups.bulkByImport);
+        const batch: HandoverBatch = await this.applyIndividualHandovers(accountId, groups.individual);
+        await this.imports.removeChangesByIds(items.map((item: OwnedHandover): string => item.nextOwner.id));
+        await this.creditReceivers(items);
+        return batch;
+    }
+
+    private async reassignBulk(bulkByImport: ReadonlyMap<string, readonly string[]>): Promise<void> {
+        for (const [importId, transactionIds] of bulkByImport) {
+            await this.transactions.reassignImport(transactionIds, importId);
+        }
+    }
+
+    private async creditReceivers(items: readonly OwnedHandover[]): Promise<void> {
+        for (const [importId, count] of countHandoversByImport(items)) {
+            await this.imports.receiveHandedOverRows(importId, count);
+        }
+    }
+
+    private async applyIndividualHandovers(accountId: string, items: readonly OwnedHandover[]): Promise<HandoverBatch> {
         if (items.length === 0) {
             return { restored: 0, skipped: [] };
         }
@@ -121,24 +155,23 @@ export class TransactionImportUndoService {
     }
 
     private async handOverOne(item: OwnedHandover, takenOwners: Map<string, string>): Promise<ChangeOutcome> {
-        const hasLaterUpdate: boolean = item.later.some(
-            (entry: TransactionImportChange): boolean => entry.kind === IMPORT_CHANGE_KINDS.updated
-        );
         const externalIdTaken: boolean = isExternalIdTaken(takenOwners, item.nextOwner.afterState.externalId, item.row.id);
-        const plan: HandoverPlan = planHandover(item.row, item.nextOwner, hasLaterUpdate, externalIdTaken);
+        const plan: HandoverPlan = planHandover(item.row, item.nextOwner, hasLaterUpdate(item.later), externalIdTaken);
         await this.transactions.patch(item.row.id, plan.patch);
         updateTakenOwners(takenOwners, item.row, plan.patch);
-        await this.imports.removeChangesByIds([item.nextOwner.id]);
-        await this.repointFollowers(item.nextOwner, item.later);
+        if (!plan.skipped) {
+            await this.repointFollowers(item.nextOwner.beforeState, item.nextOwner.afterState, item.later);
+        }
         return { restored: plan.changedContent ? 1 : 0, skippedId: plan.skipped ? item.row.id : null };
     }
 
-    private async repointFollowers(nextOwner: TransactionImportChange, later: readonly TransactionImportChange[]): Promise<void> {
-        if (nextOwner.kind !== IMPORT_CHANGE_KINDS.matched || snapshotsEqual(nextOwner.beforeState, nextOwner.afterState)) {
-            return;
-        }
-        for (const target of followersToRepoint(later)) {
-            await this.imports.updateChangeBeforeState(target.id, nextOwner.afterState);
+    private async repointFollowers(
+        previousState: TransactionSnapshot,
+        newState: TransactionSnapshot,
+        later: readonly TransactionImportChange[]
+    ): Promise<void> {
+        for (const target of followersToRepoint(later, previousState)) {
+            await this.imports.updateChangeBeforeState(target.id, repointedBeforeState(target.beforeState, newState));
         }
     }
 
@@ -165,15 +198,20 @@ export class TransactionImportUndoService {
 
     private async loadUndoContext(accountId: string, updatedChanges: readonly TransactionImportChange[]): Promise<ChangeUndoContext> {
         const txIds: string[] = updatedChanges.map((change: TransactionImportChange): string => change.transactionId);
-        const rows: Transaction[] = await this.transactions.listByIds(txIds);
+        const rows: Transaction[] = await this.transactions.lockByIds(txIds);
         const allChanges: TransactionImportChange[] = await this.imports.listChangesByTransactionIds(txIds);
-        const chainByTx: Map<string, TransactionImportChange[]> = groupChangesByTransaction(allChanges, null);
+        const followersByChangeId: Map<string, TransactionImportChange[]> = followersMapOf(groupChangesByTransaction(allChanges, null));
         const activeCategories: ReadonlySet<string> = await this.loadActiveCategories(updatedChanges);
-        const takenOwners: Map<string, string> = await this.loadExternalIdOwners(accountId, collectRestoreExternalIds(updatedChanges));
+        const activeRules: ReadonlyMap<string, string> = await this.loadActiveRules(updatedChanges);
+        const takenOwners: Map<string, string> = await this.loadExternalIdOwners(
+            accountId,
+            collectRestoreExternalIds(updatedChanges, followersByChangeId)
+        );
         return {
             txById: new Map<string, Transaction>(rows.map((row: Transaction): [string, Transaction] => [row.id, row])),
-            nextByChangeId: nextChangeMapOf(chainByTx),
+            followersByChangeId,
             activeCategories,
+            activeRules,
             takenOwners
         };
     }
@@ -183,21 +221,49 @@ export class TransactionImportUndoService {
         if (row === undefined) {
             return { restored: 0, skippedId: null };
         }
-        const nextChange: TransactionImportChange | undefined = context.nextByChangeId.get(change.id);
+        const [nextChange, ...later]: readonly TransactionImportChange[] = context.followersByChangeId.get(change.id) ?? [];
         if (nextChange !== undefined) {
-            await this.spliceFollower(change, nextChange);
-            return { restored: 0, skippedId: row.id };
+            return this.spliceFollower(row, change, nextChange, later, context);
         }
         return this.restoreLatestChange(row, change, context);
     }
 
-    private async spliceFollower(change: TransactionImportChange, nextChange: TransactionImportChange): Promise<void> {
-        if (nextChange.kind === IMPORT_CHANGE_KINDS.matched) {
-            await this.imports.promoteChangeToUpdated(nextChange.id, change.beforeState, change.afterState, change.categoryUpdated);
-            return;
+    private async spliceFollower(
+        row: Transaction,
+        change: TransactionImportChange,
+        nextChange: TransactionImportChange,
+        later: readonly TransactionImportChange[],
+        context: ChangeUndoContext
+    ): Promise<ChangeOutcome> {
+        const externalIdTaken: boolean = isExternalIdTaken(context.takenOwners, nextChange.afterState.externalId, row.id);
+        const plan: SplicePlan = planSplice(row, change, nextChange, hasLaterUpdate(later), externalIdTaken);
+        if (plan.kind === 'keep') {
+            return { restored: 0, skippedId: row.id };
         }
-        const categoryUpdated: boolean = nextChange.categoryUpdated || change.categoryUpdated;
-        await this.imports.updateChangeBeforeState(nextChange.id, change.beforeState, categoryUpdated);
+        if (plan.kind === 'repoint') {
+            await this.imports.updateChangeBeforeState(nextChange.id, plan.beforeState, plan.categoryUpdated);
+            return { restored: 0, skippedId: row.id };
+        }
+        return this.applyPromotion(row, change, nextChange, later, plan, context.takenOwners);
+    }
+
+    private async applyPromotion(
+        row: Transaction,
+        change: TransactionImportChange,
+        nextChange: TransactionImportChange,
+        later: readonly TransactionImportChange[],
+        plan: Extract<SplicePlan, { readonly kind: 'promote' }>,
+        takenOwners: Map<string, string>
+    ): Promise<ChangeOutcome> {
+        await this.imports.promoteChangeToUpdated(nextChange.id, plan.beforeState, plan.categoryUpdated);
+        if (plan.rowPatch !== null) {
+            await this.transactions.patch(row.id, plan.rowPatch);
+            updateTakenOwners(takenOwners, row, plan.rowPatch);
+        }
+        if (plan.repointFollowers) {
+            await this.repointFollowers(change.afterState, nextChange.afterState, later);
+        }
+        return { restored: plan.changedContent ? 1 : 0, skippedId: plan.changedContent ? null : row.id };
     }
 
     private async restoreLatestChange(
@@ -206,7 +272,7 @@ export class TransactionImportUndoService {
         context: ChangeUndoContext
     ): Promise<ChangeOutcome> {
         const externalIdTaken: boolean = isExternalIdTaken(context.takenOwners, change.beforeState.externalId, row.id);
-        const plan: RestorePlan = planRestore(row, change, context.activeCategories, externalIdTaken);
+        const plan: RestorePlan = planRestore(row, change, context.activeCategories, context.activeRules, externalIdTaken);
         if (plan.kind === 'skip') {
             return { restored: 0, skippedId: row.id };
         }
@@ -227,6 +293,17 @@ export class TransactionImportUndoService {
         }
         const categories: readonly SpendingCategory[] = await this.categories.listForCompany();
         return new Set<string>(categories.map((category: SpendingCategory): string => category.id));
+    }
+
+    private async loadActiveRules(updatedChanges: readonly TransactionImportChange[]): Promise<ReadonlyMap<string, string>> {
+        const needsCheck: boolean = updatedChanges.some(
+            (change: TransactionImportChange): boolean => change.categoryUpdated && change.beforeState.ruleId !== null
+        );
+        if (!needsCheck) {
+            return new Map<string, string>();
+        }
+        const rules: readonly CategoryRule[] = await this.rules.listForCompany();
+        return new Map<string, string>(rules.map((rule: CategoryRule): [string, string] => [rule.id, rule.categoryId]));
     }
 
     private async loadExternalIdOwners(accountId: string, candidateIds: readonly string[]): Promise<Map<string, string>> {

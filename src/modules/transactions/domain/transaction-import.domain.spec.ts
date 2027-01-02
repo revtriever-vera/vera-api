@@ -24,6 +24,7 @@ function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
         findEarliestActiveAfter: vi.fn().mockResolvedValue(found),
         markCreatedAccount: vi.fn().mockResolvedValue(undefined),
         setFilledNumberLast4IfEmpty: vi.fn().mockResolvedValue(undefined),
+        receiveHandedOverRows: vi.fn().mockResolvedValue(undefined),
         softDeleteSamples: vi.fn().mockResolvedValue([makeTransactionImport({ id: 's1' })]),
         softDeleteByAccounts: vi.fn().mockResolvedValue([makeTransactionImport({ id: 'i1' })])
     };
@@ -31,6 +32,8 @@ function build(found: unknown = makeTransactionImport({ id: 'i1' })): {
         recordMany: vi.fn().mockResolvedValue(undefined),
         listByImport: vi.fn().mockResolvedValue([]),
         listByTransactionIds: vi.fn().mockResolvedValue([]),
+        findLinksByExternalIds: vi.fn().mockResolvedValue([]),
+        listPage: vi.fn().mockResolvedValue([]),
         updateBeforeState: vi.fn().mockResolvedValue(undefined),
         promoteToUpdated: vi.fn().mockResolvedValue(undefined),
         removeByIds: vi.fn().mockResolvedValue(1),
@@ -119,22 +122,28 @@ describe('TransactionImportDomain', () => {
         await expect(domain.findEarliestActiveAfter('a', now, 'i1')).resolves.toMatchObject({ id: 'i1' });
         await domain.markCreatedAccount('i1');
         await domain.setFilledNumberLast4IfEmpty('i1', '4321');
+        await domain.receiveHandedOverRows('i1', 2);
         await domain.removeByAccounts([]);
         await domain.removeByAccounts(['a']);
         await expect(domain.removeSamples()).resolves.toBe(1);
         await domain.recordChanges([]);
         await domain.listChangesByImport('i1');
         await domain.listChangesByTransactionIds(['t1']);
+        await domain.findChangeLinksByExternalIds(['csv:1']);
+        await domain.listChangesPage(0, 1000);
         await domain.updateChangeBeforeState('c1', snap, true);
-        await domain.promoteChangeToUpdated('c1', snap, snap, false);
+        await domain.promoteChangeToUpdated('c1', snap, false);
         await domain.removeChangesByIds(['c1']);
         await domain.removeChangesByImport('i1');
 
+        expect(repo['receiveHandedOverRows']).toHaveBeenCalledWith('i1', 2);
         expect(repo['softDeleteByAccounts']).toHaveBeenCalledTimes(1);
         expect(changes['removeByImports']).toHaveBeenCalledWith(['i1']);
         expect(changes['removeByImports']).toHaveBeenCalledWith(['s1']);
         expect(changes['recordMany']).toHaveBeenCalledWith([]);
+        expect(changes['findLinksByExternalIds']).toHaveBeenCalledWith(['csv:1']);
+        expect(changes['listPage']).toHaveBeenCalledWith(0, 1000);
         expect(changes['updateBeforeState']).toHaveBeenCalledWith('c1', snap, true);
-        expect(changes['promoteToUpdated']).toHaveBeenCalledWith('c1', snap, snap, false);
+        expect(changes['promoteToUpdated']).toHaveBeenCalledWith('c1', snap, false);
     });
 });

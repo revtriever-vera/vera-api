@@ -3,6 +3,7 @@ import { TransactionImportChangesRepository } from '../repositories/transaction-
 import { transactionSnapshotSchema } from '../validation/transaction-snapshot.schema';
 import { chunkOf } from './collections';
 import {
+    ChangeExternalIdLink,
     IMPORT_CHANGE_KINDS,
     ImportChangeKind,
     INGESTION_CHUNK_SIZE,
@@ -67,6 +68,22 @@ export class TransactionImportChangeDomain {
         return rows.map((row: TransactionImportChangeRow): TransactionImportChange => toChange(row));
     }
 
+    public async findLinksByExternalIds(externalIds: readonly string[]): Promise<ChangeExternalIdLink[]> {
+        if (externalIds.length === 0) {
+            return [];
+        }
+        const links: ChangeExternalIdLink[] = [];
+        for (const chunk of chunkOf(externalIds, INGESTION_CHUNK_SIZE)) {
+            links.push(...(await this.changes.findLinksByExternalIds(chunk)));
+        }
+        return links;
+    }
+
+    public async listPage(offset: number, size: number): Promise<TransactionImportChange[]> {
+        const rows: TransactionImportChangeRow[] = await this.changes.listPage(offset, size);
+        return rows.map((row: TransactionImportChangeRow): TransactionImportChange => toChange(row));
+    }
+
     public async updateBeforeState(id: string, beforeState: TransactionSnapshot, categoryUpdated?: boolean): Promise<void> {
         const patch: { beforeState: string; categoryUpdated?: boolean } =
             categoryUpdated === undefined
@@ -75,16 +92,10 @@ export class TransactionImportChangeDomain {
         await this.changes.patch(id, patch);
     }
 
-    public async promoteToUpdated(
-        id: string,
-        beforeState: TransactionSnapshot,
-        afterState: TransactionSnapshot,
-        categoryUpdated: boolean
-    ): Promise<void> {
+    public async promoteToUpdated(id: string, beforeState: TransactionSnapshot, categoryUpdated: boolean): Promise<void> {
         await this.changes.patch(id, {
             kind: IMPORT_CHANGE_KINDS.updated,
             beforeState: JSON.stringify(beforeState),
-            afterState: JSON.stringify(afterState),
             categoryUpdated
         });
     }

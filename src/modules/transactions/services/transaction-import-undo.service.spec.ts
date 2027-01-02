@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     makeCategory,
     makeFinancialAccount,
+    makeRule,
     makeTransaction,
     makeTransactionImport,
     makeTransactionImportChange,
@@ -10,6 +11,7 @@ import {
 import { DatabaseClient } from '../../../core/database/database.client';
 import { TransactionalContext } from '../../../core/database/using-transaction.decorator';
 import { CategoryReaderService } from '../../spending-categories/services/category-reader.service';
+import { CategoryRuleService } from '../../spending-categories/services/category-rule.service';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
@@ -23,6 +25,7 @@ interface Built {
     readonly accounts: Record<string, ReturnType<typeof vi.fn>>;
     readonly transactions: Record<string, ReturnType<typeof vi.fn>>;
     readonly categories: Record<string, ReturnType<typeof vi.fn>>;
+    readonly rules: Record<string, ReturnType<typeof vi.fn>>;
     readonly notify: ReturnType<typeof vi.fn>;
 }
 
@@ -37,6 +40,7 @@ function build(overrides: Partial<TransactionImport> = {}): Built {
         removeChangesByImport: vi.fn().mockResolvedValue(0),
         updateChangeBeforeState: vi.fn().mockResolvedValue(undefined),
         promoteChangeToUpdated: vi.fn().mockResolvedValue(undefined),
+        receiveHandedOverRows: vi.fn().mockResolvedValue(undefined),
         findEarliestActiveExcluding: vi.fn().mockResolvedValue(null),
         findEarliestActiveAfter: vi.fn().mockResolvedValue(null),
         markCreatedAccount: vi.fn().mockResolvedValue(undefined),
@@ -49,10 +53,11 @@ function build(overrides: Partial<TransactionImport> = {}): Built {
         clearNumberLast4If: vi.fn().mockResolvedValue(true)
     };
     const transactions: Record<string, ReturnType<typeof vi.fn>> = {
-        listByImport: vi.fn().mockResolvedValue([makeTransaction({ id: 't1', importId: 'i1' })]),
-        listByIds: vi.fn().mockResolvedValue([]),
+        lockByImport: vi.fn().mockResolvedValue([makeTransaction({ id: 't1', importId: 'i1' })]),
+        lockByIds: vi.fn().mockResolvedValue([]),
         findByExternalIds: vi.fn().mockResolvedValue([]),
         removeByIds: vi.fn().mockImplementation((ids: string[]) => Promise.resolve(ids.length)),
+        reassignImport: vi.fn().mockImplementation((ids: string[]) => Promise.resolve(ids.length)),
         patch: vi.fn().mockResolvedValue(makeTransaction({ id: 't1' })),
         releaseAbsorbedByImport: vi.fn().mockResolvedValue(2),
         hasAnyByAccountExcludingImport: vi.fn().mockResolvedValue(false)
@@ -60,15 +65,19 @@ function build(overrides: Partial<TransactionImport> = {}): Built {
     const categories: Record<string, ReturnType<typeof vi.fn>> = {
         listForCompany: vi.fn().mockResolvedValue([makeCategory({ id: 'cat-a' })])
     };
+    const rules: Record<string, ReturnType<typeof vi.fn>> = {
+        listForCompany: vi.fn().mockResolvedValue([makeRule({ id: 'rule-1', categoryId: 'cat-a' })])
+    };
     const notify: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined);
     const service: TransactionImportUndoService = new TransactionImportUndoService(
         imports as unknown as TransactionImportDomain,
         accounts as unknown as FinancialAccountDomain,
         transactions as unknown as TransactionDomain,
         categories as unknown as CategoryReaderService,
+        rules as unknown as CategoryRuleService,
         { notify } as unknown as TransactionsChangedService
     );
-    return { service, imports, accounts, transactions, categories, notify };
+    return { service, imports, accounts, transactions, categories, rules, notify };
 }
 
 beforeEach(() => {
@@ -76,7 +85,7 @@ beforeEach(() => {
 });
 
 describe('TransactionImportUndoService', () => {
-    it('trava empresa e conta, remove linhas exclusivas, solta absorvidas e notifica após gravar', async () => {
+    it('trava empresa, conta e lançamentos, remove linhas exclusivas, solta absorvidas e notifica após gravar', async () => {
         const { service, imports, accounts, transactions, notify } = build();
 
         const undone = await service.undo('i1');
@@ -84,6 +93,7 @@ describe('TransactionImportUndoService', () => {
         expect(undone).toEqual({ removed: 1, restored: 0, skipped: [] });
         expect(accounts['lockCompany']).toHaveBeenCalledTimes(1);
         expect(accounts['lockIfActive']).toHaveBeenCalledWith('acc-1');
+        expect(transactions['lockByImport']).toHaveBeenCalledWith('i1');
         expect(transactions['removeByIds']).toHaveBeenCalledWith(['t1']);
         expect(imports['removeChangesByImport']).toHaveBeenCalledWith('i1');
         expect(transactions['releaseAbsorbedByImport']).toHaveBeenCalledWith('i1');
@@ -102,15 +112,16 @@ describe('TransactionImportUndoService', () => {
         expect(failedCase.notify).not.toHaveBeenCalled();
     });
 
-    it('restaura linha atualizada, ignora linha já removida, pula linha editada depois e notifica com zero removidas', async () => {
-        const { service, imports, transactions, notify } = build();
-        transactions['listByImport']?.mockResolvedValue([]);
+    it('trava ao ler, restaura linha atualizada, zera categoria cuja regra foi apagada, ignora removida e pula editada', async () => {
+        const { service, imports, transactions, rules, notify } = build();
+        transactions['lockByImport']?.mockResolvedValue([]);
+        rules['listForCompany']?.mockResolvedValue([]);
         const chgOk = makeTransactionImportChange({
             id: 'chg-ok',
             importId: 'i1',
             transactionId: 'tx-ok',
             kind: 'updated',
-            beforeState: makeTransactionSnapshot({ amountMinor: -5000, categoryId: 'cat-a', categorySource: 'dictionary' }),
+            beforeState: makeTransactionSnapshot({ amountMinor: -5000, categoryId: 'cat-a', categorySource: 'rule', ruleId: 'rule-gone' }),
             afterState: makeTransactionSnapshot({ amountMinor: -6500, categoryId: 'cat-b', categorySource: 'dictionary' }),
             categoryUpdated: true
         });
@@ -130,7 +141,7 @@ describe('TransactionImportUndoService', () => {
         });
         imports['listChangesByImport']?.mockResolvedValue([chgOk, chgEdited, chgGone]);
         imports['listChangesByTransactionIds']?.mockResolvedValue([chgOk, chgEdited, chgGone]);
-        transactions['listByIds']?.mockResolvedValue([
+        transactions['lockByIds']?.mockResolvedValue([
             makeTransaction({
                 id: 'tx-ok',
                 source: 'ofx',
@@ -145,20 +156,31 @@ describe('TransactionImportUndoService', () => {
         const undone = await service.undo('i1');
 
         expect(undone).toEqual({ removed: 0, restored: 1, skipped: ['tx-ed'] });
+        expect(transactions['lockByIds']).toHaveBeenCalledWith(['tx-ok', 'tx-ed', 'tx-gone']);
+        expect(rules['listForCompany']).toHaveBeenCalledTimes(1);
         expect(transactions['patch']).toHaveBeenCalledTimes(1);
         expect(transactions['patch']).toHaveBeenCalledWith(
             'tx-ok',
-            expect.objectContaining({ amountMinor: -5000, categoryId: 'cat-a', categorySource: 'dictionary' })
+            expect.objectContaining({ amountMinor: -5000, categoryId: null, categorySource: 'none', ruleId: null })
         );
         expect(notify).toHaveBeenCalledTimes(1);
     });
 
-    it('em A, B, C ao desfazer B emenda o beforeState de C (ou promove matched) e marca linha em skipped', async () => {
+    it('em A, B, C emenda C só quando o antes de C bate com o depois de B, e promove matched preservando afterState de C', async () => {
         const { service, imports, transactions } = build({ id: 'imp-b' });
-        transactions['listByImport']?.mockResolvedValue([]);
-        const beforeA = makeTransactionSnapshot({ amountMinor: -1000 });
-        const afterB = makeTransactionSnapshot({ amountMinor: -2000 });
-        const afterC = makeTransactionSnapshot({ amountMinor: -3000 });
+        transactions['lockByImport']?.mockResolvedValue([]);
+        const beforeA = makeTransactionSnapshot({ amountMinor: -1000, externalId: 'ofx:F1', description: 'UBER *TRIP' });
+        const afterB = makeTransactionSnapshot({ amountMinor: -2000, externalId: 'ofx:F1', description: 'UBER *TRIP B' });
+        const afterC = makeTransactionSnapshot({ amountMinor: -3000, externalId: 'ofx:F1', description: 'UBER *TRIP C' });
+        const manual99 = makeTransactionSnapshot({ amountMinor: -9900, externalId: 'ofx:F1', description: 'UBER *TRIP B' });
+        const csvC = makeTransactionSnapshot({
+            source: 'csv',
+            externalId: 'csv:nubank:X',
+            date: '2026-09-11',
+            amountMinor: -2000,
+            description: 'Uber',
+            normalizedDescription: 'UBER'
+        });
         const chgB1 = makeTransactionImportChange({
             id: 'b1',
             importId: 'imp-b',
@@ -192,25 +214,82 @@ describe('TransactionImportUndoService', () => {
             transactionId: 'tx-2',
             kind: 'matched',
             beforeState: afterB,
+            afterState: csvC,
+            categoryUpdated: false
+        });
+        const chgB3 = makeTransactionImportChange({
+            id: 'b3',
+            importId: 'imp-b',
+            transactionId: 'tx-3',
+            kind: 'updated',
+            beforeState: beforeA,
             afterState: afterB,
             categoryUpdated: false
         });
-        imports['listChangesByImport']?.mockResolvedValue([chgB1, chgB2]);
-        imports['listChangesByTransactionIds']?.mockResolvedValue([chgB1, chgC1, chgB2, chgC2]);
-        transactions['listByIds']?.mockResolvedValue([
-            makeTransaction({ id: 'tx-1', amountMinor: '-3000' }),
-            makeTransaction({ id: 'tx-2', amountMinor: '-2000' })
+        const chgC3 = makeTransactionImportChange({
+            id: 'c3',
+            importId: 'imp-c',
+            transactionId: 'tx-3',
+            kind: 'updated',
+            beforeState: manual99,
+            afterState: afterC,
+            categoryUpdated: false
+        });
+        imports['listChangesByImport']?.mockResolvedValue([chgB1, chgB2, chgB3]);
+        imports['listChangesByTransactionIds']?.mockResolvedValue([chgB1, chgC1, chgB2, chgC2, chgB3, chgC3]);
+        transactions['lockByIds']?.mockResolvedValue([
+            makeTransaction({ id: 'tx-1', amountMinor: '-3000', description: 'UBER *TRIP C' }),
+            makeTransaction({ id: 'tx-2', source: 'ofx', externalId: 'ofx:F1', amountMinor: '-2000', description: 'UBER *TRIP B' }),
+            makeTransaction({ id: 'tx-3', amountMinor: '-3000', description: 'UBER *TRIP C' })
         ]);
 
         const undone = await service.undo('imp-b');
 
-        expect(undone).toEqual({ removed: 0, restored: 0, skipped: ['tx-1', 'tx-2'] });
+        expect(undone).toEqual({ removed: 0, restored: 1, skipped: ['tx-1', 'tx-3'] });
+        expect(imports['updateChangeBeforeState']).toHaveBeenCalledTimes(1);
         expect(imports['updateChangeBeforeState']).toHaveBeenCalledWith('c1', beforeA, true);
-        expect(imports['promoteChangeToUpdated']).toHaveBeenCalledWith('c2', beforeA, afterB, false);
-        expect(transactions['patch']).not.toHaveBeenCalled();
+        expect(imports['promoteChangeToUpdated']).toHaveBeenCalledWith('c2', beforeA, false);
+        expect(transactions['patch']).toHaveBeenCalledTimes(1);
+        expect(transactions['patch']).toHaveBeenCalledWith(
+            'tx-2',
+            expect.objectContaining({ source: 'csv', externalId: 'csv:nubank:X', date: '2026-09-11', description: 'Uber' })
+        );
     });
 
-    it('em A, B ao desfazer A transfere a posse para B e aplica os dados de B quando casado entre arquivos', async () => {
+    it('entrega em lote os repetidos sem mudar conteúdo e atualiza a contagem do extrato receptor', async () => {
+        const { service, imports, transactions } = build({ id: 'imp-a' });
+        const snap = makeTransactionSnapshot({ externalId: 'ofx:1' });
+        const rows = [
+            makeTransaction({ id: 'tx-1', importId: 'imp-a', externalId: 'ofx:1' }),
+            makeTransaction({ id: 'tx-2', importId: 'imp-a', externalId: 'ofx:2' })
+        ];
+        const c1 = makeTransactionImportChange({
+            id: 'chg-1',
+            importId: 'imp-b',
+            transactionId: 'tx-1',
+            kind: 'matched',
+            beforeState: snap,
+            afterState: snap
+        });
+        const c2 = makeTransactionImportChange({
+            id: 'chg-2',
+            importId: 'imp-b',
+            transactionId: 'tx-2',
+            kind: 'updated'
+        });
+        transactions['lockByImport']?.mockResolvedValue(rows);
+        imports['listChangesByTransactionIds']?.mockResolvedValue([c1, c2]);
+
+        const undone = await service.undo('imp-a');
+
+        expect(undone).toEqual({ removed: 0, restored: 0, skipped: [] });
+        expect(transactions['reassignImport']).toHaveBeenCalledWith(['tx-1', 'tx-2'], 'imp-b');
+        expect(transactions['patch']).not.toHaveBeenCalled();
+        expect(imports['removeChangesByIds']).toHaveBeenCalledWith(['chg-1', 'chg-2']);
+        expect(imports['receiveHandedOverRows']).toHaveBeenCalledWith('imp-b', 2);
+    });
+
+    it('em A, B ao desfazer A transfere a posse para B, aplica os dados de B e atualiza a contagem de B', async () => {
         const { service, imports, transactions } = build({ id: 'imp-a' });
         const rowA = makeTransaction({
             id: 'tx-1',
@@ -254,7 +333,7 @@ describe('TransactionImportUndoService', () => {
             beforeState: beforeSnap,
             afterState: makeTransactionSnapshot({ source: 'model', externalId: 'csv:h2', description: 'UBER' })
         });
-        transactions['listByImport']?.mockResolvedValue([rowA]);
+        transactions['lockByImport']?.mockResolvedValue([rowA]);
         imports['listChangesByTransactionIds']?.mockResolvedValue([followerB, followerC]);
 
         const undone = await service.undo('imp-a');
@@ -266,6 +345,7 @@ describe('TransactionImportUndoService', () => {
             expect.objectContaining({ importId: 'imp-b', source: 'csv', externalId: 'csv:h1', description: 'Uber' })
         );
         expect(imports['removeChangesByIds']).toHaveBeenCalledWith(['chg-b']);
+        expect(imports['receiveHandedOverRows']).toHaveBeenCalledWith('imp-b', 1);
         expect(imports['updateChangeBeforeState']).toHaveBeenCalledWith('chg-c', csvSnap);
     });
 

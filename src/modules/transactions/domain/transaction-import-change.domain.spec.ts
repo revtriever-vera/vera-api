@@ -26,6 +26,8 @@ function build(): { domain: TransactionImportChangeDomain; repo: Record<string, 
         createManyIfAbsent: vi.fn().mockResolvedValue(undefined),
         listByImport: vi.fn().mockResolvedValue([makeRow()]),
         listByTransactionIds: vi.fn().mockResolvedValue([makeRow({ kind: 'matched' })]),
+        findLinksByExternalIds: vi.fn().mockResolvedValue([{ externalId: 'csv:1', transactionId: 'tx-1' }]),
+        listPage: vi.fn().mockResolvedValue([makeRow()]),
         patch: vi.fn().mockResolvedValue(makeRow()),
         softDeleteByIds: vi.fn().mockResolvedValue(1),
         softDeleteByImports: vi.fn().mockResolvedValue(2)
@@ -69,16 +71,25 @@ describe('TransactionImportChangeDomain', () => {
         expect(empty).toEqual([]);
         expect(byTx[0]?.kind).toBe('matched');
         expect(repo['listByTransactionIds']).toHaveBeenCalledTimes(1);
+
+        await expect(domain.findLinksByExternalIds([])).resolves.toEqual([]);
+        expect(repo['findLinksByExternalIds']).not.toHaveBeenCalled();
+        const links = await domain.findLinksByExternalIds(Array.from({ length: 501 }, (_, index: number) => `csv:${String(index)}`));
+        expect(links).toHaveLength(2);
+        expect(repo['findLinksByExternalIds']).toHaveBeenCalledTimes(2);
+
+        const page = await domain.listPage(0, 1000);
+        expect(page[0]).toMatchObject({ id: 'chg-1', kind: 'updated' });
+        expect(repo['listPage']).toHaveBeenCalledWith(0, 1000);
     });
 
-    it('atualiza beforeState, promove matched para updated e remove por ids ou lotes', async () => {
+    it('atualiza beforeState, promove matched para updated preservando afterState e remove por ids ou lotes', async () => {
         const { domain, repo } = build();
         const before = makeTransactionSnapshot({ amountMinor: -1000 });
-        const after = makeTransactionSnapshot({ amountMinor: -2000 });
 
         await domain.updateBeforeState('chg-1', before);
         await domain.updateBeforeState('chg-2', before, true);
-        await domain.promoteToUpdated('chg-3', before, after, true);
+        await domain.promoteToUpdated('chg-3', before, true);
         await expect(domain.removeByIds(['chg-1'])).resolves.toBe(1);
         await expect(domain.removeByImports(['imp-2'])).resolves.toBe(2);
 
@@ -87,7 +98,6 @@ describe('TransactionImportChangeDomain', () => {
         expect(repo['patch']).toHaveBeenNthCalledWith(3, 'chg-3', {
             kind: 'updated',
             beforeState: JSON.stringify(before),
-            afterState: JSON.stringify(after),
             categoryUpdated: true
         });
     });

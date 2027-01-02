@@ -155,6 +155,24 @@ export class TransactionImportsRepository extends TenantRepository<'TransactionI
         await this.updateManyRows({ id, filledNumberLast4: null }, { filledNumberLast4: numberLast4 });
     }
 
+    public async receiveHandedOverRows(id: string, count: number): Promise<void> {
+        if (count <= 0) {
+            return;
+        }
+        const row: TransactionImport | undefined = await this.selectScoped()
+            .selectAll()
+            .where('id', '=', id)
+            .forUpdate()
+            .executeTakeFirst();
+        if (row === undefined) {
+            return;
+        }
+        await this.updateRow(id, {
+            inserted: row.inserted + count,
+            duplicates: Math.max(0, row.duplicates - count)
+        });
+    }
+
     public async listRealPage(offset: number, size: number): Promise<TransactionImport[]> {
         return this.findMany(
             { isSample: false },

@@ -472,3 +472,8 @@ export interface UndoImportResult {
     readonly restored: number;
     readonly skipped: readonly string[];
 }
+
+export interface ChangeExternalIdLink {
+    readonly externalId: string;
+    readonly transactionId: string;
+}

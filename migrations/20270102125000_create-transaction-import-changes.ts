@@ -11,7 +11,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         .addColumn('beforeState', 'jsonb', (col) => col.notNull())
         .addColumn('afterState', 'jsonb', (col) => col.notNull())
         .addColumn('categoryUpdated', 'boolean', (col) => col.notNull().defaultTo(false))
-        .addColumn('createdAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`now()`))
+        .addColumn('createdAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`clock_timestamp()`))
         .addColumn('updatedAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`now()`))
         .addColumn('deletedAt', 'timestamptz')
         .execute();
@@ -23,6 +23,9 @@ export async function up(db: Kysely<unknown>): Promise<void> {
         db
     );
     await sql`CREATE INDEX "TransactionImportChanges_companyId_importId_idx" ON "TransactionImportChanges" ("companyId", "importId") WHERE "deletedAt" IS NULL`.execute(
+        db
+    );
+    await sql`CREATE INDEX "TransactionImportChanges_companyId_afterExternalId_idx" ON "TransactionImportChanges" ("companyId", ("afterState"->>'externalId')) WHERE "deletedAt" IS NULL`.execute(
         db
     );
 

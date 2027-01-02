@@ -108,8 +108,28 @@ export class TransactionDomain {
         return rows;
     }
 
-    public async listByImport(importId: string): Promise<Transaction[]> {
-        return this.transactions.listByImport(importId);
+    public async lockByIds(ids: readonly string[]): Promise<Transaction[]> {
+        const unique: string[] = [...new Set<string>(ids)].toSorted((left: string, right: string): number => left.localeCompare(right));
+        if (unique.length === 0) {
+            return [];
+        }
+        const rows: Transaction[] = [];
+        for (const chunk of chunkOf(unique, INGESTION_CHUNK_SIZE)) {
+            rows.push(...(await this.transactions.lockByIds(chunk)));
+        }
+        return rows;
+    }
+
+    public async lockByImport(importId: string): Promise<Transaction[]> {
+        return this.transactions.lockByImport(importId);
+    }
+
+    public async reassignImport(ids: readonly string[], importId: string): Promise<number> {
+        let updated: number = 0;
+        for (const chunk of chunkOf(ids, INGESTION_CHUNK_SIZE)) {
+            updated += await this.transactions.reassignImport(chunk, importId);
+        }
+        return updated;
     }
 
     public async totals(filter: TransactionFilter): Promise<TransactionTotals> {
