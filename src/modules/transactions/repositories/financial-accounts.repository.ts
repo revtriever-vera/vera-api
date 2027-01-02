@@ -75,9 +75,19 @@ export class FinancialAccountsRepository extends TenantRepository<'FinancialAcco
         return Number(row?.total ?? 0);
     }
 
+    public async lockCompany(): Promise<void> {
+        // eslint-disable-next-line local/repository-escape -- o advisory lock não tem linha nem tabela: serializa a resolução e criação de contas de uma company
+        await this.rawSql`SELECT pg_advisory_xact_lock(hashtext(${'financial-accounts:' + this.companyId}))`.execute(this.db);
+    }
+
     public async lockById(id: string): Promise<FinancialAccount | null> {
         const row: FinancialAccount | undefined = await this.selectScoped().selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
         return row ?? null;
+    }
+
+    public async fillNumberLast4(id: string, numberLast4: string): Promise<FinancialAccount | null> {
+        const updated: FinancialAccount[] = await this.updateManyRows({ id, numberLast4: null }, { numberLast4 });
+        return updated[0] ?? null;
     }
 
     public async rename(id: string, name: string): Promise<FinancialAccount | null> {

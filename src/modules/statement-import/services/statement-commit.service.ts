@@ -50,10 +50,13 @@ interface Target {
     readonly created: boolean;
 }
 
-interface ResolvedUpload {
+interface PreparedUpload {
     readonly file: ParsedFile;
-    readonly existing: FinancialAccount | null;
+    readonly target: Target;
 }
+
+type ResolvedAccount = Exclude<AccountResolution<FinancialAccount>, { readonly kind: 'ambiguous' }>;
+type ExistingResolution = Extract<AccountResolution<FinancialAccount>, { readonly kind: 'existing' }>;
 
 interface Batch {
     readonly statement: ParsedStatement;
@@ -103,16 +106,16 @@ export class StatementCommitService {
 
     public async commit(upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Promise<ImportCommitView> {
         const startedAt: number = Date.now();
-        const resolved: ResolvedUpload = await this.prepareUpload(upload, input);
+        const prepared: PreparedUpload = await this.prepareUpload(upload, input);
         const batch: Batch = {
-            statement: resolved.file.statement,
-            format: input.format ?? resolved.file.detectedFormat,
+            statement: prepared.file.statement,
+            format: input.format ?? prepared.file.detectedFormat,
             channel,
             fileName: sanitizeFileName(upload.originalname),
-            sha256: resolved.file.sha256,
-            sizeBytes: resolved.file.sizeBytes
+            sha256: prepared.file.sha256,
+            sizeBytes: prepared.file.sizeBytes
         };
-        return this.save(batch, input, resolved.existing, startedAt);
+        return this.save(batch, prepared.target, startedAt);
     }
 
     public async commitPreview(input: ModelCommitInput, channel: ImportChannel): Promise<ImportCommitView> {
@@ -120,7 +123,7 @@ export class StatementCommitService {
         const explicit: FinancialAccount | null = await this.explicitExistingOf(input);
         const open: OpenModelPreview = await this.previews.requireOpen(input.previewId);
         const statement: ParsedStatement = statementOfReading(open.reading);
-        const existing: FinancialAccount | null = explicit ?? (await this.resolveExisting(statement, input));
+        const target: Target = await this.acquirePreviewTarget(explicit, statement, input);
         const batch: Batch = {
             statement,
             format: MODEL_FORMAT,
@@ -129,9 +132,7 @@ export class StatementCommitService {
             sha256: open.preview.fileSha256,
             sizeBytes: undefined
         };
-        this.assertReady(batch.statement, existing);
-        await this.previews.consume(input.previewId);
-        return this.save(batch, input, existing, startedAt);
+        return this.save(batch, target, startedAt);
     }
 
     private async explicitExistingOf(input: AccountChoice): Promise<FinancialAccount | null> {
@@ -142,25 +143,54 @@ export class StatementCommitService {
         return this.parser.parse(upload.buffer, { format: input.format, mapping: input.mapping, currency });
     }
 
-    private async prepareUpload(upload: UploadedStatement, input: CommitInput): Promise<ResolvedUpload> {
+    private async prepareUpload(upload: UploadedStatement, input: CommitInput): Promise<PreparedUpload> {
         const explicit: FinancialAccount | null = await this.explicitExistingOf(input);
         const initial: ParsedFile = this.parseUpload(upload, input, explicit?.currency ?? null);
         if (explicit !== null) {
-            return { file: initial, existing: explicit };
+            this.assertReady(initial.statement, explicit);
+            return { file: initial, target: { account: explicit, created: false } };
         }
         this.assertReady(initial.statement, null);
-        const existing: FinancialAccount | null = await this.resolveExisting(initial.statement, input);
-        if (existing === null || initial.statement.currency !== null || existing.currency === DEFAULT_CURRENCY) {
-            return { file: initial, existing };
-        }
-        return { file: this.parseUpload(upload, input, existing.currency), existing };
+        const target: Target = await this.acquireTarget(initial.statement, input, null);
+        return { file: this.reparseForCurrency(upload, input, initial, target.account), target };
     }
 
-    private async resolveExisting(statement: ParsedStatement, input: AccountChoice): Promise<FinancialAccount | null> {
-        if (choiceModeOf(input) !== 'auto') {
-            return null;
+    private reparseForCurrency(upload: UploadedStatement, input: CommitInput, initial: ParsedFile, account: FinancialAccount): ParsedFile {
+        if (initial.statement.currency !== null || account.currency === DEFAULT_CURRENCY) {
+            return initial;
         }
-        const accounts: FinancialAccount[] = await this.accounts.list();
+        return this.parseUpload(upload, input, account.currency);
+    }
+
+    private async acquirePreviewTarget(
+        explicit: FinancialAccount | null,
+        statement: ParsedStatement,
+        input: ModelCommitInput
+    ): Promise<Target> {
+        if (explicit !== null) {
+            this.assertReady(statement, explicit);
+            await this.previews.consume(input.previewId);
+            return { account: explicit, created: false };
+        }
+        this.assertReady(statement, null);
+        return this.acquireTarget(statement, input, input.previewId);
+    }
+
+    private async acquireTarget(statement: ParsedStatement, input: AccountChoice, previewId: string | null): Promise<Target> {
+        return this.accounts.withAccountLock((): Promise<Target> => this.resolveLockedTarget(statement, input, previewId));
+    }
+
+    private async resolveLockedTarget(statement: ParsedStatement, input: AccountChoice, previewId: string | null): Promise<Target> {
+        const resolution: ResolvedAccount =
+            choiceModeOf(input) === 'auto' ? this.resolveOrThrow(statement, await this.accounts.list()) : { kind: 'create' };
+        if (resolution.kind === 'create') {
+            await this.consumePreview(previewId);
+            return this.createTarget(input, statement);
+        }
+        return this.prepareExistingTarget(resolution, statement, previewId);
+    }
+
+    private resolveOrThrow(statement: ParsedStatement, accounts: readonly FinancialAccount[]): ResolvedAccount {
         const resolution: AccountResolution<FinancialAccount> = resolveAccount(
             statement.accountHint,
             statement.accountKind,
@@ -172,17 +202,30 @@ export class StatementCommitService {
                 resolution.candidates.map((account: FinancialAccount): AccountOption => toAccountOption(account))
             );
         }
-        return resolution.kind === 'existing' ? resolution.account : null;
+        return resolution;
     }
 
-    private async save(
-        batch: Batch,
-        input: AccountChoice,
-        existing: FinancialAccount | null,
-        startedAt: number
-    ): Promise<ImportCommitView> {
-        this.assertReady(batch.statement, existing);
-        const target: Target = existing === null ? await this.createTarget(input, batch.statement) : { account: existing, created: false };
+    private async prepareExistingTarget(
+        resolution: ExistingResolution,
+        statement: ParsedStatement,
+        previewId: string | null
+    ): Promise<Target> {
+        this.assertReady(statement, resolution.account);
+        await this.consumePreview(previewId);
+        const account: FinancialAccount =
+            resolution.fillLast4 === null
+                ? resolution.account
+                : await this.accounts.fillNumberLast4(resolution.account.id, resolution.fillLast4);
+        return { account, created: false };
+    }
+
+    private async consumePreview(previewId: string | null): Promise<void> {
+        if (previewId !== null) {
+            await this.previews.consume(previewId);
+        }
+    }
+
+    private async save(batch: Batch, target: Target, startedAt: number): Promise<ImportCommitView> {
         try {
             const view: ImportCommitView = await this.run(target.account, batch);
             this.report(batch, view, startedAt);

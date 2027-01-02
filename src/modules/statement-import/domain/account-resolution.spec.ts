@@ -47,7 +47,7 @@ describe('resolveAccount', () => {
         const accounts: AccountCandidate[] = [CASH, SAMPLE, NUBANK, ITAU];
         const result = resolveAccount({ institution: 'ITAU UNIBANCO', numberLast4: '5678' }, 'checking', 'BRL', accounts);
 
-        expect(result).toEqual({ kind: 'existing', account: ITAU });
+        expect(result).toEqual({ kind: 'existing', account: ITAU, fillLast4: null });
     });
 
     it('cria conta nova quando o arquivo identifica outra instituição ou outro final que ainda não existe', () => {
@@ -67,14 +67,116 @@ describe('resolveAccount', () => {
         });
     });
 
+    it('respeita o tipo do extrato em todos os caminhos: fatura nunca entra em conta corrente nem o contrário, mesmo com o mesmo final', () => {
+        expect(resolveAccount({ institution: 'Itaú', numberLast4: '5678' }, 'credit_card', 'BRL', [ITAU])).toEqual({ kind: 'create' });
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: '4321' }, 'checking', 'BRL', [NUBANK])).toEqual({ kind: 'create' });
+        expect(resolveAccount({ institution: null, numberLast4: '5678' }, 'credit_card', 'BRL', [ITAU])).toEqual({ kind: 'create' });
+        expect(resolveAccount(null, 'credit_card', 'BRL', [ITAU])).toEqual({ kind: 'create' });
+        expect(resolveAccount(null, 'checking', 'BRL', [NUBANK])).toEqual({ kind: 'create' });
+    });
+
+    it('conta guardada como other não casa em silêncio quando o extrato identifica o tipo: pede a escolha', () => {
+        const itauOther: AccountCandidate = account('itau-other', {
+            kind: 'other',
+            institutionName: 'Itaú',
+            numberLast4: '5678'
+        });
+        const nubankOtherNoLast4: AccountCandidate = account('nu-other', {
+            kind: 'other',
+            institutionName: 'Nubank',
+            numberLast4: null
+        });
+
+        expect(resolveAccount({ institution: 'Itaú', numberLast4: '5678' }, 'checking', 'BRL', [itauOther])).toEqual({
+            kind: 'ambiguous',
+            candidates: [itauOther]
+        });
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: '4321' }, 'credit_card', 'BRL', [nubankOtherNoLast4])).toEqual({
+            kind: 'ambiguous',
+            candidates: [nubankOtherNoLast4]
+        });
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: null }, 'credit_card', 'BRL', [nubankOtherNoLast4])).toEqual({
+            kind: 'ambiguous',
+            candidates: [nubankOtherNoLast4]
+        });
+        expect(resolveAccount(null, 'checking', 'BRL', [itauOther])).toEqual({
+            kind: 'ambiguous',
+            candidates: [itauOther]
+        });
+    });
+
+    it('uma só conta do mesmo banco e tipo sem final guardado recebe o arquivo com final e sinaliza fillLast4', () => {
+        const nubankCardNoLast4: AccountCandidate = account('nu-card', {
+            kind: 'credit_card',
+            institutionName: 'Nubank',
+            numberLast4: null
+        });
+        const secondNoLast4: AccountCandidate = account('nu-card-2', {
+            kind: 'credit_card',
+            institutionName: 'Nubank',
+            numberLast4: null
+        });
+
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: '4321' }, 'credit_card', 'BRL', [nubankCardNoLast4])).toEqual({
+            kind: 'existing',
+            account: nubankCardNoLast4,
+            fillLast4: '4321'
+        });
+        expect(
+            resolveAccount({ institution: 'Nubank', numberLast4: '4321' }, 'credit_card', 'BRL', [nubankCardNoLast4, secondNoLast4])
+        ).toEqual({
+            kind: 'ambiguous',
+            candidates: [nubankCardNoLast4, secondNoLast4]
+        });
+    });
+
+    it('quando nenhuma conta casa pelo banco mas há conta compatível sem banco guardado, pede escolha em vez de criar outra', () => {
+        const unnamedOther: AccountCandidate = account('unnamed-other', {
+            kind: 'other',
+            institutionName: null,
+            numberLast4: null
+        });
+        const unnamedChecking: AccountCandidate = account('unnamed-checking', {
+            kind: 'checking',
+            institutionName: null,
+            numberLast4: null
+        });
+
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: '4321' }, 'credit_card', 'BRL', [unnamedOther])).toEqual({
+            kind: 'ambiguous',
+            candidates: [unnamedOther]
+        });
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: null }, 'credit_card', 'BRL', [unnamedOther])).toEqual({
+            kind: 'ambiguous',
+            candidates: [unnamedOther]
+        });
+        expect(resolveAccount({ institution: 'Nubank', numberLast4: '4321' }, 'credit_card', 'BRL', [unnamedChecking])).toEqual({
+            kind: 'create'
+        });
+    });
+
+    it('nome de banco curto casa por igualdade (BB) sem casar parcialmente com nome maior (BBVA)', () => {
+        const bb: AccountCandidate = account('bb', { kind: 'checking', institutionName: 'BB', numberLast4: '1234' });
+        const bbva: AccountCandidate = account('bbva', { kind: 'checking', institutionName: 'BBVA', numberLast4: '1234' });
+
+        expect(resolveAccount({ institution: 'BB', numberLast4: '1234' }, 'checking', 'BRL', [bbva, bb])).toEqual({
+            kind: 'existing',
+            account: bb,
+            fillLast4: null
+        });
+        expect(resolveAccount({ institution: 'BB', numberLast4: '1234' }, 'checking', 'BRL', [bbva])).toEqual({ kind: 'create' });
+    });
+
     it('só com instituição, usa o tipo do extrato quando ele existe e pede escolha quando há empate', () => {
         expect(resolveAccount({ institution: 'Itaú', numberLast4: null }, 'checking', 'BRL', [ITAU, ITAU_CARD])).toEqual({
             kind: 'existing',
-            account: ITAU
+            account: ITAU,
+            fillLast4: null
         });
         expect(resolveAccount({ institution: 'Itaú', numberLast4: null }, 'credit_card', 'BRL', [ITAU, ITAU_CARD])).toEqual({
             kind: 'existing',
-            account: ITAU_CARD
+            account: ITAU_CARD,
+            fillLast4: null
         });
         expect(resolveAccount({ institution: 'Itaú', numberLast4: null }, null, 'BRL', [ITAU, ITAU_CARD])).toEqual({
             kind: 'ambiguous',
@@ -91,7 +193,8 @@ describe('resolveAccount', () => {
 
         expect(resolveAccount({ institution: null, numberLast4: '5678' }, null, 'BRL', [ITAU, NUBANK])).toEqual({
             kind: 'existing',
-            account: ITAU
+            account: ITAU,
+            fillLast4: null
         });
         expect(resolveAccount({ institution: null, numberLast4: '5678' }, null, 'BRL', [ITAU, sameLast4])).toEqual({
             kind: 'ambiguous',
@@ -101,7 +204,11 @@ describe('resolveAccount', () => {
 
     it('sem identificação de conta: cria se não há conta, usa a única possível e pede escolha com mais de uma', () => {
         expect(resolveAccount(null, null, null, [CASH, SAMPLE])).toEqual({ kind: 'create' });
-        expect(resolveAccount(null, null, null, [CASH, SAMPLE, NUBANK])).toEqual({ kind: 'existing', account: NUBANK });
+        expect(resolveAccount(null, null, null, [CASH, SAMPLE, NUBANK])).toEqual({
+            kind: 'existing',
+            account: NUBANK,
+            fillLast4: null
+        });
         expect(resolveAccount(null, null, null, [ITAU, NUBANK])).toEqual({ kind: 'ambiguous', candidates: [ITAU, NUBANK] });
         expect(resolveAccount({ institution: null, numberLast4: null }, null, 'USD', [ITAU])).toEqual({ kind: 'create' });
     });

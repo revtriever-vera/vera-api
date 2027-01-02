@@ -18,6 +18,8 @@ function build(): {
     const accounts: Record<string, ReturnType<typeof vi.fn>> = {
         upsertProvider: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'p' })),
         createFile: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'f' })),
+        fillNumberLast4: vi.fn().mockResolvedValue(makeFinancialAccount({ id: 'f', numberLast4: '4321' })),
+        lockCompany: vi.fn().mockResolvedValue(undefined),
         require: vi
             .fn()
             .mockImplementation((id: string) =>
@@ -98,5 +100,25 @@ describe('FinancialAccountService', () => {
         const { service } = build();
 
         await expect(service.list()).resolves.toHaveLength(1);
+    });
+
+    it('completa os 4 dígitos finais e executa operação crítica sob trava da empresa', async () => {
+        const { service, accounts } = build();
+        const order: string[] = [];
+        accounts['lockCompany']?.mockImplementation(() => {
+            order.push('lock');
+            return Promise.resolve();
+        });
+
+        const updated = await service.fillNumberLast4('f', '4321');
+        const result = await service.withAccountLock(() => {
+            order.push('work');
+            return Promise.resolve('ok');
+        });
+
+        expect(updated.numberLast4).toBe('4321');
+        expect(accounts['fillNumberLast4']).toHaveBeenCalledWith('f', '4321');
+        expect(result).toBe('ok');
+        expect(order).toEqual(['lock', 'work']);
     });
 });

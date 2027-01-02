@@ -65,12 +65,24 @@ export class FinancialAccountDomain {
         return account;
     }
 
+    public async lockCompany(): Promise<void> {
+        await this.accounts.lockCompany();
+    }
+
     public async lock(id: string): Promise<FinancialAccount> {
         const account: FinancialAccount | null = await this.accounts.lockById(id);
         if (account === null) {
             throw new AccountNotFoundError(id);
         }
         return account;
+    }
+
+    public async fillNumberLast4(id: string, numberLast4: string): Promise<FinancialAccount> {
+        const updated: FinancialAccount | null = await this.accounts.fillNumberLast4(id, numberLast4);
+        if (updated !== null) {
+            return updated;
+        }
+        return this.require(id);
     }
 
     public async findByIds(ids: readonly string[]): Promise<FinancialAccount[]> {

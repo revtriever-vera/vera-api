@@ -27,6 +27,16 @@ export class FinancialAccountService {
         return this.accounts.createFile(input);
     }
 
+    public async fillNumberLast4(id: string, numberLast4: string): Promise<FinancialAccount> {
+        return this.accounts.fillNumberLast4(id, numberLast4);
+    }
+
+    @UsingTransaction()
+    public async withAccountLock<T>(operation: () => Promise<T>): Promise<T> {
+        await this.accounts.lockCompany();
+        return operation();
+    }
+
     public async list(): Promise<FinancialAccount[]> {
         return this.accounts.listAll();
     }

@@ -13,7 +13,9 @@ function build(
         upsertProvider: vi.fn().mockImplementation((data: object) => Promise.resolve(makeFinancialAccount({ ...data }))),
         findById: vi.fn().mockResolvedValue(found),
         findByProvider: vi.fn().mockResolvedValue(null),
+        lockCompany: vi.fn().mockResolvedValue(undefined),
         lockById: vi.fn().mockResolvedValue(found),
+        fillNumberLast4: vi.fn().mockResolvedValue(found),
         rename: vi.fn().mockResolvedValue(found),
         findByIds: vi.fn().mockResolvedValue([]),
         listAll: vi.fn().mockResolvedValue([]),
@@ -88,7 +90,13 @@ describe('FinancialAccountDomain', () => {
         const { domain, repo } = build();
 
         await expect(domain.require('a1')).resolves.toMatchObject({ id: 'a1' });
+        await expect(domain.lockCompany()).resolves.toBeUndefined();
+        expect(repo['lockCompany']).toHaveBeenCalledTimes(1);
         await expect(domain.lock('a1')).resolves.toMatchObject({ id: 'a1' });
+        await expect(domain.fillNumberLast4('a1', '4321')).resolves.toMatchObject({ id: 'a1' });
+        expect(repo['fillNumberLast4']).toHaveBeenCalledWith('a1', '4321');
+        repo['fillNumberLast4']?.mockResolvedValueOnce(null);
+        await expect(domain.fillNumberLast4('a1', '4321')).resolves.toMatchObject({ id: 'a1' });
         await expect(domain.rename('a1', 'Novo')).resolves.toMatchObject({ id: 'a1' });
         await expect(domain.removeMany([])).resolves.toEqual([]);
         await expect(domain.removeMany(['a1'])).resolves.toHaveLength(1);

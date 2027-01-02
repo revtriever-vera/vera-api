@@ -54,6 +54,8 @@ function build(
         list: vi.fn().mockResolvedValue([]),
         requireById: vi.fn().mockResolvedValue(ACCOUNT),
         createFileAccount: vi.fn().mockResolvedValue({ ...ACCOUNT, id: 'acc-new', name: 'Nova' }),
+        fillNumberLast4: vi.fn((id: string, numberLast4: string) => Promise.resolve({ ...ACCOUNT, id, numberLast4 })),
+        withAccountLock: vi.fn(<T>(operation: () => Promise<T>): Promise<T> => operation()),
         removeFileAccount: vi.fn().mockResolvedValue(undefined)
     };
     const logs = { record: vi.fn(), rollbackFailed: vi.fn() };
@@ -286,8 +288,18 @@ describe('StatementCommitService', () => {
         const { application, accounts, imports } = build();
         const other = { ...ACCOUNT, id: 'acc-2', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' };
         accounts.list.mockResolvedValue([ACCOUNT, other]);
+        const mapping = {
+            delimiter: ';' as const,
+            hasHeader: true,
+            dateColumn: 0,
+            descriptionColumn: 1,
+            amountColumn: 2,
+            dateFormat: 'dd/MM/yyyy' as const,
+            decimalSeparator: ',' as const,
+            invertSign: false
+        };
 
-        await expect(application.commit(upload('nubank-cartao.csv'), {}, 'upload')).rejects.toSatisfy(
+        await expect(application.commit(upload('generico-ponto-virgula.csv'), { mapping }, 'upload')).rejects.toSatisfy(
             (error: unknown) =>
                 error instanceof AccountSelectionRequiredError &&
                 error.code === 'imports.account_selection_required' &&
@@ -296,6 +308,71 @@ describe('StatementCommitService', () => {
         );
         expect(imports.record).not.toHaveBeenCalled();
         expect(accounts.createFileAccount).not.toHaveBeenCalled();
+    });
+
+    it('devolve todos os parecidos sem cortar em 50', async () => {
+        const similar = Array.from({ length: 60 }, (_, index: number) => ({
+            transactionId: `tx-new-${String(index)}`,
+            existingTransactionId: `tx-old-${String(index)}`,
+            date: '2026-09-09',
+            amountMinor: -3250,
+            description: `Nova ${String(index)}`,
+            existingDate: '2026-09-09',
+            existingDescription: `Antiga ${String(index)}`
+        }));
+        const { application, accounts } = build(() =>
+            Promise.resolve({ inserted: 60, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar })
+        );
+        accounts.list.mockResolvedValue([ACCOUNT]);
+
+        const result = await application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload');
+
+        expect(result.similar).toHaveLength(60);
+        expect(result.similar).toEqual(similar);
+    });
+
+    it('completa o final na conta única do mesmo banco e tipo sem final guardado e lê contas dentro da trava', async () => {
+        const { application, accounts, imports } = build();
+        const withoutLast4 = { ...ACCOUNT, id: 'acc-nu-csv', numberLast4: null };
+        const order: string[] = [];
+        accounts.withAccountLock.mockImplementation(async <T>(operation: () => Promise<T>): Promise<T> => {
+            order.push('lock-enter');
+            const out: T = await operation();
+            order.push('lock-exit');
+            return out;
+        });
+        accounts.list.mockImplementation(() => {
+            order.push('list');
+            return Promise.resolve([withoutLast4]);
+        });
+        accounts.fillNumberLast4.mockImplementation((id: string, numberLast4: string) => {
+            order.push('fill');
+            return Promise.resolve({ ...withoutLast4, id, numberLast4 });
+        });
+
+        await application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload');
+
+        expect(order).toEqual(['lock-enter', 'list', 'fill', 'lock-exit']);
+        expect(accounts.fillNumberLast4).toHaveBeenCalledWith('acc-nu-csv', '4321');
+        expect(accounts.createFileAccount).not.toHaveBeenCalled();
+        expect(imports.record).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-nu-csv' }));
+    });
+
+    it('CSV da conta Nubank não cai na única conta do Itaú e cria conta Nubank sob trava', async () => {
+        const { application, accounts } = build();
+        const itau = { ...ACCOUNT, id: 'acc-itau', kind: 'checking', name: 'Itaú', institutionName: 'Itaú', numberLast4: '5678' };
+        accounts.list.mockResolvedValue([itau]);
+
+        await application.commit(upload('nubank-conta.csv'), {}, 'upload');
+
+        expect(accounts.withAccountLock).toHaveBeenCalledTimes(1);
+        expect(accounts.createFileAccount).toHaveBeenCalledWith({
+            kind: 'checking',
+            name: 'Nubank',
+            institutionName: 'Nubank',
+            numberLast4: null,
+            currency: 'BRL'
+        });
     });
 });
 
