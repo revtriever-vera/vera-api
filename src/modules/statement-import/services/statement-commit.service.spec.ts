@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fixture } from '../../../../test/support/statement-fixtures';
-import { FinancialAccountService } from '../../transactions/services/financial-account.service';
+import { FinancialAccountService, Last4Reservation } from '../../transactions/services/financial-account.service';
 import { TransactionImportService } from '../../transactions/services/transaction-import.service';
 import { TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
 import { TransactionFingerprintService } from '../../transactions/services/transaction-fingerprint.service';
@@ -20,6 +20,11 @@ const ACCOUNT = {
     currency: 'BRL',
     isSample: false
 };
+
+interface MockReservedLast4 {
+    readonly account: typeof ACCOUNT;
+    readonly reservation: Last4Reservation | null;
+}
 
 function view(overrides: Record<string, unknown> = {}) {
     return {
@@ -54,7 +59,7 @@ function build(
         list: vi.fn().mockResolvedValue([]),
         requireById: vi.fn().mockResolvedValue(ACCOUNT),
         createFileAccount: vi.fn().mockResolvedValue({ ...ACCOUNT, id: 'acc-new', name: 'Nova' }),
-        reserveNumberLast4: vi.fn((id: string, numberLast4: string) =>
+        reserveNumberLast4: vi.fn((id: string, numberLast4: string): Promise<MockReservedLast4> =>
             Promise.resolve({ account: { ...ACCOUNT, id, numberLast4 }, reservation: { numberLast4, priorImportIds: [] } })
         ),
         releaseNumberLast4: vi.fn().mockResolvedValue(true),

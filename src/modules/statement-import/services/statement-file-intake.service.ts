@@ -51,7 +51,6 @@ export interface StatementReading {
     readonly suggestedAccountId: string | null;
     readonly institution: string | null;
     readonly numberLast4: string | null;
-    readonly accountKind: NewAccountKind | null;
     readonly alreadyImportedAt: string | null;
     readonly uncategorized: number | null;
     readonly sample: readonly SampleRow[];
