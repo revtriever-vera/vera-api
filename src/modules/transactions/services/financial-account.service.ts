@@ -96,6 +96,7 @@ export class FinancialAccountService {
         await this.accounts.lockCompany();
         const account: FinancialAccount | null = await this.accounts.find(id);
         if (account === null) {
+            await this.imports.removeByAccounts([id]);
             return false;
         }
         if (account.provider !== null) {

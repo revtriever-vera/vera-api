@@ -136,6 +136,7 @@ describe('FinancialAccountService', () => {
         const missing = build();
         missing.accounts['find']?.mockResolvedValueOnce(null);
         await expect(missing.service.removeFileAccountIfUnused('f', 'imp-fail')).resolves.toBe(false);
+        expect(missing.imports['removeByAccounts']).toHaveBeenCalledWith(['f']);
         expect(missing.accounts['removeMany']).not.toHaveBeenCalled();
     });
 
