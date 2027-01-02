@@ -14,16 +14,12 @@ export class MonthlyPlansRepository extends TenantRepository<'SpendingMonthlyPla
     public async findEffective(month: string): Promise<MonthlyPlanRow[]> {
         return this.selectScoped()
             .selectAll()
-            .distinctOn('kind')
-            .where('effectiveFrom', '<=', month)
-            .where('defined', '=', true)
+            .distinctOn(['kind', 'defined'])
+            .where((eb) => eb.or([eb.and([eb('effectiveFrom', '<=', month), eb('defined', '=', true)]), eb('effectiveFrom', '=', month)]))
             .orderBy('kind')
+            .orderBy('defined')
             .orderBy('effectiveFrom', 'desc')
             .execute();
-    }
-
-    public async findForMonth(month: string): Promise<MonthlyPlanRow[]> {
-        return this.selectScoped().selectAll().where('effectiveFrom', '=', month).execute();
     }
 
     public async findLatestBefore(kind: MonthlyPlanKind, month: string): Promise<MonthlyPlanRow | null> {

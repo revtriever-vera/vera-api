@@ -12,8 +12,24 @@ import {
 } from './monthly-plan.types';
 import { MonthlyPlanConflictError } from './spending-summary.errors';
 
-function indexByKind(rows: readonly MonthlyPlanRow[]): ReadonlyMap<string, MonthlyPlanRow> {
-    return new Map(rows.map((row: MonthlyPlanRow): [string, MonthlyPlanRow] => [row.kind, row]));
+function indexActive(rows: readonly MonthlyPlanRow[]): ReadonlyMap<string, MonthlyPlanRow> {
+    const active: Map<string, MonthlyPlanRow> = new Map();
+    for (const row of rows) {
+        if (row.defined) {
+            active.set(row.kind, row);
+        }
+    }
+    return active;
+}
+
+function indexOwn(rows: readonly MonthlyPlanRow[], month: string): ReadonlyMap<string, MonthlyPlanRow> {
+    const own: Map<string, MonthlyPlanRow> = new Map();
+    for (const row of rows) {
+        if (row.effectiveFrom === month) {
+            own.set(row.kind, row);
+        }
+    }
+    return own;
 }
 
 function amountOf(row: MonthlyPlanRow | null): number | null {
@@ -109,12 +125,9 @@ export class MonthlyPlanDomain {
     public constructor(private readonly plans: MonthlyPlansRepository) {}
 
     public async effective(month: string): Promise<EffectiveMonthlyPlan> {
-        const [activeRows, ownRows]: [MonthlyPlanRow[], MonthlyPlanRow[]] = await Promise.all([
-            this.plans.findEffective(month),
-            this.plans.findForMonth(month)
-        ]);
-        const activeByKind: ReadonlyMap<string, MonthlyPlanRow> = indexByKind(activeRows);
-        const ownByKind: ReadonlyMap<string, MonthlyPlanRow> = indexByKind(ownRows);
+        const rows: MonthlyPlanRow[] = await this.plans.findEffective(month);
+        const activeByKind: ReadonlyMap<string, MonthlyPlanRow> = indexActive(rows);
+        const ownByKind: ReadonlyMap<string, MonthlyPlanRow> = indexOwn(rows, month);
         return {
             income: resolvePlanValue(activeByKind.get('income') ?? null, ownByKind.get('income') ?? null),
             savingsGoal: resolvePlanValue(activeByKind.get('savings_goal') ?? null, ownByKind.get('savings_goal') ?? null)

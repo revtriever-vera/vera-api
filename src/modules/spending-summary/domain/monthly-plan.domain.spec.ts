@@ -25,20 +25,18 @@ function planRow(overrides: Partial<MonthlyPlanRow> = {}): MonthlyPlanRow {
 function build() {
     TransactionalContext.set({ withTransaction: async <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DatabaseClient);
     const findEffective = vi.fn().mockResolvedValue([]);
-    const findForMonth = vi.fn().mockResolvedValue([]);
     const findLatestBefore = vi.fn().mockResolvedValue(null);
     const lock = vi.fn().mockResolvedValue(planRow());
     const saveValue = vi.fn().mockResolvedValue('rev-new');
     const listRecorded = vi.fn().mockResolvedValue([]);
     const domain = new MonthlyPlanDomain({
         findEffective,
-        findForMonth,
         findLatestBefore,
         lock,
         saveValue,
         listRecorded
     } as unknown as MonthlyPlansRepository);
-    return { domain, findEffective, findForMonth, findLatestBefore, lock, saveValue, listRecorded };
+    return { domain, findEffective, findLatestBefore, lock, saveValue, listRecorded };
 }
 
 describe('MonthlyPlanDomain', () => {
@@ -51,13 +49,10 @@ describe('MonthlyPlanDomain', () => {
         });
     });
 
-    it('converte valores em centavos e preserva a revisão própria quando o mês voltou a herdar', async () => {
-        const { domain, findEffective, findForMonth } = build();
+    it('converte valores em centavos e preserva a revisão própria em uma consulta só quando o mês voltou a herdar', async () => {
+        const { domain, findEffective } = build();
         findEffective.mockResolvedValue([
             planRow({ kind: 'income', effectiveFrom: '2026-10', defined: true, amountMinor: '780000', revision: 'rev-oct' }),
-            planRow({ id: 'row-2', kind: 'savings_goal', effectiveFrom: '2026-12', defined: true, amountMinor: null, revision: 'rev-goal' })
-        ]);
-        findForMonth.mockResolvedValue([
             planRow({
                 id: 'row-dec',
                 kind: 'income',
@@ -73,6 +68,8 @@ describe('MonthlyPlanDomain', () => {
             income: { amountMinor: 780_000, effectiveFrom: '2026-10', revision: 'rev-reverted' },
             savingsGoal: { amountMinor: null, effectiveFrom: null, revision: 'rev-goal' }
         });
+        expect(findEffective).toHaveBeenCalledTimes(1);
+        expect(findEffective).toHaveBeenCalledWith('2026-12');
     });
 
     it('grava o primeiro valor indicando que o mês antes herdava', async () => {
