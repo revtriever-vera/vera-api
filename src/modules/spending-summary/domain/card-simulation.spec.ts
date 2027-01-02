@@ -4,7 +4,6 @@ import { row } from '../../../../test/support/surplus-transaction';
 import { DateUtil } from '../../../shared/utils/date.util';
 import { transactionPairs } from '../../recurring/services/transaction-pairs';
 import { reconcileCardPayments } from './card-statements';
-import { SurplusTransaction } from './monthly-surplus.types';
 
 const shift = (date: string, days: number): string => DateUtil.shiftIsoDate(date, days);
 
