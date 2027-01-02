@@ -10,4 +10,15 @@ describe('ContributionMetricsService', () => {
 
         expect(count).toHaveBeenCalledExactlyOnceWith('vera_contribution_suggestions_total', { result: 'targets_not_set' });
     });
+
+    it('counts group targets writes and group contribution plans by result', () => {
+        const count = vi.fn();
+        const metrics = new ContributionMetricsService({ count } as unknown as MetricsService);
+
+        metrics.groupTargetsWrite('saved');
+        metrics.groupContribution('missing_split');
+
+        expect(count).toHaveBeenNthCalledWith(1, 'vera_group_targets_writes_total', { result: 'saved' });
+        expect(count).toHaveBeenNthCalledWith(2, 'vera_group_contributions_total', { result: 'missing_split' });
+    });
 });

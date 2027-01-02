@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeAssignment, makeClass } from '../../../../test/support/allocation-factories';
 import { ClassNotFoundError, TargetsIncompleteError, TargetsMustSum100Error } from './allocation.errors';
-import { moderateTargets, resolveAssetTargets, resolveClassTargets, sumOf, sumsTo } from './targets';
+import { hasEditedTargets, moderateTargets, resolveAssetTargets, resolveClassTargets, sumOf, sumsTo } from './targets';
 
 const ITUB = '00000000-0000-4000-8000-000000000001';
 const WEGE = '00000000-0000-4000-8000-000000000002';
@@ -135,5 +135,30 @@ describe('moderateTargets', () => {
         const result = moderateTargets(keys.map((systemKey: string) => makeClass({ id: systemKey, systemKey })));
 
         expect(sumOf(result.map((update) => update.targetBps))).toBe(10000);
+    });
+});
+
+describe('hasEditedTargets', () => {
+    it('reconhece quando todas as classes seguem o padrão de fábrica ou quando alguma foi alterada', () => {
+        const defaults = [
+            makeClass({ id: '1', systemKey: 'rf_pos', targetBps: 2000 }),
+            makeClass({ id: '2', systemKey: 'rf_pre', targetBps: 800 }),
+            makeClass({ id: '3', systemKey: 'rf_ipca', targetBps: 1200 }),
+            makeClass({ id: '4', systemKey: 'acoes_br', targetBps: 1500 }),
+            makeClass({ id: '5', systemKey: 'fii', targetBps: 700 }),
+            makeClass({ id: '6', systemKey: 'acoes_eua', targetBps: 2500 }),
+            makeClass({ id: '7', systemKey: 'reits', targetBps: 800 }),
+            makeClass({ id: '8', systemKey: 'cripto', targetBps: 500 })
+        ];
+        const mergedFactory = [
+            makeClass({ id: '1', systemKey: 'rf_pos', aliasKeys: ['rf_pre'], targetBps: 2800 }),
+            makeClass({ id: '3', systemKey: 'rf_ipca', targetBps: 1200 }),
+            makeClass({ id: '9', systemKey: null, targetBps: 0 })
+        ];
+        const edited = defaults.map((item) => (item.systemKey === 'acoes_br' ? { ...item, targetBps: 2500 } : item));
+
+        expect(hasEditedTargets(defaults)).toBe(false);
+        expect(hasEditedTargets(mergedFactory)).toBe(false);
+        expect(hasEditedTargets(edited)).toBe(true);
     });
 });

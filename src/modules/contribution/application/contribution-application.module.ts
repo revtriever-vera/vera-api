@@ -1,15 +1,50 @@
 import { Module } from '@nestjs/common';
+import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
+import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { GoalsApplicationModule } from '../../goals/application/goals-application.module';
 import { PortfolioApplicationModule } from '../../portfolio/application/portfolio-application.module';
-import { ContributionPlannerService } from '../services/contribution-planner.service';
+import { UnifiedPortfolioApplicationModule } from '../../unified-portfolio/application/unified-portfolio-application.module';
+import { ContributionDomainModule } from '../domain/contribution-domain.module';
 import { ContributionLogService } from '../services/contribution-log.service';
 import { ContributionMetricsService } from '../services/contribution-metrics.service';
+import { ContributionPlannerService } from '../services/contribution-planner.service';
+import { GroupTargetsAccountExporter } from '../services/group-targets-account.exporter';
+import { GroupTargetsAccountPresence } from '../services/group-targets-account.presence';
+import { GroupTargetsAccountSpreadsheet } from '../services/group-targets-account.spreadsheet';
+import { GroupTargetsService } from '../services/group-targets.service';
 import { ContributionSuggestionApplication } from './contribution-suggestion.application';
+import { GroupContributionApplication } from './group-contribution.application';
+import { GroupTargetsApplication } from './group-targets.application';
 
 @Module({
-    imports: [ObservabilityModule, PortfolioApplicationModule, GoalsApplicationModule],
-    providers: [ContributionSuggestionApplication, ContributionPlannerService, ContributionLogService, ContributionMetricsService],
-    exports: [ContributionSuggestionApplication, ContributionPlannerService]
+    imports: [
+        ContributionDomainModule,
+        ContextModule,
+        ObservabilityModule,
+        PortfolioApplicationModule,
+        GoalsApplicationModule,
+        UnifiedPortfolioApplicationModule,
+        AllocationApplicationModule
+    ],
+    providers: [
+        ContributionSuggestionApplication,
+        GroupTargetsApplication,
+        GroupContributionApplication,
+        ContributionPlannerService,
+        ContributionLogService,
+        ContributionMetricsService,
+        GroupTargetsService,
+        GroupTargetsAccountExporter,
+        GroupTargetsAccountSpreadsheet,
+        GroupTargetsAccountPresence
+    ],
+    exports: [
+        ContributionSuggestionApplication,
+        GroupTargetsApplication,
+        GroupContributionApplication,
+        ContributionPlannerService,
+        GroupTargetsService
+    ]
 })
 export class ContributionApplicationModule {}

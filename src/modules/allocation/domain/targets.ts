@@ -85,6 +85,11 @@ export function moderateTargets(classes: readonly AssetClass[]): ClassTargetUpda
     return classes.map((item: AssetClass) => ({ classId: item.id, targetBps: moderateTargetOf(item) }));
 }
 
+export function hasEditedTargets(classes: readonly AssetClass[]): boolean {
+    const defaults: ClassTargetUpdate[] = moderateTargets(classes);
+    return classes.some((item: AssetClass, index: number): boolean => item.targetBps !== (defaults[index]?.targetBps ?? -1));
+}
+
 function moderateTargetOf(assetClass: AssetClass): number {
     const keys: Set<string> = new Set<string>([...assetClass.aliasKeys, ...(assetClass.systemKey === null ? [] : [assetClass.systemKey])]);
     return sumOf(

@@ -19,3 +19,14 @@ export class ContributionValuesUnknownError extends AppError {
         });
     }
 }
+
+export class GroupTargetsMustSum100Error extends AppError {
+    public constructor(sumBps: number) {
+        super({
+            code: 'contribution.group_targets_must_sum_100',
+            status: 422,
+            detail: 'The group targets must sum to exactly 100% (10000 basis points).',
+            meta: { sumBps }
+        });
+    }
+}

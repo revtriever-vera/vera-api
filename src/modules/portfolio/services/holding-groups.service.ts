@@ -27,11 +27,13 @@ import { FIXED_INCOME_TYPE_GROUP, HOLDING_KINDS, HoldingKind, INDEX_DATA_MISSING
 import { AssetPricing, HoldingMarketLoaderService } from './holding-market-loader.service';
 
 export { BRL_CURRENCY, GROUPED_HOLDING_VALUE_SOURCES, INVESTMENT_GROUPS } from '../domain/holding-groups.types';
+export { resolveClassGroup } from '../domain/holding-group';
 export { positionSnapshotOf, sameHoldingSnapshot, titleSnapshotOf } from '../domain/holding-snapshot';
 export type {
     GroupedHolding,
     GroupedHoldingsSnapshot,
     GroupedHoldingValueSource,
+    HoldingClassRef,
     HoldingSnapshot,
     HoldingTarget,
     InvestmentGroup

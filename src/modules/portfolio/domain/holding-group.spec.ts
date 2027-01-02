@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveHoldingGroup } from './holding-group';
+import { resolveClassGroup, resolveHoldingGroup } from './holding-group';
 import { HoldingClassRef, InvestmentGroup } from './holding-groups.types';
 
 function classOf(systemKey: string | null, aliasKeys: readonly string[] = []): HoldingClassRef {
@@ -66,5 +66,15 @@ describe('resolveHoldingGroup', () => {
         ['unknown_type', 'fixed_income']
     ])('falls back to typeGroup %s -> %s when class and suggestedClassKey are absent', (typeGroup, expected) => {
         expect(resolveHoldingGroup({ assignedClass: null, suggestedClassKey: null, typeGroup })).toBe(expected);
+    });
+});
+
+describe('resolveClassGroup', () => {
+    it('maps system keys and single-group aliases and returns null for unmapped custom classes', () => {
+        expect(resolveClassGroup(null)).toBeNull();
+        expect(resolveClassGroup(classOf('rf_ipca'))).toBe('fixed_income');
+        expect(resolveClassGroup(classOf(null, ['acoes_eua', 'reits']))).toBe('international');
+        expect(resolveClassGroup(classOf(null, ['acoes_br', 'fii']))).toBeNull();
+        expect(resolveClassGroup(classOf(null, []))).toBeNull();
     });
 });

@@ -35,4 +35,29 @@ describe('ContributionLogService', () => {
 
         expect(info.mock.calls[0]?.[0]).toMatchObject({ identifier: 'contribution-suggest', meta: { result: 'values_unknown' } });
     });
+
+    it('logs group targets writes, undos and group contribution plans without monetary values', () => {
+        const info = vi.fn();
+        const logs = new ContributionLogService({ info } as unknown as LogService);
+
+        logs.groupTargetsSaved('saved');
+        logs.groupTargetsUndone(true, false);
+        logs.groupContributionComputed({ status: 'ready', groupsFunded: 2, blockedCount: 0, hasAmount: true });
+
+        expect(info).toHaveBeenNthCalledWith(1, {
+            message: 'group targets write completed',
+            identifier: 'contribution-group-targets',
+            meta: { result: 'saved' }
+        });
+        expect(info).toHaveBeenNthCalledWith(2, {
+            message: 'group targets undo completed',
+            identifier: 'contribution-group-targets',
+            meta: { reverted: true, skipped: false }
+        });
+        expect(info).toHaveBeenNthCalledWith(3, {
+            message: 'group contribution plan computed',
+            identifier: 'contribution-groups',
+            meta: { status: 'ready', groupsFunded: 2, blockedCount: 0, hasAmount: true }
+        });
+    });
 });
