@@ -1,6 +1,7 @@
 import { CategoryRule, SpendingCategory } from '../../src/modules/spending-categories/domain/categories.types';
 import {
     FinancialAccount,
+    IngestionResult,
     Transaction,
     TransactionImport,
     TransactionImportChange,
@@ -165,6 +166,20 @@ export function makeTransactionImportChange(overrides: Partial<TransactionImport
         afterState: makeTransactionSnapshot({ amountMinor: -6500 }),
         categoryUpdated: false,
         createdAt: new Date('2026-10-02T10:00:00.000Z'),
+        ...overrides
+    };
+}
+
+export function makeIngestionResult(overrides: Partial<IngestionResult>): IngestionResult {
+    return {
+        inserted: 0,
+        updated: 0,
+        visibleImportUpdates: 0,
+        unchanged: 0,
+        duplicates: 0,
+        superseded: 0,
+        rejected: 0,
+        similar: [],
         ...overrides
     };
 }

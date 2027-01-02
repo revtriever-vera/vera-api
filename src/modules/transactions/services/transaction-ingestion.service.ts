@@ -3,7 +3,7 @@ import { UsingTransaction } from '../../../core/database/using-transaction.decor
 import { CandidatePool } from '../domain/cross-source-matcher';
 import { chunkOf } from '../domain/collections';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
-import { matchedSnapshotOf, snapshotOfRow, updatedSnapshotOf } from '../domain/import-undo';
+import { isVisibleImportUpdate, matchedSnapshotOf, snapshotOfRow, updatedSnapshotOf } from '../domain/import-undo';
 import {
     Decision,
     LinkedRow,
@@ -55,7 +55,7 @@ interface CategoryFields {
     readonly ruleId: string | null;
 }
 
-type Counter = Exclude<keyof IngestionResult, 'similar'>;
+type Counter = Exclude<keyof IngestionResult, 'similar' | 'visibleImportUpdates'>;
 
 type NewBySource = ReadonlyMap<string, number>;
 
@@ -75,7 +75,16 @@ type ContentColumn =
     | 'installmentNumber'
     | 'installmentTotal';
 
-const EMPTY_RESULT: IngestionResult = { inserted: 0, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] };
+const EMPTY_RESULT: IngestionResult = {
+    inserted: 0,
+    updated: 0,
+    visibleImportUpdates: 0,
+    unchanged: 0,
+    duplicates: 0,
+    superseded: 0,
+    rejected: 0,
+    similar: []
+};
 const UNCATEGORIZED: CategorizationOutcome = { categoryId: null, source: CATEGORY_ORIGINS.none, ruleId: null };
 
 function bump(result: IngestionResult, counter: Counter, amount: number = 1): IngestionResult {
@@ -128,6 +137,7 @@ function merge(left: IngestionResult, right: IngestionResult): IngestionResult {
     return {
         inserted: left.inserted + right.inserted,
         updated: left.updated + right.updated,
+        visibleImportUpdates: left.visibleImportUpdates + right.visibleImportUpdates,
         unchanged: left.unchanged + right.unchanged,
         duplicates: left.duplicates + right.duplicates,
         superseded: left.superseded + right.superseded,
@@ -442,7 +452,8 @@ export class TransactionIngestionService {
             result = bump(result, await this.apply(batch, entry, inserted, outcomes, similar, changes));
         }
         await this.imports.recordChanges(changes);
-        return { result: { ...result, similar }, newBySource: newBySourceOf(rows, inserted) };
+        const visibleImportUpdates: number = changes.filter(isVisibleImportUpdate).length;
+        return { result: { ...result, visibleImportUpdates, similar }, newBySource: newBySourceOf(rows, inserted) };
     }
 
     private newRow(

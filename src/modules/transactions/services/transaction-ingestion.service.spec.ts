@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     makeFinancialAccount,
+    makeIngestionResult,
     makeTransaction,
     makeTransactionImport,
     makeTransactionImportChange,
@@ -120,7 +121,7 @@ describe('TransactionIngestionService', () => {
             items: [incoming('pluggy:1'), incoming('pluggy:2', { currency: 'USD' })]
         });
 
-        expect(result).toEqual({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ inserted: 2 }));
         expect(built.categorize).toHaveBeenCalledTimes(1);
         expect(built.lock).toHaveBeenCalledWith('acc');
         expect(insertedRows(built)).toMatchObject([
@@ -442,7 +443,7 @@ describe('TransactionIngestionService', () => {
             ]
         });
 
-        expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 2, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ duplicates: 2 }));
         expect(built.imports['periodsByIds']).toHaveBeenCalledWith(['imp-ofx']);
         expect(insertedRows(built)).toEqual([]);
         expect(built.domain['markAbsorbed']).not.toHaveBeenCalled();
@@ -532,7 +533,7 @@ describe('TransactionIngestionService', () => {
             items: [incoming('csv:1', { date: '2026-09-10', amountMinor: -1500, description: 'Cafe Central' })]
         });
 
-        expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ duplicates: 1 }));
         expect(built.domain['markAbsorbed']).not.toHaveBeenCalled();
     });
 
@@ -624,7 +625,7 @@ describe('TransactionIngestionService', () => {
 
         const result = await built.service.ingest({ accountId: 'acc', source: 'ofx', importId: 'imp-501', items });
 
-        expect(result).toEqual({ inserted: 500, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ inserted: 500, duplicates: 1 }));
         expect(built.domain['markAbsorbed']).toHaveBeenCalledWith('bank-jan1', 'ofx:jan1-cafe', 'imp-501');
         expect(insertedRows(built).map((row) => row.externalId)).toContain('ofx:d31-taxi');
         expect(insertedRows(built).map((row) => row.externalId)).not.toContain('ofx:jan1-cafe');
@@ -679,7 +680,7 @@ describe('TransactionIngestionService', () => {
 
         const result = await built.service.ingest({ accountId: 'acc', source: 'ofx', importId: 'imp-new', items });
 
-        expect(result).toEqual({ inserted: 500, updated: 0, unchanged: 0, duplicates: 2, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ inserted: 500, duplicates: 2 }));
         expect(insertedRows(built).map((row) => row.externalId)).toEqual(expect.arrayContaining(['ofx:d31-cafe', 'ofx:d31-merc']));
     });
 
@@ -720,7 +721,7 @@ describe('TransactionIngestionService', () => {
             ]
         });
 
-        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ inserted: 1, duplicates: 1 }));
         expect(built.domain['markAbsorbed']).toHaveBeenCalledWith('bank-11', 'csv:11', 'imp-csv');
         expect(insertedRows(built)).toMatchObject([{ externalId: 'csv:12', description: 'Taxi' }]);
     });
@@ -905,7 +906,7 @@ describe('TransactionIngestionService', () => {
             ]
         });
 
-        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ inserted: 1, duplicates: 1 }));
         expect(insertedRows(built).map((row) => row.externalId)).toEqual(['csv:foreign']);
         expect(built.imports['recordChanges']).toHaveBeenCalledWith([
             expect.objectContaining({
@@ -955,7 +956,7 @@ describe('TransactionIngestionService', () => {
             items: [incoming('ofx:F0', { date: '2026-09-11', amountMinor: -5500, description: 'RESTAURANTE NOVO' })]
         });
 
-        expect(result).toEqual({ inserted: 0, updated: 1, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ updated: 1, visibleImportUpdates: 1 }));
         expect(built.domain['patch']).toHaveBeenCalledWith(
             'tx-csv',
             expect.objectContaining({ amountMinor: -5500, description: 'RESTAURANTE NOVO' })

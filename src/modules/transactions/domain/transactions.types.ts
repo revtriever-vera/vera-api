@@ -187,6 +187,7 @@ export interface SimilarMatch {
 }
 
 export interface IngestionResult {
+    readonly visibleImportUpdates: number;
     readonly inserted: number;
     readonly updated: number;
     readonly unchanged: number;

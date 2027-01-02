@@ -28,6 +28,7 @@ import {
 } from '../../src/modules/transactions/services/transaction-ingestion.service';
 import { DateUtil } from '../../src/shared/utils/date.util';
 import { buildFixture, COMPANY_ID, configOf, Fixture } from './bank-connections-fakes';
+import { makeIngestionResult } from './spending-factories';
 
 export interface FakeAccount {
     readonly id: string;
@@ -95,7 +96,7 @@ export class RecordingIngestion {
             this.seen.add(key);
             inserted += 1;
         }
-        return Promise.resolve({ inserted, updated: 0, unchanged, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        return Promise.resolve(makeIngestionResult({ inserted, unchanged }));
     }
 
     public items(): IngestionBatch['items'][number][] {

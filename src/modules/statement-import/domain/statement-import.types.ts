@@ -237,6 +237,7 @@ export interface ImportSummary {
 }
 
 export interface ImportCommitView extends ImportSummary {
+    readonly updated: number;
     readonly rejections: readonly Rejection[];
     readonly similar: readonly SimilarTransaction[];
 }

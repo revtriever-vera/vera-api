@@ -216,7 +216,7 @@ export class ImportsController {
         status: 201,
         description: 'The import with its counters, up to 20 rejected rows and all similar rows kept for review',
         schema: importCommitSchema,
-        example: { ...IMPORT_EXAMPLE, rejections: [REJECTION_EXAMPLE], similar: [] }
+        example: { ...IMPORT_EXAMPLE, updated: 1, rejections: [REJECTION_EXAMPLE], similar: [] }
     })
     @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
@@ -256,7 +256,7 @@ export class ImportsController {
         status: 201,
         description: 'The import with its counters, up to 20 rejected rows and all similar rows kept for review',
         schema: importCommitSchema,
-        example: { ...IMPORT_EXAMPLE, format: 'model', fileName: 'extrato-outubro.pdf', rejections: [], similar: [] }
+        example: { ...IMPORT_EXAMPLE, updated: 0, format: 'model', fileName: 'extrato-outubro.pdf', rejections: [], similar: [] }
     })
     @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })

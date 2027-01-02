@@ -239,7 +239,10 @@ export const importViewSchema = z.object({
     fileName: z.string().describe('Base name of the uploaded file'),
     rows: z.number().int().describe('Valid rows of the file'),
     inserted: z.number().int().describe('Rows that became new transactions'),
-    duplicates: z.number().int().describe('Rows that were already there, from this file, another file or the bank connection'),
+    duplicates: z
+        .number()
+        .int()
+        .describe('Rows that were already there, from this file, another file or the bank connection, including updated transactions'),
     rejected: z.number().int().describe('Rows that could not be read'),
     periodStart: z.string().nullable().describe('Oldest transaction date, YYYY-MM-DD'),
     periodEnd: z.string().nullable().describe('Newest transaction date, YYYY-MM-DD'),
@@ -258,6 +261,13 @@ const similarTransactionSchema = z.object({
 });
 
 export const importCommitSchema = importViewSchema.extend({
+    updated: z
+        .number()
+        .int()
+        .nonnegative()
+        .describe(
+            'Existing transactions whose amount, date, description or category changed in this import. Already included in `duplicates`.'
+        ),
     rejections: z.array(rejectionSchema).max(MAX_REJECTION_EXAMPLES).describe('Up to 20 examples of rejected rows'),
     similar: z
         .array(similarTransactionSchema)

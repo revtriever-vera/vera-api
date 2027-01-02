@@ -3,13 +3,14 @@ import { LogService } from '../../../core/observability/log.service';
 import { MetricsService } from '../../../core/observability/metrics.service';
 import { TransactionsLogService } from './transactions-log.service';
 import { TransactionsMetricsService } from './transactions-metrics.service';
+import { makeIngestionResult } from '../../../../test/support/spending-factories';
 
 describe('TransactionsLogService', () => {
     it('registra só contagens e ids, nunca descrição, valor, favorecido nem chave', () => {
         const info: ReturnType<typeof vi.fn> = vi.fn();
         const service: TransactionsLogService = new TransactionsLogService({ info } as unknown as LogService);
 
-        const ingested = { inserted: 1, updated: 2, unchanged: 3, duplicates: 4, superseded: 5, rejected: 6, similar: [] };
+        const ingested = makeIngestionResult({ inserted: 1, updated: 2, unchanged: 3, duplicates: 4, superseded: 5, rejected: 6 });
 
         service.ingested('pluggy', 'acc', ingested, 12);
         service.recategorized('t1', true, 3);
@@ -42,7 +43,7 @@ describe('TransactionsMetricsService', () => {
         const count: ReturnType<typeof vi.fn> = vi.fn();
         const service: TransactionsMetricsService = new TransactionsMetricsService({ count } as unknown as MetricsService);
 
-        service.ingested('ofx', { inserted: 2, updated: 0, unchanged: 9, duplicates: 3, superseded: 0, rejected: 1, similar: [] });
+        service.ingested('ofx', makeIngestionResult({ inserted: 2, unchanged: 9, duplicates: 3, rejected: 1 }));
 
         expect(count.mock.calls).toEqual([
             ['vera_transactions_ingested_total', { source: 'ofx', result: 'inserted' }, 2],

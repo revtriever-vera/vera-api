@@ -101,6 +101,7 @@ describe('importCommitSchema', () => {
             fileName: 'extrato.ofx',
             rows: 60,
             inserted: 60,
+            updated: 0,
             duplicates: 0,
             rejected: 0,
             periodStart: '2026-09-10',

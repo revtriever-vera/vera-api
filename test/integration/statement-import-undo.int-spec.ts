@@ -526,6 +526,20 @@ describe('statement import undo', () => {
         expect(afterUndoC.find((row) => row.id === f2Id)).toMatchObject({ amountMinor: -1500, description: 'LANCHE' });
     });
 
+    it('conta uma correção de valor sem inserir e restaura o valor antigo ao desfazer', async () => {
+        const owner: Account = await harness.signUp('corrected_amount');
+        const entry: OfxEntry = { date: '20260910', amount: '-50.00', id: 'F1', memo: 'UBER' };
+        const original: Reply = await upload(owner.token, cardOfx([entry]));
+        expect(original.body).toMatchObject({ inserted: 1, updated: 0 });
+        const corrected: Reply = await upload(owner.token, cardOfx([{ ...entry, amount: '-65.00' }]));
+        expect(corrected.body).toMatchObject({ inserted: 0, updated: 1, duplicates: 1 });
+        expect(await activeTransactions(owner)).toMatchObject([{ amountMinor: -6500 }]);
+
+        const undone = await undo(owner.token, String(corrected.body['id']));
+        expect(undone.body).toEqual({ removed: 0, restored: 1, skipped: [] });
+        expect(await activeTransactions(owner)).toMatchObject([{ amountMinor: -5000, importId: original.body['id'] }]);
+    });
+
     it('arquivo reenviado igual: desfazer B não tira nada; desfazer A mantém tudo em B e depois desfazer B remove', async () => {
         const file: Buffer = cardOfx([
             { date: '20260910', amount: '-50.00', id: 'F1', memo: 'UBER' },
@@ -535,6 +549,7 @@ describe('statement import undo', () => {
         const ownerBFirst: Account = await harness.signUp('resend_undo_b');
         const a1: Reply = await upload(ownerBFirst.token, file);
         const b1: Reply = await upload(ownerBFirst.token, file);
+        expect(b1.body).toMatchObject({ inserted: 0, updated: 0, duplicates: 2 });
         expect((await undo(ownerBFirst.token, String(b1.body['id']))).body).toEqual({ removed: 0, restored: 0, skipped: [] });
         expect(await activeTransactions(ownerBFirst)).toHaveLength(2);
         expect((await activeTransactions(ownerBFirst)).every((row) => row.importId === a1.body['id'])).toBe(true);

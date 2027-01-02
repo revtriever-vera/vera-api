@@ -10,6 +10,7 @@ import { StatementImportMetricsService } from './statement-import-metrics.servic
 import { StatementImportPreviewDomain } from '../domain/statement-import-preview.domain';
 import { StatementParserService } from './statement-parser.service';
 import { StatementCommitService } from './statement-commit.service';
+import { makeIngestionResult } from '../../../../test/support/spending-factories';
 
 const ACCOUNT = {
     id: 'acc-1',
@@ -45,10 +46,7 @@ function view(overrides: Record<string, unknown> = {}) {
     };
 }
 
-function build(
-    ingest: () => Promise<unknown> = () =>
-        Promise.resolve({ inserted: 3, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] })
-) {
+function build(ingest: () => Promise<unknown> = () => Promise.resolve(makeIngestionResult({ inserted: 3, duplicates: 1 }))) {
     const imports = {
         record: vi.fn().mockResolvedValue(view()),
         finish: vi.fn((_id: string, counts: Record<string, unknown>) => view({ ...counts, status: counts['status'] ?? 'completed' })),
@@ -122,12 +120,24 @@ describe('StatementCommitService', () => {
             id: 'imp-1',
             accountName: 'Nubank Cartão',
             inserted: 3,
+            updated: 0,
             duplicates: 1,
             rejected: 0,
             status: 'completed',
             rejections: [],
             similar: []
         });
+    });
+
+    it('inclui nas duplicadas as correções e expõe só as mudanças visíveis no envio', async () => {
+        const { application, imports } = build(() =>
+            Promise.resolve(makeIngestionResult({ updated: 2, visibleImportUpdates: 1, duplicates: 2 }))
+        );
+
+        const result = await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload');
+
+        expect(result).toMatchObject({ inserted: 0, updated: 1, duplicates: 4 });
+        expect(imports.finish).toHaveBeenCalledWith('imp-1', { inserted: 0, duplicates: 4, rejected: 0 });
     });
 
     it('caminho com accountId explícito valida a conta e registra o lote dentro da trava de conta', async () => {
@@ -149,7 +159,7 @@ describe('StatementCommitService', () => {
         });
         ingestion.ingest.mockImplementation(() => {
             order.push('ingest');
-            return Promise.resolve({ inserted: 3, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+            return Promise.resolve(makeIngestionResult({ inserted: 3, duplicates: 1 }));
         });
 
         await application.commit(upload('nubank-cartao-1.02.ofx'), { format: 'ofx', accountId: 'acc-1' }, 'upload');
@@ -302,7 +312,7 @@ describe('StatementCommitService', () => {
             }
         ];
         const { application, accounts, imports } = build(() =>
-            Promise.resolve({ inserted: 1, updated: 0, unchanged: 0, duplicates: 3, superseded: 0, rejected: 0, similar })
+            Promise.resolve(makeIngestionResult({ inserted: 1, duplicates: 3, similar }))
         );
         accounts.list.mockResolvedValue([ACCOUNT]);
 
@@ -364,9 +374,7 @@ describe('StatementCommitService', () => {
             existingDate: '2026-09-09',
             existingDescription: `Antiga ${String(index)}`
         }));
-        const { application, accounts } = build(() =>
-            Promise.resolve({ inserted: 60, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar })
-        );
+        const { application, accounts } = build(() => Promise.resolve(makeIngestionResult({ inserted: 60, similar })));
         accounts.list.mockResolvedValue([ACCOUNT]);
 
         const result = await application.commit(upload('nubank-cartao-1.02.ofx'), {}, 'upload');
@@ -402,7 +410,7 @@ describe('StatementCommitService', () => {
         });
         ingestion.ingest.mockImplementation(() => {
             order.push('ingest');
-            return Promise.resolve({ inserted: 3, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+            return Promise.resolve(makeIngestionResult({ inserted: 3, duplicates: 1 }));
         });
         imports.finish.mockImplementation((_id: string, counts: Record<string, unknown>) => {
             order.push('finish');
@@ -471,9 +479,7 @@ describe('StatementCommitService', () => {
 
 describe('StatementCommitService.commitPreview', () => {
     it('grava a leitura do modelo com formato e origem model, consome a prévia e não lê arquivo', async () => {
-        const { application, imports, ingestion, previews } = build(() =>
-            Promise.resolve({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] })
-        );
+        const { application, imports, ingestion, previews } = build(() => Promise.resolve(makeIngestionResult({ inserted: 2 })));
         imports.record.mockResolvedValue(view({ format: 'model', fileName: 'extrato-outubro.pdf' }));
 
         const result = await application.commitPreview({ previewId: 'p-1', accountId: 'acc-1' }, 'upload');
@@ -516,7 +522,7 @@ describe('StatementCommitService.commitPreview', () => {
         });
         ingestion.ingest.mockImplementation(() => {
             order.push('ingest');
-            return Promise.resolve({ inserted: 2, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+            return Promise.resolve(makeIngestionResult({ inserted: 2 }));
         });
 
         await application.commitPreview({ previewId: 'p-1', accountId: 'acc-1' }, 'upload');

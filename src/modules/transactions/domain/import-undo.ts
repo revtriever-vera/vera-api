@@ -5,6 +5,7 @@ import {
     IMPORT_CHANGE_KINDS,
     IMPORT_STATUSES,
     PreparedTransaction,
+    RecordImportChangeInput,
     TRANSACTION_SOURCES,
     Transaction,
     TransactionImportChange,
@@ -120,6 +121,20 @@ export function matchedSnapshotOf(source: TransactionSource, item: PreparedTrans
         categorySource: toCategoryOrigin(matched.categorySource),
         ruleId: matched.ruleId
     };
+}
+
+export function isVisibleImportUpdate(change: RecordImportChangeInput): boolean {
+    if (change.kind !== IMPORT_CHANGE_KINDS.updated) {
+        return false;
+    }
+    const before: TransactionSnapshot = change.beforeState;
+    const after: TransactionSnapshot = change.afterState;
+    return (
+        before.amountMinor !== after.amountMinor ||
+        before.date !== after.date ||
+        before.description !== after.description ||
+        before.categoryId !== after.categoryId
+    );
 }
 
 function coreContentMatches(row: Transaction, snapshot: TransactionSnapshot): boolean {

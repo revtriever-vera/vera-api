@@ -12,6 +12,7 @@ import {
     groupChangesByTransaction,
     isExternalIdTaken,
     isInactiveImport,
+    isVisibleImportUpdate,
     matchedSnapshotOf,
     planHandover,
     planRestore,
@@ -43,6 +44,24 @@ function prepared(overrides: Partial<PreparedTransaction> = {}): PreparedTransac
         ...overrides
     };
 }
+
+describe('isVisibleImportUpdate', () => {
+    const beforeState = makeTransactionSnapshot({ amountMinor: -5000, date: '2026-09-10', description: 'CAFE', categoryId: null });
+
+    it.each([{ amountMinor: -6500 }, { date: '2026-09-11' }, { description: 'PADARIA' }, { categoryId: 'food' }])(
+        'conta alteração de %o',
+        (patch) => {
+            const change = makeTransactionImportChange({ beforeState, afterState: { ...beforeState, ...patch } });
+            expect(isVisibleImportUpdate(change)).toBe(true);
+        }
+    );
+
+    it('ignora troca de identidade e vínculos sem atualização', () => {
+        const identity = makeTransactionImportChange({ beforeState, afterState: { ...beforeState, externalId: 'ofx:other' } });
+        expect(isVisibleImportUpdate(identity)).toBe(false);
+        expect(isVisibleImportUpdate(makeTransactionImportChange({ kind: 'matched' }))).toBe(false);
+    });
+});
 
 describe('import-undo snapshots', () => {
     it('captura snapshot da linha, da atualização com ou sem recategorização e do vínculo casado', () => {

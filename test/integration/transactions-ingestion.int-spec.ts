@@ -9,6 +9,7 @@ import { TransactionWriteApplication } from '../../src/modules/transactions/appl
 import { CategoryReaderService } from '../../src/modules/spending-categories/services/category-reader.service';
 import { IncomingTransaction, IngestionResult } from '../../src/modules/transactions/domain/transactions.types';
 import { Account, AllocationHarness } from './support/allocation-harness';
+import { makeIngestionResult } from '../support/spending-factories';
 
 interface RowShape {
     readonly externalId: string;
@@ -206,8 +207,8 @@ describe('transactions ingestion', () => {
         const first: IngestionResult = await ingest(owner, accountId, 'pluggy', items);
         const second: IngestionResult = await ingest(owner, accountId, 'pluggy', items);
 
-        expect(first).toEqual({ inserted: 3, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
-        expect(second).toEqual({ inserted: 0, updated: 0, unchanged: 3, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(first).toEqual(makeIngestionResult({ inserted: 3 }));
+        expect(second).toEqual(makeIngestionResult({ unchanged: 3 }));
         expect(await rows(owner, accountId)).toHaveLength(3);
     });
 
@@ -417,7 +418,7 @@ describe('transactions ingestion', () => {
             item('pluggy:k', '2026-09-01', -100, 'OK')
         ]);
 
-        expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 3, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ inserted: 1, duplicates: 1, rejected: 3 }));
     });
 
     it('duas ingestões simultâneas do mesmo lote resultam em uma linha por externalId', async () => {
@@ -547,7 +548,7 @@ describe('transactions ingestion', () => {
             ],
             ofxImport.id
         );
-        expect(first).toEqual({ inserted: 4, updated: 0, unchanged: 0, duplicates: 0, superseded: 0, rejected: 0, similar: [] });
+        expect(first).toEqual(makeIngestionResult({ inserted: 4 }));
 
         const csvSame: IngestionResult = await ingest(owner, accountId, 'csv', [
             item('csv:0', '2026-09-08', -3490, 'Spotify Brasil'),
@@ -555,13 +556,13 @@ describe('transactions ingestion', () => {
             item('csv:2', '2026-09-10', -1500, 'Cafe Central'),
             item('csv:3', '2026-09-10', -1500, 'Cafe Central')
         ]);
-        expect(csvSame).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 4, superseded: 0, rejected: 0, similar: [] });
+        expect(csvSame).toEqual(makeIngestionResult({ duplicates: 4 }));
 
         const modelSame: IngestionResult = await ingest(owner, accountId, 'model', [
             item('model:1', '2026-09-09', -3250, 'UBER *TRIP'),
             item('model:2', '2026-09-10', -1500, 'CAFE CENTRAL')
         ]);
-        expect(modelSame).toEqual({ inserted: 0, updated: 0, unchanged: 0, duplicates: 2, superseded: 0, rejected: 0, similar: [] });
+        expect(modelSame).toEqual(makeIngestionResult({ duplicates: 2 }));
 
         const ambiguous: IngestionResult = await ingest(owner, accountId, 'csv', [
             item('csv:amb', '2026-09-09', -3250, 'Farmacia Sao Paulo')
@@ -626,7 +627,7 @@ describe('transactions ingestion', () => {
             item('csv:d12', '2026-09-12', -1500, 'TAXI')
         ]);
 
-        expect(csvResult).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(csvResult).toEqual(makeIngestionResult({ inserted: 1, duplicates: 1 }));
         expect(await rows(owner, accountId)).toHaveLength(3);
     });
 
@@ -640,13 +641,13 @@ describe('transactions ingestion', () => {
             item('ofx:d10', '2026-09-10', -500, 'CAFE'),
             item('ofx:d11', '2026-09-11', -500, 'CAFE')
         ]);
-        expect(earlier).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(earlier).toEqual(makeIngestionResult({ inserted: 1, duplicates: 1 }));
 
         const later: IngestionResult = await ingest(owner, accountId, 'ofx', [
             item('ofx:d12', '2026-09-12', -500, 'CAFE'),
             item('ofx:d13', '2026-09-13', -500, 'CAFE')
         ]);
-        expect(later).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(later).toEqual(makeIngestionResult({ inserted: 1, duplicates: 1 }));
         expect(await rows(owner, accountId)).toHaveLength(4);
     });
 
@@ -722,7 +723,7 @@ describe('transactions ingestion', () => {
             item('ofx:jan1-cafe', '2027-01-01', -1500, 'CAFE')
         ]);
 
-        expect(result).toEqual({ inserted: 500, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(result).toEqual(makeIngestionResult({ inserted: 500, duplicates: 1 }));
         const stored = await rows(owner, accountId);
         expect(stored).toHaveLength(501);
         expect(stored.some((row) => row.externalId === 'ofx:d31-taxi')).toBe(true);
@@ -743,7 +744,7 @@ describe('transactions ingestion', () => {
             item('csv:2', '2026-09-10', -10000, 'PIX ANA')
         ]);
 
-        expect(csvResult).toEqual({ inserted: 1, updated: 0, unchanged: 0, duplicates: 1, superseded: 0, rejected: 0, similar: [] });
+        expect(csvResult).toEqual(makeIngestionResult({ inserted: 1, duplicates: 1 }));
         expect(await rows(owner, accountId)).toHaveLength(2);
     });
 });

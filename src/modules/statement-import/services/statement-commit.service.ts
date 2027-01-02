@@ -302,6 +302,7 @@ export class StatementCommitService {
         });
         return {
             ...toImportSummary(finished, account.name),
+            updated: result.visibleImportUpdates,
             rejections: batch.statement.rejections.slice(0, MAX_REJECTION_EXAMPLES),
             similar: result.similar
         };
