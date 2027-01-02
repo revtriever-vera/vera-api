@@ -87,6 +87,42 @@ beforeEach(() => {
 });
 
 describe('TransactionImportUndoService', () => {
+    const replacement = {
+        fileSha256: 'a'.repeat(64),
+        itemsFor: () => [{ externalId: 'ofx:1', date: '2026-09-10', amountMinor: -5000, currency: 'BRL', description: 'COMPRA' }]
+    };
+    const original = { rows: 1, inserted: 1, duplicates: 0 };
+    const conflict = { code: 'imports.replace_conflict', status: 409 };
+
+    it.each([{ status: 'processing' }, { status: 'failed' }, { status: 'undone' }, { inserted: 0 }, { fileSha256: 'b'.repeat(64) }])(
+        'impede substituir lote incompatível %o antes de remover qualquer linha',
+        async (patch) => {
+            const { service, imports, transactions } = build({ ...original, ...patch });
+            await expect(service.undoForReplacement('i1', replacement)).rejects.toMatchObject(conflict);
+            expect(transactions['removeByIds']).not.toHaveBeenCalled();
+            expect(imports['markUndone']).not.toHaveBeenCalled();
+        }
+    );
+
+    it.each([{ categorySource: 'user' }, { amountMinor: '-6000' }, { description: 'EDITADA' }, { date: new Date(2026, 8, 11) }])(
+        'impede a troca se o lançamento mudou %o',
+        async (patch) => {
+            const { service, transactions } = build(original);
+            transactions['lockByImport']?.mockResolvedValue([makeTransaction({ externalId: 'ofx:1', ...patch })]);
+            await expect(service.undoForReplacement('i1', replacement)).rejects.toMatchObject(conflict);
+            expect(transactions['removeByIds']).not.toHaveBeenCalled();
+        }
+    );
+
+    it('exige a remoção efetiva de todas as linhas na troca', async () => {
+        const { service, transactions, imports, notify } = build(original);
+        transactions['lockByImport']?.mockResolvedValue([makeTransaction({ externalId: 'ofx:1' })]);
+        transactions['removeByIds']?.mockResolvedValue(0);
+        await expect(service.undoForReplacement('i1', replacement)).rejects.toMatchObject(conflict);
+        expect(imports['markUndone']).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
+    });
+
     it('trava empresa, conta e lançamentos, remove linhas exclusivas, solta absorvidas e notifica após gravar', async () => {
         const { service, imports, accounts, transactions, notify } = build();
 

@@ -44,6 +44,16 @@ export class ImportNotFoundError extends AppError {
     }
 }
 
+export class ImportReplaceConflictError extends AppError {
+    public constructor() {
+        super({
+            code: 'imports.replace_conflict',
+            status: 409,
+            detail: 'The file differs or the original import can no longer be removed in full without losing changes.'
+        });
+    }
+}
+
 export class CategoryKindMismatchError extends AppError {
     public constructor(categoryId: string, transactionId: string) {
         super({

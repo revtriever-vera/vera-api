@@ -51,6 +51,13 @@ describe('previewBodySchema', () => {
 describe('commitBodySchema', () => {
     const ID = '0199c3a0-2222-7c52-9d0e-3f6a1b2c4d5e';
 
+    it('aceita o identificador da importação substituída no multipart e exige UUID', () => {
+        const input = { newAccountName: 'Nova', newAccountKind: 'checking', replacesImportId: ID };
+        expect(commitBodySchema.parse(input)).toEqual(input);
+        expect(commitBodySchema.safeParse({ replacesImportId: 'inválido' }).success).toBe(false);
+        expect(multipartBodyOf(commitBodySchema)).toMatchObject({ properties: { replacesImportId: { type: 'string', format: 'uuid' } } });
+    });
+
     it('aceita conta existente, conta nova ou envio sem conta e sem formato', () => {
         expect(commitBodySchema.safeParse({ format: 'ofx', accountId: ID }).success).toBe(true);
         expect(commitBodySchema.safeParse({ format: 'ofx', newAccountName: 'N', newAccountKind: 'checking' }).success).toBe(true);
@@ -100,6 +107,7 @@ describe('importCommitSchema', () => {
             channel: 'upload',
             fileName: 'extrato.ofx',
             rows: 60,
+            monthCounts: { '2026-09': 60 },
             inserted: 60,
             updated: 0,
             duplicates: 0,

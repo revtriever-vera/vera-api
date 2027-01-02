@@ -245,6 +245,7 @@ export interface ImportSummary {
 }
 
 export interface ImportCommitView extends ImportSummary {
+    readonly monthCounts: Readonly<Record<string, number>>;
     readonly updated: number;
     readonly rejections: readonly Rejection[];
     readonly similar: readonly SimilarTransaction[];

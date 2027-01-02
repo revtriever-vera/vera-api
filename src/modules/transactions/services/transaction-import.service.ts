@@ -13,7 +13,7 @@ import {
     TransactionImport,
     UndoImportResult
 } from '../domain/transactions.types';
-import { TransactionImportUndoService } from './transaction-import-undo.service';
+import { ReplacementFile, TransactionImportUndoService } from './transaction-import-undo.service';
 
 export type { FinishImportInput, ImportView, RecordImportInput, UndoImportResult };
 export type { ImportChannel } from '../domain/transactions.types';
@@ -39,6 +39,10 @@ export class TransactionImportService {
 
     public async undo(id: string): Promise<UndoImportResult> {
         return this.undoService.undo(id);
+    }
+
+    public async undoForReplacement(id: string, file: ReplacementFile): Promise<UndoImportResult> {
+        return this.undoService.undoForReplacement(id, file);
     }
 
     public async find(id: string): Promise<ImportView> {

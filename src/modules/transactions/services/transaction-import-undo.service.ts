@@ -11,6 +11,8 @@ import {
     OwnedSplit,
     RestorePlan,
     SplicePlan,
+    assertReplacementFile,
+    assertReplacementRows,
     collectHandoverExternalIds,
     collectRestoreExternalIds,
     countHandoversByImport,
@@ -31,10 +33,12 @@ import {
 } from '../domain/import-undo';
 import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
+import { ImportReplaceConflictError } from '../domain/transactions.errors';
 import {
     FinancialAccount,
     IMPORT_CHANGE_KINDS,
     INGESTION_CHUNK_SIZE,
+    IncomingTransaction,
     Transaction,
     TransactionImport,
     TransactionImportChange,
@@ -45,6 +49,11 @@ import {
 import { TransactionsChangedService } from './transactions-changed.service';
 
 const EMPTY_UNDO: UndoImportResult = { removed: 0, restored: 0, skipped: [] };
+
+export interface ReplacementFile {
+    readonly fileSha256: string;
+    readonly itemsFor: (account: FinancialAccount) => readonly IncomingTransaction[];
+}
 
 interface ChangeOutcome {
     readonly restored: number;
@@ -77,23 +86,33 @@ export class TransactionImportUndoService {
     ) {}
 
     public async undo(id: string): Promise<UndoImportResult> {
-        const result: UndoImportResult = await this.performUndo(id);
+        const result: UndoImportResult = await this.performUndo(id, null);
         if (result.removed > 0 || result.restored > 0) {
             await this.changed.notify();
         }
         return result;
     }
 
+    public async undoForReplacement(id: string, file: ReplacementFile): Promise<UndoImportResult> {
+        return this.performUndo(id, file);
+    }
+
     @UsingTransaction()
-    private async performUndo(id: string): Promise<UndoImportResult> {
+    private async performUndo(id: string, file: ReplacementFile | null): Promise<UndoImportResult> {
         await this.accounts.lockCompany();
         const current: TransactionImport = await this.imports.require(id);
+        if (file !== null) {
+            assertReplacementFile(current, file.fileSha256);
+        }
         if (isInactiveImport(current.status)) {
             return EMPTY_UNDO;
         }
         const account: FinancialAccount | null = await this.accounts.lockIfActive(current.accountId);
-        const owned: UndoImportResult = await this.undoOwned(id, current.accountId);
+        const owned: UndoImportResult = await this.undoOwned(current, account, file);
         const changed: UndoImportResult = await this.undoChanges(id, current.accountId);
+        if (file !== null && (owned.removed !== current.rows || changed.restored > 0 || changed.skipped.length > 0)) {
+            throw new ImportReplaceConflictError();
+        }
         await this.imports.removeChangesByImport(id);
         await this.transactions.releaseAbsorbedByImport(id);
         await this.imports.markUndone(id);
@@ -101,17 +120,27 @@ export class TransactionImportUndoService {
         return { removed: owned.removed, restored: owned.restored + changed.restored, skipped: [...owned.skipped, ...changed.skipped] };
     }
 
-    private async undoOwned(importId: string, accountId: string): Promise<UndoImportResult> {
-        const ownedRows: Transaction[] = await this.transactions.lockByImport(importId);
+    private async undoOwned(
+        current: TransactionImport,
+        account: FinancialAccount | null,
+        file: ReplacementFile | null
+    ): Promise<UndoImportResult> {
+        const ownedRows: Transaction[] = await this.transactions.lockByImport(current.id);
+        if (file !== null) {
+            assertReplacementRows(ownedRows, account === null ? [] : file.itemsFor(account), current.rows);
+        }
         if (ownedRows.length === 0) {
             return EMPTY_UNDO;
         }
         const allChanges: TransactionImportChange[] = await this.imports.listChangesByTransactionIds(
             ownedRows.map((row: Transaction): string => row.id)
         );
-        const split: OwnedSplit = splitOwnedRows(ownedRows, groupChangesByTransaction(allChanges, importId));
+        const split: OwnedSplit = splitOwnedRows(ownedRows, groupChangesByTransaction(allChanges, current.id));
+        if (file !== null && split.toHandOver.length > 0) {
+            throw new ImportReplaceConflictError();
+        }
         const removed: number = await this.transactions.removeByIds(split.toDeleteIds);
-        const handedOver: HandoverBatch = await this.applyHandovers(accountId, split.toHandOver);
+        const handedOver: HandoverBatch = await this.applyHandovers(current.accountId, split.toHandOver);
         return { removed, restored: handedOver.restored, skipped: handedOver.skipped };
     }
 

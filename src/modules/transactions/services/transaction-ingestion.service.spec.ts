@@ -112,6 +112,37 @@ beforeEach(() => {
 describe('TransactionIngestionService', () => {
     const account: FinancialAccount = makeFinancialAccount({ id: 'acc', currency: 'BRL' });
 
+    it('recusa substituição que perderia linhas no destino', async () => {
+        const built = build(account);
+        const undo = { removed: 2, restored: 0, skipped: [] };
+        await expect(built.service.ingest({ accountId: 'acc', source: 'ofx', items: [incoming('ofx:1')] }, undo)).rejects.toMatchObject({
+            code: 'imports.replace_conflict',
+            status: 409
+        });
+        expect(built.domain['insertMany']).not.toHaveBeenCalled();
+    });
+
+    it('só notifica a troca depois do commit, mesmo com tudo duplicado no destino', async () => {
+        const built = build(account, {
+            existing: [makeTransaction({ accountId: 'acc', source: 'ofx', externalId: 'ofx:1', description: 'Compra' })]
+        });
+        const callbacks: Array<() => Promise<void>> = [];
+        TransactionalContext.set({
+            withTransaction: <T>(fn: () => Promise<T>): Promise<T> => fn(),
+            afterCommit: (fn: () => Promise<void>) => {
+                callbacks.push(fn);
+                return Promise.resolve();
+            }
+        } as unknown as DatabaseClient);
+        const undo = { removed: 1, restored: 0, skipped: [] };
+        const result = await built.service.ingest({ accountId: 'acc', source: 'ofx', items: [incoming('ofx:1')] }, undo);
+        expect(result.inserted).toBe(0);
+        expect(built.notify).not.toHaveBeenCalled();
+        expect(callbacks).toHaveLength(1);
+        await callbacks[0]?.();
+        expect(built.notify).toHaveBeenCalledTimes(1);
+    });
+
     it('insere e categoriza o lote uma vez, com a moeda da conta e o lock da conta', async () => {
         const built: Built = build(account);
 

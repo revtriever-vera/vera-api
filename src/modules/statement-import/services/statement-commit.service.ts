@@ -29,7 +29,12 @@ import {
     ReservedLast4
 } from '../../transactions/services/financial-account.service';
 import { IngestionBatch, IngestionResult, TransactionIngestionService } from '../../transactions/services/transaction-ingestion.service';
-import { ImportChannel, ImportView, TransactionImportService } from '../../transactions/services/transaction-import.service';
+import {
+    ImportChannel,
+    ImportView,
+    TransactionImportService,
+    UndoImportResult
+} from '../../transactions/services/transaction-import.service';
 import { StatementImportLogService } from './statement-import-log.service';
 import { StatementImportMetricsService } from './statement-import-metrics.service';
 import { ParsedFile, StatementParserService } from './statement-parser.service';
@@ -42,6 +47,7 @@ export interface AccountChoice {
 }
 
 export interface CommitInput extends AccountChoice {
+    readonly replacesImportId?: string;
     readonly format?: ImportFormat;
     readonly mapping?: CsvMapping;
 }
@@ -91,6 +97,15 @@ function sourceOf(format: StoredImportFormat): IngestionBatch['source'] {
     return format === IMPORT_FORMATS.ofx ? 'ofx' : 'csv';
 }
 
+function monthCountsOf(rows: readonly ParsedRow[]): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+        const month: string = row.date.slice(0, 7);
+        counts[month] = (counts[month] ?? 0) + 1;
+    }
+    return counts;
+}
+
 @Injectable()
 export class StatementCommitService {
     public constructor(
@@ -107,6 +122,9 @@ export class StatementCommitService {
         const startedAt: number = Date.now();
         const initial: ParsedFile = this.parseUpload(upload, input, null);
         this.assertReady(initial.statement, null);
+        if (input.replacesImportId !== undefined) {
+            return this.replace(input.replacesImportId, upload, input, channel, initial, startedAt);
+        }
         const prepared: PreparedCommit = await this.accounts.withAccountLock((): Promise<PreparedCommit> =>
             this.prepareLockedUpload(upload, input, channel, initial)
         );
@@ -133,6 +151,34 @@ export class StatementCommitService {
 
     private parseUpload(upload: UploadedStatement, input: CommitInput, currency: string | null): ParsedFile {
         return this.parser.parse(upload.buffer, { format: input.format, mapping: input.mapping, currency });
+    }
+
+    private async replace(
+        id: string,
+        upload: UploadedStatement,
+        input: CommitInput,
+        channel: ImportChannel,
+        initial: ParsedFile,
+        startedAt: number
+    ): Promise<ImportCommitView> {
+        const batch: Batch = this.batchOf(initial, upload, input, channel);
+        try {
+            const view: ImportCommitView = await this.accounts.withAccountLock(async (): Promise<ImportCommitView> => {
+                const undo: UndoImportResult = await this.imports.undoForReplacement(id, {
+                    fileSha256: initial.sha256,
+                    itemsFor: (account: FinancialAccount): IngestionBatch['items'] => {
+                        const file: ParsedFile = this.reparseForCurrency(upload, input, initial, account);
+                        return this.parser.toIncoming(file.statement.rows, account.id, account.currency);
+                    }
+                });
+                return this.ingest(await this.prepareLockedUpload(upload, input, channel, initial), undo);
+            });
+            this.report(batch, view, startedAt);
+            return view;
+        } catch (error) {
+            this.reportFailure(batch, startedAt);
+            throw error;
+        }
     }
 
     private batchOf(file: ParsedFile, upload: UploadedStatement, input: CommitInput, channel: ImportChannel): Batch {
@@ -225,19 +271,19 @@ export class StatementCommitService {
 
     private async execute(prepared: PreparedCommit, startedAt: number): Promise<ImportCommitView> {
         try {
-            const view: ImportCommitView = await this.ingest(prepared.target.account, prepared.batch, prepared.recorded);
+            const view: ImportCommitView = await this.ingest(prepared, null);
             this.report(prepared.batch, view, startedAt);
             return view;
         } catch (error) {
             await this.cleanupFailure(prepared);
-            this.logs.record('failed', {
-                format: prepared.batch.format,
-                durationMs: Date.now() - startedAt,
-                sizeBytes: prepared.batch.sizeBytes
-            });
-            this.metrics.imported(prepared.batch.format, 'failed');
+            this.reportFailure(prepared.batch, startedAt);
             throw error;
         }
+    }
+
+    private reportFailure(batch: Batch, startedAt: number): void {
+        this.logs.record('failed', { format: batch.format, durationMs: Date.now() - startedAt, sizeBytes: batch.sizeBytes });
+        this.metrics.imported(batch.format, 'failed');
     }
 
     private async cleanupFailure(prepared: PreparedCommit): Promise<void> {
@@ -287,22 +333,28 @@ export class StatementCommitService {
         return { batch, target, recorded };
     }
 
-    private async ingest(account: FinancialAccount, batch: Batch, recorded: ImportView): Promise<ImportCommitView> {
-        const rows: readonly ParsedRow[] = batch.statement.rows;
-        const result: IngestionResult = await this.ingestion.ingest({
+    private incomingOf({ target: { account }, batch, recorded }: PreparedCommit): IngestionBatch {
+        return {
             accountId: account.id,
             source: sourceOf(batch.format),
             importId: recorded.id,
             channel: batch.channel,
-            items: this.parser.toIncoming(rows, account.id, account.currency)
-        });
+            items: this.parser.toIncoming(batch.statement.rows, account.id, account.currency)
+        };
+    }
+
+    private async ingest(prepared: PreparedCommit, replacement: UndoImportResult | null): Promise<ImportCommitView> {
+        const { target, batch, recorded }: PreparedCommit = prepared;
+        const rows: readonly ParsedRow[] = batch.statement.rows;
+        const result: IngestionResult = await this.ingestion.ingest(this.incomingOf(prepared), replacement);
         const finished: ImportView = await this.imports.finish(recorded.id, {
             inserted: result.inserted,
             duplicates: rows.length - result.inserted - result.rejected,
             rejected: batch.statement.rejections.length + result.rejected
         });
         return {
-            ...toImportSummary(finished, account.name),
+            ...toImportSummary(finished, target.account.name),
+            monthCounts: monthCountsOf(rows),
             updated: result.visibleImportUpdates,
             rejections: batch.statement.rejections.slice(0, MAX_REJECTION_EXAMPLES),
             similar: result.similar

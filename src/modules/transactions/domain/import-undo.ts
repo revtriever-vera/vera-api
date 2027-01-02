@@ -1,13 +1,16 @@
 import { toCategoryOrigin, toDateString } from './transaction.mapper';
+import { ImportReplaceConflictError } from './transactions.errors';
 import {
     CATEGORY_ORIGINS,
     CategorizationOutcome,
     IMPORT_CHANGE_KINDS,
     IMPORT_STATUSES,
+    IncomingTransaction,
     PreparedTransaction,
     RecordImportChangeInput,
     TRANSACTION_SOURCES,
     Transaction,
+    TransactionImport,
     TransactionImportChange,
     TransactionPatch,
     TransactionSnapshot,
@@ -55,6 +58,42 @@ export interface HandoverGroups {
 
 export function isInactiveImport(status: string): boolean {
     return status === IMPORT_STATUSES.undone || status === IMPORT_STATUSES.failed;
+}
+
+export function assertReplacementFile(current: TransactionImport, fileSha256: string): void {
+    if (
+        current.status !== IMPORT_STATUSES.completed ||
+        current.isSample ||
+        current.fileSha256 !== fileSha256 ||
+        current.rows === 0 ||
+        current.inserted !== current.rows
+    ) {
+        throw new ImportReplaceConflictError();
+    }
+}
+
+function unchangedRow(row: Transaction, original: IncomingTransaction | undefined): boolean {
+    return (
+        original !== undefined &&
+        row.categorySource !== CATEGORY_ORIGINS.user &&
+        toDateString(row.date) === original.date &&
+        Number(row.amountMinor) === original.amountMinor &&
+        row.description === original.description.trim()
+    );
+}
+
+export function assertReplacementRows(owned: readonly Transaction[], items: readonly IncomingTransaction[], count: number): void {
+    const originals: Map<string, IncomingTransaction> = new Map(
+        items.map((item: IncomingTransaction): [string, IncomingTransaction] => [item.externalId, item])
+    );
+    if (
+        owned.length !== count ||
+        items.length !== count ||
+        originals.size !== count ||
+        !owned.every((row: Transaction): boolean => unchangedRow(row, originals.get(row.externalId)))
+    ) {
+        throw new ImportReplaceConflictError();
+    }
 }
 
 function toStoredSource(value: string): TransactionSource {

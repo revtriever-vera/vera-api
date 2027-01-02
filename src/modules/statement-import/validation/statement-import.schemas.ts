@@ -138,6 +138,11 @@ export const commitBodySchema = z
     .object({
         format: importFormatSchema.optional().describe('Format of the file; detected from the content when omitted'),
         mapping: mappingTextSchema.optional(),
+        replacesImportId: z
+            .string()
+            .uuid()
+            .optional()
+            .describe('Import of this exact file to undo atomically when saving to the chosen account'),
         ...accountChoiceShape
     })
     .superRefine(refineAccountChoice);
@@ -261,6 +266,9 @@ const similarTransactionSchema = z.object({
 });
 
 export const importCommitSchema = importViewSchema.extend({
+    monthCounts: z
+        .record(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.number().int().positive())
+        .describe('Valid file rows by calendar month (YYYY-MM), including rows already present in the account'),
     updated: z
         .number()
         .int()

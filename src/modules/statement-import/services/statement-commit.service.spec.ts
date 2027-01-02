@@ -48,6 +48,7 @@ function view(overrides: Record<string, unknown> = {}) {
 
 function build(ingest: () => Promise<unknown> = () => Promise.resolve(makeIngestionResult({ inserted: 3, duplicates: 1 }))) {
     const imports = {
+        undoForReplacement: vi.fn().mockResolvedValue({ removed: 4, restored: 0, skipped: [] }),
         record: vi.fn().mockResolvedValue(view()),
         finish: vi.fn((_id: string, counts: Record<string, unknown>) => view({ ...counts, status: counts['status'] ?? 'completed' })),
         undo: vi.fn().mockResolvedValue({ removed: 3, restored: 0, skipped: [] })
@@ -99,6 +100,61 @@ const OPEN_PREVIEW = {
 const upload = (name: string) => ({ buffer: fixture(name), originalname: name, size: fixture(name).length });
 
 describe('StatementCommitService', () => {
+    it('inclui linhas repetidas na contagem por mês e descarta as inválidas', async () => {
+        const { application } = build(() => Promise.resolve(makeIngestionResult({ duplicates: 3 })));
+        const buffer = Buffer.from(
+            'date,title,amount\n2027-01-01,Loja,2.00\n2026-12-31,Taxi,3.00\n2026-12-30,Cafe,4.00\n2027-02-01,Erro,x'
+        );
+        const result = await application.commit(
+            { buffer, originalname: 'cartao.csv', size: buffer.length },
+            { accountId: 'acc-1' },
+            'upload'
+        );
+        expect(result).toMatchObject({ inserted: 0, duplicates: 3, rejected: 1 });
+        expect(result.monthCounts).toEqual({ '2026-12': 2, '2027-01': 1 });
+    });
+
+    it('mantém a trava até fechar a substituição e só registra sucesso depois da transação', async () => {
+        const { application, accounts, imports, ingestion, logs } = build();
+        const order: string[] = [];
+        accounts.withAccountLock.mockImplementation(async <T>(operation: () => Promise<T>): Promise<T> => {
+            order.push('lock');
+            const result = await operation();
+            order.push('commit');
+            return result;
+        });
+        imports.undoForReplacement.mockImplementation(() => {
+            order.push('undo');
+            return Promise.resolve({ removed: 4, restored: 0, skipped: [] });
+        });
+        ingestion.ingest.mockImplementation(() => {
+            order.push('ingest');
+            return Promise.resolve(makeIngestionResult({ inserted: 4 }));
+        });
+        logs.record.mockImplementation((event: string) => order.push(event));
+        await application.commit(upload('nubank-cartao-1.02.ofx'), { accountId: 'acc-1', replacesImportId: 'old' }, 'upload');
+        expect(order).toEqual(['lock', 'undo', 'ingest', 'commit', 'committed']);
+        expect(imports.undoForReplacement).toHaveBeenCalledWith(
+            'old',
+            expect.objectContaining({ fileSha256: expect.stringMatching(/^[a-f0-9]{64}$/) })
+        );
+        expect(imports.finish.mock.invocationCallOrder[0]).toBeLessThan(logs.record.mock.invocationCallOrder[0]!);
+    });
+
+    it('propaga a falha da troca para a transação sem iniciar outro desfazer', async () => {
+        const { application, imports, accounts, logs } = build(() => Promise.reject(new Error('boom')));
+        await expect(
+            application.commit(
+                upload('nubank-cartao-1.02.ofx'),
+                { newAccountName: 'Nova', newAccountKind: 'checking', replacesImportId: 'old' },
+                'upload'
+            )
+        ).rejects.toThrow('boom');
+        expect(imports.undo).not.toHaveBeenCalled();
+        expect(accounts.removeFileAccountIfUnused).not.toHaveBeenCalled();
+        expect(logs.record).toHaveBeenCalledWith('failed', expect.anything());
+    });
+
     it('grava na conta existente pelo ciclo record, ingest e finish, e conta duplicadas pelo que não entrou', async () => {
         const { application, imports, ingestion } = build();
 
@@ -115,7 +171,10 @@ describe('StatementCommitService', () => {
                 filledNumberLast4: null
             })
         );
-        expect(ingestion.ingest).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-1', source: 'ofx', importId: 'imp-1' }));
+        expect(ingestion.ingest).toHaveBeenCalledWith(
+            expect.objectContaining({ accountId: 'acc-1', source: 'ofx', importId: 'imp-1' }),
+            null
+        );
         expect(result).toMatchObject({
             id: 'imp-1',
             accountName: 'Nubank Cartão',
@@ -178,7 +237,7 @@ describe('StatementCommitService', () => {
             'upload'
         );
 
-        expect(ingestion.ingest).toHaveBeenCalledWith(expect.objectContaining({ source: 'csv' }));
+        expect(ingestion.ingest).toHaveBeenCalledWith(expect.objectContaining({ source: 'csv' }), null);
         expect(result.rejected).toBe(1);
         expect(result.rejections).toEqual([{ line: 3, reason: 'invalid_amount' }]);
     });
@@ -504,7 +563,12 @@ describe('StatementCommitService.commitPreview', () => {
         expect(batch.source).toBe('model');
         expect(batch.items.map((item) => item.description)).toEqual(['Salário', 'Uber']);
         expect(batch.items.every((item) => item.externalId.startsWith('csv:'))).toBe(true);
-        expect(result).toMatchObject({ inserted: 2, rejected: 1, rejections: [{ line: 3, reason: 'invalid_date' }] });
+        expect(result).toMatchObject({
+            inserted: 2,
+            rejected: 1,
+            monthCounts: { '2026-10': 2 },
+            rejections: [{ line: 3, reason: 'invalid_date' }]
+        });
     });
 
     it('commitPreview com accountId explícito valida a conta, consome a prévia e registra o lote dentro da trava', async () => {

@@ -208,7 +208,8 @@ export class ImportsController {
             'transaction already saved from this file, from another file (OFX, CSV or model) or from the bank connection (same ' +
             'account, same amount, within one day) counts in `duplicates` and is not created again; ambiguous matches with a ' +
             'different description are kept and returned in `similar`. The import is one batch that `DELETE /spending/imports/{id}` ' +
-            'undoes; if it fails midway, nothing is kept.'
+            'undoes. With `replacesImportId`, undo and import of the same file succeed or fail together. Only an import ' +
+            'whose transactions are unchanged and can all be removed can be replaced.'
     })
     @ApiConsumes('multipart/form-data')
     @ApiBody({ schema: multipartBodyOf(commitBodySchema) })
@@ -216,14 +217,25 @@ export class ImportsController {
         status: 201,
         description: 'The import with its counters, up to 20 rejected rows and all similar rows kept for review',
         schema: importCommitSchema,
-        example: { ...IMPORT_EXAMPLE, updated: 1, rejections: [REJECTION_EXAMPLE], similar: [] }
+        example: {
+            ...IMPORT_EXAMPLE,
+            updated: 1,
+            monthCounts: { '2026-09': 5, '2026-10': 1 },
+            rejections: [REJECTION_EXAMPLE],
+            similar: []
+        }
     })
     @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })
     @ApiProblemResponse({
         status: 404,
-        description: 'The account does not exist in this company (transactions.account_not_found)',
+        description: 'Unknown account (transactions.account_not_found) or import (imports.import_not_found) in this company',
         example: { type: 'transactions.account_not_found', title: 'AccountNotFoundError', status: 404 }
+    })
+    @ApiProblemResponse({
+        status: 409,
+        description: 'Different file, inactive import or transactions edited, shared or otherwise not removable (imports.replace_conflict)',
+        example: { type: 'imports.replace_conflict', title: 'ImportReplaceConflictError', status: 409 }
     })
     @ApiProblemResponse({ status: 413, description: TOO_LARGE, example: TOO_LARGE_EXAMPLE })
     @ApiProblemResponse({
@@ -256,7 +268,15 @@ export class ImportsController {
         status: 201,
         description: 'The import with its counters, up to 20 rejected rows and all similar rows kept for review',
         schema: importCommitSchema,
-        example: { ...IMPORT_EXAMPLE, updated: 0, format: 'model', fileName: 'extrato-outubro.pdf', rejections: [], similar: [] }
+        example: {
+            ...IMPORT_EXAMPLE,
+            updated: 0,
+            monthCounts: { '2026-09': 5, '2026-10': 1 },
+            format: 'model',
+            fileName: 'extrato-outubro.pdf',
+            rejections: [],
+            similar: []
+        }
     })
     @ApiProblemResponse({ status: 400, description: INVALID, example: INVALID_EXAMPLE })
     @ApiProblemResponse({ status: 401, description: UNAUTHORIZED, example: UNAUTHORIZED_EXAMPLE })

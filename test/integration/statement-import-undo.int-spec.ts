@@ -1,5 +1,6 @@
 import { AddressInfo, Server } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { MAX_ACCOUNTS_PER_COMPANY } from '../../src/modules/transactions/domain/transactions.types';
 import { FinancialAccountService } from '../../src/modules/transactions/services/financial-account.service';
 import { TransactionImportService } from '../../src/modules/transactions/services/transaction-import.service';
 import { TransactionIngestionService } from '../../src/modules/transactions/services/transaction-ingestion.service';
@@ -324,6 +325,183 @@ describe('statement import undo', () => {
         expect(await activeChanges(owner)).toEqual([]);
         expect(await activeAccountCount(owner)).toBe(0);
     }
+
+    describe('troca de conta no envio', () => {
+        const file = cardOfx([
+            { date: '20261230', amount: '-50.00', id: 'A', memo: 'UBER' },
+            { date: '20261231', amount: '-10.00', id: 'B', memo: 'CAFE' },
+            { date: '20270101', amount: '-15.00', id: 'C', memo: 'LOJA' }
+        ]);
+        const counts = { '2026-12': 2, '2027-01': 1 };
+        const conflict = { status: 409, body: { type: 'imports.replace_conflict' } };
+        const newAccount = { newAccountName: 'Destino', newAccountKind: 'credit_card' };
+
+        async function history(owner: Account): Promise<unknown[]> {
+            const result = await harness.call<{ data: unknown[] }>(owner.token, 'GET', '/spending/imports');
+            expect(result.status).toBe(200);
+            return result.body.data;
+        }
+
+        it('troca para conta nova, remove a antiga vazia e recusa repetir o pedido após perder a resposta', async () => {
+            const owner = await harness.signUp('replace-new');
+            const first = await upload(owner.token, file);
+            expect(first).toMatchObject({ status: 201, body: { inserted: 3, monthCounts: counts } });
+            const fields = { ...newAccount, replacesImportId: String(first.body['id']) };
+            const moved = await upload(owner.token, file, fields, 'renomeado.ofx');
+            expect(moved).toMatchObject({ status: 201, body: { accountName: 'Destino', inserted: 3, monthCounts: counts } });
+            expect(moved.body['accountId']).not.toBe(first.body['accountId']);
+            expect(await upload(owner.token, file, fields)).toMatchObject(conflict);
+            expect(await activeAccountCount(owner)).toBe(1);
+            expect((await activeTransactions(owner)).map((row) => row.importId)).toEqual(Array(3).fill(moved.body['id']));
+            expect(await history(owner)).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ id: first.body['id'], status: 'undone' }),
+                    expect.objectContaining({ id: moved.body['id'], status: 'completed' })
+                ])
+            );
+        });
+
+        it('aceita uma única troca entre duas simultâneas para contas existentes', async () => {
+            const owner = await harness.signUp('replace-race');
+            const accounts = harness.app.get(FinancialAccountService, { strict: false });
+            const create = (name: string) =>
+                harness.inCompany(owner.company.id, () => accounts.createFileAccount({ kind: 'credit_card', currency: 'BRL', name }));
+            const first = await upload(owner.token, file);
+            const replacesImportId = String(first.body['id']);
+            const targets = [await create('Destino A'), await create('Destino B')];
+            const results = await Promise.all(targets.map(({ id }) => upload(owner.token, file, { accountId: id, replacesImportId })));
+            expect(results.map((result) => result.status).sort((a, b) => a - b)).toEqual([201, 409]);
+            expect(results.find((result) => result.status === 409)).toMatchObject(conflict);
+            const winner = results.findIndex((result) => result.status === 201);
+            expect(results[winner]?.body['accountId']).toBe(targets[winner]?.id);
+            expect((await activeTransactions(owner)).map((row) => row.importId)).toEqual(Array(3).fill(results[winner]?.body['id']));
+            expect(await activeAccountCount(owner)).toBe(2);
+            expect(await history(owner)).toHaveLength(2);
+        });
+
+        it('preserva os dois envios iguais e conta todos os meses mesmo quando o segundo só tem duplicadas', async () => {
+            const owner = await harness.signUp('replace-shared');
+            const first = await upload(owner.token, file);
+            const second = await upload(owner.token, file, { accountId: String(first.body['accountId']) });
+            expect(second).toMatchObject({ status: 201, body: { inserted: 0, duplicates: 3, monthCounts: counts } });
+            const before = await activeTransactions(owner);
+            const changes = await activeChanges(owner);
+            const imports = await history(owner);
+            for (const sent of [first, second]) {
+                expect(await upload(owner.token, file, { ...newAccount, replacesImportId: String(sent.body['id']) })).toMatchObject(
+                    conflict
+                );
+            }
+            expect(await activeTransactions(owner)).toEqual(before);
+            expect(await activeChanges(owner)).toEqual(changes);
+            expect(await history(owner)).toEqual(imports);
+            expect(await activeAccountCount(owner)).toBe(1);
+        });
+
+        it('mantém a categoria editada depois do envio e recusa a troca inteira', async () => {
+            const owner = await harness.signUp('replace-edit');
+            const first = await upload(owner.token, file);
+            const [row] = await activeTransactions(owner);
+            const categoryId = await categoryIdByKey(owner, 'leisure');
+            const response = await harness.call(owner.token, 'PATCH', '/spending/transactions/' + row!.id, { categoryId });
+            expect(response.status).toBe(200);
+            const before = await activeTransactions(owner);
+            expect(before[0]?.categorySource).toBe('user');
+            expect(await upload(owner.token, file, { ...newAccount, replacesImportId: String(first.body['id']) })).toMatchObject(conflict);
+            expect(await activeTransactions(owner)).toEqual(before);
+            expect(await activeAccountCount(owner)).toBe(1);
+        });
+
+        it('reverte inclusive a remoção da conta original se falhar depois de gravar os lançamentos no destino', async () => {
+            const owner = await harness.signUp('replace-rollback');
+            const csv = cardCsv([{ date: '2026-12-01', title: 'CAFE', amount: '3.00' }]);
+            const first = await upload(owner.token, csv, {}, 'cartao.csv');
+            const fields = { ...newAccount, replacesImportId: String(first.body['id']) };
+            const before = await activeTransactions(owner);
+            const imports = await history(owner);
+            const service = harness.app.get(TransactionImportService, { strict: false });
+            const finish = vi.spyOn(service, 'finish').mockRejectedValueOnce(new Error('finish failed'));
+            try {
+                expect((await upload(owner.token, csv, fields, 'cartao.csv')).status).toBe(500);
+                expect(finish).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ inserted: 1 }));
+            } finally {
+                finish.mockRestore();
+            }
+            expect(await activeTransactions(owner)).toEqual(before);
+            expect(await history(owner)).toEqual(imports);
+            expect(await activeAccountCount(owner)).toBe(1);
+            expect((await upload(owner.token, csv, fields, 'cartao.csv')).status).toBe(201);
+        });
+
+        it('preserva o envio com arquivo diferente, arquivo inválido, destino inexistente ou moeda incompatível', async () => {
+            const owner = await harness.signUp('replace-invalid');
+            const first = await upload(owner.token, file);
+            const replacesImportId = String(first.body['id']);
+            const accounts = harness.app.get(FinancialAccountService, { strict: false });
+            const usd = await harness.inCompany(owner.company.id, () =>
+                accounts.createFileAccount({ name: 'Dollar', kind: 'checking', currency: 'USD' })
+            );
+            const before = await activeTransactions(owner);
+            const imports = await history(owner);
+            expect(await upload(owner.token, Buffer.concat([file, Buffer.from('\n')]), { ...newAccount, replacesImportId })).toMatchObject(
+                conflict
+            );
+            expect((await upload(owner.token, Buffer.from('<OFX></OFX>'), { ...newAccount, replacesImportId })).status).toBe(422);
+            expect(await upload(owner.token, file, { accountId: crypto.randomUUID(), replacesImportId })).toMatchObject({
+                status: 404,
+                body: { type: 'transactions.account_not_found' }
+            });
+            expect(await upload(owner.token, file, { accountId: usd.id, replacesImportId })).toMatchObject({
+                status: 422,
+                body: { type: 'imports.currency_mismatch' }
+            });
+            expect(await history(owner)).toEqual(imports);
+            expect(await activeTransactions(owner)).toEqual(before);
+            expect(await activeAccountCount(owner)).toBe(2);
+        });
+
+        it('preserva a origem se a empresa não tem vaga para uma nova conta', async () => {
+            const owner = await harness.signUp('replace-limit');
+            const accounts = harness.app.get(FinancialAccountService, { strict: false });
+            const originAccount = await harness.inCompany(owner.company.id, async () => {
+                const source = await accounts.createFileAccount({ name: 'Origem', kind: 'credit_card', currency: 'BRL' });
+                for (let index = 1; index < MAX_ACCOUNTS_PER_COMPANY; index++) {
+                    await accounts.createFileAccount({ name: 'Conta ' + String(index), kind: 'checking', currency: 'BRL' });
+                }
+                return source;
+            });
+            const first = await upload(owner.token, file, { accountId: originAccount.id });
+            expect(first.status).toBe(201);
+            const before = await activeTransactions(owner);
+            const imports = await history(owner);
+            const result = await upload(owner.token, file, { ...newAccount, replacesImportId: String(first.body['id']) });
+            expect(result).toMatchObject({ status: 422, body: { type: 'transactions.limit_reached' } });
+            expect(await activeTransactions(owner)).toEqual(before);
+            expect(await history(owner)).toEqual(imports);
+            expect(await activeAccountCount(owner)).toBe(MAX_ACCOUNTS_PER_COMPANY);
+        });
+
+        it('não revela a importação de outra empresa nem altera as contas', async () => {
+            const owner = await harness.signUp('replace-owner');
+            const other = await harness.signUp('replace-other');
+            const first = await upload(owner.token, file);
+            const before = await activeTransactions(owner);
+            const response = await upload(other.token, file, { ...newAccount, replacesImportId: String(first.body['id']) });
+            expect(response).toMatchObject({ status: 404, body: { type: 'imports.import_not_found' } });
+            expect(await activeTransactions(owner)).toEqual(before);
+            expect(await activeAccountCount(other)).toBe(0);
+            expect(await history(other)).toEqual([]);
+            const otherImport = await upload(other.token, file);
+            const destination = await upload(owner.token, file, {
+                accountId: String(otherImport.body['accountId']),
+                replacesImportId: String(first.body['id'])
+            });
+            expect(destination).toMatchObject({ status: 404, body: { type: 'transactions.account_not_found' } });
+            expect(await activeTransactions(owner)).toEqual(before);
+            expect(await history(owner)).toHaveLength(1);
+            expect(await history(other)).toHaveLength(1);
+        });
+    });
 
     it('A, B, desfazer B volta ao valor de A, remove linha de B mesmo recategorizada, preserva categoria de A e repetir não muda nada', async () => {
         const owner: Account = await harness.signUp('ab_undo_b');

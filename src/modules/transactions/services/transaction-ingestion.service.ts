@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { UsingTransaction } from '../../../core/database/using-transaction.decorator';
+import { TransactionalContext, UsingTransaction } from '../../../core/database/using-transaction.decorator';
 import { CandidatePool } from '../domain/cross-source-matcher';
 import { chunkOf } from '../domain/collections';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
@@ -18,6 +18,7 @@ import {
 } from '../domain/ingestion-planner';
 import { TransactionImportDomain } from '../domain/transaction-import.domain';
 import { TransactionDomain } from '../domain/transaction.domain';
+import { ImportReplaceConflictError } from '../domain/transactions.errors';
 import { toDateString } from '../domain/transaction.mapper';
 import {
     CATEGORY_ORIGINS,
@@ -39,7 +40,8 @@ import {
     Transaction,
     TransactionImportChange,
     TransactionPatch,
-    TransactionSource
+    TransactionSource,
+    UndoImportResult
 } from '../domain/transactions.types';
 import { TransactionCategorizerService } from '../../spending-categories/services/transaction-categorizer.service';
 import { PreparedBatch, TransactionPreparerService } from './transaction-preparer.service';
@@ -243,10 +245,13 @@ export class TransactionIngestionService {
         private readonly changed: TransactionsChangedService
     ) {}
 
-    public async ingest(batch: IngestionBatch): Promise<IngestionResult> {
+    public async ingest(batch: IngestionBatch, replacement: UndoImportResult | null = null): Promise<IngestionResult> {
         const startedAt: number = Date.now();
         const account: FinancialAccount = await this.accounts.require(batch.accountId);
         const prepared: PreparedBatch = this.preparer.prepareBatch(batch.items);
+        if (replacement !== null && (prepared.items.length !== replacement.removed || prepared.rejected > 0)) {
+            throw new ImportReplaceConflictError();
+        }
         let total: IngestionResult = { ...EMPTY_RESULT, rejected: prepared.rejected, duplicates: prepared.duplicates };
         const newBySource: Map<string, number> = new Map<string, number>();
         if (prepared.items.length > 0) {
@@ -254,7 +259,11 @@ export class TransactionIngestionService {
             total = merge(total, outcome.result);
             addCounts(newBySource, outcome.newBySource);
         }
-        await this.finishIngest(batch, account.id, total, newBySource, startedAt);
+        if (replacement !== null) {
+            await TransactionalContext.get().afterCommit(() => this.finishIngest(batch, account.id, total, newBySource, startedAt, true));
+            return total;
+        }
+        await this.finishIngest(batch, account.id, total, newBySource, startedAt, false);
         return total;
     }
 
@@ -271,12 +280,13 @@ export class TransactionIngestionService {
         accountId: string,
         total: IngestionResult,
         newBySource: NewBySource,
-        startedAt: number
+        startedAt: number,
+        removedOriginal: boolean
     ): Promise<void> {
         this.metrics.ingested(batch.source, total);
         this.countNew(batch, newBySource);
         this.logs.ingested(batch.source, accountId, total, Date.now() - startedAt);
-        if (total.inserted + total.updated + total.superseded > 0) {
+        if (removedOriginal || total.inserted + total.updated + total.superseded > 0) {
             await this.changed.notify();
         }
     }
