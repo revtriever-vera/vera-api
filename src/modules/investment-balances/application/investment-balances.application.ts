@@ -9,6 +9,7 @@ import {
     BalanceUndoResult,
     BalanceWrite,
     CorrectBalanceDto,
+    GroupTotalWrite,
     InvestmentBalance,
     SetGroupTotalDto,
     UndoBalanceDto
@@ -30,10 +31,8 @@ export class InvestmentBalancesApplication {
         return this.service.add(input, 'manual');
     }
 
-    @UsingTransaction()
-    public async setGroupTotal(input: SetGroupTotalDto): Promise<BalanceWrite> {
-        const valueDate: string = resolveBalanceDate(input.valueDate, await this.timezones.todayInCompany());
-        return this.balances.insert(input, valueDate, 'manual', true);
+    public async setGroupTotal(input: SetGroupTotalDto): Promise<GroupTotalWrite> {
+        return this.service.setGroupTotal(input, 'manual');
     }
 
     @UsingTransaction()

@@ -4,7 +4,7 @@ import { InvestmentBalanceChangesRepository } from '../repositories/investment-b
 import { InvestmentBalancesRepository } from '../repositories/investment-balances.repository';
 import { BalanceInverse } from '../validation/investment-balances.schemas';
 import { InvestmentBalancesDomain, resolveBalanceDate } from './investment-balances.domain';
-import { InvestmentBalanceDateInFutureError } from './investment-balances.errors';
+import { InvestmentBalanceDateInFutureError, InvestmentBalanceGroupTotalActiveError } from './investment-balances.errors';
 import { BalanceRow } from './investment-balances.types';
 
 function makeRow(overrides: Partial<BalanceRow> = {}): BalanceRow {
@@ -22,6 +22,8 @@ function makeRow(overrides: Partial<BalanceRow> = {}): BalanceRow {
         source: 'manual',
         isGroupTotal: false,
         uncertain: true,
+        replacesKind: null,
+        replacesId: null,
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
@@ -181,5 +183,58 @@ describe('InvestmentBalancesDomain', () => {
         expect(result.undo.changeId).not.toBe(current.changeId);
         expect(begin).toHaveBeenCalledTimes(1);
         expect(save).toHaveBeenCalledWith(result.undo, expect.objectContaining({ kind: 'correct' }));
+    });
+
+    it('refuses replacing an individual holding when a group total is already active in that group', async () => {
+        const targetId = IdUtil.newId();
+        const domain = new InvestmentBalancesDomain(
+            {
+                findByReplaces: vi.fn().mockResolvedValue(null),
+                hasGroupTotal: vi.fn().mockResolvedValue(true)
+            } as unknown as InvestmentBalancesRepository,
+            { lockCompany: vi.fn().mockResolvedValue(undefined) } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        await expect(
+            domain.replaceHolding(
+                { group: 'stocks', valueMinor: 3_000_000, replaces: { kind: 'position', id: targetId } },
+                '2027-01-02',
+                'manual'
+            )
+        ).rejects.toBeInstanceOf(InvestmentBalanceGroupTotalActiveError);
+    });
+
+    it('keeps the original insert undo when the exact same holding replacement is sent twice', async () => {
+        const targetId = IdUtil.newId();
+        const existing = makeRow({
+            name: null,
+            bank: null,
+            product: null,
+            uncertain: false,
+            valueMinor: '3000000',
+            replacesKind: 'position',
+            replacesId: targetId
+        });
+        const pending = {
+            id: IdUtil.newId(),
+            companyId: existing.companyId,
+            balanceId: existing.id,
+            changeId: existing.changeId,
+            inverse: { kind: 'insert', replacedIds: [] }
+        };
+        const update = vi.fn();
+        const domain = new InvestmentBalancesDomain(
+            { findByReplaces: vi.fn().mockResolvedValue(existing), update } as unknown as InvestmentBalancesRepository,
+            { lockCompany: vi.fn().mockResolvedValue(pending) } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        const result = await domain.replaceHolding(
+            { group: 'stocks', valueMinor: 3_000_000, replaces: { kind: 'position', id: targetId } },
+            '2026-10-02',
+            'manual'
+        );
+
+        expect(result.undo).toEqual({ balanceId: existing.id, changeId: existing.changeId });
+        expect(update).not.toHaveBeenCalled();
     });
 });

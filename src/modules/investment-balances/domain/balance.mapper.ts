@@ -14,12 +14,15 @@ export function fieldsOf(row: BalanceRow): BalanceFields {
 }
 
 export function balanceOf(row: BalanceRow): InvestmentBalance {
+    const replaces: { readonly kind: string; readonly id: string } | null =
+        row.replacesKind !== null && row.replacesId !== null ? { kind: row.replacesKind, id: row.replacesId } : null;
     return balanceSchema.parse({
         ...fieldsOf(row),
         id: row.id,
         group: row.group,
         currency: 'BRL',
         source: row.source,
-        isGroupTotal: row.isGroupTotal
+        isGroupTotal: row.isGroupTotal,
+        replaces
     });
 }

@@ -7,6 +7,7 @@ import {
     BalanceRemoval,
     BalanceUndoResult,
     BalanceWrite,
+    GroupTotalWrite,
     InvestmentBalance,
     InvestmentBalancesService,
     UndoBalanceDto
@@ -36,8 +37,8 @@ describe('investment balances', () => {
         return result.body;
     }
 
-    async function total(account: Account, valueMinor: number): Promise<BalanceWrite> {
-        const result = await harness.call<BalanceWrite>(account.token, 'PUT', `${PATH}/total`, { group: 'stocks', valueMinor });
+    async function total(account: Account, valueMinor: number): Promise<GroupTotalWrite> {
+        const result = await harness.call<GroupTotalWrite>(account.token, 'PUT', `${PATH}/total`, { group: 'stocks', valueMinor });
         expect(result.status).toBe(200);
         return result.body;
     }
@@ -65,7 +66,14 @@ describe('investment balances', () => {
         expect(contribution.balance.source).toBe('contribution');
 
         const replacement = await total(owner, 1_020_000);
-        expect(replacement.balance).toMatchObject({ group: 'stocks', valueMinor: 1_020_000, currency: 'BRL', isGroupTotal: true });
+        expect(replacement.balance).toMatchObject({
+            group: 'stocks',
+            valueMinor: 1_020_000,
+            currency: 'BRL',
+            isGroupTotal: true,
+            replaces: null
+        });
+        expect(replacement.replacedItems.map((item) => item.id).sort()).toEqual([original.balance.id, contribution.balance.id].sort());
         expect(await list(owner)).toEqual([other.balance, replacement.balance]);
         const portfolio = await harness.call<{ totalMinor: number }>(owner.token, 'GET', '/portfolio/overview');
         expect(portfolio.body.totalMinor).toBe(0);

@@ -4,9 +4,9 @@ import { DatabaseClient } from '../../../core/database/database.client';
 import { TenantRepository } from '../../../core/database/repositories/tenant.repository';
 import { IdUtil } from '../../../shared/utils/id.util';
 import { BalanceGroup, BalanceRow, NewBalance } from '../domain/investment-balances.types';
-import { BalanceFields, UndoBalanceDto } from '../validation/investment-balances.schemas';
+import { BalanceFields, ReplacedTarget, UndoBalanceDto } from '../validation/investment-balances.schemas';
 
-type BalanceInsert = Pick<NewBalance, 'group' | 'source' | 'isGroupTotal'> & BalanceFields;
+export type BalanceInsert = Pick<NewBalance, 'group' | 'source' | 'isGroupTotal' | 'replacesKind' | 'replacesId'> & BalanceFields;
 
 @Injectable()
 export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBalances'> {
@@ -18,13 +18,20 @@ export class InvestmentBalancesRepository extends TenantRepository<'InvestmentBa
         return this.selectScoped().selectAll().orderBy('id', 'asc').execute();
     }
 
+    public async findByReplaces(target: ReplacedTarget): Promise<BalanceRow | null> {
+        return this.findOne({ replacesKind: target.kind, replacesId: target.id });
+    }
+
+    public async hasGroupTotal(group: BalanceGroup): Promise<boolean> {
+        return (await this.findOne({ group, isGroupTotal: true })) !== null;
+    }
+
     public async insert(undo: UndoBalanceDto, fields: BalanceInsert): Promise<BalanceRow> {
         return this.createRow({ ...fields, id: undo.balanceId, changeId: undo.changeId, companyId: this.companyId });
     }
 
-    public async replaceGroup(group: BalanceGroup, changeId: string): Promise<string[]> {
-        const rows: BalanceRow[] = await this.updateManyRows({ group }, { deletedAt: new Date(), changeId });
-        return rows.map((row: BalanceRow): string => row.id);
+    public async replaceGroup(group: BalanceGroup, changeId: string): Promise<BalanceRow[]> {
+        return this.updateManyRows({ group }, { deletedAt: new Date(), changeId });
     }
 
     public async discard(undo: UndoBalanceDto): Promise<BalanceRow | null> {

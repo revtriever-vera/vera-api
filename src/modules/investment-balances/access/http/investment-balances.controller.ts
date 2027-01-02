@@ -19,6 +19,8 @@ import {
     balanceWriteSchema,
     CorrectBalanceDto,
     correctBalanceSchema,
+    GroupTotalWrite,
+    groupTotalWriteSchema,
     InvestmentBalance,
     SetGroupTotalDto,
     setGroupTotalSchema,
@@ -47,9 +49,32 @@ const NOT_FOUND: ProblemDoc = {
     description: 'Balance not found in this account',
     example: { type: 'investment_balances.not_found', title: 'InvestmentBalanceNotFoundError', status: 404 }
 };
+const TARGET_NOT_FOUND: ProblemDoc = {
+    status: 404,
+    description: 'Replaced position or fixed income title not found in this account',
+    example: {
+        type: 'investment_balances.target_not_found',
+        title: 'InvestmentBalanceTargetNotFoundError',
+        status: 404,
+        meta: { kind: 'position', id: '0199c3a0-0000-7000-8000-000000000001' }
+    }
+};
 const DATE_IN_FUTURE: ProblemDoc = {
     status: 422,
     description: 'Balance date is after today in the company time zone',
+    example: {
+        type: 'investment_balances.date_in_future',
+        title: 'InvestmentBalanceDateInFutureError',
+        status: 422,
+        meta: { valueDate: '2027-01-03' }
+    }
+};
+const ADD_UNPROCESSABLE: ProblemDoc = {
+    status: 422,
+    description:
+        'Balance date after today (investment_balances.date_in_future), group mismatch with replaced holding ' +
+        '(investment_balances.target_group_mismatch), or an active group total prevents overriding a single holding ' +
+        '(investment_balances.group_total_active)',
     example: {
         type: 'investment_balances.date_in_future',
         title: 'InvestmentBalanceDateInFutureError',
@@ -81,15 +106,18 @@ export class InvestmentBalancesController {
     @Post()
     @RequiresRole('editor')
     @ApiOperation({
-        summary: 'Add an investment balance',
-        description: 'Records one manual balance alongside existing balances. Use PUT /investment-balances/total for a group total.'
+        summary: 'Add an investment balance or override a position/title value',
+        description:
+            'Records one manual balance alongside existing balances, or replaces one position or fixed income title in the unified ' +
+            'portfolio when `replaces` is informed. Use PUT /investment-balances/total for a group total.'
     })
     @ApiZodBody(addBalanceSchema)
-    @ApiZodResponse({ status: 201, description: 'New balance and undo identifiers', schema: balanceWriteSchema })
+    @ApiZodResponse({ status: 201, description: 'New or updated balance and undo identifiers', schema: balanceWriteSchema })
     @ApiProblemResponse(INVALID)
     @ApiProblemResponse(UNAUTHORIZED)
     @ApiProblemResponse(FORBIDDEN)
-    @ApiProblemResponse(DATE_IN_FUTURE)
+    @ApiProblemResponse(TARGET_NOT_FOUND)
+    @ApiProblemResponse(ADD_UNPROCESSABLE)
     public async add(@Body() input: AddBalanceDto): Promise<BalanceWrite> {
         return this.balances.add(input);
     }
@@ -98,15 +126,21 @@ export class InvestmentBalancesController {
     @RequiresRole('editor')
     @ApiOperation({
         summary: 'Set the total of one investment group',
-        description: 'Atomically replaces all balances in the group, including contributions, with the informed total.'
+        description:
+            'Atomically replaces all balances in the group, including contributions, with the informed total and lists all items ' +
+            '(positions, fixed income titles and previous balances) in that group superseded in the unified sum.'
     })
     @ApiZodBody(setGroupTotalSchema)
-    @ApiZodResponse({ status: 200, description: 'Replacement balance and undo identifiers', schema: balanceWriteSchema })
+    @ApiZodResponse({
+        status: 200,
+        description: 'Replacement balance, undo identifiers and items superseded in the group',
+        schema: groupTotalWriteSchema
+    })
     @ApiProblemResponse(INVALID)
     @ApiProblemResponse(UNAUTHORIZED)
     @ApiProblemResponse(FORBIDDEN)
     @ApiProblemResponse(DATE_IN_FUTURE)
-    public async setGroupTotal(@Body() input: SetGroupTotalDto): Promise<BalanceWrite> {
+    public async setGroupTotal(@Body() input: SetGroupTotalDto): Promise<GroupTotalWrite> {
         return this.balances.setGroupTotal(input);
     }
 
@@ -115,7 +149,8 @@ export class InvestmentBalancesController {
     @ApiOperation({
         summary: 'Correct an investment balance',
         description:
-            'Updates its amount and date, retaining its source, group and any omitted details. Clears uncertain unless uncertain: true is sent.'
+            'Updates its amount and date, retaining its source, group and any omitted details. ' +
+            'Clears uncertain unless uncertain: true is sent.'
     })
     @ApiParam(BALANCE_ID)
     @ApiZodBody(correctBalanceSchema)

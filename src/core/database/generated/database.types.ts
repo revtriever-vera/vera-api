@@ -770,6 +770,8 @@ export interface InvestmentBalances {
     isGroupTotal: Generated<boolean>;
     name: string | null;
     product: string | null;
+    replacesId: string | null;
+    replacesKind: string | null;
     source: string;
     uncertain: Generated<boolean>;
     updatedAt: Generated<Timestamp>;
