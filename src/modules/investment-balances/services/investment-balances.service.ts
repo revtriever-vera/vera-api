@@ -9,6 +9,7 @@ import {
     GroupTotalDomainWrite,
     HoldingReplacementInput,
     InvestmentBalancesDomain,
+    RequestBalanceRecord,
     resolveBalanceDate
 } from '../domain/investment-balances.domain';
 import {
@@ -24,7 +25,6 @@ import {
     BalanceBatchWrite,
     BalanceUndoResult,
     BalanceWrite,
-    BatchUndoBalance,
     CorrectBalanceDto,
     GroupTotalWrite,
     InvestmentBalance,
@@ -34,6 +34,7 @@ import {
 } from '../validation/investment-balances.schemas';
 
 export { BALANCE_GROUPS, BALANCE_SOURCES, REPLACED_KINDS } from '../domain/investment-balances.types';
+export type { RequestBalanceRecord } from '../domain/investment-balances.domain';
 export type { BalanceGroup, BalanceRecord, BalanceSource, HoldingSnapshot, ReplacedKind } from '../domain/investment-balances.types';
 export type {
     AddBalanceDto,
@@ -105,8 +106,8 @@ export class InvestmentBalancesService {
         await this.balances.lockWrites();
     }
 
-    public async wasChangeUndone(changeId: string): Promise<boolean> {
-        return this.balances.wasChangeUndone(changeId);
+    public async findByRequestId(requestId: string): Promise<RequestBalanceRecord[]> {
+        return this.balances.findByRequestId(requestId);
     }
 
     @UsingTransaction()
@@ -124,16 +125,18 @@ export class InvestmentBalancesService {
     }
 
     @UsingTransaction()
-    public async addBatch(items: readonly BatchBalanceItem[], source: BalanceSource): Promise<BalanceBatchWrite> {
+    public async addBatch(
+        items: readonly BatchBalanceItem[],
+        source: BalanceSource,
+        requestId: string | null = null
+    ): Promise<BalanceBatchWrite> {
         await this.balances.lockWrites();
         const today: string = await this.timezones.todayInCompany();
-        const resolved: BatchBalanceInsertInput[] = items.map(
-            (item: BatchBalanceItem): BatchBalanceInsertInput => ({
-                ...item,
-                valueDate: resolveBalanceDate(item.valueDate, today)
-            })
-        );
-        return this.balances.insertBatch(resolved, source);
+        const resolved: BatchBalanceInsertInput[] = items.map((item: BatchBalanceItem): BatchBalanceInsertInput => ({
+            ...item,
+            valueDate: resolveBalanceDate(item.valueDate, today)
+        }));
+        return this.balances.insertBatch(resolved, source, requestId);
     }
 
     @UsingTransaction()
@@ -173,11 +176,6 @@ export class InvestmentBalancesService {
             return { revertedIds: [], skippedIds: [] };
         }
         return this.balances.undo({ changeId: undo.changeId, balanceId: undo.balanceId });
-    }
-
-    @UsingTransaction()
-    public async undoBatch(undo: BatchUndoBalance): Promise<BalanceUndoResult> {
-        return this.balances.undo(undo);
     }
 
     private async requireTarget(target: ReplacedTarget, requestedGroup: BalanceGroup | undefined): Promise<HoldingTarget> {

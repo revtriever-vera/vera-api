@@ -30,21 +30,8 @@ export class InvestmentBalanceChangesRepository extends TenantRepository<'Invest
         return this.selectScoped().selectAll().executeTakeFirst();
     }
 
-    public async lock(undo: BalanceUndoRef): Promise<BalanceChangeRow | undefined> {
-        return this.selectScoped()
-            .selectAll()
-            .where('changeId', '=', undo.changeId)
-            .where('balanceId', '=', undo.balanceId)
-            .forUpdate()
-            .executeTakeFirst();
-    }
-
     public async lockByChangeId(changeId: string): Promise<BalanceChangeRow | undefined> {
         return this.selectScoped().selectAll().where('changeId', '=', changeId).forUpdate().executeTakeFirst();
-    }
-
-    public async findByChangeId(changeId: string): Promise<BalanceChangeRow | null> {
-        return this.findOne({ changeId });
     }
 
     public async consume(id: string): Promise<void> {

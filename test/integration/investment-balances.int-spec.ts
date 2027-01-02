@@ -328,7 +328,8 @@ describe('investment balances', () => {
             balances: ordered,
             pendingChange: {
                 balanceId: batch.undo.balanceIds[0],
-                kind: 'insert_batch',
+                kind: 'insert',
+                replacedIds: [],
                 balanceIds: batch.undo.balanceIds
             }
         });

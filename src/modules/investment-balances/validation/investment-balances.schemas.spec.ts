@@ -20,9 +20,14 @@ describe('investment balances batch undo schemas', () => {
             changeId,
             balanceIds: [firstId, secondId]
         });
-        expect(balanceInverseSchema.parse({ kind: 'insert_batch', balanceIds: [firstId, secondId] })).toEqual({
-            kind: 'insert_batch',
+        expect(balanceInverseSchema.parse({ kind: 'insert', replacedIds: [], balanceIds: [firstId, secondId] })).toEqual({
+            kind: 'insert',
+            replacedIds: [],
             balanceIds: [firstId, secondId]
+        });
+        expect(balanceInverseSchema.parse({ kind: 'insert', replacedIds: [firstId] })).toEqual({
+            kind: 'insert',
+            replacedIds: [firstId]
         });
     });
 

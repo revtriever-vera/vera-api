@@ -156,8 +156,7 @@ export const holdingSnapshotSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const balanceInverseSchema = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('insert'), replacedIds: z.array(id) }),
-    z.object({ kind: z.literal('insert_batch'), balanceIds: z.array(id).min(1) }),
+    z.object({ kind: z.literal('insert'), replacedIds: z.array(id), balanceIds: z.array(id).min(1).optional() }),
     z.object({
         kind: z.literal('correct'),
         previous: fields,

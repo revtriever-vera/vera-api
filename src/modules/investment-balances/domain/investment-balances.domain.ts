@@ -55,6 +55,17 @@ export interface BatchBalanceInsertInput {
     readonly uncertain?: boolean;
 }
 
+export interface RequestBalanceRecord {
+    readonly id: string;
+    readonly changeId: string;
+    readonly group: BalanceGroup;
+    readonly valueMinor: number;
+    readonly valueDate: string;
+    readonly deleted: boolean;
+}
+
+export type BalanceUndoTarget = BalanceUndoRef | BatchUndoBalance;
+
 export interface HoldingReplacementInput extends BalanceInsertInput {
     readonly replaces: ReplacedTarget;
     readonly snapshot: HoldingSnapshot;
@@ -117,7 +128,11 @@ function pendingKindOf(change: BalanceChangeRow | undefined, row: BalanceRow): B
     if (change.balanceId !== row.id || change.changeId !== row.changeId) {
         return null;
     }
-    return balanceInverseSchema.parse(change.inverse).kind;
+    const parsed: BalanceInverse = balanceInverseSchema.parse(change.inverse);
+    if (parsed.kind === 'insert' && parsed.balanceIds !== undefined && parsed.balanceIds.length > 1) {
+        return null;
+    }
+    return parsed.kind;
 }
 
 function isPendingWrite(change: BalanceChangeRow | undefined, row: BalanceRow): boolean {
@@ -181,8 +196,6 @@ function reversePatchOf(inverse: Extract<BalanceInverse, { readonly kind: 'corre
     };
 }
 
-type SingleBalanceInverse = Exclude<BalanceInverse, { readonly kind: 'insert_batch' }>;
-
 function sameIdSet(expected: readonly string[], received: readonly string[]): boolean {
     const receivedSet: ReadonlySet<string> = new Set(received);
     if (expected.length !== received.length || receivedSet.size !== expected.length) {
@@ -191,13 +204,31 @@ function sameIdSet(expected: readonly string[], received: readonly string[]): bo
     return expected.every((id: string): boolean => receivedSet.has(id));
 }
 
+function requestedIdsOf(undo: BalanceUndoTarget): readonly string[] {
+    return 'balanceIds' in undo ? undo.balanceIds : [undo.balanceId];
+}
+
+function changeIdsOf(change: BalanceChangeRow, inverse: BalanceInverse): readonly string[] {
+    return inverse.kind === 'insert' && inverse.balanceIds !== undefined ? inverse.balanceIds : [change.balanceId];
+}
+
+function requestRecordOf(row: BalanceRow): RequestBalanceRecord {
+    const balance: InvestmentBalance = balanceOf(row);
+    return {
+        id: balance.id,
+        changeId: row.changeId,
+        group: balance.group,
+        valueMinor: balance.valueMinor,
+        valueDate: balance.valueDate,
+        deleted: row.deletedAt !== null
+    };
+}
+
 function batchEntriesOf(items: readonly BatchBalanceInsertInput[], source: BalanceSource): BalanceBatchEntry[] {
-    return items.map(
-        (item: BatchBalanceInsertInput): BalanceBatchEntry => ({
-            id: IdUtil.newId(),
-            fields: insertFieldsOf({ ...item, replaces: null, snapshot: null }, item.valueDate, source, false)
-        })
-    );
+    return items.map((item: BatchBalanceInsertInput): BalanceBatchEntry => ({
+        id: IdUtil.newId(),
+        fields: insertFieldsOf({ ...item, replaces: null, snapshot: null }, item.valueDate, source, false)
+    }));
 }
 
 function orderedBalancesOf(entries: readonly BalanceBatchEntry[], rows: readonly BalanceRow[]): InvestmentBalance[] {
@@ -266,7 +297,7 @@ function pendingGroupTotalInsertOf(
         return null;
     }
     const parsed: BalanceInverse = balanceInverseSchema.parse(match.inverse);
-    if (parsed.kind !== 'insert') {
+    if (parsed.kind !== 'insert' || parsed.balanceIds !== undefined) {
         return null;
     }
     return {
@@ -312,9 +343,9 @@ export class InvestmentBalancesDomain {
         return { balanceId: change.balanceId, ...balanceInverseSchema.parse(change.inverse) };
     }
 
-    public async wasChangeUndone(changeId: string): Promise<boolean> {
-        const change: BalanceChangeRow | null = await this.changes.findByChangeId(changeId);
-        return change?.inverse === null;
+    public async findByRequestId(requestId: string): Promise<RequestBalanceRecord[]> {
+        const rows: BalanceRow[] = await this.balances.findByRequestIdWithDeleted(requestId);
+        return rows.map((row: BalanceRow): RequestBalanceRecord => requestRecordOf(row));
     }
 
     public async insert(input: BalanceInsertInput, valueDate: string, source: BalanceSource): Promise<BalanceWrite> {
@@ -322,7 +353,11 @@ export class InvestmentBalancesDomain {
         return this.insertRow({ ...input, replaces: null, snapshot: null }, valueDate, source, false);
     }
 
-    public async insertBatch(items: readonly BatchBalanceInsertInput[], source: BalanceSource): Promise<BalanceBatchWrite> {
+    public async insertBatch(
+        items: readonly BatchBalanceInsertInput[],
+        source: BalanceSource,
+        requestId: string | null = null
+    ): Promise<BalanceBatchWrite> {
         const entries: BalanceBatchEntry[] = batchEntriesOf(items, source);
         const first: BalanceBatchEntry | undefined = entries[0];
         if (first === undefined) {
@@ -331,8 +366,10 @@ export class InvestmentBalancesDomain {
         await this.changes.lockCompany();
         const balanceIds: string[] = entries.map((entry: BalanceBatchEntry): string => entry.id);
         const undo: BalanceUndoRef = await this.begin(first.id);
-        const rows: BalanceRow[] = await this.balances.insertBatch(entries, undo.changeId);
-        await this.changes.save(undo, { kind: 'insert_batch', balanceIds });
+        const rows: BalanceRow[] = await this.balances.insertBatch(entries, undo.changeId, requestId);
+        const inverse: BalanceInverse =
+            balanceIds.length === 1 ? { kind: 'insert', replacedIds: [] } : { kind: 'insert', replacedIds: [], balanceIds };
+        await this.changes.save(undo, inverse);
         return { balances: orderedBalancesOf(entries, rows), undo: { changeId: undo.changeId, balanceIds } };
     }
 
@@ -408,52 +445,24 @@ export class InvestmentBalancesDomain {
         return { undo };
     }
 
-    public async undo(undo: BalanceUndoRef | BatchUndoBalance): Promise<BalanceUndoResult> {
+    public async undo(undo: BalanceUndoTarget): Promise<BalanceUndoResult> {
         await this.changes.lockCompany();
-        if ('balanceIds' in undo) {
-            return this.undoBatch(undo);
-        }
-        return this.undoSingle(undo);
-    }
-
-    private async undoSingle(undo: BalanceUndoRef): Promise<BalanceUndoResult> {
-        const change: BalanceChangeRow | undefined = await this.changes.lock(undo);
-        if (!change) {
-            return skipped(undo.balanceId);
-        }
-        if (change.inverse === null) {
-            return { revertedIds: [], skippedIds: [] };
-        }
-        const inverse: BalanceInverse = balanceInverseSchema.parse(change.inverse);
-        if (inverse.kind === 'insert_batch') {
-            return skipped(undo.balanceId);
-        }
-        const result: BalanceUndoResult = await this.reverse(change, inverse);
-        await this.changes.consume(change.id);
-        return result;
-    }
-
-    private async undoBatch(undo: BatchUndoBalance): Promise<BalanceUndoResult> {
+        const requestedIds: readonly string[] = requestedIdsOf(undo);
         const change: BalanceChangeRow | undefined = await this.changes.lockByChangeId(undo.changeId);
         if (!change) {
-            return { revertedIds: [], skippedIds: [...undo.balanceIds] };
+            return { revertedIds: [], skippedIds: [...requestedIds] };
         }
         if (change.inverse === null) {
             return { revertedIds: [], skippedIds: [] };
         }
         const inverse: BalanceInverse = balanceInverseSchema.parse(change.inverse);
-        if (inverse.kind !== 'insert_batch' || !sameIdSet(inverse.balanceIds, undo.balanceIds)) {
-            return { revertedIds: [], skippedIds: [...undo.balanceIds] };
+        const targetIds: readonly string[] = changeIdsOf(change, inverse);
+        if (!sameIdSet(targetIds, requestedIds)) {
+            return { revertedIds: [], skippedIds: [...requestedIds] };
         }
-        const result: BalanceUndoResult = await this.reverseBatch(inverse.balanceIds, change.changeId);
+        const result: BalanceUndoResult = await this.reverse(change, inverse, targetIds);
         await this.changes.consume(change.id);
         return result;
-    }
-
-    private async reverseBatch(ids: readonly string[], changeId: string): Promise<BalanceUndoResult> {
-        const revertedIds: string[] = await this.balances.discardBatch(ids, changeId);
-        const reverted: ReadonlySet<string> = new Set(revertedIds);
-        return { revertedIds, skippedIds: ids.filter((id: string): boolean => !reverted.has(id)) };
     }
 
     private async updateExistingReplacement(
@@ -527,19 +536,29 @@ export class InvestmentBalancesDomain {
         return undo;
     }
 
-    private async reverse(undo: BalanceUndoRef, inverse: SingleBalanceInverse): Promise<BalanceUndoResult> {
+    private async reverse(change: BalanceChangeRow, inverse: BalanceInverse, targetIds: readonly string[]): Promise<BalanceUndoResult> {
         if (inverse.kind === 'remove') {
-            return this.restore([undo.balanceId], undo.changeId);
+            return this.restore([change.balanceId], change.changeId);
         }
-        const previous: BalanceReversePatch | null = inverse.kind === 'correct' ? reversePatchOf(inverse) : null;
-        if (!(await this.balances.reverseWrite(undo, previous))) {
-            return skipped(undo.balanceId);
+        if (inverse.kind === 'correct') {
+            const reverted: boolean = await this.balances.reverseWrite(change, reversePatchOf(inverse));
+            return reverted ? { revertedIds: [change.balanceId], skippedIds: [] } : skipped(change.balanceId);
         }
-        const restored: BalanceUndoResult = await this.restore(inverse.kind === 'insert' ? inverse.replacedIds : [], undo.changeId);
-        return { revertedIds: [undo.balanceId, ...restored.revertedIds], skippedIds: restored.skippedIds };
+        return this.reverseInsert(targetIds, inverse.replacedIds, change.changeId);
     }
 
-    private async restore(ids: string[], changeId: string): Promise<BalanceUndoResult> {
+    private async reverseInsert(ids: readonly string[], replacedIds: readonly string[], changeId: string): Promise<BalanceUndoResult> {
+        const revertedIds: string[] = await this.balances.discardBatch(ids, changeId);
+        const reverted: ReadonlySet<string> = new Set(revertedIds);
+        const skippedIds: string[] = ids.filter((id: string): boolean => !reverted.has(id));
+        if (revertedIds.length === 0 || replacedIds.length === 0) {
+            return { revertedIds, skippedIds };
+        }
+        const restored: BalanceUndoResult = await this.restore(replacedIds, changeId);
+        return { revertedIds: [...revertedIds, ...restored.revertedIds], skippedIds: [...skippedIds, ...restored.skippedIds] };
+    }
+
+    private async restore(ids: readonly string[], changeId: string): Promise<BalanceUndoResult> {
         const revertedIds: string[] = await this.balances.restore(ids, changeId);
         const restored: Set<string> = new Set(revertedIds);
         return { revertedIds, skippedIds: ids.filter((id: string): boolean => !restored.has(id)) };

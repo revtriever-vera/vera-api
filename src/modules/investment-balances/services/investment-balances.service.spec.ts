@@ -205,6 +205,7 @@ describe('InvestmentBalancesService', () => {
     });
 
     it('locks writes, resolves dates per item on addBatch and rejects future dates before inserting', async () => {
+        const requestId = IdUtil.newId();
         const lockWrites = vi.fn().mockResolvedValue(undefined);
         const insertBatch = vi.fn().mockResolvedValue({ balances: [], undo: { changeId: 'c1', balanceIds: ['b1', 'b2'] } });
         const service = new InvestmentBalancesService(
@@ -218,7 +219,8 @@ describe('InvestmentBalancesService', () => {
                 { group: 'fixed_income', valueMinor: 42_626 },
                 { group: 'stocks', valueMinor: 857_374, valueDate: '2027-01-01' }
             ],
-            'contribution'
+            'contribution',
+            requestId
         );
 
         expect(lockWrites).toHaveBeenCalledTimes(1);
@@ -227,7 +229,8 @@ describe('InvestmentBalancesService', () => {
                 { group: 'fixed_income', valueMinor: 42_626, valueDate: '2027-01-02' },
                 { group: 'stocks', valueMinor: 857_374, valueDate: '2027-01-01' }
             ],
-            'contribution'
+            'contribution',
+            requestId
         );
 
         await expect(
@@ -236,30 +239,29 @@ describe('InvestmentBalancesService', () => {
         expect(insertBatch).toHaveBeenCalledTimes(1);
     });
 
-    it('dispatches single and batch undos and exposes lockWrites and wasChangeUndone', async () => {
+    it('dispatches single and batch undos and exposes lockWrites and findByRequestId', async () => {
         const changeId = IdUtil.newId();
         const balanceId = IdUtil.newId();
         const secondId = IdUtil.newId();
+        const requestId = IdUtil.newId();
         const lockWrites = vi.fn().mockResolvedValue(undefined);
-        const wasChangeUndone = vi.fn().mockResolvedValue(true);
+        const findByRequestId = vi.fn().mockResolvedValue([]);
         const undo = vi.fn().mockResolvedValue({ revertedIds: [balanceId], skippedIds: [] });
         const service = new InvestmentBalancesService(
-            { lockWrites, wasChangeUndone, undo } as unknown as InvestmentBalancesDomain,
+            { lockWrites, findByRequestId, undo } as unknown as InvestmentBalancesDomain,
             {} as unknown as CompanyTimezoneService,
             {} as unknown as HoldingGroupsService
         );
 
         await service.lockWrites();
-        expect(await service.wasChangeUndone(changeId)).toBe(true);
+        expect(await service.findByRequestId(requestId)).toEqual([]);
         await service.undo({ changeId, balanceId });
         await service.undo({ changeId, balanceIds: [balanceId, secondId] });
         expect(await service.undo({ changeId })).toEqual({ revertedIds: [], skippedIds: [] });
-        await service.undoBatch({ changeId, balanceIds: [balanceId, secondId] });
 
         expect(lockWrites).toHaveBeenCalledTimes(1);
-        expect(wasChangeUndone).toHaveBeenCalledWith(changeId);
+        expect(findByRequestId).toHaveBeenCalledWith(requestId);
         expect(undo).toHaveBeenNthCalledWith(1, { changeId, balanceId });
         expect(undo).toHaveBeenNthCalledWith(2, { changeId, balanceIds: [balanceId, secondId] });
-        expect(undo).toHaveBeenNthCalledWith(3, { changeId, balanceIds: [balanceId, secondId] });
     });
 });
