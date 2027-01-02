@@ -198,3 +198,31 @@ describe('créditos, investimentos e estornos', () => {
         expect(december(interest, salary()).incomeMinor).toBe(500_035);
     });
 });
+
+describe('identificação da compra estornada', () => {
+    const first = row('first', '2026-11-28', -80_000, { normalizedDescription: 'LOJA SUL' });
+    const latest = row('latest', '2026-12-02', -45_000, { normalizedDescription: 'LOJA SUL' });
+    const refund = row('refund', '2026-12-03', 45_000, { normalizedDescription: 'ESTORNO LOJA SUL' });
+
+    it('escolhe o valor igual antes da compra maior e mais recente', () => {
+        const rows = [salary(), latest, first, { ...refund, amountMinor: 80_000 }];
+        expect(calculateSurplus(NOVEMBER, rows, COMPLETE).expensesMinor).toBe(0);
+        expect(december(...rows).expensesMinor).toBe(45_000);
+    });
+
+    it('prefere a compra maior mais recente quando não há valor igual', () => {
+        const rows = [salary(), first, latest, { ...refund, amountMinor: 30_000 }];
+        expect(calculateSurplus(NOVEMBER, rows, COMPLETE).expensesMinor).toBe(80_000);
+        expect(december(...rows).expensesMinor).toBe(15_000);
+    });
+
+    it('soma estornos parciais no mês da compra e não liga o centavo acima do total', () => {
+        const second = { ...refund, id: 'second', date: '2026-12-04', amountMinor: 35_000 };
+        const extra = { ...refund, id: 'extra', date: '2026-12-05', amountMinor: 1 };
+        const rows = [first, salary(), refund, second, extra];
+        const november = calculateSurplus(NOVEMBER, rows, COMPLETE);
+        expect(november.expensesMinor).toBe(0);
+        expect(november.entries.slice(1)).toMatchObject([{ refundOfId: first.id }, { refundOfId: first.id }]);
+        expect(december(...rows)).toMatchObject({ expensesMinor: 0, unverifiedInflowMinor: 1 });
+    });
+});

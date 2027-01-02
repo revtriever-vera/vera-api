@@ -91,56 +91,65 @@ function refundKeys(transaction: PairCandidate): readonly string[] {
     return keys;
 }
 
-function isRefundOf(inflow: PairCandidate, outflow: PairCandidate): boolean {
-    const elapsed: number = signedDaysBetween(outflow.date, inflow.date);
-    const gap: number = Math.abs(inflow.amountMinor + outflow.amountMinor);
-    const partial: boolean = inflow.explicitRefund === true && inflow.amountMinor <= -outflow.amountMinor;
-    return elapsed >= 0 && elapsed <= REFUND_MAX_DAYS && (partial || gap <= REFUND_VALUE_TOLERANCE * -outflow.amountMinor);
-}
-
-function takeRefund(
-    outflow: PairCandidate,
-    inflowsByKey: ReadonlyMap<string, readonly PairCandidate[]>,
-    used: ReadonlySet<string>
-): PairCandidate | null {
-    return (
-        refundKeys(outflow)
-            .flatMap((key: string): readonly PairCandidate[] => inflowsByKey.get(key) ?? [])
-            .find((inflow: PairCandidate): boolean => !used.has(inflow.id) && isRefundOf(inflow, outflow)) ?? null
-    );
-}
-
-function inflowsByKeyOf(transactions: readonly PairCandidate[]): ReadonlyMap<string, readonly PairCandidate[]> {
-    const inflowsByKey: Map<string, PairCandidate[]> = new Map<string, PairCandidate[]>();
-    const keyed: readonly { readonly key: string; readonly transaction: PairCandidate }[] = transactions
-        .toSorted(byDateThenId)
-        .filter((transaction: PairCandidate): boolean => transaction.amountMinor > 0)
-        .flatMap((transaction: PairCandidate) => refundKeys(transaction).map((key: string) => ({ key, transaction })));
-    for (const { key, transaction } of keyed) {
-        pushTo(inflowsByKey, key, transaction);
+function fitsRefund(refund: PairCandidate, purchase: PairCandidate, returned: number): boolean {
+    const elapsed: number = signedDaysBetween(purchase.date, refund.date);
+    const cost: number = -purchase.amountMinor;
+    if (elapsed < 0 || elapsed > REFUND_MAX_DAYS) {
+        return false;
     }
-    return inflowsByKey;
+    const near: boolean = Math.abs(cost - refund.amountMinor) <= REFUND_VALUE_TOLERANCE * cost;
+    if (refund.explicitRefund === undefined) {
+        return returned === 0 && near;
+    }
+    return refund.amountMinor + returned <= cost && (refund.explicitRefund || near);
 }
 
-export function findRefundPairs(transactions: readonly PairCandidate[]): ReadonlyMap<string, string> {
-    const inflowsByKey: ReadonlyMap<string, readonly PairCandidate[]> = inflowsByKeyOf(transactions);
-    const used: Set<string> = new Set<string>();
-    const refunded: Map<string, string> = new Map();
-    const outflows: readonly PairCandidate[] = transactions
-        .filter((item: PairCandidate): boolean => item.amountMinor < 0)
-        .toSorted(byDateThenId);
-    for (const outflow of outflows) {
-        const inflow: PairCandidate | null = takeRefund(outflow, inflowsByKey, used);
-        if (inflow !== null) {
-            used.add(inflow.id);
-            refunded.set(outflow.id, inflow.id);
+function purchaseOf(
+    refund: PairCandidate,
+    purchases: ReadonlyMap<string, Candidates>,
+    returned: ReadonlyMap<string, number>
+): PairCandidate | undefined {
+    const matches: PairCandidate[] = refundKeys(refund).flatMap((key: string): Candidates => purchases.get(key) ?? []);
+    let latest: PairCandidate | undefined;
+    for (const purchase of matches) {
+        if (!fitsRefund(refund, purchase, returned.get(purchase.id) ?? 0)) {
+            continue;
+        }
+        if (-purchase.amountMinor === refund.amountMinor) {
+            return purchase;
+        }
+        if (latest === undefined || byDateThenId(latest, purchase) < 0) {
+            latest = purchase;
         }
     }
-    return refunded;
+    return latest;
 }
 
-export function findRefundedIds(transactions: readonly PairCandidate[]): ReadonlySet<string> {
-    return new Set(findRefundPairs(transactions).keys());
+export function findRefundPairs(transactions: Candidates): ReadonlyMap<string, string> {
+    const purchases: Map<string, PairCandidate[]> = new Map();
+    const returned: Map<string, number> = new Map();
+    const refundOf: Map<string, string> = new Map();
+    const ordered: PairCandidate[] = transactions.toSorted(byDateThenId);
+    for (const row of ordered.toReversed()) {
+        if (row.amountMinor < 0) {
+            refundKeys(row).forEach((key: string): void => pushTo(purchases, key, row));
+        }
+    }
+    for (const refund of ordered) {
+        if (refund.amountMinor <= 0) {
+            continue;
+        }
+        const purchase: PairCandidate | undefined = purchaseOf(refund, purchases, returned);
+        if (purchase !== undefined) {
+            refundOf.set(refund.id, purchase.id);
+            returned.set(purchase.id, (returned.get(purchase.id) ?? 0) + refund.amountMinor);
+        }
+    }
+    return refundOf;
+}
+
+export function findRefundedIds(transactions: Candidates): ReadonlySet<string> {
+    return new Set(findRefundPairs(transactions).values());
 }
 
 function dropSamples(transactions: readonly DetectorTransaction[]): readonly DetectorTransaction[] {

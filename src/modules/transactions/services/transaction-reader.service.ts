@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { addDays, firstDayOf, lastDayOf } from '../domain/calendar';
+import { addDays, addMonths, firstDayOf, lastDayOf } from '../domain/calendar';
 import { FinancialAccountDomain } from '../domain/financial-account.domain';
 import { ExportCursor, TransactionDomain } from '../domain/transaction.domain';
 import { toCategoryOrigin, toDateString, toSource } from '../domain/transaction.mapper';
@@ -11,6 +11,7 @@ import {
     EXPORT_PAGE_SIZE,
     ExportTransaction,
     FinancialAccount,
+    LedgerRange,
     LedgerRow,
     RecurrenceTransaction,
     Transaction,
@@ -33,19 +34,37 @@ export interface MonthlyLedger {
     readonly statementAccountIds: ReadonlySet<string>;
 }
 
+interface LedgerWindow {
+    readonly pairingDays: number;
+    readonly cardHistoryDays: number;
+    readonly paymentDays: number;
+    readonly paymentCategoryId: string | null;
+}
+
 function ledgerRange(
     month: string,
     activity: readonly AccountDateRange[],
     accounts: ReadonlyMap<string, FinancialAccount>,
-    margin: number
-): DateRange {
-    let first: string = firstDayOf(month);
-    for (const span of activity) {
-        if (span.fromDate < first && accounts.get(span.accountId)?.kind === ACCOUNT_KINDS.creditCard) {
-            first = span.fromDate;
-        }
-    }
-    return { fromDate: addDays(first, -margin), toDate: addDays(lastDayOf(month), margin) };
+    window: LedgerWindow
+): LedgerRange {
+    const local: DateRange = {
+        fromDate: addDays(firstDayOf(month), -window.pairingDays),
+        toDate: addDays(lastDayOf(month), window.pairingDays)
+    };
+    const cardIds: string[] = [...accounts.values()]
+        .filter((account: FinancialAccount): boolean => account.kind === ACCOUNT_KINDS.creditCard)
+        .map((account: FinancialAccount): string => account.id);
+    const spans: AccountDateRange[] = activity.filter((span: AccountDateRange): boolean => {
+        const kind: string | undefined = accounts.get(span.accountId)?.kind;
+        return kind !== undefined && kind !== ACCOUNT_KINDS.creditCard && kind !== ACCOUNT_KINDS.cash;
+    });
+    const firstBankDate: string | null = spans.map((span: AccountDateRange): string => span.fromDate).toSorted()[0] ?? null;
+    const start: string = firstBankDate !== null && cardIds.length > 0 ? addDays(firstBankDate, -window.cardHistoryDays) : local.fromDate;
+    const next: string = lastDayOf(addMonths(month, 1));
+    const last: string = spans.reduce((end: string, span: AccountDateRange): string => (span.toDate > end ? span.toDate : end), next);
+    const fromDate: string = start < local.fromDate ? start : local.fromDate;
+    const toDate: string = addDays(cardIds.length > 0 ? last : next, window.paymentDays);
+    return { fromDate, toDate, local, firstBankDate, cardIds, paymentCategoryId: window.paymentCategoryId };
 }
 
 function toLedgerTransaction(row: LedgerRow, account: FinancialAccount): LedgerTransaction {
@@ -84,7 +103,7 @@ export class TransactionReaderService {
         private readonly accounts: FinancialAccountDomain
     ) {}
 
-    public async monthlyLedger(month: string, margin: number): Promise<MonthlyLedger> {
+    public async monthlyLedger(month: string, window: LedgerWindow): Promise<MonthlyLedger> {
         const realOnly: boolean = await this.transactions.hasReal();
         const [activity, accounts]: [AccountDateRange[], FinancialAccount[]] = await Promise.all([
             this.transactions.activitySpans(month, realOnly),
@@ -94,8 +113,8 @@ export class TransactionReaderService {
         const byId: Map<string, FinancialAccount> = new Map(
             active.map((account: FinancialAccount): [string, FinancialAccount] => [account.id, account])
         );
-        const rows: LedgerRow[] = await this.transactions.ledgerRows(ledgerRange(month, activity, byId, margin), realOnly);
         const statements: FinancialAccount[] = active.filter((account: FinancialAccount): boolean => account.kind !== ACCOUNT_KINDS.cash);
+        const rows: LedgerRow[] = await this.transactions.ledgerRows(ledgerRange(month, activity, byId, window), realOnly);
         const transactions: LedgerTransaction[] = rows.flatMap((row: LedgerRow): LedgerTransaction[] => {
             const account: FinancialAccount | undefined = byId.get(row.accountId);
             return account === undefined ? [] : [toLedgerTransaction(row, account)];

@@ -8,6 +8,7 @@ import {
     CategorizationOutcome,
     CategoryNet,
     DateRange,
+    LedgerRange,
     LedgerRow,
     MAX_TRANSACTIONS_PER_COMPANY,
     MonthlyCategoryNet,
@@ -93,7 +94,7 @@ export class TransactionDomain {
         return this.transactions.listPage(filter, page, pageSize);
     }
 
-    public async ledgerRows(range: DateRange, realOnly: boolean): Promise<LedgerRow[]> {
+    public async ledgerRows(range: LedgerRange, realOnly: boolean): Promise<LedgerRow[]> {
         return this.transactions.ledgerRows(range, realOnly);
     }
 

@@ -17,6 +17,7 @@ import {
     DateRange,
     DIRECTIONS,
     FILE_SOURCES,
+    LedgerRange,
     LedgerRow,
     MonthlyCategoryNet,
     MonthRange,
@@ -325,8 +326,9 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
         }));
     }
 
-    public async ledgerRows(range: DateRange, realOnly: boolean): Promise<LedgerRow[]> {
+    public async ledgerRows(range: LedgerRange, realOnly: boolean): Promise<LedgerRow[]> {
         return this.inDateRange(this.ledgerQuery(realOnly), range.fromDate, range.toDate)
+            .where((eb) => this.ledgerCondition(eb, range))
             .select(['id', 'accountId', 'date', 'amountMinor', 'description', 'normalizedDescription', 'counterpartyKey', 'categoryId'])
             .orderBy('date')
             .orderBy('id')
@@ -344,6 +346,24 @@ export class TransactionsRepository extends TenantRepository<'Transactions'> {
             fromDate: toDateString(first),
             toDate: toDateString(last)
         }));
+    }
+
+    private ledgerCondition(eb: TransactionsBuilder, range: LedgerRange): Expression<SqlBool> {
+        const debits: Expression<SqlBool>[] = [eb('categoryId', 'is', null)];
+        if (range.paymentCategoryId !== null) {
+            debits.push(eb('categoryId', '=', range.paymentCategoryId));
+        }
+        const include: Expression<SqlBool>[] = [
+            eb.and([eb('date', '>=', this.day(eb, range.local.fromDate)), eb('date', '<=', this.day(eb, range.local.toDate))]),
+            eb.and([eb('amountMinor', '<', '0'), eb.or(debits)])
+        ];
+        if (range.cardIds.length > 0) {
+            include.push(eb('accountId', 'in', range.cardIds));
+        }
+        if (range.firstBankDate !== null) {
+            include.push(eb('date', '=', this.day(eb, range.firstBankDate)));
+        }
+        return eb.or(include);
     }
 
     private ledgerQuery(realOnly: boolean): TransactionsQuery<object> {

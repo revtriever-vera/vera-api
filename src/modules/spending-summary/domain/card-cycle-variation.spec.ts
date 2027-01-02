@@ -2,13 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { Cycle, filesOf, generator, imported, line } from '../../../../test/support/card-statement';
 import { COMPLETE, payment, row } from '../../../../test/support/surplus-transaction';
 import { DateUtil } from '../../../shared/utils/date.util';
-import { CARD_LOOKAHEAD_DAYS } from './card-statements';
-import { addMonths, monthOfDate } from './month';
+import { monthOfDate } from './month';
 import { calculateSurplus } from './monthly-surplus';
 import { SurplusTransaction } from './monthly-surplus.types';
 
 const SEED = 39_501;
 const SAMPLES = 180;
+const CREDIT_TEXTS = [
+    'PAGAMENTO EFETUADO',
+    'PAGTO COBRANCA',
+    'PGTO DEBITO CONTA',
+    'PAGAMENTO ONLINE',
+    'PAGAMENTO EM CONTA',
+    'INCLUSAO DE PAGAMENTO',
+    'PAGAMENTO RECEBIDO'
+];
 const shift = (date: string, days: number): string => DateUtil.shiftIsoDate(date, days);
 
 interface Card {
@@ -16,20 +24,13 @@ interface Card {
     last4: string | null;
     credits: boolean;
     named: boolean;
+    unknown: boolean;
 }
 
 interface Statement {
     rows: SurplusTransaction[];
-    truth: number;
+    truth: Map<string, number>;
     omitted: number;
-}
-
-function purchasesAfterClose(close: string, days: number, random: (limit: number) => number) {
-    const prices = Array.from({ length: days }, () => 100 + random(5_000));
-    return {
-        lines: prices.map((price, i) => line(shift(close, i + 1), 'Mercado', price)),
-        cost: prices.reduce((sum, price) => sum + price, 0)
-    };
 }
 
 function debits(card: Card, date: string, parts: number[], cycle: number): SurplusTransaction[] {
@@ -44,6 +45,12 @@ function debits(card: Card, date: string, parts: number[], cycle: number): Surpl
 }
 
 function statement(seed: number, card: Card, missing: number): Statement {
+    const truth = new Map<string, number>();
+    const charge = (date: string, label: string, cost: number): string => {
+        const month = monthOfDate(date);
+        truth.set(month, (truth.get(month) ?? 0) + cost);
+        return line(date, label, cost);
+    };
     const random = generator(seed);
     const day = 4 + random(9);
     const installment = 2_000 + random(8_000);
@@ -59,10 +66,10 @@ function statement(seed: number, card: Card, missing: number): Statement {
         const cost = opening.cost + installment + shop - refund + last;
         const lines = [
             ...opening.lines,
-            line(shift(close, i === 0 ? -160 : -14), `Curso parcela ${String(i + 1)}/6`, installment),
-            line(shift(close, -3), 'Loja ' + card.bank, shop),
-            line(shift(close, -1), 'Estorno Loja ' + card.bank, -refund),
-            line(close, 'Oficina', last)
+            charge(shift(close, -14), `Curso parcela ${String(i + 1)}/6`, installment),
+            charge(shift(close, -3), 'Loja ' + card.bank, shop),
+            charge(shift(close, -1), 'Estorno Loja ' + card.bank, -refund),
+            charge(close, 'Oficina', last)
         ];
         const balance = carried + cost;
         const paid = i % 3 === 1 ? Math.floor(balance * 0.15) : balance;
@@ -70,87 +77,118 @@ function statement(seed: number, card: Card, missing: number): Statement {
         const first = 1 + random(paid - 1);
         const parts = i % 3 === 0 ? [first, paid - first] : [paid];
         const payments = debits(card, shift(close, days + delay), parts, i);
-        opening = purchasesAfterClose(close, days, random);
+        const prices = Array.from({ length: days }, () => 100 + random(5_000));
+        opening = {
+            lines: prices.map((price, index) => charge(shift(close, index + 1), 'Mercado ' + card.bank, price)),
+            cost: prices.reduce((sum, price) => sum + price, 0)
+        };
+        if ((seed + i) % 3 === 0) {
+            const returned = prices[0] ?? 0;
+            opening.lines.push(charge(shift(close, 2), 'Estorno Mercado ' + card.bank, -returned));
+            opening.cost -= returned;
+        }
         if (card.credits) {
-            opening.lines.push(...payments.map((part) => line(shift(part.date, random(5)), 'Pagamento recebido', part.amountMinor)));
+            const text = CREDIT_TEXTS[(seed + i) % CREDIT_TEXTS.length] ?? 'PAGAMENTO RECEBIDO';
+            opening.lines.push(...payments.map((part) => line(shift(part.date, random(5)), text, part.amountMinor)));
         }
         return { lines, payments, cost };
     });
+    const absent = missing === cycles.length;
     const files = filesOf(cycles.slice(missing), Math.floor(seed / 3) % 3);
-    const purchases = imported([...files, opening.lines], card.bank, card.last4);
+    const purchases = absent ? [] : imported([...files, opening.lines], card.bank, card.last4);
     return {
-        rows: [...purchases, ...cycles.flatMap((cycle) => cycle.payments)],
-        truth: cycles.reduce((sum, cycle) => sum + cycle.cost, opening.cost),
-        omitted: cycles.slice(0, missing).reduce((sum, cycle) => sum + cycle.cost, 0)
+        rows: [
+            ...purchases.map((item) => (card.unknown ? { ...item, institutionName: null } : item)),
+            ...cycles.flatMap((cycle) => cycle.payments)
+        ],
+        truth,
+        omitted: cycles.slice(0, missing).reduce((sum, cycle) => sum + cycle.cost, absent ? opening.cost : 0)
     };
 }
 
-function statements(seed: number, cards: number, missing: number): Statement[] {
+function statements(seed: number, count: number, gaps: boolean): Statement[] {
     const named = seed % 2 === 0;
-    const nubank = { bank: 'Nubank', last4: null, credits: seed % 4 < 2, named };
-    const inter = { bank: 'Inter', last4: '4321', credits: seed % 8 < 4, named };
-    const first = statement(seed, nubank, missing);
-    return cards === 1 ? [first] : [first, statement(seed + 997, inter, missing === 0 ? 0 : Math.floor(seed / 8) % 4)];
+    const cards: Card[] = [
+        { bank: 'Nubank', last4: null, credits: seed % 4 < 2, named, unknown: seed % 5 === 0 },
+        { bank: 'Inter', last4: '4321', credits: seed % 8 < 4, named, unknown: seed % 7 === 0 },
+        { bank: 'Itau', last4: '5678', credits: seed % 3 === 0, named, unknown: seed % 11 === 0 }
+    ];
+    return cards.slice(0, count).map((card, index) => {
+        let missing = index === 0 ? 1 + (seed % 3) : Math.floor(seed / 8) % 4;
+        if (seed % 4 <= 1) {
+            missing = index === count - 1 ? 6 : 0;
+        }
+        return statement(seed + 997 * index, card, gaps ? missing : 0);
+    });
 }
 
-function measure(seed: number, cards: number, missing: number) {
-    const data = statements(seed, cards, missing);
-    const truth = data.reduce((sum, account) => sum + account.truth, 0);
-    const omitted = data.reduce((sum, account) => sum + account.omitted, 0);
+function measure(seed: number, cards: number, gaps: boolean) {
+    const data = statements(seed, cards, gaps);
     const rows = data.flatMap((account) => account.rows);
-    const months = new Set(rows.map((item) => monthOfDate(item.date)));
-    const context = JSON.stringify({ seed, cards, missing, truth, omitted });
-    let expenses = 0;
-    let unknown = 0;
-    let ambiguousMonths = 0;
+    const months = [...new Set(data.flatMap((account) => [...account.truth.keys()]))].toSorted();
+    const salaries = months.map((month) => row('salary' + month, month + '-05', 500_000, { categoryKind: 'income' }));
+    const ledger = [...rows, ...salaries];
     const ids: string[] = [];
-    for (const month of months) {
-        const end = shift(addMonths(month, 1) + '-01', CARD_LOOKAHEAD_DAYS - 1);
-        const income = row('salary', month + '-05', 500_000, { categoryKind: 'income' });
-        const result = calculateSurplus(month, [...rows.filter((item) => item.date <= end), income], COMPLETE);
+    let certain = 0;
+    let ambiguous = 0;
+    let unknown = 0;
+    const deviations = months.map((month) => {
+        const truth = data.reduce((sum, account) => sum + (account.truth.get(month) ?? 0), 0);
+        const result = calculateSurplus(month, ledger, COMPLETE);
         const entries = result.entries.filter((item) => item.kind !== 'income');
         ids.push(...entries.map((item) => item.transactionId));
-        expenses += result.expensesMinor;
         unknown += result.undetailedCardMinor;
-        const undetailed = entries.some((item) => item.kind === 'card_payment' && item.countedMinor !== 0);
-        const ambiguous = entries.some((item) => item.cardIssue === 'ambiguous_card_payment');
-        if (ambiguous) {
-            ambiguousMonths++;
-            expect(result.reasons, context + ' ' + month).toContain('ambiguous_card_payment');
+        const deviation = result.expensesMinor - truth;
+        const context = JSON.stringify({ seed, cards, gaps, month, truth, deviation, reasons: result.reasons });
+        const payments = entries.filter((item) => item.kind === 'card_payment');
+        expect(result.undetailedCardMinor, context).toBe(payments.reduce((sum, item) => sum - item.countedMinor, 0));
+        if (payments.some((item) => item.cardIssue === 'ambiguous_card_payment')) {
+            ambiguous++;
+            expect(result.reasons, context).toContain('ambiguous_card_payment');
         }
-        expect(result.undetailedCardMinor > 0, context + ' ' + month).toBe(undetailed);
-        expect(result.status, context + ' ' + month).toBe(undetailed || ambiguous ? 'partial' : 'certain');
-        if (!undetailed) {
-            expect(result.reasons, context + ' ' + month).toEqual(ambiguous ? ['ambiguous_card_payment'] : []);
+        expect(result.status, context).toBe(result.reasons.length > 0 ? 'partial' : 'certain');
+        if (result.status === 'certain') {
+            certain++;
+            expect(result.undetailedCardMinor, context).toBe(0);
         }
-    }
-    const expected = rows.filter((item) => !item.isCard || item.categoryKey !== 'card_payment');
+        if (!gaps || result.status === 'certain') {
+            expect(deviation, context).toBe(0);
+        }
+        return { seed, month, deviation };
+    });
+    const expected = rows.filter((item) => !item.isCard || !CREDIT_TEXTS.includes(item.description));
+    const context = JSON.stringify({ seed, cards, gaps });
     expect(ids.toSorted(), context).toEqual(expected.map((item) => item.id).toSorted());
-    expect(expenses - unknown, context).toBe(truth - omitted);
-    expect(expenses, context).toBeGreaterThanOrEqual(truth);
-    if (missing === 0) {
-        expect(unknown, context).toBe(0);
+    const total = deviations.reduce((sum, item) => sum + item.deviation, 0);
+    expect(total, context).toBe(unknown - data.reduce((sum, account) => sum + account.omitted, 0));
+    if (!gaps) {
+        expect(total, context).toBe(0);
     }
-    return { seed, missing, omitted, unknown, ambiguousMonths, deviation: unknown - omitted };
+    return { seed, deviations, total, certain, ambiguous };
 }
 
-describe('compras até o vencimento em seis ciclos e uma fatura ainda aberta', () => {
+describe('gasto de cada mês em seis ciclos e uma fatura ainda aberta', () => {
     it.each<[number, boolean]>([
         [1, false],
         [1, true],
         [2, false],
-        [2, true]
+        [2, true],
+        [3, false],
+        [3, true]
     ])('%i cartão(ões) na mesma conta, com faturas ausentes = %s', (cards, gaps) => {
-        const results = Array.from({ length: SAMPLES }, (_, i) => measure(SEED + i, cards, gaps ? 1 + (i % 3) : 0));
+        const results = Array.from({ length: SAMPLES }, (_, i) => measure(SEED + i, cards, gaps));
+        const months = results.flatMap((result) => result.deviations);
+        const certain = results.reduce((sum, result) => sum + result.certain, 0);
+        const worstLess = months.reduce((a, b) => (a.deviation <= b.deviation ? a : b));
+        const worstMore = months.reduce((a, b) => (a.deviation >= b.deviation ? a : b));
+        const totals = results.map(({ seed, total }) => ({ seed, total }));
+        const less = totals.reduce((a, b) => (a.total <= b.total ? a : b));
+        const more = totals.reduce((a, b) => (a.total >= b.total ? a : b));
+        const exact = totals.filter((item) => item.total === 0).length;
+        const stats = { cards, gaps, cases: results.length, exact, months: months.length, certain, worstLess, worstMore, less, more };
+        process.stdout.write(`Simulação de faturas em centavos ${JSON.stringify(stats)}\n`);
         if (cards === 2 && !gaps) {
-            const regression = results.find((result) => result.seed === 39_631);
-            expect(regression?.ambiguousMonths ?? 0).toBeGreaterThan(0);
-        }
-        const exact = results.filter((result) => result.deviation === 0).length;
-        const worst = results.reduce((a, b) => (a.deviation >= b.deviation ? a : b));
-        process.stdout.write(`Simulação de faturas em centavos ${JSON.stringify({ cards, gaps, cases: results.length, exact, worst })}\n`);
-        if (gaps) {
-            expect(worst.deviation, JSON.stringify(worst)).toBeLessThanOrEqual(cards === 1 ? 135_944 : 243_708);
+            expect(results.find((result) => result.seed === 39_631)?.ambiguous ?? 0).toBeGreaterThan(0);
         }
     });
 });

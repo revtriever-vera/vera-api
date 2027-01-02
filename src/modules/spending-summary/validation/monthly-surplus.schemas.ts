@@ -51,7 +51,7 @@ const entrySchema = z.object({
 
 export const monthlySurplusSchema = z.object({
     status: z.enum(['certain', 'partial', 'no_income']).describe('No income takes priority over partial coverage'),
-    reasons: z.array(z.enum(SURPLUS_REASONS)).describe('Missing evidence or inflows requiring review, including when there is no income'),
+    reasons: z.array(z.enum(SURPLUS_REASONS)).describe('Missing evidence, unverified inflows or card payment issues this month or next'),
     incomeMinor: z.number().int().describe('Recognized transaction income in BRL cents'),
     expensesMinor: z.number().int().describe('Net expenses in BRL cents, including undetailed card payments'),
     savedMinor: z.number().int().nullable().describe('Income minus expenses in BRL cents, null without recognized income'),

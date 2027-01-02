@@ -1,7 +1,7 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import { transactionPairs, TransactionPairs, PAIR_WINDOW_DAYS } from '../../recurring/services/transaction-pairs';
 import { CardPayment, reconcileCardPayments } from './card-statements';
-import { monthOfDate } from './month';
+import { addMonths, monthOfDate } from './month';
 import { MonthCoverage } from './month-coverage.types';
 import { EntryKind, MonthlySurplus, SurplusEntry, SurplusReason, SurplusTransaction } from './monthly-surplus.types';
 
@@ -27,15 +27,7 @@ function entry(
     };
 }
 
-function spendingEntries(row: SurplusTransaction, refund: SurplusTransaction | undefined): SurplusEntry[] {
-    if (row.amountMinor > 0) {
-        return [row.categoryKind === 'expense' ? entry(row, 'refund') : entry(row, 'unverified_inflow', 0)];
-    }
-    const expense: SurplusEntry = entry(row, 'expense');
-    return refund === undefined ? [expense] : [expense, entry(refund, 'refund', refund.amountMinor, row.id)];
-}
-
-function ordinaryEntries(row: SurplusTransaction, refund: SurplusTransaction | undefined, hasIncome: boolean): SurplusEntry[] {
+function ordinaryEntries(row: SurplusTransaction, hasIncome: boolean): SurplusEntry[] {
     if (row.categoryKey === 'card_payment') {
         return [];
     }
@@ -48,32 +40,54 @@ function ordinaryEntries(row: SurplusTransaction, refund: SurplusTransaction | u
     if (!row.isCard && row.categoryKind === 'income') {
         return [entry(row, 'income', hasIncome ? row.amountMinor : 0)];
     }
-    return spendingEntries(row, refund);
+    if (row.amountMinor > 0) {
+        return [row.categoryKind === 'expense' ? entry(row, 'refund') : entry(row, 'unverified_inflow', 0)];
+    }
+    return [entry(row, 'expense')];
 }
 
 function isIncome(row: SurplusTransaction): boolean {
     return !row.isCard && row.categoryKind === 'income' && row.amountMinor > 0 && !YIELD.test(row.normalizedDescription);
 }
 
-function entriesOf(month: string, rows: readonly SurplusTransaction[]): SurplusEntry[] {
+function monthlyRows(month: string, rows: readonly SurplusTransaction[], pairs: TransactionPairs): SurplusTransaction[] {
+    const local: Set<string> = new Set();
+    for (const row of rows) {
+        if (monthOfDate(row.date) === month) {
+            local.add(row.id);
+        }
+    }
+    return rows.filter(
+        (row: SurplusTransaction): boolean =>
+            local.has(pairs.refundOf.get(row.id) ?? row.id) && !pairs.transfers.has(row.id) && !pairs.cardCredits.has(row.id)
+    );
+}
+
+function collectCardIssues(month: string, payments: ReadonlyMap<string, CardPayment>, reasons: Set<SurplusReason>): void {
+    const next: string = addMonths(month, 1);
+    for (const { month: paid, reason } of payments.values()) {
+        if (reason !== null && (paid === month || paid === next)) {
+            reasons.add(reason);
+        }
+    }
+}
+
+function entriesOf(month: string, rows: readonly SurplusTransaction[], reasons: Set<SurplusReason>): SurplusEntry[] {
     const from: string = DateUtil.shiftIsoDate(month + '-01', -PAIR_WINDOW_DAYS);
     const pairs: TransactionPairs = transactionPairs(rows, from);
-    const cards: ReadonlyMap<string, CardPayment> = reconcileCardPayments(rows, pairs.paymentCredits);
-    const skipped: Set<string> = new Set([...pairs.transfers, ...pairs.refunds.values()]);
-    const monthly: SurplusTransaction[] = rows.filter(
-        (row: SurplusTransaction): boolean => monthOfDate(row.date) === month && !skipped.has(row.id)
-    );
-    const hasIncome: boolean = monthly.some(isIncome);
-    const returned: Map<string, SurplusTransaction> = new Map(
-        rows.filter((row: SurplusTransaction): boolean => skipped.has(row.id)).map((row: SurplusTransaction) => [row.id, row])
-    );
+    const payments: ReadonlyMap<string, CardPayment> = reconcileCardPayments(rows, pairs);
+    collectCardIssues(month, payments, reasons);
+    const monthly: SurplusTransaction[] = monthlyRows(month, rows, pairs);
+    const hasIncome: boolean = monthly.some((row: SurplusTransaction): boolean => !pairs.refundOf.has(row.id) && isIncome(row));
     return monthly.flatMap((row: SurplusTransaction): SurplusEntry[] => {
-        const payment: CardPayment | undefined = cards.get(row.id);
-        if (payment === undefined) {
-            const refund: string | undefined = pairs.refunds.get(row.id);
-            return ordinaryEntries(row, refund === undefined ? undefined : returned.get(refund), hasIncome);
+        const refundOf: string | undefined = pairs.refundOf.get(row.id);
+        if (refundOf !== undefined) {
+            return [entry(row, 'refund', row.amountMinor, refundOf)];
         }
-        return [{ ...entry(row, 'card_payment', payment.countedMinor), cardIssue: payment.reason }];
+        const payment: CardPayment | undefined = payments.get(row.id);
+        return payment === undefined
+            ? ordinaryEntries(row, hasIncome)
+            : [{ ...entry(row, 'card_payment', payment.countedMinor), cardIssue: payment.reason }];
     });
 }
 
@@ -81,9 +95,6 @@ function totalsOf(entries: readonly SurplusEntry[], reasons: Set<SurplusReason>)
     const totals: Record<EntryKind, number> = { income: 0, expense: 0, card_payment: 0, refund: 0, unverified_inflow: 0 };
     for (const item of entries) {
         totals[item.kind] += item.kind === 'unverified_inflow' ? item.amountMinor : item.countedMinor;
-        if (item.cardIssue !== null) {
-            reasons.add(item.cardIssue);
-        }
     }
     if (totals.unverified_inflow > 0 && totals.unverified_inflow * 10 >= totals.income + totals.unverified_inflow) {
         reasons.add('unverified_inflows');
@@ -99,11 +110,11 @@ function statusOf(incomeMinor: number, reasons: ReadonlySet<SurplusReason>): Mon
 }
 
 export function calculateSurplus(month: string, rows: readonly SurplusTransaction[], coverage: MonthCoverage): MonthlySurplus {
-    const entries: SurplusEntry[] = entriesOf(month, rows);
     const reasons: Set<SurplusReason> = new Set();
     if (!coverage.complete) {
         reasons.add('incomplete_month');
     }
+    const entries: SurplusEntry[] = entriesOf(month, rows, reasons);
     const totals: Record<EntryKind, number> = totalsOf(entries, reasons);
     const expensesMinor: number = 0 - totals.expense - totals.refund - totals.card_payment;
     return {

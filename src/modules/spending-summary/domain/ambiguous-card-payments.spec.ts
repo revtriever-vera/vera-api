@@ -41,7 +41,7 @@ describe('pagamento entre cartões conhecidos', () => {
         const second = payment(140_000);
         const result = december(salary(), A, B, first, second);
         expect(result.entries.slice(1)).toMatchObject([
-            { countedMinor: 0, cardIssue: null },
+            { countedMinor: 0, cardIssue: 'card_total_mismatch' },
             { countedMinor: -10_000, cardIssue: AMBIGUOUS }
         ]);
         expect(result.undetailedCardMinor).toBe(10_000);
@@ -50,18 +50,18 @@ describe('pagamento entre cartões conhecidos', () => {
     it('não desloca o excesso do segundo pagamento para o mês anterior', () => {
         const rows = [salary(), A, B, payment(150_000, '2026-11-27', 'early'), identified(60_000, '1234')];
         const november = calculateSurplus(NOVEMBER, rows, COMPLETE);
-        expect(november).toMatchObject({ expensesMinor: 200_000, undetailedCardMinor: 0, reasons: [AMBIGUOUS] });
+        expect(november).toMatchObject({ expensesMinor: 200_000, undetailedCardMinor: 0, reasons: [AMBIGUOUS, 'card_total_mismatch'] });
         expect(december(...rows)).toMatchObject({ expensesMinor: 10_000, undetailedCardMinor: 10_000, reasons: ['card_total_mismatch'] });
     });
 
-    it('não usa compras de um terceiro banco para cobrir um pagamento restrito ao banco citado', () => {
+    it('usa o saldo de todos os bancos mas não aceita o total exato de um terceiro como prova', () => {
         const second = { ...B, institutionName: 'Nubank' };
         const third = { ...card('c', '2026-11-05', -225_000, 'third'), institutionName: 'Itaú' };
         const debit = { ...payment(225_000), description: 'PAGAMENTO FATURA NUBANK' };
         expect(december(salary(), A, second, third, debit)).toMatchObject({
             status: 'partial',
             reasons: [AMBIGUOUS],
-            undetailedCardMinor: 25_000
+            undetailedCardMinor: 0
         });
     });
 
@@ -72,16 +72,16 @@ describe('pagamento entre cartões conhecidos', () => {
         expect(december(salary(), A, B, early, linked, credit)).toMatchObject({ undetailedCardMinor: 0, reasons: [AMBIGUOUS] });
     });
 
-    it('mantém o excesso quando só um cartão de outro banco poderia receber a diferença', () => {
+    it('cobre a diferença com o saldo de outro banco sem afirmar qual cartão foi pago', () => {
         const second = { ...B, institutionName: 'Nubank' };
         const third = { ...card('third', '2026-11-05', -200_000, 'third'), institutionName: 'Inter' };
         const early = { ...payment(150_000, '2026-12-01', 'early'), description: 'PAGAMENTO FATURA NUBANK' };
         const result = december(salary(), A, second, third, early, identified(100_000, '1234'));
-        expect(result).toMatchObject({ status: 'partial', undetailedCardMinor: 50_000, reasons: [AMBIGUOUS, 'card_total_mismatch'] });
-        expect(result.entries.slice(1)).toMatchObject([{ countedMinor: 0 }, { countedMinor: -50_000 }]);
+        expect(result).toMatchObject({ status: 'partial', undetailedCardMinor: 0, reasons: [AMBIGUOUS] });
+        expect(result.entries.slice(1)).toMatchObject([{ countedMinor: 0 }, { countedMinor: 0 }]);
     });
 
-    it('realoca dois pagamentos com candidatos sobrepostos sem usar duas vezes o saldo do cartão em comum', () => {
+    it('não usa duas vezes o saldo comum de três cartões', () => {
         const middle = { ...B, institutionName: 'Nubank' };
         const last = { ...card('third', '2026-11-10', -100_000, 'third'), institutionName: 'Inter' };
         const byBank = { ...payment(100_000, '2026-12-01', 'bank'), description: 'PAGAMENTO FATURA NUBANK' };
@@ -91,17 +91,18 @@ describe('pagamento entre cartões conhecidos', () => {
         expect(december(...rows, payment(1, '2026-12-11', 'extra')).undetailedCardMinor).toBe(1);
     });
 
-    it('não transfere a quitação anterior para uma compra que só apareceu depois dela', () => {
+    it('abate da dívida total na ordem dos pagamentos sem atribuir um cartão ao primeiro', () => {
         const early = payment(90_000, '2026-11-25', 'early');
-        const future = { ...B, date: '2026-11-28' };
-        const result = december(salary(), A, future, early, identified(100_000, '1234'));
-        expect(result).toMatchObject({ status: 'partial', undetailedCardMinor: 90_000, reasons: ['card_total_mismatch'] });
+        const later = { ...B, date: '2026-11-28' };
+        const rows = [salary(), A, later, early, identified(100_000, '1234')];
+        expect(calculateSurplus(NOVEMBER, rows, COMPLETE)).toMatchObject({ undetailedCardMinor: 0, reasons: [AMBIGUOUS] });
+        expect(december(...rows)).toMatchObject({ status: 'certain', undetailedCardMinor: 0 });
     });
 
     it.each<[number, number]>([
         [10_000, 0],
-        [70_000, 50_000]
-    ])('respeita o saldo após pagar %i no segundo cartão antes de uma nova compra', (paid, excess) => {
+        [70_000, 10_000]
+    ])('usa o saldo cronológico dos dois cartões após pagar %i antes de uma nova compra', (paid, excess) => {
         const rows = [
             salary(),
             A,
@@ -112,7 +113,10 @@ describe('pagamento entre cartões conhecidos', () => {
             identified(60_000, '4321', '2026-12-06'),
             identified(100_000, '1234')
         ];
-        expect(calculateSurplus(NOVEMBER, rows, COMPLETE)).toMatchObject({ undetailedCardMinor: 0, reasons: [AMBIGUOUS] });
-        expect(december(...rows)).toMatchObject({ undetailedCardMinor: excess, expensesMinor: excess });
+        expect(calculateSurplus(NOVEMBER, rows, COMPLETE)).toMatchObject({
+            undetailedCardMinor: 0,
+            reasons: [AMBIGUOUS, 'card_total_mismatch']
+        });
+        expect(december(...rows)).toMatchObject({ status: 'partial', undetailedCardMinor: excess, expensesMinor: excess });
     });
 });

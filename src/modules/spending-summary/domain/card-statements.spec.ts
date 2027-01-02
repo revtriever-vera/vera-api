@@ -62,7 +62,7 @@ describe('card statement reconciliation', () => {
         expect(calculateSurplus('2027-01', rows, COMPLETE)).toMatchObject({ expensesMinor: 30_000, undetailedCardMinor: 0 });
     });
 
-    it('não usa compras recentes para cobrir o restante da fatura anterior ausente', () => {
+    it('abate todas as compras conhecidas mesmo quando falta a fatura anterior', () => {
         const rows = [
             salary(),
             payment(100_000, '2026-11-10', 'minimum'),
@@ -72,8 +72,8 @@ describe('card statement reconciliation', () => {
         ];
         const november = calculateSurplus(NOVEMBER, rows, COMPLETE);
         const result = december(...rows);
-        expect(result).toMatchObject({ expensesMinor: 80_000, undetailedCardMinor: 50_000, status: 'partial' });
-        expect(november.expensesMinor + result.expensesMinor).toBe(280_000);
+        expect(result).toMatchObject({ expensesMinor: 50_000, undetailedCardMinor: 20_000, status: 'partial' });
+        expect(november.expensesMinor + result.expensesMinor).toBe(250_000);
     });
 
     it('does not reopen a paid bill when a refund posts after payment', () => {
@@ -103,19 +103,19 @@ describe('card statement reconciliation', () => {
             cardIssue: 'card_total_mismatch'
         });
         expect(december(salary(), payment(150_000), purchase)).toMatchObject({
-            status: 'certain',
-            reasons: [],
+            status: 'partial',
+            reasons: ['card_total_mismatch'],
             expensesMinor: 0,
             savedMinor: 500_000,
             undetailedCardMinor: 0
         });
     });
 
-    it('inclui parcelas antigas e não usa compras futuras sem prova do adiantamento', () => {
+    it('exclui da dívida compras anteriores aos 45 dias de histórico bancário e compras futuras', () => {
         expect(december(salary(), payment(), card('shop', '2026-06-15', -250_000))).toMatchObject({
-            status: 'certain',
-            expensesMinor: 0,
-            savedMinor: 500_000
+            status: 'partial',
+            expensesMinor: 250_000,
+            savedMinor: 250_000
         });
         expect(december(salary(), payment(), card('shop', '2026-12-11', -250_000))).toMatchObject({
             status: 'partial',
@@ -124,14 +124,14 @@ describe('card statement reconciliation', () => {
         });
     });
 
-    it('respects the identified card even when another card has an exact total', () => {
+    it('usa o final para provar a quitação e só exclui do saldo um cartão de fora', () => {
         const identified = { ...payment(), description: 'PAGAMENTO FATURA FINAL 1234' };
-        const wrong = card('wrong', '2026-11-28', -250_000, 'other');
+        const wrong = { ...card('wrong', '2026-11-28', -250_000, 'other'), institutionName: 'Inter' };
         const right = card('right', '2026-11-28', -95_000);
         expect(december(salary(), identified, wrong)).toMatchObject({ expensesMinor: 250_000, savedMinor: 250_000 });
         expect(december(salary(), identified, wrong, right)).toMatchObject({
-            expensesMinor: 155_000,
-            savedMinor: 345_000,
+            expensesMinor: 0,
+            savedMinor: 500_000,
             status: 'partial'
         });
         expect(december(salary(), payment(), wrong, right)).toMatchObject({ expensesMinor: 0, savedMinor: 500_000, status: 'certain' });
@@ -143,8 +143,8 @@ describe('card statement reconciliation', () => {
         expect(december(salary(), payment(), credit, unrelated)).toMatchObject({
             incomeMinor: 500_000,
             unverifiedInflowMinor: 0,
-            expensesMinor: 250_000,
-            savedMinor: 250_000,
+            expensesMinor: 0,
+            savedMinor: 500_000,
             status: 'partial'
         });
         expect(december(salary(), payment(), credit, card('shop', '2026-12-05', -250_000))).toMatchObject({
@@ -154,15 +154,16 @@ describe('card statement reconciliation', () => {
         });
     });
 
-    it('respeita o banco citado e usa o saldo conjunto somente quando o pagamento é ambíguo', () => {
+    it('usa o saldo conjunto mesmo com banco citado e exige prova no cartão', () => {
         const known = { ...card('one', '2026-11-28', -140_000), institutionName: 'Nubank' };
-        const other = { ...card('two', '2026-11-28', -190_000, 'other'), institutionName: 'Banco' };
+        const other = { ...card('two', '2026-11-28', -190_000, 'other'), institutionName: 'Inter' };
         const named = { ...payment(), normalizedDescription: 'PAGAMENTO FATURA NUBANK' };
         expect(december(salary(), named, known, other)).toMatchObject({
             status: 'partial',
-            expensesMinor: 110_000,
-            savedMinor: 390_000,
-            undetailedCardMinor: 110_000
+            expensesMinor: 0,
+            savedMinor: 500_000,
+            undetailedCardMinor: 0,
+            reasons: ['card_total_mismatch']
         });
         expect(december(salary(), payment(), known, other)).toMatchObject({
             status: 'partial',
@@ -223,6 +224,7 @@ describe('identificação do cartão e fechamento', () => {
         'FATURA 10/12/2026 FINAL 1234',
         'DEB AUT FATURA ITAU AG 0341',
         'CARTAO 1234',
+        'CARTAO 5502 **** **** 1234',
         '****1234',
         'CARTÃO 2026',
         'CARTAO 2026-12'
@@ -231,20 +233,24 @@ describe('identificação do cartão e fechamento', () => {
         expect(december(salary(), debit, inter, itau)).toMatchObject({ expensesMinor: 0, savedMinor: 500_000, status: 'certain' });
     });
 
-    it('preserva um cartão sem final cadastrado e rejeita final diferente mesmo se o valor bater', () => {
+    it('um final ausente fica fora do saldo quando todos os bancos são conhecidos', () => {
         const marked = { ...payment(), description: 'PAGAMENTO FATURA FINAL 9999' };
         expect(december(salary(), marked, itau).undetailedCardMinor).toBe(250_000);
-        expect(december(salary(), marked, { ...itau, numberLast4: null }).undetailedCardMinor).toBe(0);
-        expect(december(salary(), { ...payment(), description: 'FATURA ****4321' }, inter, itau).undetailedCardMinor).toBe(60_000);
+        expect(december(salary(), marked, { ...itau, numberLast4: null }).undetailedCardMinor).toBe(250_000);
+        expect(december(salary(), marked, { ...itau, institutionName: null }).undetailedCardMinor).toBe(0);
+        expect(december(salary(), { ...payment(), description: 'FATURA ****4321' }, inter, itau).undetailedCardMinor).toBe(0);
         expect(
             december(salary(), { ...payment(), description: 'FINAL 2025' }, { ...inter, numberLast4: '2025' }, itau).undetailedCardMinor
-        ).toBe(60_000);
+        ).toBe(0);
     });
 
     it('o crédito de pagamento prevalece por quatro dias mesmo sobre outro final e banco', () => {
         const debit = { ...payment(), description: 'FATURA FINAL 4321', normalizedDescription: 'PAGAMENTO INTER' };
-        expect(december(salary(), debit, inter, itau, received).undetailedCardMinor).toBe(0);
-        expect(december(salary(), debit, inter, itau, { ...received, date: '2026-12-15' }).undetailedCardMinor).toBe(60_000);
+        expect(december(salary(), debit, inter, itau, received)).toMatchObject({ undetailedCardMinor: 0, status: 'certain' });
+        expect(december(salary(), debit, inter, itau, { ...received, date: '2026-12-15' })).toMatchObject({
+            undetailedCardMinor: 0,
+            status: 'partial'
+        });
         const unknown = row('boleto', '2026-12-10', -250_000);
         expect(december(salary(), unknown, itau, received).expensesMinor).toBe(0);
         expect(december(salary(), unknown, itau, { ...received, date: '2026-12-15' }).expensesMinor).toBe(250_000);
@@ -278,10 +284,14 @@ describe('identificação do cartão e fechamento', () => {
         expect(november.undetailedCardMinor + result.undetailedCardMinor).toBe(60_000);
     });
 
-    it('não abate uma fatura ausente com a compra de 600 do próximo ciclo', () => {
+    it('inclui no saldo a compra de 600 feita antes do pagamento e avisa quando o total diverge', () => {
         const open = card('open', '2026-12-05', -60_000);
-        expect(december(salary(), open, payment())).toMatchObject({ expensesMinor: 310_000, undetailedCardMinor: 250_000 });
-        expect(december(salary(), itau, open, payment(251_000))).toMatchObject({ expensesMinor: 61_000, undetailedCardMinor: 1_000 });
+        expect(december(salary(), open, payment())).toMatchObject({ expensesMinor: 250_000, undetailedCardMinor: 190_000 });
+        expect(december(salary(), itau, open, payment(251_000))).toMatchObject({
+            expensesMinor: 60_000,
+            undetailedCardMinor: 0,
+            status: 'partial'
+        });
         const first = payment(100_000, '2026-12-06', 'first');
         expect(december(salary(), itau, open, first, payment(150_000))).toMatchObject({ expensesMinor: 60_000, undetailedCardMinor: 0 });
     });
@@ -309,16 +319,112 @@ describe('identificação do cartão e fechamento', () => {
         });
     });
 
-    it('reconhece o adiantamento de 500 confirmado pelo cartão e pelos 1000 restantes da compra de 1500', () => {
+    it('mantém o excesso do adiantamento de 500 mesmo com crédito pareado e compra posterior', () => {
         const advance = payment(50_000, '2026-12-01', 'advance');
         const credit = { ...received, date: '2026-12-02', amountMinor: 50_000 };
         const purchase = card('shop', '2026-12-03', -150_000);
         expect(december(salary(), advance, credit, purchase, payment(100_000))).toMatchObject({
-            expensesMinor: 150_000,
-            savedMinor: 350_000,
-            undetailedCardMinor: 0,
-            status: 'certain'
+            expensesMinor: 200_000,
+            savedMinor: 300_000,
+            undetailedCardMinor: 50_000,
+            status: 'partial'
         });
         expect(december(salary(), advance, purchase, payment(100_000)).undetailedCardMinor).toBe(50_000);
+    });
+});
+
+describe('saldo único e prova de quitação', () => {
+    const purchase = { ...card('loja', '2026-11-18', -180_000), institutionName: 'Itaú' };
+    const last = card('segunda', '2026-12-02', -70_000);
+    const debit = { ...payment(250_000, '2026-12-09'), description: 'PAGAMENTO FATURA ITAU' };
+
+    it.each([
+        'PAGAMENTO EFETUADO',
+        'PAGTO COBRANCA',
+        'PGTO DEBITO CONTA',
+        'PAGAMENTO ONLINE',
+        'PAGAMENTO EM CONTA',
+        'INCLUSAO DE PAGAMENTO',
+        'PAGAMENTO RECEBIDO',
+        'LIQUIDACAO'
+    ])('pareia o crédito sem categoria %s sem apagar despesas nem reabrir a dívida', (description) => {
+        const credit = { ...card('credit', '2026-12-10', 250_000), description, normalizedDescription: description };
+        const rent = row('aluguel', '2026-12-20', -230_000, { categoryKind: 'expense' });
+        const next = card('mercado', '2027-01-01', -250_000);
+        const rows = [salary(), purchase, last, debit, credit, rent, next, payment(250_000, '2027-01-10', 'jan')];
+        const result = december(...rows);
+        expect(result).toMatchObject({ expensesMinor: 300_000, savedMinor: 200_000, undetailedCardMinor: 0, status: 'certain' });
+        expect(result.entries.map((item) => item.transactionId)).not.toContain('credit');
+        expect(calculateSurplus('2027-01', rows, COMPLETE)).toMatchObject({ expensesMinor: 250_000, undetailedCardMinor: 0 });
+    });
+
+    it('abate o crédito de pagamento sem par uma única vez e nunca o registra como devolução', () => {
+        const credit = { ...card('credit', '2026-12-03', 250_000), normalizedDescription: 'PAGAMENTO ONLINE' };
+        const rows = [salary(), purchase, last, credit];
+        expect(december(...rows)).toMatchObject({ expensesMinor: 70_000, status: 'certain' });
+        expect(december(...rows, payment())).toMatchObject({ expensesMinor: 320_000, undetailedCardMinor: 250_000, status: 'partial' });
+    });
+
+    it('preserva o crédito de um estorno entre fechamento e vencimento para a fatura seguinte', () => {
+        const refund = { ...card('refund', '2026-12-05', 70_000), normalizedDescription: 'ESTORNO SEGUNDA' };
+        const credit = { ...card('credit', '2026-12-10', 250_000), normalizedDescription: 'PAGAMENTO RECEBIDO' };
+        const next = card('new', '2026-12-15', -100_000);
+        const rows = [salary(), purchase, last, refund, payment(), credit, next, payment(30_000, '2027-01-10', 'jan')];
+        expect(december(...rows)).toMatchObject({ status: 'certain', expensesMinor: 100_000, undetailedCardMinor: 0 });
+        expect(calculateSurplus('2027-01', rows, COMPLETE)).toMatchObject({ expensesMinor: 0, undetailedCardMinor: 0, reasons: [] });
+    });
+
+    it.each([null, 'Itaucard'])('aceita o cartão de instituição não reconhecida %s quando o débito cita o Itaú', (institutionName) => {
+        const first = { ...purchase, institutionName };
+        expect(december(salary(), first, last, debit)).toMatchObject({ expensesMinor: 70_000, undetailedCardMinor: 0, status: 'certain' });
+    });
+
+    it('mantém o mês do mínimo e o anterior parciais até a quitação exata, mesmo com todas as compras lançadas', () => {
+        const october = row('out', '2026-10-02', 500_000, { categoryKind: 'income' });
+        const november = row('nov', '2026-11-02', 500_000, { categoryKind: 'income' });
+        const rows = [
+            october,
+            november,
+            salary(),
+            card('loja', '2026-10-20', -200_000),
+            payment(30_000, '2026-11-10', 'minimo'),
+            card('mercado', '2026-11-28', -100_000),
+            card('roupa', '2026-12-01', -50_000),
+            payment(300_000)
+        ];
+        expect(december(...rows)).toMatchObject({ expensesMinor: 50_000, status: 'partial', undetailedCardMinor: 0 });
+        for (const month of ['2026-10', NOVEMBER]) {
+            expect(calculateSurplus(month, rows, COMPLETE)).toMatchObject({ status: 'partial', reasons: ['card_total_mismatch'] });
+            const settled = [...rows, payment(20_000, '2026-12-12', 'saldo')];
+            expect(calculateSurplus(month, settled, COMPLETE)).toMatchObject({ status: 'certain', reasons: [] });
+        }
+    });
+
+    it('não congela o saldo no primeiro pagamento ambíguo entre dois cartões', () => {
+        const rows = [
+            salary(),
+            card('a', '2026-11-10', -100_000),
+            card('b', '2026-11-10', -100_000, 'other'),
+            card('c', '2026-11-28', -200_000),
+            payment(100_000, '2026-12-01', 'first'),
+            payment(150_000)
+        ];
+        expect(december(...rows)).toMatchObject({ status: 'partial', expensesMinor: 0, undetailedCardMinor: 0 });
+    });
+
+    it('inclui o dia 45 e exclui o dia 46 antes do primeiro lançamento bancário', () => {
+        const first = card('debt', '2026-10-18', -250_000);
+        expect(december(salary(), first, payment())).toMatchObject({ status: 'certain', undetailedCardMinor: 0 });
+        expect(december(salary(), { ...first, date: '2026-10-17' }, payment())).toMatchObject({
+            status: 'partial',
+            undetailedCardMinor: 250_000
+        });
+    });
+
+    it('conta inteiro o cartão nunca importado sem consumir o saldo do cartão conhecido', () => {
+        const missing = { ...payment(60_000, '2026-12-07', 'missing'), description: 'PAGAMENTO FATURA NUBANK' };
+        const result = december(salary(), purchase, last, missing, debit);
+        expect(result).toMatchObject({ status: 'partial', expensesMinor: 130_000, undetailedCardMinor: 60_000 });
+        expect(result.entries.slice(-2)).toMatchObject([{ countedMinor: -60_000 }, { countedMinor: 0, cardIssue: null }]);
     });
 });

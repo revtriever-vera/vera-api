@@ -271,6 +271,13 @@ export interface AccountDateRange extends DateRange {
     readonly accountId: string;
 }
 
+export interface LedgerRange extends DateRange {
+    readonly local: DateRange;
+    readonly firstBankDate: string | null;
+    readonly cardIds: readonly string[];
+    readonly paymentCategoryId: string | null;
+}
+
 export type LedgerRow = Pick<
     Transaction,
     'id' | 'accountId' | 'date' | 'amountMinor' | 'description' | 'normalizedDescription' | 'counterpartyKey' | 'categoryId'

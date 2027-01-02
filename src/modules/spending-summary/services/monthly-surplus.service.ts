@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PAIR_WINDOW_DAYS } from '../../recurring/services/transaction-pairs';
+import { PAIR_WINDOW_DAYS, PAYMENT_DAYS } from '../../recurring/services/transaction-pairs';
 import { TransactionImportService } from '../../transactions/services/transaction-import.service';
 import {
     AccountDateRange,
@@ -7,7 +7,7 @@ import {
     MonthlyLedger,
     TransactionReaderService
 } from '../../transactions/services/transaction-reader.service';
-import { CARD_LOOKAHEAD_DAYS } from '../domain/card-statements';
+import { CARD_HISTORY_DAYS } from '../domain/card-statements';
 import { MonthConfirmationDomain } from '../domain/month-confirmation.domain';
 import { monthCoverage } from '../domain/month-coverage';
 import { ConfirmationChange, ConfirmationResult, MonthConfirmation, MonthCoverage } from '../domain/month-coverage.types';
@@ -35,7 +35,12 @@ export class MonthlySurplusService {
 
     public async build(month: string, categories: readonly CategoryInfo[], isPartial: boolean): Promise<MonthlySurplus> {
         const [ledger, periods, confirmation]: [MonthlyLedger, AccountDateRange[], MonthConfirmation] = await Promise.all([
-            this.transactions.monthlyLedger(month, Math.max(PAIR_WINDOW_DAYS, CARD_LOOKAHEAD_DAYS)),
+            this.transactions.monthlyLedger(month, {
+                pairingDays: PAIR_WINDOW_DAYS,
+                cardHistoryDays: CARD_HISTORY_DAYS,
+                paymentDays: PAYMENT_DAYS,
+                paymentCategoryId: categories.find((category: CategoryInfo): boolean => category.systemKey === 'card_payment')?.id ?? null
+            }),
             this.imports.declaredPeriods(month),
             this.confirmations.current(month)
         ]);

@@ -4,13 +4,15 @@ import { REFUND_MAX_DAYS } from '../domain/recurring.types';
 export const PAIR_WINDOW_DAYS: number = REFUND_MAX_DAYS;
 export const PAYMENT_DAYS: number = 4;
 const REFUND: RegExp = /^(?:ESTORNO|DEVOLUCAO|REEMBOLSO)\b/;
+const PAYMENT: RegExp = /^(?:PAGAMENTO (?:EFETUADO|ONLINE|EM CONTA|RECEBIDO)|PAGTO COBRANCA|PGTO DEBITO CONTA|INCLUSAO DE PAGAMENTO)\b/;
 
 export type PaymentCredits = ReadonlyMap<string, PairCandidate>;
 
 export interface TransactionPairs {
     readonly transfers: ReadonlySet<string>;
-    readonly refunds: ReadonlyMap<string, string>;
+    readonly refundOf: ReadonlyMap<string, string>;
     readonly paymentCredits: PaymentCredits;
+    readonly cardCredits: ReadonlySet<string>;
 }
 
 interface LedgerCandidate extends Omit<PairCandidate, 'dictionaryPattern'> {
@@ -25,34 +27,43 @@ function forPairing(row: LedgerCandidate): PairCandidate {
     return { ...row, normalizedDescription, explicitRefund, dictionaryPattern: null };
 }
 
-function paymentCredits(rows: readonly LedgerCandidate[]): PaymentCredits {
-    const known: PairCandidate[] = rows
-        .filter(
-            (row: LedgerCandidate): boolean =>
-                row.categoryKey === 'card_payment' && (row.isCard ? row.amountMinor > 0 : row.amountMinor < 0)
-        )
-        .map(forPairing);
-    const paired: PaymentCredits = findMirrorPairs(known, PAYMENT_DAYS);
-    const used: Set<PairCandidate> = new Set(paired.values());
-    const credits: PairCandidate[] = known.filter((row: PairCandidate): boolean => row.amountMinor > 0 && !used.has(row));
-    if (credits.length === 0) {
-        return paired;
-    }
-    const unknown: PairCandidate[] = rows
-        .filter((row: LedgerCandidate): boolean => !row.isCard && row.amountMinor < 0 && row.categoryKind === null)
-        .map(forPairing);
-    return new Map([...paired, ...findMirrorPairs([...credits, ...unknown], PAYMENT_DAYS)]);
+function isPaymentCredit(row: LedgerCandidate): boolean {
+    return row.isCard && row.amountMinor > 0 && (row.categoryKey === 'card_payment' || PAYMENT.test(row.normalizedDescription));
 }
 
-export function transactionPairs(rows: readonly LedgerCandidate[], fromDate: string): TransactionPairs {
-    const payments: PaymentCredits = paymentCredits(rows);
+function unclassified(row: LedgerCandidate): boolean {
+    return row.categoryKind === null && row.categoryKey === null;
+}
+
+function possibleDebit(row: LedgerCandidate): boolean {
+    return !row.isCard && row.amountMinor < 0 && unclassified(row);
+}
+
+function possibleCredit(row: LedgerCandidate): boolean {
+    return row.isCard && row.amountMinor > 0 && unclassified(row) && !isPaymentCredit(row) && !REFUND.test(row.normalizedDescription);
+}
+
+function paymentCredits(rows: readonly LedgerCandidate[], credits: readonly LedgerCandidate[]): PaymentCredits {
+    const debits: LedgerCandidate[] = rows.filter(
+        (row: LedgerCandidate): boolean => !row.isCard && row.amountMinor < 0 && row.categoryKey === 'card_payment'
+    );
+    const paired: PaymentCredits = findMirrorPairs([...debits, ...credits].map(forPairing), PAYMENT_DAYS);
+    const used: Set<string> = new Set(Array.from(paired.values(), (row: PairCandidate): string => row.id));
+    const available: LedgerCandidate[] = credits.filter((row: LedgerCandidate): boolean => !used.has(row.id));
+    const unpaid: LedgerCandidate[] = debits.filter((row: LedgerCandidate): boolean => !paired.has(row.id));
+    const bank: LedgerCandidate[] = available.length === 0 ? [] : rows.filter(possibleDebit);
+    const card: LedgerCandidate[] = unpaid.length === 0 ? [] : rows.filter(possibleCredit);
+    return new Map([
+        ...paired,
+        ...findMirrorPairs([...available, ...bank].map(forPairing), PAYMENT_DAYS),
+        ...findMirrorPairs([...unpaid, ...card].map(forPairing), PAYMENT_DAYS)
+    ]);
+}
+
+function refundablePairs(rows: readonly LedgerCandidate[]): Pick<TransactionPairs, 'transfers' | 'refundOf'> {
     const bank: PairCandidate[] = [];
     const refundable: PairCandidate[] = [];
-    const local: LedgerCandidate[] = rows.filter(
-        (row: LedgerCandidate): boolean =>
-            row.date >= fromDate && !payments.has(row.id) && row.categoryKey !== 'card_payment' && row.categoryKey !== 'investments'
-    );
-    for (const row of local) {
+    for (const row of rows) {
         const candidate: PairCandidate = forPairing(row);
         if (!row.isCard && !candidate.explicitRefund && (row.categoryKind === null || row.categoryKey === 'own_transfer')) {
             bank.push(candidate);
@@ -63,5 +74,23 @@ export function transactionPairs(rows: readonly LedgerCandidate[], fromDate: str
     }
     const transfers: ReadonlySet<string> = findMirrorIds(bank);
     const remaining: PairCandidate[] = refundable.filter((row: PairCandidate): boolean => !transfers.has(row.id));
-    return { transfers, refunds: findRefundPairs(remaining), paymentCredits: payments };
+    return { transfers, refundOf: findRefundPairs(remaining) };
+}
+
+export function transactionPairs(rows: readonly LedgerCandidate[], fromDate: string): TransactionPairs {
+    const credits: LedgerCandidate[] = rows.filter(isPaymentCredit);
+    const payments: PaymentCredits = paymentCredits(rows, credits);
+    const cardCredits: Set<string> = new Set(credits.map((row: LedgerCandidate): string => row.id));
+    payments.forEach((row: PairCandidate): void => {
+        cardCredits.add(row.id);
+    });
+    const local: LedgerCandidate[] = rows.filter(
+        (row: LedgerCandidate): boolean =>
+            row.date >= fromDate &&
+            !payments.has(row.id) &&
+            !cardCredits.has(row.id) &&
+            row.categoryKey !== 'card_payment' &&
+            row.categoryKey !== 'investments'
+    );
+    return { ...refundablePairs(local), paymentCredits: payments, cardCredits };
 }

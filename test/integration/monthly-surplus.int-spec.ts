@@ -311,6 +311,22 @@ describe('monthly surplus', () => {
         const INTER =
             '<OFX><FI><ORG>Banco Inter</FI><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>7777</CCACCTFROM><BANKTRANLIST>\n<STMTTRN><DTPOSTED>20251120<TRNAMT>-3000.00<FITID>i1<MEMO>Loja C</STMTTRN>\n</BANKTRANLIST></CCSTMTRS></OFX>';
 
+        it('retira o aviso de dezembro quando fevereiro quita o saldo após o mínimo de janeiro', async () => {
+            const owner = await harness.signUp('minimum');
+            await commit(owner, december());
+            await commit(owner, invoice('2025-12-20,Loja A,2000.00'));
+            await commit(owner, statement('341', '20260101', '20260131', ['20260110', '-300.00', NUBANK]));
+            await confirm(owner, true, null);
+            expect(await surplus(owner)).toMatchObject({
+                status: 'partial',
+                expensesMinor: 575_000,
+                undetailedCardMinor: 0,
+                reasons: ['card_total_mismatch']
+            });
+            await commit(owner, statement('341', '20260201', '20260228', ['20260210', '-1700.00', NUBANK]));
+            expect(await surplus(owner)).toMatchObject({ status: 'certain', expensesMinor: 575_000, reasons: [] });
+        });
+
         it('informa a ambiguidade com o mês confirmado e desconta o pagamento apenas uma vez', async () => {
             const owner = await harness.signUp('ambiguous');
             await commit(owner, december(['20251210', '-2750.00', 'PAGAMENTO FATURA'], ['20251215', '-2500.00', NUBANK]));
@@ -332,7 +348,7 @@ describe('monthly surplus', () => {
             ]);
         });
 
-        it('reconhece o adiantamento no último dia do mês com o saldo compensado quatro dias depois do débito seguinte', async () => {
+        it('conta o adiantamento no mês do débito e pareia o crédito do mês seguinte', async () => {
             const owner = await harness.signUp('advance');
             await commit(owner, statement('341', '20251101', '20251130', ['20251130', '-500.00', NUBANK]));
             await commit(owner, december(['20251215', '-1000.00', 'PAG BOLETO NU PAGAMENTOS SA']));
@@ -340,11 +356,48 @@ describe('monthly surplus', () => {
                 owner,
                 invoice('2025-12-01,Pagamento recebido,-500.00', '2025-12-03,Loja A,1500.00', '2025-12-19,Pagamento recebido,-1000.00')
             );
-            expect(await surplus(owner, '2025-11')).toMatchObject({ expensesMinor: 0, undetailedCardMinor: 0 });
+            expect(await surplus(owner, '2025-11')).toMatchObject({ expensesMinor: 50_000, undetailedCardMinor: 50_000 });
             expect(await surplus(owner)).toMatchObject({ expensesMinor: 525_000, undetailedCardMinor: 0 });
         });
 
         it.each<[string, string[], object]>([
+            [
+                'mantém parcial o pagamento sem banco de outro cartão nunca importado',
+                [
+                    december(['20251210', '-600.00', 'PAGAMENTO DE FATURA']),
+                    invoice('2025-11-28,Loja A,900.00', '2025-12-04,Loja B,100.00', '2025-12-28,Loja C,50.00')
+                ],
+                { status: 'partial', expensesMinor: 390_000, undetailedCardMinor: 0 }
+            ],
+            [
+                'avisa que falta a fatura paga mesmo com outubro em aberto',
+                [paid(NUBANK), invoice('2025-10-20,Loja A,2600.00'), invoice('2025-12-04,Loja B,100.00', '2025-12-28,Loja C,50.00')],
+                { status: 'partial', expensesMinor: 630_000, undetailedCardMinor: 240_000 }
+            ],
+            [
+                'reconhece o cartão sem instituição quando o pagamento cita o banco',
+                [paid('PAGAMENTO FATURA ITAU'), INTER.replace('<FI><ORG>Banco Inter</FI>', '').replace('-3000.00', '-2500.00')],
+                { expensesMinor: 375_000 }
+            ],
+            [
+                'prioriza o valor exato da segunda compra para o estorno',
+                [
+                    statement('341', '20251101', '20251130', ['20251128', '-800.00', 'LOJA SUL']),
+                    december(['20251202', '-450.00', 'LOJA SUL'], ['20251203', '450.00', 'ESTORNO LOJA SUL'])
+                ],
+                { expensesMinor: 375_000 }
+            ],
+            [
+                'desconta dois estornos parciais da mesma compra',
+                [
+                    december(
+                        ['20251202', '-1000.00', 'LOJA SUL'],
+                        ['20251203', '300.00', 'ESTORNO LOJA SUL'],
+                        ['20251204', '200.00', 'ESTORNO LOJA SUL']
+                    )
+                ],
+                { expensesMinor: 425_000 }
+            ],
             [
                 'reúne as compras da fatura aberta e do reenvio da fechada',
                 [paid(NUBANK), invoice(A), invoice(A, B)],
@@ -386,14 +439,14 @@ describe('monthly surplus', () => {
                 { expensesMinor: 395_000 }
             ],
             [
-                'inclui a parcela lançada na data original da compra',
+                'exclui da dívida a parcela anterior ao início do histórico bancário em mais de 45 dias',
                 [paid(NUBANK), invoice('2025-09-15,Loja Sul - Parcela 3/6,120.00', '2025-11-18,Loja A,1680.00', B)],
-                { expensesMinor: 445_000 }
+                { expensesMinor: 457_000, undetailedCardMinor: 12_000, status: 'partial' }
             ],
             [
-                'busca a parcela de junho sem contar a compra de dezembro duas vezes',
+                'ignora a parcela de junho ao conciliar o débito de dezembro',
                 [paid(NUBANK), invoice('2025-06-15,Curso 06/12,500.00', '2025-11-18,Loja A,1300.00', B, '2025-12-29,Loja C,600.00')],
-                { status: 'certain', expensesMinor: 505_000, undetailedCardMinor: 0 }
+                { status: 'partial', expensesMinor: 555_000, undetailedCardMinor: 50_000 }
             ],
             [
                 'desconta o estorno parcial da compra na mesma loja',
