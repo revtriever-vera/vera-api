@@ -72,6 +72,15 @@ describe('pagamento entre cartões conhecidos', () => {
         expect(december(salary(), A, B, early, linked, credit)).toMatchObject({ undetailedCardMinor: 0, reasons: [AMBIGUOUS] });
     });
 
+    it('mantém o excesso quando só um cartão de outro banco poderia receber a diferença', () => {
+        const second = { ...B, institutionName: 'Nubank' };
+        const third = { ...card('third', '2026-11-05', -200_000, 'third'), institutionName: 'Inter' };
+        const early = { ...payment(150_000, '2026-12-01', 'early'), description: 'PAGAMENTO FATURA NUBANK' };
+        const result = december(salary(), A, second, third, early, identified(100_000, '1234'));
+        expect(result).toMatchObject({ status: 'partial', undetailedCardMinor: 50_000, reasons: [AMBIGUOUS, 'card_total_mismatch'] });
+        expect(result.entries.slice(1)).toMatchObject([{ countedMinor: 0 }, { countedMinor: -50_000 }]);
+    });
+
     it('realoca dois pagamentos com candidatos sobrepostos sem usar duas vezes o saldo do cartão em comum', () => {
         const middle = { ...B, institutionName: 'Nubank' };
         const last = { ...card('third', '2026-11-10', -100_000, 'third'), institutionName: 'Inter' };
@@ -87,5 +96,23 @@ describe('pagamento entre cartões conhecidos', () => {
         const future = { ...B, date: '2026-11-28' };
         const result = december(salary(), A, future, early, identified(100_000, '1234'));
         expect(result).toMatchObject({ status: 'partial', undetailedCardMinor: 90_000, reasons: ['card_total_mismatch'] });
+    });
+
+    it.each<[number, number]>([
+        [10_000, 0],
+        [70_000, 50_000]
+    ])('respeita o saldo após pagar %i no segundo cartão antes de uma nova compra', (paid, excess) => {
+        const rows = [
+            salary(),
+            A,
+            B,
+            payment(80_000, '2026-11-12', 'early'),
+            identified(paid, '4321', '2026-11-16'),
+            card('new', '2026-11-20', -100_000, 'other'),
+            identified(60_000, '4321', '2026-12-06'),
+            identified(100_000, '1234')
+        ];
+        expect(calculateSurplus(NOVEMBER, rows, COMPLETE)).toMatchObject({ undetailedCardMinor: 0, reasons: [AMBIGUOUS] });
+        expect(december(...rows)).toMatchObject({ undetailedCardMinor: excess, expensesMinor: excess });
     });
 });

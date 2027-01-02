@@ -149,5 +149,8 @@ describe('compras até o vencimento em seis ciclos e uma fatura ainda aberta', (
         const exact = results.filter((result) => result.deviation === 0).length;
         const worst = results.reduce((a, b) => (a.deviation >= b.deviation ? a : b));
         process.stdout.write(`Simulação de faturas em centavos ${JSON.stringify({ cards, gaps, cases: results.length, exact, worst })}\n`);
+        if (gaps) {
+            expect(worst.deviation, JSON.stringify(worst)).toBeLessThanOrEqual(cards === 1 ? 135_944 : 243_708);
+        }
     });
 });

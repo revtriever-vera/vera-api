@@ -1,8 +1,7 @@
 import { DateUtil } from '../../../shared/utils/date.util';
 import { bankMention } from '../../issuers/services/bank-mention';
 import { PAYMENT_DAYS, PaymentCredits } from '../../recurring/services/transaction-pairs';
-import { allocatePayments, CardPayment, PaymentClaim } from './card-payment-allocation';
-import { SurplusTransaction } from './monthly-surplus.types';
+import { CardIssue, SurplusTransaction } from './monthly-surplus.types';
 
 const CLOSE_DAYS: number = 7;
 const MAX_CLOSE_DAYS: number = 15;
@@ -10,6 +9,22 @@ const ADVANCE_DAYS: number = 15;
 const NEXT_STATEMENT_DAYS: number = 31 + MAX_CLOSE_DAYS;
 export const CARD_LOOKAHEAD_DAYS: number = NEXT_STATEMENT_DAYS + PAYMENT_DAYS;
 const LAST_FOUR: RegExp = /(?:\bFINAL\b|\bCART[AÃ]O\b|\*{2,4})[ :#-]*(\d{4})\b(?![./-]\d)/i;
+
+export interface CardPayment {
+    readonly countedMinor: number;
+    readonly reason: CardIssue | null;
+}
+
+interface Share {
+    readonly limit: number;
+    amount: number;
+}
+
+interface PaymentClaim {
+    readonly id: string;
+    readonly amount: number;
+    shares: Map<Card, Share>;
+}
 
 interface Pending {
     readonly claim: PaymentClaim;
@@ -20,13 +35,13 @@ interface Pending {
 }
 
 interface Card {
-    readonly id: string;
     readonly last4: string | null;
     readonly bank: string | undefined;
     readonly purchases: Map<string, number>;
     debt: number;
     unsettledSince?: string;
-    paid: number;
+    matched: number;
+    allocated: number;
     pending: Pending[];
     statement?: { readonly date: string; readonly limit: number };
 }
@@ -36,12 +51,12 @@ function cardsOf(rows: readonly SurplusTransaction[]): Map<string, Card> {
     for (const row of rows) {
         if (row.isCard && !cards.has(row.accountId)) {
             cards.set(row.accountId, {
-                id: row.accountId,
                 last4: row.numberLast4,
                 bank: bankMention(row.institutionName ?? ''),
                 purchases: new Map(),
                 debt: 0,
-                paid: 0,
+                matched: 0,
+                allocated: 0,
                 pending: []
             });
         }
@@ -107,7 +122,7 @@ function offer(card: Card, payment: SurplusTransaction): Offer {
         const combined: number = prior.amount + amount;
         const total: number = available(card, payment.date, combined);
         const recent: boolean = prior.date >= DateUtil.shiftIsoDate(payment.date, -CLOSE_DAYS);
-        if (total === combined || (recent && !prior.advance && !prior.claim.ambiguous && total >= prior.amount)) {
+        if (total === combined || (recent && !prior.advance && prior.claim.shares.size === 1 && total >= prior.amount)) {
             return { card, total: total - prior.amount, prior };
         }
     }
@@ -121,11 +136,11 @@ function byDate(a: SurplusTransaction, b: SurplusTransaction): number {
 function settlePrior(card: Card, prior: Pending): void {
     prior.settled = true;
     card.debt -= prior.amount;
-    card.paid += prior.amount;
-    const others: Map<string, number> = prior.claim.limits;
-    const limit: number = Math.max(card.paid, others.get(card.id) ?? 0);
-    others.delete(card.id);
-    prior.claim.limits = new Map<string, number>([[card.id, limit], ...others]);
+    card.matched += prior.amount;
+    const others: Map<Card, Share> = prior.claim.shares;
+    const limit: number = Math.max(card.matched, others.get(card)?.limit ?? 0);
+    others.delete(card);
+    prior.claim.shares = new Map<Card, Share>([[card, { limit, amount: 0 }], ...others]);
 }
 
 function applyPayment(selected: Offer, claim: PaymentClaim, date: string, linked: boolean): void {
@@ -133,13 +148,13 @@ function applyPayment(selected: Offer, claim: PaymentClaim, date: string, linked
     if (prior !== undefined) {
         settlePrior(card, prior);
     }
-    claim.limits.set(card.id, card.paid + total);
-    card.statement = { date, limit: card.paid + total };
+    card.statement = { date, limit: card.matched + total };
+    claim.shares.set(card, { limit: card.statement.limit, amount: 0 });
     const covered: number = Math.min(claim.amount, total);
     const remaining: number = claim.amount - covered;
     card.unsettledSince = total === claim.amount ? undefined : (card.unsettledSince ?? date);
     card.debt -= covered;
-    card.paid += covered;
+    card.matched += covered;
     if (remaining > 0 && (linked || card.debt >= remaining)) {
         card.pending.push({ claim, date, amount: remaining, advance: card.debt < remaining, settled: false });
     }
@@ -148,12 +163,13 @@ function applyPayment(selected: Offer, claim: PaymentClaim, date: string, linked
 function poolPayment(offers: readonly Offer[], claim: PaymentClaim, date: string): void {
     const pending: Pending = { claim, date, amount: claim.amount, advance: false, settled: false };
     const since: string = DateUtil.shiftIsoDate(date, -MAX_CLOSE_DAYS);
-    for (const { card, total, prior } of offers) {
-        const limit: number = card.paid + total + (prior?.amount ?? 0);
+    const byPending: Offer[] = offers.toSorted((a: Offer, b: Offer): number => a.card.pending.length - b.card.pending.length);
+    for (const { card, total, prior } of byPending) {
+        const limit: number = card.matched + total + (prior?.amount ?? 0);
         if (card.statement === undefined || card.statement.date < since) {
             card.statement = { date, limit };
         }
-        claim.limits.set(card.id, Math.min(limit, card.statement.limit));
+        claim.shares.set(card, { limit: Math.min(limit, card.statement.limit), amount: 0 });
         card.unsettledSince ??= date;
         if (card.debt >= claim.amount) {
             card.pending.push(pending);
@@ -166,14 +182,87 @@ function pay(cards: readonly Card[], payment: SurplusTransaction, linked: boolea
     const offers: Offer[] = cards.map((card: Card): Offer => offer(card, payment));
     const matches: Offer[] = offers.length === 1 ? offers : offers.filter((item: Offer): boolean => item.total === amount);
     const selected: Offer | undefined = matches.length === 1 ? matches[0] : undefined;
-    const ambiguous: boolean = selected === undefined && cards.length > 1;
-    const claim: PaymentClaim = { id: payment.id, amount, limits: new Map(), ambiguous };
+    const claim: PaymentClaim = { id: payment.id, amount, shares: new Map() };
     if (selected === undefined) {
         poolPayment(offers, claim, payment.date);
         return claim;
     }
     applyPayment(selected, claim, payment.date, linked);
     return claim;
+}
+
+interface HistoricalBalance {
+    allocatedAtDate: number;
+    availableSince: number;
+}
+
+function assign(card: Card, share: Share, amount: number): void {
+    card.allocated += amount;
+    share.amount += amount;
+}
+
+function reassign(claim: PaymentClaim, from: Card, shortage: number, balances: Map<Card, HistoricalBalance>): number {
+    const source: Share | undefined = claim.shares.get(from);
+    for (const [card, share] of claim.shares) {
+        if (card === from) {
+            continue;
+        }
+        const balance: HistoricalBalance = balances.get(card) ?? { allocatedAtDate: card.allocated, availableSince: Infinity };
+        balance.availableSince = Math.min(balance.availableSince, share.limit - balance.allocatedAtDate);
+        balance.allocatedAtDate -= share.amount;
+        balances.set(card, balance);
+        if (source === undefined || source.amount === 0 || balance.availableSince <= 0) {
+            continue;
+        }
+        const moved: number = Math.min(shortage, source.amount, balance.availableSince);
+        assign(from, source, -moved);
+        assign(card, share, moved);
+        balance.availableSince -= moved;
+        shortage -= moved;
+    }
+    return shortage;
+}
+
+function freeBalance(card: Card, shortage: number, history: readonly PaymentClaim[]): void {
+    const balances: Map<Card, HistoricalBalance> = new Map();
+    for (const claim of history.toReversed()) {
+        shortage = reassign(claim, card, shortage, balances);
+        if (shortage === 0) {
+            return;
+        }
+    }
+}
+
+function allocate(claim: PaymentClaim, history: readonly PaymentClaim[]): CardPayment {
+    let remaining: number = claim.amount;
+    for (const [card, share] of claim.shares) {
+        const shortage: number = remaining + card.allocated - share.limit;
+        if (shortage > 0 && card.allocated > 0) {
+            freeBalance(card, shortage, history);
+        }
+        assign(card, share, Math.min(remaining, Math.max(0, share.limit - card.allocated)));
+        remaining -= share.amount;
+        if (remaining === 0) {
+            break;
+        }
+    }
+    if (claim.shares.size > 1) {
+        return { countedMinor: 0 - remaining, reason: 'ambiguous_card_payment' };
+    }
+    const issue: CardIssue = remaining === claim.amount ? 'missing_card_statement' : 'card_total_mismatch';
+    return { countedMinor: 0 - remaining, reason: remaining === 0 ? null : issue };
+}
+
+function allocatePayments(claims: readonly PaymentClaim[]): ReadonlyMap<string, CardPayment> {
+    const results: Map<string, CardPayment> = new Map();
+    const history: PaymentClaim[] = [];
+    for (const claim of claims) {
+        if (claim.shares.size > 1 || history.length > 0) {
+            history.push(claim);
+        }
+        results.set(claim.id, allocate(claim, history));
+    }
+    return results;
 }
 
 function eventsOf(rows: readonly SurplusTransaction[], credits: PaymentCredits): SurplusTransaction[] {
