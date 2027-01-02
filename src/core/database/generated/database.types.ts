@@ -777,6 +777,7 @@ export interface InvestmentBalances {
     replacesId: string | null;
     replacesKind: string | null;
     replacesQuantity: Numeric | null;
+    requestId: string | null;
     source: string;
     uncertain: Generated<boolean>;
     updatedAt: Generated<Timestamp>;

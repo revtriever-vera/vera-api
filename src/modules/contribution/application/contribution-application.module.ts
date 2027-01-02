@@ -3,6 +3,7 @@ import { ContextModule } from '../../../core/context/context.module';
 import { ObservabilityModule } from '../../../core/observability/observability.module';
 import { AllocationApplicationModule } from '../../allocation/application/allocation-application.module';
 import { GoalsApplicationModule } from '../../goals/application/goals-application.module';
+import { InvestmentBalancesApplicationModule } from '../../investment-balances/application/investment-balances-application.module';
 import { PortfolioApplicationModule } from '../../portfolio/application/portfolio-application.module';
 import { UnifiedPortfolioApplicationModule } from '../../unified-portfolio/application/unified-portfolio-application.module';
 import { ContributionDomainModule } from '../domain/contribution-domain.module';
@@ -25,6 +26,7 @@ import { GroupTargetsApplication } from './group-targets.application';
         PortfolioApplicationModule,
         GoalsApplicationModule,
         UnifiedPortfolioApplicationModule,
+        InvestmentBalancesApplicationModule,
         AllocationApplicationModule
     ],
     providers: [

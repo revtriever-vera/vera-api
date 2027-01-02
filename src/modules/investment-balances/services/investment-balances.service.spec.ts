@@ -203,4 +203,66 @@ describe('InvestmentBalancesService', () => {
         await service.correct(balanceId, { valueMinor: 3_100_000 });
         expect(correctReplacement).toHaveBeenCalledWith(balanceId, { valueMinor: 3_100_000 }, '2027-01-02', 'fixed_income', snapshot);
     });
+
+    it('locks writes, resolves dates per item on addBatch and rejects future dates before inserting', async () => {
+        const requestId = IdUtil.newId();
+        const lockWrites = vi.fn().mockResolvedValue(undefined);
+        const insertBatch = vi.fn().mockResolvedValue({ balances: [], undo: { changeId: 'c1', balanceIds: ['b1', 'b2'] } });
+        const service = new InvestmentBalancesService(
+            { lockWrites, insertBatch } as unknown as InvestmentBalancesDomain,
+            { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
+            {} as unknown as HoldingGroupsService
+        );
+
+        await service.addBatch(
+            [
+                { group: 'fixed_income', valueMinor: 42_626 },
+                { group: 'stocks', valueMinor: 857_374, valueDate: '2027-01-01' }
+            ],
+            'contribution',
+            requestId
+        );
+
+        expect(lockWrites).toHaveBeenCalledTimes(1);
+        expect(insertBatch).toHaveBeenCalledWith(
+            [
+                { group: 'fixed_income', valueMinor: 42_626, valueDate: '2027-01-02' },
+                { group: 'stocks', valueMinor: 857_374, valueDate: '2027-01-01' }
+            ],
+            'contribution',
+            requestId
+        );
+
+        await expect(
+            service.addBatch([{ group: 'stocks', valueMinor: 120_000, valueDate: '2027-01-03' }], 'contribution')
+        ).rejects.toBeInstanceOf(InvestmentBalanceDateInFutureError);
+        expect(insertBatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('dispatches single and batch undos and exposes lockWrites and findByRequestId', async () => {
+        const changeId = IdUtil.newId();
+        const balanceId = IdUtil.newId();
+        const secondId = IdUtil.newId();
+        const requestId = IdUtil.newId();
+        const lockWrites = vi.fn().mockResolvedValue(undefined);
+        const findByRequestId = vi.fn().mockResolvedValue([]);
+        const undo = vi.fn().mockResolvedValue({ revertedIds: [balanceId], skippedIds: [] });
+        const service = new InvestmentBalancesService(
+            { lockWrites, findByRequestId, undo } as unknown as InvestmentBalancesDomain,
+            { todayInCompany: vi.fn().mockResolvedValue('2027-01-02') } as unknown as CompanyTimezoneService,
+            {} as unknown as HoldingGroupsService
+        );
+
+        await service.lockWrites();
+        expect(await service.today()).toBe('2027-01-02');
+        expect(await service.findByRequestId(requestId)).toEqual([]);
+        await service.undo({ changeId, balanceId });
+        await service.undo({ changeId, balanceIds: [balanceId, secondId] });
+        expect(await service.undo({ changeId })).toEqual({ revertedIds: [], skippedIds: [] });
+
+        expect(lockWrites).toHaveBeenCalledTimes(1);
+        expect(findByRequestId).toHaveBeenCalledWith(requestId);
+        expect(undo).toHaveBeenNthCalledWith(1, { changeId, balanceId });
+        expect(undo).toHaveBeenNthCalledWith(2, { changeId, balanceIds: [balanceId, secondId] });
+    });
 });

@@ -59,5 +59,13 @@ describe('ContributionLogService', () => {
             identifier: 'contribution-groups',
             meta: { status: 'ready', groupsFunded: 2, blockedCount: 0, hasAmount: true }
         });
+
+        logs.groupContributionRegistered({ result: 'registered', groupsFunded: 2 });
+
+        expect(info).toHaveBeenNthCalledWith(4, {
+            message: 'group contribution register completed',
+            identifier: 'contribution-groups',
+            meta: { result: 'registered', groupsFunded: 2 }
+        });
     });
 });

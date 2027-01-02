@@ -94,17 +94,60 @@ export const groupTargetsInverseSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('targets'), targets: groupTargetMapSchema }).strict()
 ]);
 
+const positiveContributionSchema = (description: string): z.ZodNumber =>
+    z.number().int().min(1).max(MAX_CONTRIBUTION_MINOR).describe(description);
+const uniqueGroups = (items: readonly { readonly group: string }[]): boolean =>
+    new Set(items.map((item: { readonly group: string }): string => item.group)).size === items.length;
+const valueDateSchema = z
+    .string()
+    .date()
+    .refine((day: string): boolean => !day.startsWith('0000'))
+    .describe('Contribution date, YYYY-MM-DD');
+
 export const groupContributionRequestSchema = z
     .object({
-        amountMinor: z
-            .number()
-            .int()
-            .min(1)
-            .max(MAX_CONTRIBUTION_MINOR)
-            .optional()
-            .describe('Contribution amount in BRL cents, from 1 to 100,000,000,000. Omit to receive only the priority group')
+        amountMinor: positiveContributionSchema(
+            'Contribution amount in BRL cents, from 1 to 100,000,000,000. Omit to receive only the priority group'
+        ).optional()
     })
     .strict();
+
+export const registerContributionAllocationSchema = z
+    .object({
+        group: groupSchema,
+        amountMinor: positiveContributionSchema('Contribution amount allocated to this group, in BRL cents')
+    })
+    .strict();
+
+export const registerGroupContributionBodySchema = z
+    .object({
+        requestId: z.string().uuid().describe('Client-generated UUID identifying this registration request for idempotency'),
+        amountMinor: positiveContributionSchema('Total contribution amount in BRL cents, from 1 to 100,000,000,000'),
+        totalBeforeMinor: z
+            .number()
+            .int()
+            .nonnegative()
+            .max(Number.MAX_SAFE_INTEGER)
+            .describe('Unified portfolio total before the contribution, in BRL cents, as returned by POST /portfolio/contributions/groups'),
+        allocations: z
+            .array(registerContributionAllocationSchema)
+            .min(1)
+            .max(INVESTMENT_GROUPS.length)
+            .refine(uniqueGroups, { message: 'Each investment group may appear only once' })
+            .describe('Funded groups and their amounts in BRL cents; must sum to amountMinor and match the current plan'),
+        valueDate: valueDateSchema
+            .optional()
+            .describe('Contribution date, YYYY-MM-DD. Defaults to today in the company time zone; a date after today answers 422')
+    })
+    .strict();
+
+export const registerGroupContributionResponseSchema = z
+    .object({
+        changeId: z.string().uuid().describe('Identifier of the balance batch created by this contribution'),
+        balanceIds: z.array(z.string().uuid()).min(1).describe('Identifiers of every balance created by this contribution')
+    })
+    .strict()
+    .describe('Pass this object unchanged to POST /investment-balances/undo to revert the contribution');
 
 export const blockedPortfolioItemSchema = z.object({
     kind: z.enum(UNIFIED_ITEM_KINDS).describe('Kind of blocking item: position, fixed_income or balance'),
@@ -173,8 +216,10 @@ export const groupContributionResponseSchema = z.union([
 export class SaveGroupTargetsBodyDto extends createZodDto(saveGroupTargetsBodySchema) {}
 export class UndoGroupTargetsBodyDto extends createZodDto(undoGroupTargetsBodySchema) {}
 export class GroupContributionRequestDto extends createZodDto(groupContributionRequestSchema) {}
+export class RegisterGroupContributionBodyDto extends createZodDto(registerGroupContributionBodySchema) {}
 
 export type GroupTargetsReadResponse = z.infer<typeof groupTargetsReadResponseSchema>;
 export type GroupTargetsWriteResponse = z.infer<typeof groupTargetsWriteResponseSchema>;
 export type GroupTargetsUndoResponse = z.infer<typeof groupTargetsUndoResponseSchema>;
 export type GroupContributionResponse = z.infer<typeof groupContributionResponseSchema>;
+export type RegisterGroupContributionResponse = z.infer<typeof registerGroupContributionResponseSchema>;

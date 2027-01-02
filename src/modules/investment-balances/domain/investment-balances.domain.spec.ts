@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IdUtil } from '../../../shared/utils/id.util';
 import { InvestmentBalanceChangesRepository } from '../repositories/investment-balance-changes.repository';
-import { InvestmentBalancesRepository } from '../repositories/investment-balances.repository';
+import { BalanceBatchEntry, InvestmentBalancesRepository } from '../repositories/investment-balances.repository';
 import { BalanceInverse } from '../validation/investment-balances.schemas';
 import { InvestmentBalancesDomain, resolveBalanceDate } from './investment-balances.domain';
-import { InvestmentBalanceDateInFutureError, InvestmentBalanceGroupTotalActiveError } from './investment-balances.errors';
+import {
+    InvestmentBalanceDateInFutureError,
+    InvestmentBalanceEmptyBatchError,
+    InvestmentBalanceGroupTotalActiveError
+} from './investment-balances.errors';
 import { BalanceRow } from './investment-balances.types';
 
 function makeRow(overrides: Partial<BalanceRow> = {}): BalanceRow {
@@ -29,6 +33,7 @@ function makeRow(overrides: Partial<BalanceRow> = {}): BalanceRow {
         replacesAppliedMinor: null,
         replacesAppliedAt: null,
         replacesCurrency: null,
+        requestId: null,
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
@@ -40,15 +45,16 @@ function undoCase(inverse: BalanceInverse | null) {
     const undo = { changeId: IdUtil.newId(), balanceId: IdUtil.newId() };
     const id = IdUtil.newId();
     const reverseWrite = vi.fn().mockResolvedValue(true);
+    const discardBatch = vi.fn().mockResolvedValue([undo.balanceId]);
     const restore = vi.fn().mockResolvedValue([]);
     const consume = vi.fn().mockResolvedValue(undefined);
     const lockCompany = vi.fn().mockResolvedValue(undefined);
-    const lock = vi.fn().mockResolvedValue({ id, ...undo, inverse });
+    const lockByChangeId = vi.fn().mockResolvedValue({ id, ...undo, inverse });
     const domain = new InvestmentBalancesDomain(
-        { reverseWrite, restore } as unknown as InvestmentBalancesRepository,
-        { lockCompany, lock, consume } as unknown as InvestmentBalanceChangesRepository
+        { reverseWrite, discardBatch, restore } as unknown as InvestmentBalancesRepository,
+        { lockCompany, lockByChangeId, consume } as unknown as InvestmentBalanceChangesRepository
     );
-    return { domain, undo, id, reverseWrite, restore, consume, lockCompany };
+    return { domain, undo, id, reverseWrite, discardBatch, restore, consume, lockCompany };
 }
 
 describe('resolveBalanceDate', () => {
@@ -80,7 +86,7 @@ describe('InvestmentBalancesDomain', () => {
 
     it('does not restore covered amounts alongside a total that has since changed', async () => {
         const fixture = undoCase({ kind: 'insert', replacedIds: [IdUtil.newId()] });
-        fixture.reverseWrite.mockResolvedValue(false);
+        fixture.discardBatch.mockResolvedValue([]);
 
         expect(await fixture.domain.undo(fixture.undo)).toEqual({ revertedIds: [], skippedIds: [fixture.undo.balanceId] });
         expect(fixture.restore).not.toHaveBeenCalled();
@@ -398,5 +404,161 @@ describe('InvestmentBalancesDomain', () => {
         expect(begin).not.toHaveBeenCalled();
         expect(replaceByIds).not.toHaveBeenCalled();
         expect(insert).not.toHaveBeenCalled();
+    });
+
+    it('inserts a batch of balances under a single changeId with kind insert and rejects an empty batch', async () => {
+        const companyId = IdUtil.newId();
+        const requestId = IdUtil.newId();
+        const lockCompany = vi.fn().mockResolvedValue(undefined);
+        const begin = vi.fn().mockResolvedValue(undefined);
+        const save = vi.fn().mockResolvedValue(undefined);
+        const insertBatch = vi.fn().mockImplementation((entries: readonly BalanceBatchEntry[], changeId: string, reqId: string | null) =>
+            Promise.resolve(
+                [...entries].reverse().map((entry: BalanceBatchEntry) =>
+                    makeRow({
+                        id: entry.id,
+                        companyId,
+                        changeId,
+                        requestId: reqId,
+                        group: entry.fields.group,
+                        name: entry.fields.name,
+                        bank: entry.fields.bank,
+                        product: entry.fields.product,
+                        valueMinor: String(entry.fields.valueMinor),
+                        valueDate: new Date(2027, 0, 2),
+                        source: entry.fields.source,
+                        isGroupTotal: false,
+                        uncertain: entry.fields.uncertain
+                    })
+                )
+            )
+        );
+        const domain = new InvestmentBalancesDomain(
+            { insertBatch } as unknown as InvestmentBalancesRepository,
+            { lockCompany, begin, save } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        await expect(domain.insertBatch([], 'contribution')).rejects.toBeInstanceOf(InvestmentBalanceEmptyBatchError);
+        expect(lockCompany).not.toHaveBeenCalled();
+
+        const single = await domain.insertBatch(
+            [{ group: 'stocks', valueMinor: 120_000, valueDate: '2027-01-02' }],
+            'contribution',
+            requestId
+        );
+        expect(single.undo.changeId).toBe(requestId);
+        expect(save).toHaveBeenLastCalledWith(
+            { balanceId: single.undo.balanceIds[0], changeId: requestId },
+            { kind: 'insert', replacedIds: [] }
+        );
+
+        const secondRequestId = IdUtil.newId();
+        const written = await domain.insertBatch(
+            [
+                { group: 'fixed_income', valueMinor: 42_626, valueDate: '2027-01-02' },
+                { group: 'stocks', valueMinor: 857_374, valueDate: '2027-01-02' }
+            ],
+            'contribution',
+            secondRequestId
+        );
+
+        expect(written.balances.map((item) => [item.group, item.valueMinor, item.source])).toEqual([
+            ['fixed_income', 42_626, 'contribution'],
+            ['stocks', 857_374, 'contribution']
+        ]);
+        expect(written.undo.changeId).toBe(secondRequestId);
+        expect(written.undo.balanceIds).toEqual(written.balances.map((item) => item.id));
+        expect(insertBatch).toHaveBeenLastCalledWith(expect.any(Array), secondRequestId, secondRequestId);
+        expect(save).toHaveBeenLastCalledWith(
+            { balanceId: written.undo.balanceIds[0], changeId: secondRequestId },
+            { kind: 'insert', replacedIds: [], balanceIds: written.undo.balanceIds }
+        );
+
+        const withoutRequest = await domain.insertBatch([{ group: 'stocks', valueMinor: 10_000, valueDate: '2027-01-02' }], 'image');
+        expect(withoutRequest.undo.changeId).not.toBe(requestId);
+        expect(withoutRequest.undo.changeId).not.toBe(secondRequestId);
+    });
+
+    it('undoes a batch insert through the same path, skips modified rows and rejects mismatched or superseded undos', async () => {
+        const firstId = IdUtil.newId();
+        const secondId = IdUtil.newId();
+        const changeId = IdUtil.newId();
+        const rowId = IdUtil.newId();
+        const discardBatch = vi.fn().mockResolvedValue([firstId]);
+        const consume = vi.fn().mockResolvedValue(undefined);
+        const lockCompany = vi.fn().mockResolvedValue(undefined);
+        const lockByChangeId = vi
+            .fn()
+            .mockResolvedValueOnce({
+                id: rowId,
+                changeId,
+                balanceId: firstId,
+                inverse: { kind: 'insert', replacedIds: [], balanceIds: [firstId, secondId] }
+            })
+            .mockResolvedValueOnce({ id: rowId, changeId, balanceId: firstId, inverse: null })
+            .mockResolvedValueOnce(undefined)
+            .mockResolvedValueOnce({
+                id: rowId,
+                changeId,
+                balanceId: firstId,
+                inverse: { kind: 'insert', replacedIds: [], balanceIds: [firstId, secondId] }
+            })
+            .mockResolvedValueOnce({
+                id: rowId,
+                changeId,
+                balanceId: firstId,
+                inverse: { kind: 'insert', replacedIds: [], balanceIds: [firstId, secondId] }
+            });
+        const domain = new InvestmentBalancesDomain(
+            { discardBatch } as unknown as InvestmentBalancesRepository,
+            { lockCompany, lockByChangeId, consume } as unknown as InvestmentBalanceChangesRepository
+        );
+
+        expect(await domain.undo({ changeId, balanceIds: [secondId, firstId] })).toEqual({
+            revertedIds: [firstId],
+            skippedIds: [secondId]
+        });
+        expect(discardBatch).toHaveBeenCalledWith([firstId, secondId], changeId);
+        expect(consume).toHaveBeenCalledWith(rowId);
+
+        expect(await domain.undo({ changeId, balanceIds: [firstId, secondId] })).toEqual({
+            revertedIds: [],
+            skippedIds: []
+        });
+        expect(await domain.undo({ changeId, balanceIds: [firstId, secondId] })).toEqual({
+            revertedIds: [],
+            skippedIds: [firstId, secondId]
+        });
+        expect(await domain.undo({ changeId, balanceIds: [firstId, firstId] })).toEqual({
+            revertedIds: [],
+            skippedIds: [firstId, firstId]
+        });
+        expect(await domain.undo({ changeId, balanceId: firstId })).toEqual({
+            revertedIds: [],
+            skippedIds: [firstId]
+        });
+        expect(consume).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns active and deleted rows matching a requestId', async () => {
+        const requestId = IdUtil.newId();
+        const active = makeRow({ requestId, group: 'stocks', valueMinor: '120000' });
+        const deleted = makeRow({ requestId, group: 'fixed_income', valueMinor: '42626', deletedAt: new Date() });
+        const domain = new InvestmentBalancesDomain(
+            { findByRequestIdWithDeleted: vi.fn().mockResolvedValue([active, deleted]) } as unknown as InvestmentBalancesRepository,
+            {} as unknown as InvestmentBalanceChangesRepository
+        );
+
+        expect(await domain.findByRequestId(requestId)).toEqual([
+            { id: active.id, changeId: active.changeId, group: 'stocks', valueMinor: 120_000, valueDate: '2026-10-02', deleted: false },
+            {
+                id: deleted.id,
+                changeId: deleted.changeId,
+                group: 'fixed_income',
+                valueMinor: 42_626,
+                valueDate: '2026-10-02',
+                deleted: true
+            }
+        ]);
     });
 });

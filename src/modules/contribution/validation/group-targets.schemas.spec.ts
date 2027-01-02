@@ -3,6 +3,8 @@ import {
     groupContributionRequestSchema,
     groupContributionResponseSchema,
     groupTargetsInverseSchema,
+    registerGroupContributionBodySchema,
+    registerGroupContributionResponseSchema,
     saveGroupTargetsBodySchema,
     undoGroupTargetsBodySchema
 } from './group-targets.schemas';
@@ -122,5 +124,46 @@ describe('undoGroupTargetsBodySchema, groupTargetsInverseSchema and groupContrib
                 ]
             })
         ).toMatchObject({ status: 'ready' });
+        expect(
+            registerGroupContributionBodySchema.parse({
+                requestId: id,
+                amountMinor: 900_000,
+                totalBeforeMinor: 6_240_000,
+                allocations: [
+                    { group: 'stocks', amountMinor: 857_374 },
+                    { group: 'fixed_income', amountMinor: 42_626 }
+                ],
+                valueDate: '2027-01-02'
+            })
+        ).toMatchObject({ requestId: id, amountMinor: 900_000, totalBeforeMinor: 6_240_000 });
+        expect(registerGroupContributionResponseSchema.parse({ changeId: id, balanceIds: [id] })).toEqual({
+            changeId: id,
+            balanceIds: [id]
+        });
+        for (const invalid of [
+            { requestId: 'invalid', amountMinor: 120_000, totalBeforeMinor: 0, allocations: [{ group: 'stocks', amountMinor: 120_000 }] },
+            { requestId: id, amountMinor: 0, totalBeforeMinor: 0, allocations: [{ group: 'stocks', amountMinor: 120_000 }] },
+            { requestId: id, amountMinor: 120_000, allocations: [{ group: 'stocks', amountMinor: 120_000 }] },
+            { requestId: id, amountMinor: 120_000, totalBeforeMinor: -1, allocations: [{ group: 'stocks', amountMinor: 120_000 }] },
+            { requestId: id, amountMinor: 120_000, totalBeforeMinor: 0, allocations: [] },
+            {
+                requestId: id,
+                amountMinor: 120_000,
+                totalBeforeMinor: 0,
+                allocations: [
+                    { group: 'stocks', amountMinor: 60_000 },
+                    { group: 'stocks', amountMinor: 60_000 }
+                ]
+            },
+            {
+                requestId: id,
+                amountMinor: 120_000,
+                totalBeforeMinor: 0,
+                allocations: [{ group: 'stocks', amountMinor: 120_000 }],
+                valueDate: '2027-02-30'
+            }
+        ]) {
+            expect(registerGroupContributionBodySchema.safeParse(invalid).success).toBe(false);
+        }
     });
 });
